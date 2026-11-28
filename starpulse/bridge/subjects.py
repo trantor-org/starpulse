@@ -13,6 +13,7 @@ The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.
 
 import json
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -23,6 +24,7 @@ MACHINE = "machine:events"
 CLAIMS = "board:claims"
 STREAMS = (LANES, MACHINE, CLAIMS)
 CHECKPOINT = "bridge:nats"  # the bridge's cursor over `STREAMS`, saved once per batch of acknowledged entries
+KEY_HEADER = "Starpulse-Key"  # the message header that names the task by its key on a subject that carries its UUID
 INCIDENT = "incident."
 INCIDENTS = f"{INCIDENT}>"
 
@@ -59,11 +61,12 @@ def pull_of(text: str) -> str | None:
     return found.group(1) if found else None
 
 
-def subject_for(board: str, entry: Entry) -> str | None:
-    """The subject of `entry` on `board`, or None when the bridge does not publish it."""
+def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -> str | None:
+    """The subject of `entry` on `board`, or None when the bridge does not publish it. A task's subjects carry the
+    UUID `uuid_of` gives its key, the key itself when it gives none."""
     fields = entry.fields
     if entry.stream == LANES:
-        task = token(fields.get("task") or "")
+        task = token(uuid_of(str(fields.get("task") or "")))
         return f"starpulse.{board}.task.{task}.moved" if task else None
     if entry.stream != MACHINE:
         return None
@@ -88,7 +91,7 @@ def subject_for(board: str, entry: Entry) -> str | None:
         return f"starpulse.{board}.pr.{number}.checks.{event.removeprefix('rollup_')}"
     if number:
         return f"starpulse.{board}.pr.{number}.{event}"
-    task = token(fields.get("task") or "")
+    task = token(uuid_of(str(fields.get("task") or "")))
     return f"starpulse.{board}.task.{task}.{event}" if task else None
 
 
@@ -96,3 +99,9 @@ def payload(entry: Entry) -> bytes:
     """The message body: the entry as the log holds it, so a subscriber dedupes on `event_id`."""
     body = {"event_id": entry.event_id, "stream": entry.stream, "at": entry.at, "fields": entry.fields}
     return json.dumps(body, separators=(",", ":")).encode()
+
+
+def headers_for(board: str, subject: str, entry: Entry) -> dict[str, str]:
+    """The headers of `entry`'s message: `Starpulse-Key` names the task by its key on a task subject."""
+    key = str(entry.fields.get("task") or "")
+    return {KEY_HEADER: key} if key and subject.startswith(f"starpulse.{board}.task.") else {}

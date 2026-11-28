@@ -10,7 +10,8 @@ metadata = MetaData()
 tasks = Table(
     "starpulse_tasks",
     metadata,
-    Column("id", String, primary_key=True),
+    #: The key, the handle a person types; the stream is stored under `uuid`.
+    Column("id", String, nullable=False),
     Column("seq", Integer, nullable=False),
     Column("version", Integer, nullable=False),
     Column("created_at", Float, nullable=False),
@@ -37,8 +38,8 @@ tasks = Table(
     Column("comments", JSON, nullable=False),
     Column("fields", JSON, nullable=False),
     Column("meta", JSON, nullable=False),
-    #: The item's stored UUID, copied from its `meta`: `board_keys` is what resolves one.
-    Column("uuid", String, nullable=False, server_default=""),
+    #: The item's stored UUID, copied from its `meta` (the key for a stream that has none): the stream's `subject_id`.
+    Column("uuid", String, primary_key=True),
     #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
     #: and skill flow a working task holds in the machines (null off the working lane), its pull requests as `[{repo, number,
     #: state}]`, and how many of its dependencies are not done.
@@ -47,6 +48,7 @@ tasks = Table(
     Column("skill", String),
     Column("prs", JSON, nullable=False, server_default="[]"),
     Column("open_dependencies", Integer, nullable=False, server_default="0"),
+    Index("ux_starpulse_tasks_id", "id", unique=True),
     Index("ix_starpulse_tasks_seq", "seq"),
     Index("ix_starpulse_tasks_lower_id", text("lower(id)")),
     Index("ix_starpulse_tasks_live_id", "id", sqlite_where=text("archived = 0")),
@@ -74,16 +76,17 @@ machine_tasks = Table(
     "starpulse_machine_tasks",
     metadata,
     Column("machine", String, primary_key=True),
-    Column("task", String, primary_key=True),
+    Column("task", String, nullable=False),
     Column("state", String, nullable=False),
     Column("agent", JSON, nullable=False),
     Column("active_at", Float, nullable=False),
     Column("seq", Integer, nullable=False),
-    Column("task_uuid", String),
+    #: The task's UUID, or `task` itself for a subject with none, a run of a machine that places runs.
+    Column("task_uuid", String, primary_key=True),
+    Index("ux_starpulse_machine_tasks_task", "machine", "task", unique=True),
     Index("ix_starpulse_machine_tasks_machine_active", "machine", "active_at"),
     Index("ix_starpulse_machine_tasks_seq", "seq"),
     Index("ix_starpulse_machine_tasks_active", "active_at"),
-    Index("ix_starpulse_machine_tasks_unnamed", "task", sqlite_where=text("task_uuid IS NULL")),
     Index("ix_starpulse_machine_tasks_task_uuid", "task_uuid"),
 )
 
@@ -91,14 +94,13 @@ machine_tasks = Table(
 criteria = Table(
     "starpulse_task_criteria",
     metadata,
-    Column("task_id", String, ForeignKey("starpulse_tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("task_uuid", String, ForeignKey("starpulse_tasks.uuid", ondelete="CASCADE"), primary_key=True),
     Column("kind", String, primary_key=True),
     Column("n", Integer, primary_key=True),
     Column("text", Text, nullable=False),
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
-    Column("task_uuid", String),
-    Index("ix_starpulse_task_criteria_task_uuid", "task_uuid"),
+    Column("task_id", String, nullable=False),
 )
 
 #: The Board writer's encoded snapshot, one row (view `live`): `seq` is the last `starpulse_snapshot_deltas`

@@ -1,11 +1,11 @@
 """The event store's tables. Only this package imports them (the `store-table-private` import contract), so every
 write to a stream goes through `EventStore`."""
 
-from sqlalchemy import JSON, Column, Float, ForeignKey, Integer, MetaData, String, Table, UniqueConstraint
+from sqlalchemy import JSON, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, UniqueConstraint, text
 
 metadata = MetaData()
 
-#: One row per Event, in the order appended. Nothing prunes or rewrites it.
+#: One row per Event, in the order appended. Nothing prunes it; only revision 0085 rewrote `subject_id`, to the UUID.
 stream_events = Table(
     "starpulse_stream_events",
     metadata,
@@ -24,6 +24,8 @@ stream_events = Table(
     Column("correlation_id", String),
     Column("payload", JSON, nullable=False),
     UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
+    #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
+    Index("ix_starpulse_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
     sqlite_autoincrement=True,
 )
 

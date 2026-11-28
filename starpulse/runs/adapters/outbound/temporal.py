@@ -39,7 +39,7 @@ _GRAPH_EVENTS = 500
 _GRAPH_NODES = 60
 _TIMEOUT = 10.0
 _NAMESPACE = "/api/v1/namespaces/default"
-_TASK = re.compile(r"TASK-\d+", re.IGNORECASE)
+_TASK = re.compile(r"TASK-\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _STATUS: dict[str, RunStatus] = {
     "RUNNING": "running",
     "COMPLETED": "succeeded",
@@ -81,9 +81,10 @@ def get(url: str) -> dict:
 
 
 def task_of(workflow_id: str) -> str | None:
-    """The Board task a workflow id names (`task-lifecycle/TASK-10434/org/repo` or `TASK-9708` is `TASK-N`), else None."""
+    """The Board task a workflow id names, else None: `TASK-N` for `task-lifecycle/TASK-10434/org/repo` or `TASK-9708`,
+    the lowercase UUID for `task-lifecycle/<uuid>/org/repo`."""
     found = _TASK.search(workflow_id)
-    return found[0].upper() if found else None
+    return None if not found else found[0].upper() if found[0][:5].upper() == "TASK-" else found[0].lower()
 
 
 def _iso(timestamp: str | None) -> str:

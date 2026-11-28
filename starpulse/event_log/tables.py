@@ -124,11 +124,13 @@ scheduler_runs = Table(
 retired_tasks = Table(
     "starpulse_retired_tasks",
     metadata,
-    Column("task", String, primary_key=True),
+    Column("uuid", String, primary_key=True),
+    Column("task", String, nullable=False),
     Column("name", String, nullable=False),
     Column("text", Text, nullable=False),
     Column("retired_at", Float, nullable=False),
     Column("milestone", String),
+    Index("ux_starpulse_retired_tasks_task", "task", unique=True),
     Index("ix_starpulse_retired_tasks_retired_at", "retired_at"),  # the change poll's count and max read this alone
     Index("ix_starpulse_retired_tasks_milestone", "milestone", "task"),  # a milestone's tasks, by id
 )
@@ -185,6 +187,7 @@ machine_events = Table(
     Column("machine_version", String),
     Index("ix_starpulse_machine_events_task", "task", "machine", "occurred_at"),
     Index("ix_starpulse_machine_events_task_uuid", "task_uuid", "machine", "occurred_at"),
+    Index("ix_starpulse_machine_events_unnamed", "task", sqlite_where=text("task_uuid IS NULL")),  # `task_uuid.fill` finds a key's unnamed rows
     Index("ix_starpulse_machine_events_run", "run", "machine", "occurred_at"),
 )
 

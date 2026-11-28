@@ -1,12 +1,13 @@
 """The event store's envelope, its append and its read."""
 
+import re
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import Connection, Engine, bindparam, func, insert, select
+from sqlalchemy import Connection, Engine, bindparam, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store.tables import stream_events
@@ -18,6 +19,29 @@ _OF_STREAM = (
 #: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
 _STREAM = select(stream_events).where(*_OF_STREAM, stream_events.c.version > bindparam("after")).order_by(stream_events.c.version)
 _HEAD = select(func.coalesce(func.max(stream_events.c.version), 0)).where(*_OF_STREAM)
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_KEYED = text(
+    "SELECT subject_id FROM starpulse_stream_events WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
+    "ORDER BY id DESC LIMIT 1"
+)
+
+
+def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
+    """The `subject_id` a stream is stored under: a task named by its key is the UUID stream whose `TaskKeyed` Event
+    carries the key, and any other name, a key no stream carries included, is its own stream."""
+    if subject_kind != "task" or _UUID.fullmatch(subject_id):
+        return subject_id
+    return db.execute(_KEYED, {"key": subject_id}).scalar() or subject_id
+
+
+def _minted(subject_kind: str, subject_id: str, rows: list[dict[str, Any]]) -> str | None:
+    """The UUID a new task stream is stored under: the one its first Event's `meta` holds, none for another kind, a
+    stream already named by a UUID or one whose first Event holds none."""
+    if subject_kind != "task" or _UUID.fullmatch(subject_id) or not rows:
+        return None
+    meta = rows[0]["payload"].get("meta")
+    minted = meta.get("uuid") if isinstance(meta, dict) else None
+    return minted if isinstance(minted, str) and _UUID.fullmatch(minted) else None
 
 
 class StaleVersion(Exception):
@@ -119,24 +143,35 @@ class EventStore:
         try:
             if connection is None:
                 with self._engine.begin() as db:
-                    positions = self._insert(db, subject_kind, subject_id, expected_version, rows)
+                    rows, positions = self._insert(db, subject_kind, subject_id, expected_version, rows)
             else:
-                positions = self._insert(connection, subject_kind, subject_id, expected_version, rows)
+                rows, positions = self._insert(connection, subject_kind, subject_id, expected_version, rows)
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_kind} {subject_id} moved past version {expected_version}") from exc
         return [self._upcasters.apply(_stored(row | {"id": positions[row["event_id"]]})) for row in rows]
 
     def _insert(
         self, db: Connection, subject_kind: str, subject_id: str, expected_version: int, rows: list[dict[str, Any]]
-    ) -> dict[str, int]:
-        head = self._head(db, subject_kind, subject_id)
+    ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        subject = stream_of(db, subject_kind, subject_id)
+        head = self._head(db, subject_kind, subject)
         if head != expected_version:
             raise StaleVersion(f"{subject_kind} {subject_id} is at version {head}, not {expected_version}")
+        if subject == subject_id and not head and (minted := _minted(subject_kind, subject_id, rows)):
+            keyed = rows[0] | {
+                "event_id": uuid.uuid4().hex,
+                "version": 1,
+                "type": "TaskKeyed",
+                "schema_version": 1,
+                "payload": {"key": subject_id},
+            }
+            rows, subject = [keyed, *({**row, "version": row["version"] + 1} for row in rows)], minted
+        rows = [row | {"subject_id": subject} for row in rows]
         db.execute(insert(stream_events), rows)
         ids = select(stream_events.c.event_id, stream_events.c.id).where(
             stream_events.c.event_id.in_([row["event_id"] for row in rows])
         )
-        return dict(db.execute(ids).tuples().all())
+        return rows, dict(db.execute(ids).all())
 
     def read(self, subject_kind: str, subject_id: str, after: int = 0) -> list[StoredEvent]:
         """The stream's Events after version `after`, in order, at their newest schema version."""
@@ -145,7 +180,8 @@ class EventStore:
 
     def read_in(self, db: Connection, subject_kind: str, subject_id: str, after: int = 0) -> list[StoredEvent]:
         """`read` inside the caller's transaction `db`."""
-        found = db.execute(_STREAM, {"kind": subject_kind, "subject": subject_id, "after": after}).mappings()
+        subject = stream_of(db, subject_kind, subject_id)
+        found = db.execute(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
         return [self._upcasters.apply(_stored(row)) for row in found]
 
     def read_after(self, subject_kind: str, position: int, limit: int = 1000) -> list[StoredEvent]:
@@ -178,9 +214,15 @@ class EventStore:
         with self._engine.connect() as db:
             return {subject: version for subject, version in db.execute(query)}
 
+    def keyed(self) -> list[str]:
+        """The key every task stream stored under a UUID carries in its `TaskKeyed` Event."""
+        query = select(text("json_extract(payload, '$.key')")).select_from(stream_events).where(stream_events.c.type == "TaskKeyed")
+        with self._engine.connect() as db:
+            return [key for (key,) in db.execute(query)]
+
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:
-        return db.execute(_HEAD, {"kind": subject_kind, "subject": subject_id}).scalar_one()
+        return db.execute(_HEAD, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}).scalar_one()
 
 
 def _stored(row: Mapping[str, Any]) -> StoredEvent:
