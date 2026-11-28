@@ -69,6 +69,10 @@ def _edited(row: Row, event: StoredEvent) -> None:
     _merge(row["meta"], payload.get("meta", {}))
 
 
+def _keyed(row: Row, event: StoredEvent) -> None:
+    row["id"] = event.payload["key"]
+
+
 def _criterion_added(row: Row, event: StoredEvent) -> None:
     kind = event.payload["kind"]
     number = 1 + sum(1 for criterion in row["criteria"] if criterion["kind"] == kind)
@@ -124,6 +128,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "TaskCreated": _created,
     "TaskImported": _created,
     "FieldsEdited": _edited,
+    "TaskKeyed": _keyed,
     "CriterionAdded": _criterion_added,
     "CriterionChecked": _criterion_checked,
     "CommentAdded": _comment,

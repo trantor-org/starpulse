@@ -1492,6 +1492,16 @@ class TaskActor:
     def _own_prs(self, agent: dict[str, Any]) -> list[str]:
         return agent["delivered"]
 
+    def _ended_unproved(self, agent: dict[str, Any]) -> bool | None:
+        # None while an own pull request is open or unread; else whether no lifecycle rule takes the task:
+        # none proves the work since its work floor and every merge has a time
+        records = [self._record(url) for url in self._own_prs(agent)]
+        if not records or not all(record and record["state"] in TERMINAL for record in records):
+            return None
+        return derivation.pr_terminal(self._port, agent) is None and all(
+            record["mergedAt"] or record["state"] != "MERGED" for record in records if record
+        )
+
     def _pull_state(self, url: str) -> tuple[str, str | None, bool, str, str, str, str, int]:
         record = self._record(url)
         if record is None:
@@ -1802,18 +1812,9 @@ class TaskActor:
             answered = "kind-decide" in agent["labels"] and operator_answered(
                 (self._feed.task(name) or {}).get("description", "")
             )
-            own = self._own_prs(agent)
-            records = [self._record(url) for url in own]
             # a lifecycle rule takes a task whose own pull requests all ended, and a merge GitHub has not timed yet settles
             # on its next read; a reopened task's earlier merge leaves its holder the reopened work to deliver anew
-            if (
-                own
-                and all(record and record["state"] in TERMINAL for record in records)
-                and (
-                    derivation.pr_terminal(self._port, agent) is not None
-                    or any(record["state"] == "MERGED" and not record["mergedAt"] for record in records)
-                )
-            ):
+            if self._ended_unproved(agent) is False:
                 return
             items = agent.get("criteria", ())
             if opened := open_criteria(items):
@@ -1874,6 +1875,8 @@ class TaskActor:
         the session-start service's one start (a transcript to reopen is resumed, none starts fresh), which moves the
         claim to the session; the task stays In Progress. The next loss with no progress (a criterion checked, a phase or
         head change) moves the task to Needs attention with its session kept, as does a resume that fails, naming why.
+        A task sent back to In Progress after its own pull requests all ended, none proving work since its work floor,
+        is resumed the same way: no lifecycle rule takes it, and its session is revived, never left ended.
         An awaited event holds the resume until it ends. A task with no work left is the settle's (`holder_settled`),
         and a held resume whose holder is at work again by the time the wait ends is dropped. A nudge that reached no
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
@@ -1898,13 +1901,8 @@ class TaskActor:
             if not parked:
                 if not agent["prs"] and not opened and not unreachable:
                     return
-                own = self._own_prs(agent)
-                if (
-                    agent["prs"]
-                    and own
-                    and all((record := self._record(url)) and record["state"] in TERMINAL for url in own)
-                ):
-                    return
+                if agent["prs"] and self._ended_unproved(agent) is False:
+                    return  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
                 if awaited := self._awaits(agent):
                     logger.info("task actor: %s has no live session and its resume waits for an awaited event", name)
                     unreached = True if unreachable else None

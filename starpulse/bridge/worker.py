@@ -22,7 +22,7 @@ from starpulse.bridge.metrics import Published
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.reach import Reach
 from starpulse.bridge.requests import serve
-from starpulse.bridge.subjects import CHECKPOINT, STREAMS, payload, stream_subjects, subject_for, wake_subject
+from starpulse.bridge.subjects import CHECKPOINT, STREAMS, headers_for, payload, stream_subjects, subject_for, wake_subject
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log.event_log import Entry, EventLog, Tail
@@ -79,9 +79,9 @@ def run(
     handled = 0
 
     def handle(entry: Entry) -> None:
-        if subject := subject_for(board, entry):
+        if subject := subject_for(board, entry, subscriber.uuid_of):
             try:
-                publisher.publish(subject, payload(entry), entry.event_id)
+                publisher.publish(subject, payload(entry), entry.event_id, headers_for(board, subject, entry))
             except MaxPayloadError:  # no retry can land it; the entry stays in the event log
                 logger.error(
                     "bridge: entry %s for %s exceeds the server's payload limit and is not published", entry.id, subject

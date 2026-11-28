@@ -11,11 +11,9 @@ from starpulse.event_log.readmodel.tables import board_keys
 #: Each table that names a task, by its key column.
 KEYED = (
     ("starpulse_machine_events", "task"),
-    ("starpulse_machine_tasks", "task"),
     ("starpulse_lane_changes", "task"),
     ("starpulse_task_verdicts", "task"),
     ("starpulse_scheduler_runs", "task"),
-    ("starpulse_task_criteria", "task_id"),
     ("starpulse_stays", "task"),
 )
 

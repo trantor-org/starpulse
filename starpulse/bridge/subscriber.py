@@ -15,6 +15,7 @@ lane move and each `reconcile`, `settle` takes the names of the sessions that st
 registrations of the sessions that ended, and those an older release left, are removed.
 """
 
+import re
 import threading
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
@@ -25,6 +26,7 @@ from starpulse.bridge.subscriptions import EXPLICIT, Rules, Subscription, expand
 from starpulse.event_log.event_log import Entry
 from starpulse.machine_engine.model.transitions import ARCHIVED, COMPLETED, lane_id
 
+_KEY = re.compile(r"TASK-\d+", re.IGNORECASE)
 FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 
 OPENED = "PR_OPENED"
@@ -71,12 +73,18 @@ class Subscriber:
                 self._settled()
             elif entry.stream == MACHINE and entry.fields.get("event") == OPENED and (number := pull_number(entry)):
                 holder, rules, _ = self._holder(self._feed().task(task, lean=True))
-                self._grant(holder, task, expand(self._board, rules.pr_opened, task=task, pr=number))
+                self._grant(holder, task, expand(self._board, rules.pr_opened, task=self.uuid_of(task), pr=number))
             elif entry.stream == MACHINE and entry.fields.get("event") == DISPATCHED:
                 self._dispatched(task, token((entry.fields.get("data") or {}).get("session") or ""))
 
+    def uuid_of(self, key: str) -> str:
+        """The stored UUID the board holds for the task `key` names, else `key`: the token its subjects carry."""
+        return self._feed().uuid_of(key) or key
+
     def change(self, session: str, subjects: list[str], add: bool) -> tuple[bool, list[str]]:
-        """Add the explicit `subjects` to `session`'s subscription, or remove them; whether it changed, and its filters."""
+        """Add the explicit `subjects` to `session`'s subscription, or remove them; whether it changed, and its filters.
+        A subject of a task named by its key (`task.TASK-1.>`) is the one of its UUID, the token its events publish on."""
+        subjects = [self._by_uuid(subject) for subject in subjects]
         with self._lock:
             subscription = self._store.get(session)
             if add:
@@ -86,6 +94,11 @@ class Subscriber:
             if changed:
                 self._store.put(session, subscription)
             return changed, subscription.filters
+
+    def _by_uuid(self, subject: str) -> str:
+        head, found, rest = subject.partition(f"starpulse.{self._board}.task.")
+        key, dot, tail = rest.partition(".")
+        return f"{head}{found}{self.uuid_of(key)}{dot}{tail}" if found and _KEY.fullmatch(key) else subject
 
     def _holder(self, agent: dict[str, Any] | None) -> tuple[str, Rules, list[str]]:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
@@ -159,10 +172,10 @@ class Subscriber:
     def _held(self, task: str, rules: Rules) -> list[str]:
         """The `claim` subjects, with the `pr_opened` subjects of each pull request the task already cites: a session
         claiming after the PR opened, or claiming again from Waiting, never saw its `PR_OPENED`."""
-        subjects = expand(self._board, rules.claim, task=task)
+        subjects = expand(self._board, rules.claim, task=self.uuid_of(task))
         if rules.pr_opened:
             for pr in filter(None, map(pull_of, self._feed().cited(task))):
-                subjects += expand(self._board, rules.pr_opened, task=task, pr=pr)
+                subjects += expand(self._board, rules.pr_opened, task=self.uuid_of(task), pr=pr)
         return subjects
 
     def _grant(self, session: str, task: str, subjects: list[str], incidents: list[str] | None = None) -> None:

@@ -80,7 +80,7 @@ from starpulse.board.model.seam import (
 from starpulse.contracts.doc_links import doc_link
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.store import StaleVersion
+from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import pull_requests, retired_tasks, task_links
 from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -1262,10 +1262,12 @@ class _Retired:
                 select(retired_tasks.c.text).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
             ).scalar()
             if held is None:
-                milestone = str(_split_record(text)[0].get("milestone") or "").strip() or None
+                front = _split_record(text)[0]
+                milestone = str(front.get("milestone") or "").strip() or None
+                stream = str(front.get("uuid") or "") or stream_of(db, "task", task)
                 db.execute(
                     insert(retired_tasks).values(
-                        task=task, name=name, text=text, retired_at=time.time(), milestone=milestone
+                        uuid=stream, task=task, name=name, text=text, retired_at=time.time(), milestone=milestone
                     )
                 )
         return None if held in (None, text) else f"{task} is already retired with other text"

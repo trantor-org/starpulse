@@ -131,13 +131,14 @@ def dispatch_task(
     return 202, {"task": task, "session": session}
 
 
-def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any]) -> str | None:
-    """Why a session cannot start on `agent`, or None: it is held, outside the startable states, a Waiting task on an
-    open dependency or a Start Criterion no event has met, or a Ready task whose dependencies are unresolved, which the task
-    actor returns to Waiting, where the reaper ends the session."""
+def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live | None) -> str | None:
+    """Why a session cannot start on `agent`, or None: it is held by a session the harness does not confirm ended
+    (`live`), outside the startable states, a Waiting task on an open dependency or a Start Criterion no event has met,
+    or a Ready task whose dependencies are unresolved, which the task actor returns to Waiting, where the reaper ends
+    the session."""
     startable = feed.roles.startable
     if agent["state"] == feed.roles.working:
-        if holder := agent.get("assignee"):
+        if (holder := agent.get("assignee")) and (live is None or live(str(holder))):
             return (
                 f"{task} is held by {holder}: a session starts an In Progress task only once its holder's session ended"
             )
@@ -172,6 +173,7 @@ def start_requested(
     start_session: Callable[..., str] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
+    live: Live | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Start a session for the task `request` names, on the profile and harness it names: the HTTP status and JSON
     body.
@@ -181,8 +183,8 @@ def start_requested(
     the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
 
-    A task In Progress starts only when no session holds it: its claim was never made, the claim TTL released it, or
-    its assignee is the released marker a release leaves. A Review task starts a Resume session: it reopens the
+    A task In Progress starts only when no live session holds it: its claim was never made, the claim TTL released it,
+    its assignee is the released marker a release leaves, or the harness confirms its holder's session ended (`live`). A Review task starts a Resume session: it reopens the
     session the task's pull request waits on and leaves the task in Review.
     """
     task = request.task
@@ -205,7 +207,7 @@ def start_requested(
             return 409, {"error": chosen.reason or f"{harness} cannot start a session"}
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
-    if reason := _start_refusal(feed, task, agent):
+    if reason := _start_refusal(feed, task, agent, live):
         return 409, {"error": reason}
     at = clock()
     if profile != agent["model"] and not (written := assign(task, profile, **named)).ok:
@@ -229,6 +231,7 @@ def start_task(
     start_session: Callable[..., str] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
+    live: Live | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """`POST /api/start`: `start_requested` for the request body a page or a client posts."""
-    return start_requested(request, feed, assign, start_session, harnesses, clock)
+    return start_requested(request, feed, assign, start_session, harnesses, clock, live)

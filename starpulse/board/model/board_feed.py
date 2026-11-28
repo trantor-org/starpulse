@@ -187,8 +187,9 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: Set once the stream has been read up to the last entry it held when the feed started.
         self.ready = threading.Event()
         #: The whole Ledger as last built, which every page request reads (`_refresh_ledgers`); with no pull, run or
-        #: lane history yet it holds only the empty events, so its window does not matter.
-        self._ledger_full = self._ledger({}, {}, 0.0)
+        #: lane history yet it holds each tied event with no row, built here so a feed that never sees one never runs the
+        #: Ledger's pairing.
+        self._ledger_full: dict[str, list[dict]] = {event: [] for event in self._ties}
 
     def spawn(self, target: Callable[[StopEvent], None], name: str) -> None:
         """Run `target(stopped)` on a daemon thread that `stop` ends: `target` returns once `stopped` is set."""

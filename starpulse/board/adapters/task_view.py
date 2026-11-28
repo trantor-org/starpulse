@@ -55,13 +55,13 @@ class TaskView:
         return [] if self._model is None or not done else self._model.held_done(done)
 
     def taken(self) -> list[str]:
-        """Every id a task has a History under, and every alias a task lists: the names a new task cannot take."""
+        """Every id and key a task has a History under, and every alias a task lists: the names a new task cannot take."""
         store = self._store
         if store is None:
             return []
         with self._lock:
             aliases = {*self._aliases, *(alias.casefold() for alias in (self._model.aliased() if self._model else ()))}
-        return [*store.heads(KIND), *aliases]
+        return [*store.heads(KIND), *store.keyed(), *aliases]
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}

@@ -4,15 +4,14 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Protocol
 
-from sqlalchemy import Connection, Engine, select
-from sqlalchemy.dialects import sqlite
+from sqlalchemy import Connection, Engine, bindparam, delete, insert, select
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
-from starpulse.event_log.readmodel import card_fields, rows, task_uuid
+from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, apply
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of
-from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import EventStore, StoredEvent
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -109,8 +108,9 @@ class Projector:
             for task in tasks:
                 self._fold(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
             rows.save_all(db, held.values())
-            self._restate(db, held)
-        return sorted(held)
+            replaced = _keys(held)
+            self._restate(db, replaced)
+        return sorted(replaced)
 
     def restate_all(self) -> None:
         """Restate every task's card fields: what a store folded before they were kept holds none until its task changes."""
@@ -141,7 +141,7 @@ class Projector:
                     break  # another folder took this batch: the next pass folds from its cursor
                 self._fold(batch, folded_rows, lambda task: rows.load_at(db, task))
                 rows.save_all(db, folded_rows.values())
-                self._restate(db, folded_rows)
+                self._restate(db, _keys(folded_rows))
                 position = batch[-1].position
                 self._checkpoints.save(CHECKPOINT, position, conn=db)
             folded += len(batch)
@@ -197,6 +197,13 @@ class Projector:
         """Save each placed task's row once."""
         if not placed:
             return
+        names = sorted({task for _, task in placed})
+        uuids: dict[str, str] = {}
+        for start in range(0, len(names), 500):
+            chunk = names[start : start + 500]
+            stamped = select(board_keys.c.task_id, board_keys.c.token).where(board_keys.c.task_id.in_(chunk), board_keys.c.kind == "uuid")
+            uuids |= dict(db.execute(stamped).all())
+            uuids |= dict(db.execute(select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(chunk))).all())
         values = [
             {
                 "machine": flow,
@@ -205,13 +212,13 @@ class Projector:
                 "agent": agent,
                 "active_at": agent["active"],
                 "seq": seq,
+                "task_uuid": uuids.get(task, task),
             }
             for (flow, task), (agent, seq) in placed.items()
         ]
-        upsert = sqlite.insert(machine_tasks)
-        set_ = {column: upsert.excluded[column] for column in values[0] if column not in ("machine", "task")}
-        db.execute(upsert.on_conflict_do_update(index_elements=["machine", "task"], set_=set_), values)
-        task_uuid.fill(db, {task for _, task in placed}, tables=[("starpulse_machine_tasks", "task")])
+        gone = delete(machine_tasks).where(machine_tasks.c.machine == bindparam("flow"), machine_tasks.c.task == bindparam("name"))
+        db.execute(gone, [{"flow": flow, "name": task} for flow, task in placed])
+        db.execute(insert(machine_tasks), values)
 
     @staticmethod
     def _load_machine(db: Connection, machine: str, task: str) -> tuple[dict | None, int]:
@@ -269,3 +276,7 @@ class Projector:
             finished_at=row["updated_at"] if finished else None,
             connection=db,
         )
+
+
+def _keys(held: Mapping[str, tuple[Row | None, int]]) -> list[str]:
+    return [row["id"] if row else stream for stream, (row, _) in held.items()]
