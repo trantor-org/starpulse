@@ -23,8 +23,10 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 from starpulse.github.adapters.inbound import reconcile
+from starpulse.runtime.divergence import Divergence
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.cursors import SqlCursors
+from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.inbox import SqlInbox
 from starpulse.github.adapters.outbound.queue import backlogs
 from starpulse.github.adapters.outbound.reconciled import Reconciled
@@ -277,7 +279,7 @@ class GithubKind:
         return self._counted.exposition().decode()
 
 
-def github_kinds(config: Any, log: EventLog) -> list[GithubKind]:
+def github_kinds(config: Any, log: EventLog) -> list[GithubKind | Divergence]:
     """The `github` kind over the inbox in `log`'s store, as the list the sweeper's `contexts` joins; empty without the
     table or its `reconcile_token_env`."""
     settings = config.github
@@ -285,7 +287,17 @@ def github_kinds(config: Any, log: EventLog) -> list[GithubKind]:
         return []
     inbox = SqlInbox(log.engine)
     client = connect_client(lambda: os.environ.get(settings.reconcile_token_env or ""), app_jwt, caller="reconcile")
-    return [GithubKind(client, inbox, SqlCursors(inbox.engine), settings, time.time, pull_updates(log))]
+
+    def transport(method: str, path: str, _body: dict | None) -> tuple[int, dict]:
+        reply = client(method, path, None)
+        return reply.status, reply.body
+
+    return [
+        GithubKind(client, inbox, SqlCursors(inbox.engine), settings, time.time, pull_updates(log)),
+        Divergence(
+            GitHubReader(transport), lambda: _pull_store(log.engine).find(state="OPEN", bodies=False), time.time
+        ),
+    ]
 
 
 class _BoardKind:
