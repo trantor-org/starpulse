@@ -173,14 +173,17 @@ def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
 async def _task(_: Any, info: GraphQLResolveInfo, id: str) -> dict | None:
     """A selection of history fields alone reads lean: the page's hover asks for nothing the board's rules decorate, and
     their per-lane verdicts and file reads cost far more than the history query behind it. A selection of the file's
-    fields alone reads an archived task's file and nothing else, since the board holds no card of it."""
-    if _selects_only(info, _FILE_ONLY):
+    fields alone reads an archived task's file and nothing else, since the board holds no card of it, and an open
+    task's lean, since none of them is a verdict."""
+    file_only = _selects_only(info, _FILE_ONLY)
+    if file_only:
         file = await _file(id, info)
         if file is None:
             return None
         if file["archived"]:
             return {"id": file["key"], "entered": file["entered"]}
-    return await _worker(info, partial(info.context["feed"].held, lean=_selects_only(info, _HISTORY_ONLY)), id)
+    lean = file_only or _selects_only(info, _HISTORY_ONLY)
+    return await _worker(info, partial(info.context["feed"].held, lean=lean), id)
 
 
 async def _file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
