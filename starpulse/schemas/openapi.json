@@ -12151,7 +12151,7 @@
               }
             ],
             "default": null,
-            "description": "When an archived task last changed in the read model: a Done task's entry into Done."
+            "description": "When the task last changed in the read model: its entry into its lane, an archived Done task's into Done."
           },
           "done": {
             "anyOf": [

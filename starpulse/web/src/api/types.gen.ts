@@ -2978,7 +2978,7 @@ export interface TaskRecord {
    */
   done?: string | null;
   /**
-   * When an archived task last changed in the read model: a Done task's entry into Done.
+   * When the task last changed in the read model: its entry into its lane, an archived Done task's into Done.
    */
   entered?: number | null;
   /**

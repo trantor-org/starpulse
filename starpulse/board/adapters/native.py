@@ -132,6 +132,7 @@ _SETTINGS = {
     "frozen",
     "halted",
     "faulted",
+    "owned",
     "validate",
     "python_path",
     "types",
@@ -1617,7 +1618,7 @@ def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[
 
 
 def _probe(command: object, base: Path) -> Callable[[str], bool]:
-    """The `alive` command, run in `base` with `{id}` replaced by the task's id: exit 0 says yes, any other exit no; with no command every holder reads as gone."""
+    """The `alive` or `owned` command, run in `base` with `{id}` replaced by the task's id: exit 0 says yes, any other exit no; with no command every answer is no."""
     if not command:
         return lambda _task: False
     parts = shlex.split(str(command))
@@ -1727,6 +1728,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "frozen": _notice(settings.get("frozen"), base),
             "halted": _notice(settings.get("halted"), base),
             "faulted": _owner(settings.get("faulted"), base),
+            "owned": _probe(settings.get("owned"), base),
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
