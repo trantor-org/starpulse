@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "LaneEvent": {
+      "additionalProperties": false,
+      "description": "One task entering a Board lane; the `board:lanes` entry's fields. It never carries a title, a description, a\nholder or any session detail.",
+      "properties": {
+        "task": {
+          "description": "The task key that changed lane.",
+          "minLength": 1,
+          "title": "Task",
+          "type": "string"
+        },
+        "lane": {
+          "description": "The id of the Board machine state the task entered.",
+          "minLength": 1,
+          "title": "Lane",
+          "type": "string"
+        },
+        "time": {
+          "description": "When the task entered the lane, in epoch seconds.",
+          "minimum": 0,
+          "title": "Time",
+          "type": "number"
+        },
+        "team": {
+          "default": "",
+          "description": "The task's team key; empty on an entry replayed from the history or recorded when a write moved the task.",
+          "title": "Team",
+          "type": "string"
+        },
+        "milestone": {
+          "default": "",
+          "description": "The task's milestone; empty when it has none.",
+          "title": "Milestone",
+          "type": "string"
+        },
+        "labels": {
+          "default": [],
+          "description": "The task's labels; empty when it has none.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "profile": {
+          "default": "",
+          "description": "Which agent profile or model the task was routed to; empty when unrouted, and a person's name.",
+          "title": "Profile",
+          "type": "string"
+        },
+        "assignee": {
+          "default": "",
+          "description": "The legacy name of `profile`, read on an entry an older instance wrote.",
+          "title": "Assignee",
+          "type": "string"
+        },
+        "actor": {
+          "default": "",
+          "description": "Who made the move: the actor of the write the board's server recorded it from (`operator`, `agent`, `anonymous`, `<instance>/<workflow>` or `starpulse/task-actor`), or `external` for a change no such write made (a hand edit of the board, a board adapter that records at placement); empty on an entry that predates actors.",
+          "title": "Actor",
+          "type": "string"
+        },
+        "session": {
+          "default": "",
+          "description": "The harness session that made the move, as its write named it; empty when it named none.",
+          "title": "Session",
+          "type": "string"
+        },
+        "harness": {
+          "default": "",
+          "description": "The harness (`claude`) of that session; empty when the write named none.",
+          "title": "Harness",
+          "type": "string"
+        },
+        "type": {
+          "default": "",
+          "description": "The task's type (`bug`, `story`); empty when it has none.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "lane",
+        "time"
+      ],
+      "title": "LaneEvent",
+      "type": "object"
+    },
+    "MachineEvent": {
+      "additionalProperties": false,
+      "description": "One event a lifecycle machine saw, keyed by the task or run it moved; the `machine:events` entry's fields.",
+      "properties": {
+        "event_id": {
+          "default": "",
+          "description": "The stream's unique id for the entry; absent from a record not read off a stream.",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "machine": {
+          "description": "The machine's registry name (`in-progress`).",
+          "title": "Machine",
+          "type": "string"
+        },
+        "event": {
+          "description": "The machine's own name for the event (`WORKTREE_READY`).",
+          "title": "Event",
+          "type": "string"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task key it moved; exactly one of `task` and `run` is set.",
+          "title": "Task"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The run id it moved; exactly one of `task` and `run` is set.",
+          "title": "Run"
+        },
+        "actor": {
+          "default": "",
+          "description": "Who or what fired the event: an agent, a hook, a DAG.",
+          "title": "Actor",
+          "type": "string"
+        },
+        "time": {
+          "description": "When it happened, in epoch seconds; a stream carries it as text and it is read as a number.",
+          "title": "Time",
+          "type": "number"
+        },
+        "source": {
+          "default": "",
+          "description": "The producer that posted it through the CloudEvents ingest; empty from a local writer.",
+          "title": "Source",
+          "type": "string"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The JSON object the producer attached through the CloudEvents ingest, if any.",
+          "title": "Data"
+        }
+      },
+      "required": [
+        "machine",
+        "event",
+        "time"
+      ],
+      "title": "MachineEvent",
+      "type": "object"
+    },
+    "_LaneMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "description": "The log entry's unique id, which a subscriber dedupes on.",
+          "minLength": 1,
+          "title": "Event Id",
+          "type": "string"
+        },
+        "at": {
+          "description": "When the log took the entry, in epoch seconds.",
+          "minimum": 0,
+          "title": "At",
+          "type": "number"
+        },
+        "stream": {
+          "const": "board:lanes",
+          "description": "The log stream the entry came from.",
+          "title": "Stream",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/LaneEvent",
+          "description": "The entry's record."
+        }
+      },
+      "required": [
+        "event_id",
+        "at",
+        "stream",
+        "fields"
+      ],
+      "title": "_LaneMessage",
+      "type": "object"
+    },
+    "_MachineMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "description": "The log entry's unique id, which a subscriber dedupes on.",
+          "minLength": 1,
+          "title": "Event Id",
+          "type": "string"
+        },
+        "at": {
+          "description": "When the log took the entry, in epoch seconds.",
+          "minimum": 0,
+          "title": "At",
+          "type": "number"
+        },
+        "stream": {
+          "const": "machine:events",
+          "description": "The log stream the entry came from.",
+          "title": "Stream",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/MachineEvent",
+          "description": "The entry's record."
+        }
+      },
+      "required": [
+        "event_id",
+        "at",
+        "stream",
+        "fields"
+      ],
+      "title": "_MachineMessage",
+      "type": "object"
+    }
+  },
+  "description": "One message the NATS bridge publishes: a `board:lanes` or `machine:events` log entry, its `fields` that stream's\nrecord. The bridge builds every message through this model, so a subscriber reads no shape it does not define.",
+  "discriminator": {
+    "mapping": {
+      "board:lanes": "#/$defs/_LaneMessage",
+      "machine:events": "#/$defs/_MachineMessage"
+    },
+    "propertyName": "stream"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/_LaneMessage"
+    },
+    {
+      "$ref": "#/$defs/_MachineMessage"
+    }
+  ],
+  "title": "BridgeMessage"
+}

@@ -14,6 +14,7 @@ from typing import Any
 
 from nats.errors import MaxPayloadError
 from nats.js.errors import BadRequestError
+from pydantic import ValidationError
 
 from starpulse.bridge import ingest
 from starpulse.bridge.consumers import Consumers
@@ -86,6 +87,8 @@ def run(
                 logger.error(
                     "bridge: entry %s for %s exceeds the server's payload limit and is not published", entry.id, subject
                 )
+            except ValidationError as refused:  # no model defines its shape, so no subscriber may read it; it stays in the log
+                logger.error("bridge: entry %s for %s breaks its message model and is not published: %s", entry.id, subject, refused)
             else:
                 published.count(subject)
         try:

@@ -8,7 +8,7 @@ agree on one entry per change.
 An entry carries `task`, `lane` (the Board machine state id) and `time` (epoch seconds when the task entered the lane),
 the task's facets `team`, `milestone` and `labels` (absent when empty; a change recorded at write time carries none),
 `profile` when the task has one and `actor` (`operator`, `agent`, `anonymous`, `<instance>/<workflow>`,
-`starpulse/task-actor` or `external`), with the `session` and `harness` the write named. It never carries a title, a
+`starpulse/task-actor` or `external`), with the `session`, `harness` and task `type` the write named. It never carries a title, a
 description or a holder.
 """
 

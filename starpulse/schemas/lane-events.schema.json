@@ -70,6 +70,12 @@
       "description": "The harness (`claude`) of that session; empty when the write named none.",
       "title": "Harness",
       "type": "string"
+    },
+    "type": {
+      "default": "",
+      "description": "The task's type (`bug`, `story`); empty when it has none.",
+      "title": "Type",
+      "type": "string"
     }
   },
   "required": [
