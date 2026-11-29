@@ -139,7 +139,8 @@ class Projector:
                 db.exec_driver_sql("BEGIN IMMEDIATE")  # a second folder waits here, so the comparison below holds through the write
                 if (self._checkpoints.load(CHECKPOINT, conn=db)[0] or 0) != position:
                     break  # another folder took this batch: the next pass folds from its cursor
-                self._fold(batch, folded_rows, lambda task: rows.load_at(db, task))
+                keys = self._store.keys_of(db, {event.subject_id for event in batch})
+                self._fold(batch, folded_rows, lambda task: rows.load_at(db, task), keys)
                 rows.save_all(db, folded_rows.values())
                 self._restate(db, _keys(folded_rows))
                 position = batch[-1].position
@@ -235,16 +236,28 @@ class Projector:
         batch: list[StoredEvent],
         held: dict[str, tuple[Row | None, int]],
         load: Callable[[str], tuple[Row | None, int]],
+        keys: Mapping[str, str] = {},
     ) -> None:
         """Fold each Event onto its Task's row in `held`, loading a row it lacks. A row
         remembers the position it last folded (`seq`): an Event at or before it was folded already, so a second reader
-        from a stale checkpoint adds nothing."""
+        from a stale checkpoint adds nothing.
+
+        A migrated stream's `TaskKeyed` Event follows its History, so a refold names a new row by the key in `keys`
+        from its first Event: the board finds the Task by its key at every point of the refold, not only past that Event.
+        A stream whose History stamps its UUID late saved its earlier rows under the key alone, so a row the UUID misses
+        is loaded by that key."""
         for event in batch:
             task = event.subject_id
-            row, seq = held[task] if task in held else load(task)
+            if task not in held:
+                found = load(task)
+                held[task] = load(keys[task]) if found[0] is None and task in keys else found
+            row, seq = held[task]
             if event.position <= seq:
                 continue
-            held[task] = (apply(row, event), event.position)
+            folded = apply(row, event)
+            if row is None and task in keys:
+                folded["id"] = keys[task]
+            held[task] = (folded, event.position)
 
     def _index_changed(self) -> None:
         """Make the search index hold every row folded since it last did, by whichever process folded it."""

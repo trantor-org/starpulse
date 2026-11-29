@@ -1710,7 +1710,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         pull_of=_pull_of(retired),
         linked=_linked(retired),
         types=_types(settings),
-        effects=entry.load(settings.get("entry"), matrix),
+        effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
         warn_actors=_warn_actors(settings),
         dependencies_of=view.dependencies_of,
         matrix=matrix,

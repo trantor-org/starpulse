@@ -502,6 +502,7 @@ class TaskActor:
         self._lock = threading.RLock()
         #: Each open task's lane, dependencies and pull requests as the actor last saw them.
         self._seen: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...]]] = {}
+        self._catching_up: set[str] = set()  # tasks whose lane change `_derive` is handling, so it runs once
         self._by_pr: dict[str, set[str]] = {}
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
@@ -1577,7 +1578,12 @@ class TaskActor:
         if agent is None:
             return False
         if name in self._seen and self._seen[name][0] != agent["state"]:
-            self._changed({"id": name, "agent": agent})  # its change event, still queued behind the lock's other work
+            if name not in self._catching_up:  # a feed still behind after the catch-up re-derives on its next event
+                self._catching_up.add(name)
+                try:
+                    self._changed({"id": name, "agent": agent})  # its change event, still queued behind the lock's other work
+                finally:
+                    self._catching_up.discard(name)
             return False
         digest = self._digest(agent)
         self._hooked = self._unsettled = False

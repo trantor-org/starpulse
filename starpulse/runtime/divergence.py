@@ -2,8 +2,11 @@
 
 It only observes: a difference is no correction, so it is the sweeper's `corrections` that stay 0. Each pass reads every
 open record's pull request, and the base's required checks and the head's check results when the heads agree, and keeps the
-time each (pull request, field) difference was first seen. The age is as of the last pass, so it holds between passes. A webhook still in flight
-reads as a difference only for one pass, so the alert thresholds the age above 0.
+time each (pull request, field) difference was first seen. A stored mergeable the record has not settled (`UNKNOWN`)
+claims nothing, so it never differs, even when it never settles (the task actor reads mergeable from GitHub itself); a
+draft's checks are not compared, since `HeadChecks` rolls up no draft. The age is as of the last pass, so it holds
+between passes. A webhook still in flight reads as a difference only for one pass, so the alert thresholds the age
+above 0.
 """
 
 from collections.abc import Callable, Mapping
@@ -15,6 +18,7 @@ from starpulse.github.model.checks import rollup
 from starpulse.sweeper.passes import Outcome
 
 _MERGEABLE = {True: "MERGEABLE", False: "CONFLICTING"}
+_SETTLED = frozenset(_MERGEABLE.values())
 _VERDICT = {"passed": "pass", "failing": "failing", "pending": "pending"}
 
 
@@ -45,9 +49,9 @@ class Divergence:
         head = pull["head"]["sha"]
         if record["headRefOid"] != head:
             found.append("head")
-        if (mergeable := _MERGEABLE.get(pull.get("mergeable"))) and record["mergeable"] != mergeable:
+        if (mergeable := _MERGEABLE.get(pull.get("mergeable"))) and record["mergeable"] in _SETTLED - {mergeable}:
             found.append("mergeable")
-        if "head" not in found:
+        if "head" not in found and not pull.get("draft"):
             base = record["baseRefName"]
             if (repository, base) not in required:
                 required[repository, base] = self._remote.required(repository, base)

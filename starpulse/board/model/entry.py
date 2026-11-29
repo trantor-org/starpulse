@@ -45,8 +45,6 @@ def _matrix(defaults: Mapping[str, Mapping[str, str]]) -> Callable[[Mapping[str,
 
 def load(declared: object, defaults: Mapping[str, Mapping[str, str]]) -> tuple[Effect, ...]:
     """The effects a `[board] entry` setting declares, in order; one the board cannot read is a ValueError naming it."""
-    if declared is None:
-        return ()
     if not isinstance(declared, list):
         raise ValueError("board: entry must be a list of tables, `[[board.entry]]`")
     effects = []

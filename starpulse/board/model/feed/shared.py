@@ -83,7 +83,7 @@ def summary_agent(
     fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its labels.
     """
     meta = summary.get("meta") or {}
-    profile = meta.get("profile") or default_profile(summary.get("labels") or [], defaults)
+    profile = meta.get("profile") or (default_profile(summary.get("labels") or [], defaults) if defaults else None)
     return {
         "id": summary["id"],
         "title": summary["title"],

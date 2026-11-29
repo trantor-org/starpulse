@@ -3,7 +3,7 @@
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,6 +24,9 @@ _KEYED = text(
     "SELECT subject_id FROM starpulse_stream_events WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
     "ORDER BY id DESC LIMIT 1"
 )
+_KEYS = text(
+    "SELECT subject_id, json_extract(payload, '$.key') FROM starpulse_stream_events WHERE subject_kind = 'task' AND type = 'TaskKeyed' AND subject_id IN :subjects"
+).bindparams(bindparam("subjects", expanding=True))
 
 
 def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
@@ -260,6 +263,11 @@ class EventStore:
         query = select(text("json_extract(payload, '$.key')")).select_from(stream_events).where(stream_events.c.type == "TaskKeyed")
         with self._engine.connect() as db:
             return [key for (key,) in db.execute(query)]
+
+    @staticmethod
+    def keys_of(db: Connection, subjects: Collection[str]) -> dict[str, str]:
+        """The key each of the task streams `subjects` carries in its `TaskKeyed` Event; a stream with none is left out."""
+        return dict(db.execute(_KEYS, {"subjects": list(subjects)}).all())
 
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:
