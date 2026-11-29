@@ -474,7 +474,9 @@ row in that transaction, in lane `archived` when the row is archived and not Don
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
   reader folding from a stale checkpoint adds no Criterion twice. `starpulse_task_criteria` holds one row per Criterion.
 - Partial indexes `WHERE archived = 0` (`ix_starpulse_tasks_live_{id,state,milestone,assignee}`) keep the live set small
-  whatever the archive holds. `ix_starpulse_tasks_seq` serves the delta read.
+  whatever the archive holds. `ix_starpulse_tasks_seq` serves the delta read. `ix_starpulse_tasks_dependents` (migration
+  0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
+  than scanning every row's long text.
 - `ReadModel(engine, declared)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
   `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`, `with_field(name, value)`,

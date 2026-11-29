@@ -4,7 +4,7 @@ a list reads them with no resolver pass. They leave `seq` alone: the machine str
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, func, select, true, update
+from sqlalchemy import Connection, bindparam, func, select, text, true, update
 
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.machine_engine.model.phase import phase_of
@@ -46,7 +46,8 @@ def restate_open_dependencies(db: Connection, touched: Collection[str], roles: S
         return
     touched = list(touched)
     listed = func.json_each(tasks.c.dependencies).table_valued("value").alias("dependency")
-    dependents = select(tasks.c.id).join(listed, true()).where(listed.c.value.in_(touched))
+    # The `[]` filter lets the dependents index cover the lookup: a table scan reads every row's long text to reach the column.
+    dependents = select(tasks.c.id).join(listed, true()).where(text("starpulse_tasks.dependencies != '[]'"), listed.c.value.in_(touched))
     affected = {row.id: row.dependencies or [] for row in db.execute(select(tasks.c.id, tasks.c.dependencies).where(tasks.c.id.in_(touched) | tasks.c.id.in_(dependents)))}
     named = {dependency for dependencies in affected.values() for dependency in dependencies}
     targets = {row.id: row for row in db.execute(select(tasks.c.id, tasks.c.state, tasks.c.archived).where(tasks.c.id.in_(named)))}

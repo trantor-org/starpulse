@@ -61,6 +61,8 @@ tasks = Table(
     Index("ix_starpulse_tasks_archived_updated", "updated_at", sqlite_where=text("archived = 1")),
     Index("ix_starpulse_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
     Index("ix_starpulse_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
+    #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
+    Index("ix_starpulse_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
 )
 
 #: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
