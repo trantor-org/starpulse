@@ -123,6 +123,9 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._followed = read_model.position()
         #: The Tasks the page has been told are gone or never held: an edit of one draws nothing, so it sends no frame.
         self._gone = read_model.archived_ids()
+        #: The `session_activity` state the last `task` frame carried for each held working Task, whichever path sent
+        #: it, so a session row that leaves it unchanged sends no frame; a frame without one drops the Task.
+        self._turned: dict[str, str] = {}
         #: Which of the Board's States play which part (`Board.roles`); the default is Backlog.md's default statuses.
         self._roles = roles or StateRoles.of_statuses(DEFAULT_STATUSES)
         self._clock = clock

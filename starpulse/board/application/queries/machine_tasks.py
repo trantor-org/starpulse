@@ -16,10 +16,14 @@ from starpulse.event_log.wake import StopEvent
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
+SESSION_MACHINE = "harness"
+"""The machine a harness session's turns move (`harness_telemetry.model.harness`): a row of it redraws its task's activity."""
+
 
 class MachineDeltas:
-    """Publishes each machine row folded past its cursor as a `move` delta; the cursor starts at the newest row, so a
-    page that connects reads the rows it needs from its snapshot, never from a replay of the table."""
+    """Publishes each machine row folded past its cursor as a `move` delta, and a session row's task again with its
+    holder's activity (`BoardFeed.turned`); the cursor starts at the newest row, so a page that connects reads the rows
+    it needs from its snapshot, never from a replay of the table."""
 
     def __init__(self, feed: BoardFeed, model: ReadModel) -> None:
         self._feed = feed
@@ -31,6 +35,8 @@ class MachineDeltas:
         changes = self._model.machine_changes(self._seq)
         for flow, agent, seq in changes:
             self._feed.publish_move(flow, agent)
+            if flow == SESSION_MACHINE:
+                self._feed.turned(agent["id"])
             self._seq = seq
         return len(changes)
 

@@ -53,6 +53,13 @@ type Awaiting {
   pr: Int
 }
 
+"""Who froze a task, when and why: a frozen task keeps its lane and takes no move or session until it thaws."""
+type Frozen {
+  by: String!
+  at: String!
+  reason: String!
+}
+
 """One open task as a card draws it."""
 type Task {
   id: ID!
@@ -114,6 +121,8 @@ type Task {
   sessionActivity: SessionActivity
   """What the task actor awaits for the task (checks, a record, a machine); null when nothing."""
   awaiting: Awaiting
+  """Who froze the task, when and why; null for a task no one froze."""
+  frozen: Frozen
   """The acceptance criteria, in order."""
   criteria: [Criterion!]!
   """Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane."""
