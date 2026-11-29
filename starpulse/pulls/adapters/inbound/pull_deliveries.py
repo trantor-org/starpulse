@@ -31,7 +31,7 @@ from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, o
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, refresh
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
-__all__ = ["CONSUMER", "HANDLED", "READS", "URGENT", "apply", "consume", "consume_reads", "start"]
+__all__ = ["CONSUMER", "HANDLED", "READS", "SETTLE_S", "URGENT", "apply", "consume", "consume_reads", "start"]
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,9 @@ CONSUMER = "pulls"
 #: an `opened` or `synchronize`'s files and compare reads take seconds, so they run on a cursor and thread of their own,
 #: never ahead of a delivery that writes.
 READS = "pull-reads"
+#: Seconds a base push waits before its open pull requests are read again: each push of a merge burst inside one window
+#: comes due at the window's end, so the burst reads each open pull request once, at its last base tip.
+SETTLE_S = 300.0
 #: The `(event, action)` deliveries claimed ahead of every older one: a merge moves its task at once.
 URGENT = (("pull_request", "closed"),)
 
@@ -243,14 +246,25 @@ def consume(
 def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Callable[[], float] = time.time) -> None:
     """Make the reads each `READ_EVENTS` delivery due now names, once, then return: a pull request action with no read is
     skipped, one GitHub refuses, or one read ahead of its record's write, is retried and then dead. A push reads the branch
-    as GitHub holds it now, so only the newest push of a branch in the claim reads: a merge burst costs one compare per open
-    pull request, and one or two mergeable reads per open pull request whose files it changed, not one per merge."""
+    as GitHub holds it now, so only the newest push of a branch in the claim reads, and a push waits for the end of its
+    `SETTLE_S` window, when every push of the window comes due in one claim: a merge burst costs one compare per open pull
+    request, and one or two mergeable reads per open pull request whose files it changed, per window, not per merge."""
     entries = queue.claim()
     newest = {_branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"}
+    settled = {}  # per branch, the end of the earliest window its pushes in the claim fall in
+    for entry in entries:
+        if entry.delivery.event == "push":
+            end = (entry.received_at // SETTLE_S + 1) * SETTLE_S
+            settled[_branch(entry.delivery)] = min(end, settled.get(_branch(entry.delivery), end))
+    now = clock()
     with queue.batch():
         for entry in entries:
             if entry.delivery.event == "pull_request" and entry.delivery.action not in PULL_READS:
                 queue.skip(entry.delivery.delivery_id, "no-read")
+                continue
+            if entry.delivery.event == "push" and now < settled[_branch(entry.delivery)]:
+                # each push waits, so the read at the window's end still knows the paths every push of the burst changed
+                queue.defer(entry.delivery.delivery_id, "settling", settled[_branch(entry.delivery)])
                 continue
             if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
                 queue.complete(entry.delivery.delivery_id)
