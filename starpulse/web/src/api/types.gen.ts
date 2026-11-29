@@ -2302,10 +2302,12 @@ export interface PolicyWatch {
 export interface MilestoneListRequest {}
 /**
  * `PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
- * still reads `base`, the `revision` of the record the caller read.
+ * still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
+ * milestone to the open milestones, unchanged.
  */
 export interface MilestonePutRequest {
   adrs?: string[] | null;
+  archived?: false | null;
   base: string;
   outcome?: string | null;
   retro?: string | null;

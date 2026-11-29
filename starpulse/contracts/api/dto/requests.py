@@ -314,7 +314,8 @@ class MachinePutRequest(_Request):
 
 class MilestonePutRequest(_Request):
     """`PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
-    still reads `base`, the `revision` of the record the caller read."""
+    still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
+    milestone to the open milestones, unchanged."""
 
     base: NonBlank
     title: str | None = None
@@ -322,6 +323,7 @@ class MilestonePutRequest(_Request):
     specs: list[str] | None = None
     adrs: list[str] | None = None
     retro: str | None = None
+    archived: Literal[False] | None = None
 
 
 class DocCreateRequest(_Request):

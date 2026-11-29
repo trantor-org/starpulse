@@ -1,7 +1,7 @@
 """Milestones.
 
 - `POST /api/milestones`: the open milestones. `GET /api/milestones/{id}`: one milestone with its `revision`.
-- `PUT /api/milestones`: create one. `PUT /api/milestones/{id}`: write one over the `base` it read.
+- `PUT /api/milestones`: create one. `PUT /api/milestones/{id}`: write or restore one over the `base` it read.
 - `DELETE /api/milestones/{id}`: archive one.
 """
 

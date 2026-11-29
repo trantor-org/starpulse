@@ -11,7 +11,7 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from starpulse.board.model.seam import (
     MilestoneEditor,
     MilestoneLister,
     MilestoneReader,
+    MilestoneRestorer,
     Written,
 )
 from starpulse.board.adapters.native_scan import _split
@@ -249,12 +250,22 @@ def editor(root: Path) -> MilestoneEditor:
     return edit
 
 
-def archiver(root: Path) -> MilestoneArchiver:
-    """A board writer that moves a milestone's file to `archive/milestones/`."""
+def archiver(root: Path, holding: Callable[[Collection[str]], list[str] | None]) -> MilestoneArchiver:
+    """A board writer that moves a milestone's file to `archive/milestones/` once every task in it is done.
+
+    `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: a
+    milestone holding one, or whose tasks cannot be read, is refused and stays open.
+    """
 
     def archive(milestone: str, /) -> Written:
         if (found := _find(root, milestone)) is None:
             return Written(False, f"{milestone} has no milestone file in {root / 'milestones'}")
+        if (open_tasks := holding({milestone, str(found[1].get("title") or "")})) is None:
+            return Written(False, f"{milestone}: the board reads no task history yet, so it cannot tell its tasks are done")
+        if open_tasks:
+            return Written(
+                False, f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done"
+            )
         target = root / "archive" / "milestones" / found[0].name
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -264,3 +275,42 @@ def archiver(root: Path) -> MilestoneArchiver:
         return Written(True, f"Archived milestone {milestone}")
 
     return archive
+
+
+def reopener(root: Path) -> Callable[[str], None]:
+    """Restores the archived milestone named by id or title, in any case, unless an open one has that name: a task in it
+    is open again, and a milestone reads archived only while every task in it is done."""
+    restore = restorer(root)
+
+    def reopen(name: str) -> None:
+        wanted = name.strip().casefold()
+
+        def named(front: Mapping[str, Any]) -> bool:
+            return wanted in {str(front["id"]).strip().casefold(), str(front.get("title") or "").strip().casefold()}
+
+        if not wanted or any(named(front) for _, front, _ in _files(root)):
+            return
+        for _, front, _ in _files(root, "archive/milestones"):
+            if named(front):
+                restore(str(front["id"]).strip())
+
+    return reopen
+
+
+def restorer(root: Path) -> MilestoneRestorer:
+    """A board writer that moves an archived milestone's file back to `milestones/`, unchanged."""
+
+    def restore(milestone: str, /) -> Written:
+        if (found := _find(root, milestone, "archive/milestones")) is None:
+            return Written(False, f"{milestone} has no archived milestone file in {root / 'archive' / 'milestones'}")
+        target = root / "milestones" / found[0].name
+        if _find(root, milestone) is not None or target.exists():
+            return Written(False, f"{milestone} is already open in {root / 'milestones'}")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(found[0], target)
+        except OSError as error:
+            return Written(False, f"{found[0]}: {error}")
+        return Written(True, f"Restored milestone {milestone}")
+
+    return restore

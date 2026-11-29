@@ -1079,6 +1079,15 @@ def _parser() -> argparse.ArgumentParser:
         (0, 1, 2, 3, 4),
     )
     milestone_archive.add_argument("milestone", help="the milestone's id (`m-106`)")
+    milestone_restore = leaf(
+        milestone_verbs,
+        "restore",
+        "return an archived milestone to the open milestones, unchanged; refused when it is open",
+        _in_tasks("milestone_restore"),
+        ("milestone",),
+        (0, 1, 2, 3, 4),
+    )
+    milestone_restore.add_argument("milestone", help="the archived milestone's id (`m-106`)")
     doc = verbs.add_parser("doc", description="the Board's docs", help="the Board's docs")
     doc_verbs = doc.add_subparsers(dest="verb", required=True, metavar="verb")
     doc_show = leaf(

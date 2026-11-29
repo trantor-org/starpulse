@@ -5498,7 +5498,7 @@
     },
     "MilestonePutRequest": {
       "additionalProperties": false,
-      "description": "`PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone\nstill reads `base`, the `revision` of the record the caller read.",
+      "description": "`PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone\nstill reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived\nmilestone to the open milestones, unchanged.",
       "properties": {
         "adrs": {
           "anyOf": [
@@ -5507,6 +5507,18 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "archived": {
+          "anyOf": [
+            {
+              "const": false,
+              "type": "boolean"
             },
             {
               "type": "null"
