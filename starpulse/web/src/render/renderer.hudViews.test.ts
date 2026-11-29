@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 
-const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void) }));
+const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void), build: null as null | ((id: string) => void) }));
 
 vi.mock("../api/stream", () => ({
-  openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
+  openStream: (handlers: { snapshot: (s: Snapshot) => void; build: (id: string) => void }) => {
     push.snapshot = handlers.snapshot;
+    push.build = handlers.build;
     return { close: vi.fn() };
   },
 }));
@@ -110,6 +111,23 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(hud.get().stats).toMatch(/^live · .+ MST$/);
     });
+    r.stop();
+  });
+
+  it("marks the page's build outdated once the server names a newer one, so an open task can ask for a reload", async () => {
+    const { renderer } = await import("./renderer");
+    const { pageBuild } = await import("../api/pageBuild");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement });
+    r.show(false);
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pageBuild.outdated()).toBe(false);
+
+    push.build!("b2");
+
+    expect(pageBuild.outdated()).toBe(true);
     r.stop();
   });
 });
