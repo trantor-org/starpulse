@@ -2337,10 +2337,7 @@ class TaskActor:
             latest = (self._comments({"id": name}) or [""])[-1].strip()
             if latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
-        if not self._nudge_sent(name):
-            return
-        with self._lock:
-            self._memory.keep(name, resumes=self._memory.tally(progress, _ONE_TRY))
+        self._send_nudge(name, lambda: self._memory.keep(name, resumes=self._memory.tally(progress, _ONE_TRY)))
 
     def _confirmed(self, name: str) -> bool:
         try:
@@ -2356,11 +2353,12 @@ class TaskActor:
             # a deferred settle (busy, grace, admission, an ended wait) run after the session woke again: its next settle comes
             return name not in self._awake
 
-    def _nudge_sent(self, name: str) -> bool:
+    def _send_nudge(self, name: str, count: Callable[[], None]) -> None:
         """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
-        holder whose nudge was lost settles no more and no later settle comes; a timeout is wanted again, not lost."""
+        holder whose nudge was lost settles no more and no later settle comes; a timeout is wanted again, not lost. A sent
+        nudge is counted before its want is withdrawn, so a settle that sees the want gone sees the count."""
         if not self._admitted(name, "nudge"):
-            return False
+            return
         try:
             self._idle(name, "nudge")
         except subprocess.TimeoutExpired as error:  # the board is restarting: ask the gate again, never park
@@ -2370,15 +2368,15 @@ class TaskActor:
             else:
                 self._unwant(name)
                 start_requests.want(self._log, name, "nudge")
-            return False
+            return
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
             self._nudge_failed(name, error)
-            return False
-        self._unwant(name)
+            return
         with self._lock:
             self._nudged[name] = self._wall()
-        return True
+            count()
+        self._unwant(name)
 
     def _nudge(self, name: str, opened: list[tuple[int, str]], ticks: tuple[bool, ...], wait_ended: bool) -> None:
         """Nudge an idle holder whose criteria are open; its hook's message names them. The `_NUDGES + 1`th idle with no
@@ -2404,10 +2402,7 @@ class TaskActor:
         if count >= _NUDGES:
             self._send_restart(name)
             return
-        if not self._nudge_sent(name):
-            return
-        with self._lock:
-            self._memory.count(name, ticks, count + 1)
+        self._send_nudge(name, lambda: self._memory.count(name, ticks, count + 1))
 
     def _nudge_failed(self, name: str, error: Exception) -> None:
         """A holder no session can reach is resumed once, as `holder_ended` resumes one, which parks the task only when no
