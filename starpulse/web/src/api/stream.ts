@@ -38,7 +38,7 @@ export interface StreamHandlers {
 const TASK =
   "id title state model impact urgency tier source assignee labels milestone type dependencies workable created entered description " +
   "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } " +
-  "sessionActivity { state last_turn_at } awaiting { event pr } skill { name states current next { kind name } } phase substate";
+  "sessionActivity { state last_turn_at } awaiting { event pr } frozen { by at reason } skill { name states current next { kind name } } phase substate";
 const SETTLED = "id state at created title model milestone labels";
 const MACHINE_TASK = "machine id title model task state steps active trail { state event at id }";
 const MACHINE =
@@ -60,7 +60,7 @@ interface GqlPull {
   mergedAt: string | null;
   mergeSha: string | null;
 }
-type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "milestone" | "type" | "dependencies" | "workable" | "description" | "criteria" | "skill" | "awaiting"> & {
+type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "milestone" | "type" | "dependencies" | "workable" | "description" | "criteria" | "skill" | "awaiting" | "frozen"> & {
   model: string | null;
   prs: GqlPull[];
   previousLane: string | null;

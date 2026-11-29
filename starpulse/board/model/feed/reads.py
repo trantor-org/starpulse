@@ -173,6 +173,18 @@ class ReadMethods:
         row = self._found(task_id)[1]
         return [] if row is None else self._pull_links([row]).get(str(row["id"]), [])
 
+    def turned(self, task_id: str) -> None:
+        """Tell the feed the session holding the task moved, which moves no task row: the page gets the task again when
+        its holder's `session_activity` state differs from the one the page was last sent, so a turn's start or end is
+        drawn. The row alone decides that, so a turn that changes nothing builds no task."""
+        row = self._found(task_id)[1]
+        if row is None or row["archived"] or lane_id(row["state"]) != self._roles.working or not row["assignee"]:
+            return
+        if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
+            return
+        if (agent := self.task(task_id)) is not None:
+            self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
+
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the next `open_tasks` is rebuilt and the page gets the task again."""
         with self._build_lock:

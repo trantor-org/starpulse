@@ -372,8 +372,17 @@ class ViewMethods:
             self.revised.set()
             if self._replaying() and not FEED_EVENT_RESEND.get(kind, False):
                 return  # a replayed delta is history: the snapshot once the stream is read carries its result
+            if kind == "task":
+                self._sent_activity(data)
             for subscriber in self._subscribers:
                 subscriber.put((kind, data))
+
+    def _sent_activity(self, data: dict) -> None:
+        state = ((data.get("agent") or {}).get("session_activity") or {}).get("state")
+        if state is None:
+            self._turned.pop(data["id"], None)
+        else:
+            self._turned[data["id"]] = state
 
     def subscribe(self) -> tuple[dict[str, Any], queue.Queue]:
         """The snapshot now and the queue of every change after it."""

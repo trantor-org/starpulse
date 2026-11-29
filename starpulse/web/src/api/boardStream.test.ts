@@ -113,6 +113,27 @@ describe("openStream", () => {
     stream.close();
   });
 
+  it("asks its first read and its task changes for who froze each task, which the card draws as frozen", async () => {
+    const queries: string[] = [];
+    const s = server();
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => {
+      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)).query);
+      return s.post(url, init);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = queries.filter((q) => q.startsWith("query { tasks") || q.includes("taskChanges"));
+    expect(asked).toHaveLength(2);
+    for (const q of asked) expect(q).toContain("frozen { by at reason }");
+
+    const frozen = { by: "operator", at: "2026-11-29 03:16", reason: "hold for the round" };
+    s.push("health", HEALTH);
+    s.push("taskChanges", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), frozen }, settled: null, machineTask: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen).toEqual(frozen);
+    stream.close();
+  });
+
   const settle = () => vi.advanceTimersByTimeAsync(0);
   const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}) => {
     const s = server(read);
