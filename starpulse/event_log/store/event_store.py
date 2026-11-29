@@ -44,6 +44,14 @@ def _minted(subject_kind: str, subject_id: str, rows: list[dict[str, Any]]) -> s
     return minted if isinstance(minted, str) and _UUID.fullmatch(minted) else None
 
 
+class CannotUpcast(ValueError):
+    """A stored payload cannot be read as the current model."""
+
+
+class LegacyStream(Exception):
+    """An append named a stream that holds an Event no upcast reaches."""
+
+
 class StaleVersion(Exception):
     """An append named a head the stream no longer has; the caller rereads the stream and decides again."""
 
@@ -54,7 +62,8 @@ class NewEvent:
     payload: Mapping[str, Any]
     actor: str
     writer: str
-    schema_version: int = 1
+    schema_version: int | None = None
+    """The version the payload is written at; None stamps the newest version the registered upcasters reach."""
     definition_hash: str | None = None
     causation_id: str | None = None
     correlation_id: str | None = None
@@ -77,11 +86,18 @@ class StoredEvent:
     payload: Mapping[str, Any]
     position: int = 0
     """The Event's place in the order every stream was appended in; 0 on an Event not yet stored."""
+    legacy: str = ""
+    """Why no upcast reads this Event as the current model, empty when one does; set on read, never stored."""
+
+
+MIGRATED = "Migrated"
+"""The Event type a migration appends once a stream reads as the current model again."""
 
 
 class Upcasters:
     """How a stored payload of an older schema version reads as the newest: one function per (type, version), applied
-    in turn. Stored Events are never rewritten."""
+    in turn. Stored Events are never rewritten. A step that raises `CannotUpcast` leaves the Event as stored and marks
+    it legacy."""
 
     def __init__(self) -> None:
         self._steps: dict[tuple[str, int], Callable[[dict[str, Any]], dict[str, Any]]] = {}
@@ -90,14 +106,27 @@ class Upcasters:
         """Read a `type` payload of `from_version` as `from_version + 1` through `upcast`."""
         self._steps[(type, from_version)] = upcast
 
+    def current(self, type: str) -> int:
+        """The newest schema version the registered steps reach for `type`, 1 when none does."""
+        return max((version + 1 for kind, version in self._steps if kind == type), default=1)
+
     def apply(self, event: StoredEvent) -> StoredEvent:
-        """`event` read at the newest schema version the registered steps reach."""
+        """`event` read at the newest schema version the registered steps reach, or marked legacy when a step cannot."""
         if (event.type, event.schema_version) not in self._steps:
             return event
         version, payload = event.schema_version, dict(event.payload)
-        while (step := self._steps.get((event.type, version))) is not None:
-            payload, version = step(payload), version + 1
+        try:
+            while (step := self._steps.get((event.type, version))) is not None:
+                payload, version = step(payload), version + 1
+        except CannotUpcast as reason:
+            return replace(event, legacy=str(reason))
         return replace(event, schema_version=version, payload=payload)
+
+    def __bool__(self) -> bool:
+        return bool(self._steps)
+
+
+UPCASTERS = Upcasters()
 
 
 class EventStore:
@@ -106,7 +135,7 @@ class EventStore:
 
     def __init__(self, engine: Engine, upcasters: Upcasters | None = None) -> None:
         self._engine = engine
-        self._upcasters = upcasters or Upcasters()
+        self._upcasters = UPCASTERS if upcasters is None else upcasters
 
     def append(
         self,
@@ -122,6 +151,10 @@ class EventStore:
         Raises `StaleVersion` when the head has moved. With `connection`, the write joins the caller's transaction, so
         appends to several streams commit or roll back together."""
         at = time.time() if at is None else at
+        if self._upcasters and not any(event.type == MIGRATED for event in events) and (
+            reason := self.legacy(subject_kind, subject_id)
+        ):
+            raise LegacyStream(f"{subject_id} is legacy and takes no write until it is migrated: {reason}")
         rows = [
             {
                 "event_id": uuid.uuid4().hex,
@@ -129,7 +162,7 @@ class EventStore:
                 "subject_id": subject_id,
                 "version": expected_version + offset,
                 "type": event.type,
-                "schema_version": event.schema_version,
+                "schema_version": event.schema_version or self._upcasters.current(event.type),
                 "at": at,
                 "actor": event.actor,
                 "writer": event.writer,
@@ -195,6 +228,14 @@ class EventStore:
         with self._engine.connect() as db:
             return [self._upcasters.apply(_stored(row)) for row in db.execute(query).mappings()]
 
+    def legacy(self, subject_kind: str, subject_id: str) -> str:
+        """Why the stream reads legacy, empty when it does not: the reason of the newest Event no upcast reaches, unless a
+        `Migrated` Event follows it."""
+        reason = ""
+        for event in self.read(subject_kind, subject_id):
+            reason = "" if event.type == MIGRATED else event.legacy or reason
+        return reason
+
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The stream's newest version, 0 when it has none."""
         with self._engine.connect() as db:
@@ -226,5 +267,5 @@ class EventStore:
 
 
 def _stored(row: Mapping[str, Any]) -> StoredEvent:
-    values = {name: row[name] for name in StoredEvent.__dataclass_fields__ if name != "position"}
+    values = {name: row[name] for name in StoredEvent.__dataclass_fields__ if name not in ("position", "legacy")}
     return StoredEvent(position=row.get("id", 0), **values)

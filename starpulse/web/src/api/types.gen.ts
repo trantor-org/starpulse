@@ -2471,6 +2471,10 @@ export interface RetiredTasks {
  * A retired task as the board's history store keeps it: its id, its file name and the file's text, byte-for-byte.
  */
 export interface RetiredTask {
+  /**
+   * Why the record is legacy: a retired task is kept as file text, never as Events.
+   */
+  legacy: string;
   name: string;
   task: string;
   text: string;

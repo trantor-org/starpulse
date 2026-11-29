@@ -79,6 +79,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.doc_links import doc_link
 from starpulse.contracts.tiers import TIERS, implied_tier
+from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import pull_requests, retired_tasks, task_links
@@ -1139,7 +1140,7 @@ class _Retired:
                 query = query.where(retired_tasks.c.milestone == milestone)
             with self.engine.connect() as db:
                 page = [dict(row._mapping) for row in db.execute(query)]
-            yield from page
+            yield from ({**row, "legacy": RETIRED} for row in page)
             if len(page) < _RETIRED_PAGE:
                 return
             after = page[-1]["task"]
@@ -1166,7 +1167,7 @@ class _Retired:
         with self.engine.connect() as db:
             found = db.execute(query).all()
         last = found[limit - 1] if len(found) > limit else None
-        rows = [{"task": row.task, "name": row.name, "text": row.text} for row in found[:limit]]
+        rows = [{"task": row.task, "name": row.name, "text": row.text, "legacy": RETIRED} for row in found[:limit]]
         return rows, f"{last.retired_at!r}|{last.task}" if last else None
 
     def text(self, task: str) -> str | None:

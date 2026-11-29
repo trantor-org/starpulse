@@ -413,7 +413,16 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
 - `EventStore.append(kind, id, expected_version, events)` is the one write path. It compares `expected_version` with the
   stream's head and raises `StaleVersion` on a mismatch; the unique `(kind, id, version)` constraint turns a racing
   writer's collision into the same error. The events of one append commit together or not at all.
-- `Upcasters` upgrade an old `schema_version` while a stream is read; the stored row is never rewritten.
+- `Upcasters` upgrade an old `schema_version` while a stream is read; the stored row is never rewritten. A new Event is
+  stamped with the newest version the registered steps reach. A step that raises `CannotUpcast` leaves the Event as
+  stored and marks it legacy (`StoredEvent.legacy` holds the reason). A legacy stream takes no append: `append` raises
+  `LegacyStream` naming the stream, and the board's `TaskHistory` turns that into `Refused`. A batch that carries a
+  `Migrated` Event is the one write a legacy stream takes, and the fold clears `starpulse_tasks.legacy` on it.
+- `event_log/migration_steps.py` holds the migration steps a field slice registers with `@step(name)`. `migrate(store,
+  tasks)` runs each step once per task, appends the step's Events and a `Migrated {step}` marker in one append, skips a
+  step whose marker the stream holds (so a second run appends nothing), and reports the tasks still legacy by id. A
+  step appends Events and never changes a stored row. A retired task reads legacy in `/api/retired` (`legacy` is
+  `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events
   past a position in that order.

@@ -88,6 +88,7 @@ class RetiredTask(_Api):
     task: str
     name: str
     text: str
+    legacy: str = Field(description="Why the record is legacy: a retired task is kept as file text, never as Events.")
 
 
 class RetiredDependencies(_Api):

@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.event_log.readmodel.fold import replay
-from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
+from starpulse.event_log.store import EventStore, LegacyStream, NewEvent, StaleVersion
 from starpulse.machine_engine.model.transitions import lane_id
 
 WRITER = "native-board"
@@ -416,6 +416,8 @@ class TaskHistory:
             with engine.begin() as db:  # the move and its lane row land together, or neither does
                 store.append(KIND, task, head, new, at=at, connection=db)
                 record(db)
+        except LegacyStream as error:
+            raise Refused(str(error)) from error
         except (OSError, SQLAlchemyError) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
