@@ -1,6 +1,5 @@
-"""Tasks: a task's record and every write that changes one, and the retired tasks.
+"""Tasks: tasks' records and every write that changes one, and the retired tasks.
 
-- `GET /api/task/{id}`: a task's record, with the pull requests it cites.
 - `GET /api/task-records?ids=A,B`: the records of the tasks named, in one read; a task the board cannot read is left out.
 - `GET /api/retired`: one page of the retired tasks, newest first, at most `limit` after the `before` cursor, with
   `next` for the page that follows; or those of a `task` or `milestone`, or as `{task, dependencies}` for
@@ -50,22 +49,13 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
-def _stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """The task `name` as the board stores it, with the pull requests its links name attached."""
+def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
+    """The task `name` as the board stores it, with the pull requests its links name attached: the `task-records` rows
+    and the task query's `record`."""
     status, body = task_record(api.feed, api.board.read, name, api.board.read_archived)
     if status == 200 and (cited := cited_pulls(api.services.pulls, api.feed.cited(name))):
         body["record"]["pulls"] = cited
     return status, body
-
-
-def _stored_task(request: Request) -> Response:
-    status, body = _stored_record(seams(request), request.path_params["id"])
-    return answer(request, encode("task", body), status)
-
-
-async def task(request: Request) -> Response:
-    """One task's record, read on a worker."""
-    return await on_worker(request, lambda: _stored_task(request))
 
 
 def _stored_records(request: Request) -> Response:
@@ -73,7 +63,7 @@ def _stored_records(request: Request) -> Response:
     records = []
     with api.feed.pinned_rows():
         for name in query(request).get("ids", [""])[0].split(","):
-            status, body = _stored_record(api, name)
+            status, body = stored_record(api, name)
             if status == 200:
                 records.append(body)
     return answer(request, encode("task_records", {"records": records}), 200)
@@ -124,7 +114,7 @@ def routes(api: Api) -> list[ApiRoute]:
     duplicates = Duplicates(services.search, feed.roles, board.read) if services.search else None
 
     def cited(task: str) -> list[dict[str, Any]]:
-        return _stored_record(api, task)[1].get("record", {}).get("pulls", [])
+        return stored_record(api, task)[1].get("record", {}).get("pulls", [])
 
     def landed(task: str) -> bool:
         return any(pull.get("merged") or pull.get("state") == "MERGED" for pull in cited(task))
@@ -149,7 +139,6 @@ def routes(api: Api) -> list[ApiRoute]:
     tasks, store = ReadModel(api.history.engine), EventStore(api.history.engine)
     forges = {"github": GitHubAdapter()}
     return [
-        ReadRoute("/task/{id:path}", task),
         ReadRoute("/task-records", task_records, params=frozenset({"ids"})),
         ReadRoute("/retired", retired, params=frozenset({"before", "fields", "limit", "milestone", "task"})),
         *(WriteRoute(path, ("POST",), guarded(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),

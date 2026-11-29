@@ -1,6 +1,7 @@
-// The task view's model: the full record GET /api/task/<id> returns, and the Move to menu's keyboard.
+// The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { taskQuery } from "../../api/taskQuery";
 import type { KanbanTask } from "./kanbanModel";
 
 export interface Item { n: number; text: string; checked: boolean }
@@ -272,13 +273,10 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/** The task's record from the server, or null when the board cannot read it or the request failed. */
+/** The task's record from the task query, or null when the board cannot read it or the request failed. index.html's early read asks the same. */
 export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskRecord | null> {
   try {
-    const response = await fetcher(`/api/task/${encodeURIComponent(id)}`);
-    if (!response.ok) return null;
-    const body: { record?: TaskRecord } | null = await response.json().catch(() => null);
-    return body?.record ?? null;
+    return (await taskQuery<{ record: TaskRecord }>(id, "record", fetcher))?.record ?? null;
   } catch {
     return null;
   }

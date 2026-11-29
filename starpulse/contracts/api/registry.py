@@ -23,7 +23,6 @@ from starpulse.contracts.api.dto.milestones import (
     Milestones,
     MilestoneShown,
     RetiredTasks,
-    TaskRecord,
     TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
@@ -83,7 +82,7 @@ from starpulse.contracts.api.dto.transitions import (
     Spend,
 )
 
-#: Each GET route's `200` body, by path; `/api/task/<id>` by its prefix.
+#: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
 RESPONSES: dict[str, Any] = {
     "/api/snapshot": Snapshot,
     "/api/machines/": MachineDetail,
@@ -93,7 +92,6 @@ RESPONSES: dict[str, Any] = {
     "/api/health": ReadyReport,
     "/api/flows": Snapshot,
     "/api/jobs/": DagBody,
-    "/api/task/": TaskRecord,
     "/api/task-records": TaskRecords,
     "/api/milestones/": MilestoneShown,
     "/api/docs/": DocShown,
@@ -157,7 +155,6 @@ BODIES: dict[str, Any] = {
     "ready": ReadyReport,
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
-    "task": TaskRecord | ApiError,
     "task_records": TaskRecords,
     "start": Started | SkillRefusal | ApiError,
     "retired": RetiredTasks | ApiError,
@@ -245,7 +242,6 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("GET", "/api/history-window"): _read("How many hours of history the store keeps", "window"),
     ("PUT", "/api/history-window"): _write("Set the history window", "window", WindowRequest),
     ("DELETE", "/api/history-window"): _write("Reset the history window to its default", "window"),
-    ("GET", "/api/task/{id}"): _read("One task, by its key, an alias it carries or its UUID", "task"),
     ("GET", "/api/task-records"): _read("Task records, the ids named when given", "task_records", "ids"),
     ("GET", "/api/retired"): _read("Retired tasks", "retired", "before", "fields", "limit", "milestone", "task"),
     ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),

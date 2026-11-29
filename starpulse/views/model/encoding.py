@@ -66,12 +66,12 @@ def _dump_all(
     return dumps
 
 
-#: The fields of a Board task the page reads from `/api/task/<id>` when it opens one, so a snapshot leaves them out.
+#: The fields of a Board task the page reads from the task query's `record` when it opens one, so a snapshot leaves them out.
 _TASK_DETAIL = ("description", "criteria", "definition_of_done", "moves")
 #: What an active task's card keeps: its moves, which `starpulse task moves` reads from the snapshot.
 _LIVE_DETAIL: tuple[str, ...] = ()
 #: The states whose cards keep that detail: the tasks an operator opens. The rest (waiting, done, archived)
-#: are most of the board and read `/api/task/<id>` on open.
+#: are most of the board and read the task query's `record` on open.
 _ACTIVE_STATES = frozenset({"ready", "in_progress", "review", "needs_attention", "verifying"})
 
 

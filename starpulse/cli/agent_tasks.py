@@ -156,11 +156,23 @@ def _described(view: dict[str, Any], description: str, base: str) -> dict[str, A
     return {**view, "description": linkify(description, base, view["prs"])}
 
 
+_RECORD = "query($id: ID!) { task(id: $id) { record archived entered } board { roles { done } } }"
+
+
+def _document(base: str, task_id: str) -> dict[str, Any] | None:
+    """The task query's answer for `task_id`: its stored `record`, whether it is `archived`, when it `entered` its lane,
+    its UUID as `id` and the board's `done` lane; None when the board holds no record of it."""
+    data = agent_wire.graphql(base, _RECORD, {"id": task_id}, whole=True)
+    if (task := data.get("task")) is None:
+        return None
+    return {**task, "id": task["record"].get("uuid") or "", "done": data["board"]["roles"]["done"]}
+
+
 def _carrier(base: str, task_id: str) -> str | None:
     """The id of the task whose file lists `task_id` as an alias (an id it was renamed from);
     None when `task_id` is a task's own id or no task carries it."""
-    status, document = agent_wire.get(base, f"/api/task/{urllib.parse.quote(task_id, safe='')}")
-    held = str(document.get("record", {}).get("id") or "") if status == 200 else ""
+    document = _document(base, task_id)
+    held = str(document["record"].get("id") or "") if document else ""
     return None if held.casefold() in {"", task_id.casefold()} else held
 
 
@@ -200,10 +212,9 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
     base = agent_wire.server_url(args.server, environ)
     if agent["state"] == roles_of(snapshot).done and "description" not in agent:
         return _show_cold(base, agent["id"], snapshot)
-    path = f"/api/task/{urllib.parse.quote(agent['id'], safe='')}"
-    status, reply = agent_wire.get(base, path)
     # a task only the snapshot holds has no record, so no plan; any other failure is the caller's to see
-    record = {} if status == 404 else record_call(base, path, status, reply).get("record", {})
+    document = _document(base, agent["id"]) or {}
+    record = document.get("record", {})
     if record:  # the file holds an edit before the snapshot does, and a follow-up edit takes its base from this read
         agent = {
             **agent,
@@ -221,7 +232,7 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
             ],
         }
     (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
-    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), reply if record else {}), agent["description"], base)
+    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base)
     return {**shown, "members": record.get("members") or {}}
 
 
@@ -246,11 +257,8 @@ def _without_done_dependencies(base: str, views: list[dict[str, Any]]) -> list[d
 def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
     """A closed task, whole: a done task past its hot day or one off the snapshot, Done or archived, whose record is
     read from the board; a task the board has no record of is not on it."""
-    status, document = agent_wire.get(base, f"/api/task/{urllib.parse.quote(task_id, safe='')}")
-    if status == 404:
+    if (document := _document(base, task_id)) is None:
         raise agent_wire.CliError("not_found", f"{task_id} is not on the board")
-    if status != 200:
-        raise agent_wire.CliError("unavailable", f"{base} answered {status} for the record of {task_id}")
     record = document["record"]
     lane = lane_id(record["status"])
     done = roles_of(snapshot).done
@@ -568,10 +576,10 @@ def _task_edit_call(
 
 
 def _read_document(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The board's reply for the task `args.task`: its `record`, and whether it is `archived`."""
-    base, path = agent_wire.server_url(args.server, environ), f"/api/task/{urllib.parse.quote(args.task, safe='')}"
-    status, reply = agent_wire.get(base, path)
-    return record_call(base, path, status, reply, missing=_TASK_MISSING)
+    """The board's answer for the task `args.task`: its `record`, and whether it is `archived`."""
+    if (document := _document(agent_wire.server_url(args.server, environ), args.task)) is None:
+        raise agent_wire.CliError("not_found", f"{args.task} is not on the board")
+    return document
 
 
 def _read_record(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

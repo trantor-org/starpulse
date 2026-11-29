@@ -8,7 +8,8 @@ from starpulse.contracts.api._base import _Api
 
 
 class TaskRecord(_Api):
-    """`GET /api/task/<id>`: the full record of a task from the board's reader, keyed by its editable fields."""
+    """The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the
+    task query's `record`."""
 
     id: str = Field("", description="The task's stored UUID, which never changes with its key; empty for a task with none yet.")
     key: str = Field("", description="The task's key, such as `TASK-45`: the same as `task`.")

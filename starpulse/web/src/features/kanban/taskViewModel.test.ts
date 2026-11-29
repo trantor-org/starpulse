@@ -67,16 +67,25 @@ describe("taskActivity", () => {
 });
 
 describe("fetching a task's record", () => {
-  it("asks /api/task/<id> and returns the record the server sends", async () => {
+  it("asks the task query for the record and returns the record the server sends", async () => {
     let asked = "";
-    const got = await fetchRecord("TASK-2712", async (url) => { asked = url; return new Response(JSON.stringify({ task: "TASK-2712", record })); });
+    let body: { query: string; variables: { id: string } } | undefined;
+    const got = await fetchRecord("TASK-2712", async (url, init) => {
+      asked = url;
+      body = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ data: { task: { record } } }));
+    });
 
-    expect(asked).toBe("/api/task/TASK-2712");
+    expect(asked).toBe("/graphql");
+    expect(body?.query).toMatch(/task\(id: \$id\) \{ record \}/);
+    expect(body?.variables).toEqual({ id: "TASK-2712" });
     expect(got).toEqual(record);
   });
 
   it("returns null when the board cannot read the task or the request fails", async () => {
-    expect(await fetchRecord("TASK-1", reply(404, { error: "no" }))).toBeNull();
+    expect(await fetchRecord("TASK-1", reply(200, { data: { task: null } }))).toBeNull();
+    expect(await fetchRecord("TASK-1", reply(200, { data: null, errors: [{ message: "TASK-1 has no record to read" }] }))).toBeNull();
+    expect(await fetchRecord("TASK-1", reply(503, { error: "no" }))).toBeNull();
     expect(await fetchRecord("TASK-1", async () => { throw new Error("offline"); })).toBeNull();
   });
 });

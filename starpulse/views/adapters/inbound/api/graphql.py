@@ -51,6 +51,7 @@ from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
+from starpulse.views.adapters.inbound.api.tasks import stored_record
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.queries.responses import PAGE_LIMIT, spend_response, task_pulls
@@ -156,15 +157,65 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
 
 
 _HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "__typename"})
+#: The fields the task's stored file answers alone, an archived task's too.
+_FILE_ONLY = frozenset({"id", "record", "archived", "entered", "__typename"})
+
+
+def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
+    selections = info.field_nodes[0].selection_set.selections if info.field_nodes[0].selection_set else ()
+    return all(isinstance(node, FieldNode) and node.name.value in names for node in selections)
 
 
 @query.field("task")
 async def _task(_: Any, info: GraphQLResolveInfo, id: str) -> dict | None:
     """A selection of history fields alone reads lean: the page's hover asks for nothing the board's rules decorate, and
-    their per-lane verdicts and file reads cost far more than the history query behind it."""
-    selections = info.field_nodes[0].selection_set.selections if info.field_nodes[0].selection_set else ()
-    lean = all(isinstance(node, FieldNode) and node.name.value in _HISTORY_ONLY for node in selections)
-    return await _worker(info, partial(info.context["feed"].held, lean=lean), id)
+    their per-lane verdicts and file reads cost far more than the history query behind it. A selection of the file's
+    fields alone reads the file and nothing else, so it reaches an archived task, which the board holds no card of."""
+    if _selects_only(info, _FILE_ONLY):
+        file = await _file(id, info)
+        return None if file is None else {"id": file["key"]}
+    return await _worker(info, partial(info.context["feed"].held, lean=_selects_only(info, _HISTORY_ONLY)), id)
+
+
+async def _file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
+    """The task's file as `stored_record` answers it, read once per query however many fields ask; None for a task the
+    board holds no file of."""
+    files = info.context.setdefault("files", {})
+    if task_id not in files:
+        files[task_id] = asyncio.ensure_future(_read_file(task_id, info))
+    return await files[task_id]
+
+
+async def _read_file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
+    status, body = await _worker(info, stored_record, info.context["api"], task_id)
+    if status == 404:
+        return None
+    if status != 200:
+        raise GraphQLError(body["error"])
+    files = info.context["files"]
+    files[body["key"]] = files[task_id]  # an alias or UUID read is the task's own key's read
+    return body
+
+
+async def _held_file(agent: dict, info: GraphQLResolveInfo) -> dict:
+    if (file := await _file(agent["id"], info)) is None:
+        raise GraphQLError(f"{agent['id']} has no record to read")
+    return file
+
+
+@_reads_record("record")
+async def _stored(agent: dict, info: GraphQLResolveInfo) -> dict:
+    return (await _held_file(agent, info))["record"]
+
+
+@_reads_record("archived")
+async def _archived(agent: dict, info: GraphQLResolveInfo) -> bool:
+    return (await _held_file(agent, info))["archived"]
+
+
+@_reads_record("entered")
+async def _entered(agent: dict, info: GraphQLResolveInfo) -> float | None:
+    return (await _held_file(agent, info))["entered"]
 
 
 @query.field("finished")

@@ -79,7 +79,6 @@ export interface ApiContract {
   searchResults: SearchResults;
   snapshot: Snapshot;
   spend: Spend;
-  taskRecord: TaskRecord;
   taskRecords: TaskRecords;
   trajectories: Trajectories;
   viewShown: ViewShown;
@@ -2519,7 +2518,7 @@ export interface Snapshot {
    */
   archived_today?: number | null;
   /**
-   * The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and `/api/task/<id>`), a feed's own snapshot does.
+   * The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does.
    */
   cold_done?: string[] | null;
   /**
@@ -2909,7 +2908,15 @@ export interface SpendPhase {
   [k: string]: unknown;
 }
 /**
- * `GET /api/task/<id>`: the full record of a task from the board's reader, keyed by its editable fields.
+ * `GET /api/task-records?ids=A,B`: the `TaskRecord` of each named task the board can read, in the order named.
+ */
+export interface TaskRecords {
+  records: TaskRecord[];
+  [k: string]: unknown;
+}
+/**
+ * The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the
+ * task query's `record`.
  */
 export interface TaskRecord {
   /**
@@ -2936,13 +2943,6 @@ export interface TaskRecord {
     [k: string]: unknown;
   };
   task: string;
-  [k: string]: unknown;
-}
-/**
- * `GET /api/task-records?ids=A,B`: the `TaskRecord` of each named task the board can read, in the order named.
- */
-export interface TaskRecords {
-  records: TaskRecord[];
   [k: string]: unknown;
 }
 /**

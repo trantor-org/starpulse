@@ -40,15 +40,24 @@ const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEven
 const leave = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, PRE_DRAW_REST_MS + 20)); for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
+/** What a request asks for: `record TASK-N` for the task query's record, `null` for any other task query, else its URL. */
+const asked = (url: string, init?: RequestInit): string | null => {
+  if (url !== "/graphql") return url;
+  const { query, variables } = JSON.parse(String(init?.body));
+  return /\brecord\b/.test(query) ? `record ${variables.id}` : null;
+};
+const recordReply = { ok: true, json: async () => ({ data: { task: { record } } }) };
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
   fetched = [];
   histories = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url !== "/graphql") fetched.push(url);
-    return { ok: true, json: async () => ({ record }) };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const ask = asked(url, init);
+    if (ask) fetched.push(ask);
+    return recordReply;
   }));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -65,22 +74,23 @@ describe("opening a task's modal", () => {
   it("reads the record when a card is pressed or focused, before the click lands", async () => {
     act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     await settle();
-    expect(fetched).toEqual(["/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1"]);
 
     act(() => cardOf("TASK-2").focus());
     await settle();
-    expect(fetched).toEqual(["/api/task/TASK-1", "/api/task/TASK-2"]);
+    expect(fetched).toEqual(["record TASK-1", "record TASK-2"]);
   });
 
   it("reads the revision count beside the record, not after it", async () => {
     let land: (v: unknown) => void = () => {};
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
-      if (url === "/graphql") {
+      const ask = asked(url, init);
+      if (!ask) {
         const { query, variables } = JSON.parse(init?.body as string);
         if (query.includes("planRevisions")) histories.push(variables.id);
         return Promise.resolve({ ok: true, json: async () => ({ data: { task: { planRevisions: 2 } } }) });
       }
-      fetched.push(url);
+      fetched.push(ask);
       return new Promise((resolve) => { land = resolve; });
     }));
     act(() => cardOf("TASK-3").click());
@@ -89,7 +99,7 @@ describe("opening a task's modal", () => {
     expect(histories).toEqual(["TASK-3"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
 
-    await act(async () => { land({ ok: true, json: async () => ({ record }) }); for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    await act(async () => { land(recordReply); for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(dialog()?.textContent).toContain("revised 2×");
     expect(histories).toEqual(["TASK-3"]);
   });
@@ -112,14 +122,14 @@ describe("opening a task's modal", () => {
   it("reads the record while the pointer rests on the card, so the click draws the full record without another request", async () => {
     hover(cardOf("TASK-1"));
     await settle();
-    expect(fetched).toEqual(["/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1"]);
 
     act(() => cardOf("TASK-1").click());
 
     expect(dialog()?.textContent).toContain("the full record's notes");
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     await settle();
-    expect(fetched).toEqual(["/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1"]);
   });
 
   it("draws a record the boot read ahead at once, with no second request", async () => {
@@ -145,7 +155,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
     await settle();
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    expect(fetched).toEqual(["/api/task/TASK-2"]);
+    expect(fetched).toEqual(["record TASK-2"]);
   });
 
   it("draws a record that landed after the modal rendered but before its effect ran, instead of staying busy for good", async () => {
@@ -169,7 +179,7 @@ describe("opening a task's modal", () => {
   });
 
   it("shows a failed record read, with a retry that draws the record, instead of staying busy", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(String(url)); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url, init) => { fetched.push(asked(String(url), init)!); throw new TypeError("network"); });
     act(() => cardOf("TASK-2").click());
     await settle();
 
@@ -183,11 +193,11 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["/api/task/TASK-2", "/api/task/TASK-2"]);
+    expect(fetched).toEqual(["record TASK-2", "record TASK-2"]);
   });
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(String(url)); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url, init) => { fetched.push(asked(String(url), init)!); throw new TypeError("network"); });
     hover(cardOf("TASK-1"));
     await rest();
     act(() => cardOf("TASK-1").click());
@@ -196,13 +206,13 @@ describe("opening a task's modal", () => {
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["/api/task/TASK-1", "/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1", "record TASK-1"]);
   });
 
   it("reads the record again when the read ahead fails after the modal was drawn ahead, rather than showing that failure", async () => {
     let fail: (e: unknown) => void = () => {};
-    vi.mocked(fetch).mockImplementationOnce((url) => {
-      fetched.push(String(url));
+    vi.mocked(fetch).mockImplementationOnce((url, init) => {
+      fetched.push(asked(String(url), init)!);
       return new Promise((_, reject) => { fail = reject; });
     });
     hover(cardOf("TASK-1"));
@@ -216,7 +226,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["/api/task/TASK-1", "/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1", "record TASK-1"]);
   });
 
   it("draws a rested card's modal hidden and inert, so the click shows that same dialog instead of building one", async () => {
@@ -251,9 +261,10 @@ describe("opening a task's modal", () => {
 
   it("draws a rested card's modal before its record lands, and fills it when the record lands after the click", async () => {
     let land: (v: unknown) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn((url: string) => {
-      if (url === "/graphql") return Promise.resolve({ ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) });
-      fetched.push(url);
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      const ask = asked(url, init);
+      if (!ask) return Promise.resolve({ ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) });
+      fetched.push(ask);
       return new Promise((resolve) => { land = resolve; });
     }));
     hover(cardOf("TASK-1"));
@@ -265,10 +276,10 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-1").click());
     expect(dialog()).toBe(drawn);
 
-    await act(async () => { land({ ok: true, json: async () => ({ record }) }); for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    await act(async () => { land(recordReply); for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(drawn?.getAttribute("aria-busy")).toBe("false");
     expect(drawn?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["/api/task/TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1"]);
   });
 
   it("draws no modal for a pointer that passes over a card without resting, and drops the hidden one when the pointer leaves", async () => {
