@@ -251,12 +251,13 @@ class Loop:
         model is `stopped` most of the time.
         """
         now = self._clock()
+        recent = {seen["id"]: seen for seen in self._feed.machine_tasks(HARNESS.name, since=now - STALE_S)}
         found = {}
         for agent in self._feed.open_tasks():
             task = agent["id"]
             if agent["state"] != self._feed.roles.working or task in self._running:
                 continue
-            seen = self._feed.machine_task(HARNESS.name, task)
+            seen = recent.get(task)
             if seen is not None and seen["state"] in states and now - seen["active"] <= STALE_S:
                 found[task] = {"agent": agent, "seen": seen}
         return found

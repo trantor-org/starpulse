@@ -1,9 +1,10 @@
-"""The three PR store fields no delivery carries, read by the App-signed REST client with `If-None-Match`.
+"""The PR store fields no delivery carries, read by the App-signed REST client with `If-None-Match`.
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
-and `synchronize`, the commits behind its base on `synchronize` and on a `push` to the base, a base's required contexts
-on its first pull request and on each `repository_ruleset`. Each read sends the stored ETag, so a 304 spends no rate
-limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
+and `synchronize`, the commits behind its base on `synchronize` and on a `push` to the base, whether it merges on a
+`push` to the base that changed one of its files, a base's required contexts on its first pull request and on each
+`repository_ruleset`. Each read but `mergeable` sends the stored ETag, so a 304
+spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
 delivery on the queue's bounded backoff.
 """
 
@@ -13,7 +14,7 @@ from typing import Any
 
 from starpulse.github.adapters.outbound.cursors import Cursor, SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
-from starpulse.github.adapters.outbound.rest import Client, GitHubError, Reply
+from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply
 from starpulse.github.model.checks import required_of, rollup
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
@@ -89,6 +90,15 @@ class PullReads:
         if save(first.body["ahead_by"]):
             self._etags.put(name, Cursor("", first.etag))
 
+    def mergeable(self, repository: str, number: int) -> str | None:
+        """GitHub's answer whether pull request `number` merges into its base now; None while GitHub still computes it,
+        which the first read after a base push starts."""
+        path = f"/repos/{repository}/pulls/{number}"
+        reply = self._client("GET", path, None)
+        if reply.status != 200:
+            raise GitHubError(reply.status, path)
+        return MERGEABLE.get(reply.body.get("mergeable"))
+
     def required(self, repository: str, base: str, force: bool) -> frozenset[str]:
         """The contexts the rules of `base` require; without `force` a base read before makes no request."""
         name = f"required:{repository}:{base}"
@@ -131,6 +141,14 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
     reads.behind(
         record["repo"], record["number"], head, base, held, lambda behind: _put(store, record, behindMain=behind)
     )
+
+
+def _judged(store: PullStore, reads: PullReads, record: dict[str, Any]) -> bool:
+    """Store GitHub's answer whether `record` merges; False while GitHub still computes it."""
+    answer = reads.mergeable(record["repo"], record["number"])
+    if answer:
+        _amend(store, record, lambda current: {} if current["mergeable"] == answer else {"mergeable": answer})
+    return answer is not None
 
 
 def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str], now: float) -> None:
@@ -191,9 +209,14 @@ def refresh(
                 files = record["detail"].get("files")
                 moved = changed is None or files is None or not changed.isdisjoint(files)
                 _put(store, record, baseOid=body["after"], **({"mergeBase": body["after"]} if moved else {}))
-                records.append(record)
-        for record in records:  # a read GitHub refuses fails the delivery here, after every tip is saved, so its retry judges none by less
+                records.append((record, moved))
+        # a read GitHub refuses fails the delivery here, after every tip is saved, so its retry judges none by less;
+        # GitHub sends no event when a base push turns a pull request conflicting, so each one the push moved is read
+        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record)]
+        for record, _ in records:
             _behind(store, reads, record, record["headRefOid"], base)
+        for record in unjudged:  # the first read set GitHub computing, which the compares gave time to finish
+            _judged(store, reads, record)
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         for base in sorted({pull["baseRefName"] for pull in opened}):

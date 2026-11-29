@@ -88,6 +88,8 @@ type Task {
   planRevisions: Int!
   """The task's events on every machine since the epoch second `since`, oldest first."""
   events(since: Float!): [MachineEvent!]!
+  """Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet."""
+  stays(machine: String): [Stay!]!
   """Each case of the task's sessions, oldest first, as stored when it ended."""
   traces: [Trace!]!
   """The verdict on each column the task may move to, judged by the board's guards now."""
@@ -128,6 +130,34 @@ type Task {
   archived: Boolean!
   """When an archived task entered its last lane, epoch seconds; null for any other."""
   entered: Float
+}
+
+"""One state a task held on a machine, stored with its length and its spend as the task left it."""
+type Stay {
+  machine: String!
+  state: String!
+  """Seconds since the epoch the task entered the state."""
+  enteredAt: Float!
+  """How long the task held the state."""
+  seconds: Float!
+  """Written by the one-time conversion of history from before Stays were kept."""
+  reconstructed: Boolean!
+  """One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero."""
+  spend: [StaySpend!]
+}
+
+"""What the Model steps of one model and effort pair spent during a Stay."""
+type StaySpend {
+  model: String!
+  """Null when the harness recorded none."""
+  effort: String
+  """Model steps."""
+  steps: Int!
+  input: Int!
+  output: Int!
+  cacheRead: Int!
+  cacheWrite: Int!
+  wte: Float!
 }
 
 """One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed."""

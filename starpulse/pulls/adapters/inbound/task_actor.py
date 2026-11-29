@@ -44,7 +44,7 @@ import queue
 import subprocess
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -57,6 +57,7 @@ from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, Ho
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.claims import unfreeze_refusal
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
     FREEZE_REQUEST,
@@ -73,7 +74,6 @@ from starpulse.board.model.seam import (
     COMMENT_CAP,
     FLAGGED,
     HELD,
-    OPERATOR,
     TaskEditor,
     TaskReader,
     Written,
@@ -196,6 +196,11 @@ _FACTS_REVISION = 7
 #: Seconds after a task's derived facts change before the checkpoint is saved.
 _CHECKPOINT_DEBOUNCE_S = 10.0
 _NOTICE_JOIN_S = 10.0
+#: Most notifier threads running board hooks at once: a released hook waits up to a minute on a session start, so a
+#: start recovery releasing many tasks serves this many of them at a time.
+_NOTIFIERS = 8
+#: The notice lane every task's `faulted` hook shares: it finds or files the fault's owner, so it runs one at a time.
+_FAULT_LANE = "faulted"
 #: The bounds of the projection and handoff histograms: a pin walk takes seconds, and the 10 s bound is the measure.
 SLOW_BUCKETS_S = (0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0)
 #: The bounds of the park-release histogram: a release takes seconds, and a late one hours.
@@ -523,12 +528,14 @@ class TaskActor:
         self._unsettled = False
         #: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
         self._settling = ""
-        #: The board hooks of moves already written, run one at a time in the order written by their own thread: a
-        #: hook runs a command for seconds, and run under `_lock` it held back the move of every task behind it.
-        self._notices: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
+        #: The board hooks of moves already written, each task's run in the order written on notifier threads of their
+        #: own: a hook runs a command for seconds, and run under `_lock` it held back the move of every task behind it.
+        #: `_lanes` holds each task's unrun notices while a notifier serves it; `_notices` the tasks waiting for one.
+        self._lanes: dict[str, deque[Callable[[], None]]] = {}
+        self._notices: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._noticing_ended = False
         self._noticing = threading.Lock()
-        self._notifier: threading.Thread | None = None
+        self._notifiers: list[threading.Thread] = []
         #: How long each derivation ran, by the lane the task was in and whether a board hook ran in it.
         self._derive_seconds: dict[tuple[str, bool], Histogram] = {}
         #: How often each source touched a task, by the lane it was in: a cause named in `_TOUCH_SOURCES`, else its trigger.
@@ -1498,12 +1505,30 @@ class TaskActor:
         ) as error:  # a read that fails leaves the stored answer to stand, as a read that says nothing does
             logger.warning("task actor: cannot read whether %s merges: %s", url, error)
             answer = None
+        if answer in ("MERGEABLE", "CONFLICTING") and version[0]:
+            self._store_mergeable(repo, number, version, answer)
 
         def settle() -> None:
             self._reading_pulls.discard((url, version))
             self._settled[url] = (version, answer, self._clock())
 
         self._hand_in(url, "mergeable read", settle)
+
+    def _store_mergeable(self, repo: str, number: int, version: tuple[str, str | None], answer: str) -> None:
+        # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
+        # a record whose head or base tip moved since the read keeps its value for the next read to settle
+        def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
+            if current is None or current["state"] != "OPEN" or current["mergeable"] == answer:
+                return None
+            detail = current.get("detail") or {}
+            if (current["headRefOid"], detail.get("mergeBase") or detail.get("baseOid")) != version:
+                return None
+            return current | {"mergeable": answer}
+
+        try:
+            self._store.amend(repo, number, change)
+        except Exception:  # the in-memory answer still stands; the next version's read stores again
+            logger.exception("task actor: cannot store whether %s#%s merges", repo, number)
 
     def _own_prs(self, agent: dict[str, Any]) -> list[str]:
         return agent["delivered"]
@@ -1715,8 +1740,8 @@ class TaskActor:
             text = f"Frozen by {who}: {reason}"
         elif not frozen:
             text = f"Unfreeze refused: {name} is not frozen."
-        elif who not in (OPERATOR, frozen["by"]):
-            text = f"Unfreeze refused: {name} is frozen by {frozen['by']}, and only they or the operator can lift it."
+        elif refusal := unfreeze_refusal(name, frozen, who):
+            text = f"Unfreeze refused: {refusal}."
         else:
             changes = {"frozen": {}}
             text = f"Unfrozen by {who}: lifted the freeze by {frozen['by']}: {frozen['reason']}"
@@ -1876,7 +1901,7 @@ class TaskActor:
             except Exception:
                 logger.exception("task actor: %s's closed-lane end failed", name)
 
-        self._queue(run)
+        self._queue(name, run)
 
     def holder_entered(self, name: str) -> None:
         """A task moved from a parked lane to In Progress settles like an idle holder, except after the operator's answer:
@@ -2085,7 +2110,7 @@ class TaskActor:
             return
         for name, row in start_requests.wanted(self._log).items():
             if start_requests.is_admitted(self._log, name, row["verb"]):
-                self._queue(lambda name=name, row=row: self._start_admitted(name, row))
+                self._queue(name, lambda name=name, row=row: self._start_admitted(name, row))
 
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
         if self._log is None or start_requests.wanted(self._log).get(name) != row:
@@ -2230,7 +2255,7 @@ class TaskActor:
 
         def park(owner: str) -> None:
             def retry() -> None:  # the owner found stays: the hook runs once per fault
-                self._queue(lambda: park(owner))
+                self._queue(name, lambda: park(owner))
 
             with self._lock:
                 now = self._feed.task(name, lean=True)
@@ -2244,7 +2269,7 @@ class TaskActor:
                         return
                 self._attend(name, why, what, ask, options, retry)
 
-        self._queue(find)
+        self._queue(_FAULT_LANE, find)  # one at a time across tasks: two finds of one fault's owner would file two
         return True
 
     def _attend(
@@ -2282,14 +2307,14 @@ class TaskActor:
             return
         if data.get("machine") != HARNESS_MACHINE:
             self._memory.keep(name, busy=None)
-            self._queue(lambda: self.holder_settled(name))
+            self._queue(name, lambda: self.holder_settled(name))
         elif (data.get("agent") or {}).get("state") == "active":  # the session works again, so a settle will follow
             self._memory.keep(name, busy=None)
 
     def _settle_graced(self, name: str) -> None:
         if self._memory.has(name, "busy"):
             self._memory.keep(name, busy=None)
-            self._queue(lambda: self.holder_settled(name))
+            self._queue(name, lambda: self.holder_settled(name))
 
     def _settle_awaited(self, name: str) -> None:
         memory = self._memory.of(name)
@@ -2301,9 +2326,9 @@ class TaskActor:
         elif not self._awaits(agent):
             self._memory.keep(name, awaited=None)
             if "resume_held" in memory:
-                self._queue(lambda: self.holder_ended(name, wait_ended=True))
+                self._queue(name, lambda: self.holder_ended(name, wait_ended=True))
             else:
-                self._queue(lambda: self.holder_settled(name, wait_ended=True))
+                self._queue(name, lambda: self.holder_settled(name, wait_ended=True))
 
     def _progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
@@ -2604,33 +2629,49 @@ class TaskActor:
                 if on_failure is not None:
                     on_failure()
 
-        self._queue(run)
+        self._queue(name, run)
 
-    def _queue(self, run: Callable[[], None]) -> None:
-        """Run `run` on the notifier thread, after the actor's lock is released, in the order queued."""
+    def _queue(self, name: str, run: Callable[[], None]) -> None:
+        """Run `run` on a notifier thread, after the actor's lock is released: after the task's notices queued before
+        it, and alongside other tasks' notices, so a batch of releases does not wait one hook timeout per task."""
         with self._noticing:
             if self._noticing_ended:
                 return  # a stopped actor drains the notices it queued and takes no more
-            self._notices.put(run)
-            if self._notifier is None:
-                self._notifier = threading.Thread(target=self._run_notices, name="task-actor-hooks", daemon=True)
-                self._notifier.start()
+            lane = self._lanes.get(name)
+            if lane is not None:
+                lane.append(run)  # the notifier serving the task runs it after the ones ahead
+                return
+            self._lanes[name] = deque([run])
+            self._notices.put(name)
+            if len(self._notifiers) < _NOTIFIERS:
+                notifier = threading.Thread(target=self._run_notices, name="task-actor-hooks", daemon=True)
+                self._notifiers.append(notifier)
+                notifier.start()
 
     def _run_notices(self) -> None:
-        while (notice := self._notices.get()) is not None:
-            try:
-                notice()
-            except Exception:
-                logger.exception("task actor: a queued hook raised; the hooks behind it still run")
+        while (name := self._notices.get()) is not None:
+            while True:
+                with self._noticing:
+                    lane = self._lanes[name]
+                    if not lane:
+                        del self._lanes[name]
+                        break
+                    notice = lane.popleft()
+                try:
+                    notice()
+                except Exception:
+                    logger.exception("task actor: a queued hook raised; the hooks behind it still run")
 
     def _end_notices(self) -> None:
-        """Run the notices already queued, then join the notifier; a stop calls it."""
+        """Run the notices already queued, then join the notifiers; a stop calls it."""
         with self._noticing:
             self._noticing_ended = True
-            notifier = self._notifier
-            self._notices.put(None)
-        if notifier is not None:
-            notifier.join(timeout=_NOTICE_JOIN_S)
+            notifiers = tuple(self._notifiers)
+            for _ in notifiers:
+                self._notices.put(None)
+        deadline = time.monotonic() + _NOTICE_JOIN_S
+        for notifier in notifiers:
+            notifier.join(timeout=max(0.0, deadline - time.monotonic()))
         self._reads.put(None)
 
     def _holds_of(self, name: str) -> tuple[str, ...] | None:

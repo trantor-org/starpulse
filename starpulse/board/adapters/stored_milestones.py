@@ -2,9 +2,9 @@
 
 A create appends `milestone-created` with every field, an edit `milestone-edited` with the fields it changed, an archive
 `milestone-archived` and a restore `milestone-restored`, each in the transaction that writes the row, so the row is the
-stream's fold. Until the import slice moves the milestone files into the store, a milestone with no row is read, edited,
-archived and restored as its file:
-`native_milestones` is the fallback, and before the board is attached to its event log it is the whole adapter.
+stream's fold. `import_files` gives each milestone file with no row its row with a `milestone-imported` event, and the
+board runs it at attach; `compare` reports where a file and its row disagree; a milestone with no row is read, edited, archived and restored as its file: `native_milestones`
+is the fallback, and before the board is attached to its event log it is the whole adapter.
 """
 
 import re
@@ -15,7 +15,8 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, select, update
 
-from starpulse.board.adapters import item_uuid, native_milestones
+from starpulse.board.adapters import item_uuid, native_docs, native_milestones
+from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.model.seam import (
     RETRO_MARKER,
     MilestoneArchiver,
@@ -26,10 +27,12 @@ from starpulse.board.model.seam import (
     MilestoneRestorer,
     Written,
 )
+from starpulse.contracts.doc_links import upcast
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.tables import milestones
 
-__all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
+__all__ = [
+    "KIND", "archiver", "compare", "creator", "editor", "import_files", "lister", "reader", "reopener", "restorer"]
 
 KIND = "milestone"
 WRITER = "board-api"
@@ -37,21 +40,24 @@ _TEXTS = ("outcome", "retro")
 _LISTS = ("specs", "adrs")
 _FIELDS = ("id", "title", "outcome", "description", "retro", "specs", "adrs")
 _SECTIONS = (("Outcome", "outcome"), ("Spec", "specs"), ("ADRs", "adrs"), ("Retro", "retro"))
+#: The fields an imported row is compared on with its file; the description is compared as its non-empty sections.
+_COMPARED = ("title", "outcome", "specs", "adrs", "retro", "archived")
 
 Engines = Callable[[], Engine | None]
 
 
-def _description(row: Any) -> str:
+def _description(record: Mapping[str, Any]) -> str:
     """The stored prose, then each non-empty section as a milestone file's `## Description` holds it."""
     sections = {
-        name: "\n".join(f"- {item}" for item in row._mapping[field]) if field in _LISTS else row._mapping[field]
-        for name, field in _SECTIONS
+        name: "\n".join(f"- {item}" for item in record[field]) if field in _LISTS else record[field] for name, field in _SECTIONS
     }
-    return "\n\n".join([row.description, *(f"## {name}\n\n{text}" for name, text in sections.items() if text)]).strip()
+    return "\n\n".join([record["description"], *(f"## {name}\n\n{text}" for name, text in sections.items() if text)]).strip()
 
 
 def _record(row: Any) -> dict[str, Any]:
-    return {**{field: row._mapping[field] for field in _FIELDS}, "description": _description(row), "archived": bool(row.archived)}
+    """The row's fields, a spec or ADR link stored as a doc's file path before links were ids read as its id."""
+    fields = {field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS}
+    return {**fields, "description": _description(fields), "archived": bool(row.archived)}
 
 
 def _row(db: Connection, milestone: str) -> Any:
@@ -62,12 +68,12 @@ def _number(milestone: str) -> int:
     return int(re.sub(r"\D", "", milestone) or 0)
 
 
-def _value(field: str, value: Any) -> Any:
-    """A detail as the store holds it, or a ValueError naming what it must be."""
+def _value(field: str, value: Any, root: Path) -> Any:
+    """A detail as the store holds it, a doc a spec or ADR link names as its id, or a ValueError naming what it must be."""
     if field in _LISTS:
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise ValueError(f"{field} must be a list of text")
-        return [item.strip() for item in value if item.strip()]
+        return native_docs.linked(index_of(root), field, [item for item in value if item.strip()])
     if not isinstance(value, str):
         raise ValueError(f"{field} must be text")
     return value.strip()
@@ -123,7 +129,7 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
         try:
             if unknown := sorted(details.keys() - {*_TEXTS, *_LISTS}):
                 raise ValueError(f"{unknown[0]} is not a milestone detail")
-            given = {field: _value(field, value) for field, value in details.items()}
+            given = {field: _value(field, value, root) for field, value in details.items()}
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock, bound.begin() as db:
@@ -152,7 +158,7 @@ def editor(engine: Engines, root: Path) -> MilestoneEditor:
                 raise ValueError(f"{unknown[0]} is not an editable field")
             if "title" in changes and (not isinstance(changes["title"], str) or not changes["title"].strip()):
                 raise ValueError("title must be text that is not blank")
-            fields = {field: _value(field, value) for field, value in changes.items()}
+            fields = {field: _value(field, value, root) for field, value in changes.items()}
         except ValueError as refusal:
             return Written(False, f"{milestone}: {refusal}")
         _write(bound, milestone, "milestone-edited", fields, fields)
@@ -212,10 +218,13 @@ def reopener(engine: Engines, root: Path) -> Callable[[str], None]:
         if not wanted or (bound := engine()) is None:
             return files(name)
         with bound.connect() as db:
-            named = [row for row in db.execute(select(milestones)) if wanted in {row.id.casefold(), row.title.casefold()}]
+            rows = list(db.execute(select(milestones)))
+        named = [row for row in rows if wanted in {row.id.casefold(), row.title.casefold()}]
         if any(not row.archived for row in named):
             return None
-        if any(wanted in {str(found["id"]).casefold(), str(found["title"]).casefold()} for found in open_files()):
+        held = {row.id for row in rows}
+        filed = (found for found in open_files() if found["id"] not in held)
+        if any(wanted in {str(found["id"]).casefold(), str(found["title"]).casefold()} for found in filed):
             return None
         files(name)
         for row in named:
@@ -223,6 +232,56 @@ def reopener(engine: Engines, root: Path) -> Callable[[str], None]:
         return None
 
     return reopen
+
+
+def _filled(description: str) -> dict[str, str]:
+    return {name: text for name, text in native_milestones.sections(native_milestones.prose(description)).items() if text}
+
+
+def import_files(bound: Engine, root: Path) -> int:
+    """Store each milestone file the store lacks as its row, with a `milestone-imported` event; the count stored.
+
+    A row keeps the file's uuid and, as its `description`, only the prose outside the sections a milestone is read by.
+    """
+    imported = 0
+    with bound.begin() as db:
+        held = set(db.execute(select(milestones.c.id)).scalars())
+        for record in native_milestones.filed(root):
+            if record["id"] in held:
+                continue
+            fields = {
+                **{field: record[field] for field in _FIELDS},
+                "uuid": record["uuid"] or item_uuid.mint(),
+                "description": native_milestones.prose(record["description"]),
+            }
+            written = _append(db, record["id"], "milestone-imported", {**fields, "archived": record["archived"]})
+            db.execute(insert(milestones).values(**fields, archived=record["archived"], at=written.at, event_id=written.event_id))
+            held.add(record["id"])
+            imported += 1
+    return imported
+
+
+def compare(bound: Engine, root: Path) -> dict[str, Any]:
+    """Each milestone file against its stored record: `files`, `equal`, `differing` (a milestone to the fields its row
+    and its file disagree on, `missing` for a file with no row) and `described` (a milestone to the sections its
+    description keeps, `Description` naming the prose before the first heading). A row edited since its import differs.
+    """
+    files = native_milestones.filed(root)
+    with bound.connect() as db:
+        rows = {row.id: _record(row) for row in db.execute(select(milestones))}
+    differing: dict[str, list[str]] = {}
+    described: dict[str, list[str]] = {}
+    for record in files:
+        if kept := _filled(record["description"]):
+            described[record["id"]] = [name or "Description" for name in kept]
+        if (row := rows.get(record["id"])) is None:
+            differing[record["id"]] = ["missing"]
+            continue
+        fields = [field for field in _COMPARED if row[field] != record[field]]
+        fields += ["description"] if _filled(row["description"]) != kept else []
+        if fields:
+            differing[record["id"]] = fields
+    return {"files": len(files), "equal": len(files) - len(differing), "differing": differing, "described": described}
 
 
 def _stored(engine: Engines, milestone: str) -> Engine | None:

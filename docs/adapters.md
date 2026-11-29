@@ -87,7 +87,11 @@ Once the board is attached to its event log, a milestone the API creates is a ro
 the transaction that appends its `milestone-created`, `milestone-edited`, `milestone-archived` or `milestone-restored`
 event to the `milestone` stream, so it reads back with no milestone file; a new one takes the next number past every row
 and file. A stored milestone archives, restores and reopens as a milestone file does.
-A milestone with no row is still its file, as below, until the import moves the files into the store.
+On each attach, every milestone file with no row gets its row and a `milestone-imported` event: the row keeps the file's
+`uuid`, and its `description` keeps only the text outside the `## Outcome`, `## Spec`, `## ADRs` and `## Retro` sections
+(the prose before the first heading, then each other section under its heading). Once imported, the row is the record
+and the file is no longer read or written. `starpulse import-milestones` runs the same import on demand ([cli.md](cli.md)).
+A milestone with no row, before the board is attached, is still its file, as below.
 The native board also keeps milestones in Backlog.md's format, so a Backlog.md project's milestone files read
 unchanged: `milestones/m-N - slug.md`, with the front matter `id` and `title` and, under `## Description`, the sections `## Outcome`, `## Spec`
 and `## ADRs` (bullet lists) and `## Retro`. The slug is the title lowercased, whitespace to `-`, `<>:"/\|?*` removed

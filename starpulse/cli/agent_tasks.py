@@ -883,7 +883,7 @@ def doc_create(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str
     doc = record_call(base, path, status, reply, ok=(201,), noun="doc")["doc"]
     if args.task is None:
         return {"doc": doc}
-    linked = _read_record(args, environ)["documentation"]  # the server reads the id as the doc's file
+    linked = _read_record(args, environ)["documentation"]  # a path link stored before ids reads back as its doc's id
     changed = _task_edit_call(args, environ, {"documentation": [*linked, doc]}, {"documentation": linked})
     return {"doc": doc, "task": args.task, "changed": changed}
 

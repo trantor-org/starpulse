@@ -633,6 +633,13 @@ def _pulls_failing(spec: Mapping[str, Any], where: str) -> Primitive:
     )
 
 
+def _pulls_merged(spec: Mapping[str, Any], where: str) -> Primitive:
+    _unknown(spec, set(), where, "pulls_merged")
+    return lambda record: any(
+        pull is not None and pull["state"] == "MERGED" for pull in _pulls(record, roles=("delivers",))
+    )  # a cited pull request is another task's delivery
+
+
 def _pulls_clear(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_clear")
 
@@ -786,6 +793,7 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "archive_cited": _archive_cited,
     "pulls_ready": _pulls_ready,
     "pulls_failing": _pulls_failing,
+    "pulls_merged": _pulls_merged,
     "pulls_clear": _pulls_clear,
     "pulls_changed": _pulls_changed,
 }

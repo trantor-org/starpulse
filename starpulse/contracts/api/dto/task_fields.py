@@ -7,6 +7,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.doc_links import PATTERN, doc_link
+from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -45,23 +46,6 @@ class ChecklistItem(TypedDict):
     text: str
     checked: StrictBool
     n: NotRequired[int]
-
-
-class FrozenEdit(TypedDict, total=False):
-    """Who froze the task, when and why."""
-
-    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
-    by: str | None
-    at: str | float | None
-    reason: str | None
-
-
-class MemberKindSize(TypedDict):
-    """One batch member's kind and size, each without its label prefix."""
-
-    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
-    kind: str
-    size: str
 
 
 class _Fields(TypedDict, total=False):

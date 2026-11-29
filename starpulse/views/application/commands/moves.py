@@ -96,8 +96,8 @@ def dispatch_task(
 
     The task actor pins the session and moves the lane; this writes nothing. It refuses, 409, what the actor
     would leave: a task another session holds (unless `replaces`, the `base` assignee, names that holder, whom the
-    caller found dead), a session that already holds another task In Progress, and a task outside Ready, Needs
-    attention and In Progress, and a session its harness cannot confirm live. A dispatch the event log did not append is a
+    caller found dead), a session that already holds another task In Progress, a frozen task, a task outside Ready,
+    Needs attention and In Progress, and a session its harness cannot confirm live. A dispatch the event log did not append is a
     502, never a 202.
     """
     if dispatch is None:
@@ -111,6 +111,10 @@ def dispatch_task(
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     roles, holder = feed.roles, str(agent.get("assignee") or "")
+    if frozen := agent.get("frozen"):
+        return 409, {
+            "error": f"{task} is frozen by {frozen['by']}: {frozen['reason']}; it takes no dispatch until they or the operator lift the freeze"
+        }
     if agent["state"] not in (roles.ready, roles.attention, roles.working):
         return 409, {
             "error": f"{task} is in {agent['state']}: a session is dispatched only to a Ready, Needs attention or In Progress task"

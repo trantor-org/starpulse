@@ -38,6 +38,7 @@ tasks = Table(
     Column("references", JSON, nullable=False),
     Column("documentation", JSON, nullable=False),
     Column("modified_files", JSON, nullable=False),
+    #: Frozen since revision 0092, which carried it into `comments`: kept only for the release before it, so a new row holds [].
     Column("comments", JSON, nullable=False),
     Column("fields", JSON, nullable=False),
     Column("meta", JSON, nullable=False),
@@ -106,6 +107,20 @@ criteria = Table(
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
     Column("task_id", String, nullable=False),
+)
+
+#: One row per comment, numbered from 1 in the order the Task's History added them, so a new comment writes one row.
+#: Keyed by the Task's UUID with no foreign key: a Task that takes its UUID late moves its rows before its old row goes.
+comments = Table(
+    "starpulse_task_comments",
+    metadata,
+    Column("task_uuid", String, primary_key=True),
+    Column("n", Integer, primary_key=True),
+    Column("at", Float, nullable=False),
+    Column("actor", String, nullable=False),
+    Column("text", Text, nullable=False),
+    #: The stamp an imported comment carried from its task file; None for a comment that carried none.
+    Column("created", String),
 )
 
 #: The Board writer's encoded snapshot, one row (view `live`): `seq` is the last `starpulse_snapshot_deltas`

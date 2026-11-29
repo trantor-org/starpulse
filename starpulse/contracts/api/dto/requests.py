@@ -20,7 +20,8 @@ from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineDefinition, PolicyRows
 from starpulse.contracts.api.dto.scheduler import QuietHours
-from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, MemberKindSize, Title
+from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
+from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import TIERS
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its

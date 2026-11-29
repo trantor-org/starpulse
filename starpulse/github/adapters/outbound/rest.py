@@ -103,7 +103,8 @@ def _open(request: urllib.request.Request, path: str, timeout: float, caller: st
         )
 
 
-_MERGEABLE = {True: "MERGEABLE", False: "CONFLICTING"}
+#: GitHub's `mergeable` boolean as the PR store names it; null (still computing) has no name.
+MERGEABLE = {True: "MERGEABLE", False: "CONFLICTING"}
 
 
 #: GitHub computes a pull request's mergeability on the first read after a push and answers null until it finishes, so a
@@ -121,7 +122,7 @@ def pull_mergeable(repo: str, number: int, timeout: float) -> str | None:
         if read:
             time.sleep(_MERGEABLE_WAIT)
         try:
-            answer = _MERGEABLE.get(get(transport, f"/repos/{repo}/pulls/{number}").get("mergeable"))
+            answer = MERGEABLE.get(get(transport, f"/repos/{repo}/pulls/{number}").get("mergeable"))
         except OSError:
             return None
         if answer:

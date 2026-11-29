@@ -9,7 +9,7 @@ from sqlalchemy import Connection, Engine, bindparam, delete, insert, select
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.readmodel import card_fields, rows
-from starpulse.event_log.readmodel.fold import Row, apply
+from starpulse.event_log.readmodel.fold import Row, apply, lists_comments
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import EventStore, StoredEvent
@@ -107,7 +107,7 @@ class Projector:
             db.exec_driver_sql("BEGIN IMMEDIATE")
             for task in tasks:
                 self._fold(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
-            rows.save_all(db, held)
+            rows.save_all(db, held, replaced=held)
             replaced = _keys(held)
             self._restate(db, replaced)
         return sorted(replaced)
@@ -140,8 +140,8 @@ class Projector:
                 if (self._checkpoints.load(CHECKPOINT, conn=db)[0] or 0) != position:
                     break  # another folder took this batch: the next pass folds from its cursor
                 keys = self._store.keys_of(db, {event.subject_id for event in batch})
-                self._fold(batch, folded_rows, lambda task: rows.load_at(db, task), keys)
-                rows.save_all(db, folded_rows)
+                listed = self._fold(batch, folded_rows, lambda task: rows.load_at(db, task, with_comments=False), keys)
+                rows.save_all(db, folded_rows, replaced=listed)
                 self._restate(db, _keys(folded_rows))
                 position = batch[-1].position
                 self._checkpoints.save(CHECKPOINT, position, conn=db)
@@ -237,8 +237,9 @@ class Projector:
         held: dict[str, tuple[Row | None, int]],
         load: Callable[[str], tuple[Row | None, int]],
         keys: Mapping[str, str] = {},
-    ) -> None:
-        """Fold each Event onto its Task's row in `held`, loading a row it lacks. A row
+    ) -> set[str]:
+        """Fold each Event onto its Task's row in `held`, loading a row it lacks; the streams an Event folded in set the
+        whole comment list of, whose comments replace the stored ones. A row
         remembers the position it last folded (`seq`): an Event at or before it was folded already, so a second reader
         from a stale checkpoint adds nothing.
 
@@ -246,6 +247,7 @@ class Projector:
         from its first Event: the board finds the Task by its key at every point of the refold, not only past that Event.
         A stream whose History stamps its UUID late saved its earlier rows under the key alone, so a row the UUID misses
         is loaded by that key."""
+        listed: set[str] = set()
         for event in batch:
             task = event.subject_id
             if task not in held:
@@ -258,6 +260,9 @@ class Projector:
             if row is None and task in keys:
                 folded["id"] = keys[task]
             held[task] = (folded, event.position)
+            if lists_comments(event):
+                listed.add(task)
+        return listed
 
     def _index_changed(self) -> None:
         """Make the search index hold every row folded since it last did, by whichever process folded it."""

@@ -428,10 +428,28 @@ export interface Created {
   [k: string]: unknown;
 }
 /**
- * A batch create's answer: each spec's new task, or why it was refused, in the order the specs came.
+ * A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs
+ * came.
  */
 export interface CreatedEach {
-  results: (Created | SkillRefusal | ApiError)[];
+  results: (Created | DuplicatesChecked | SkillRefusal | ApiError)[];
+  [k: string]: unknown;
+}
+/**
+ * A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates.
+ */
+export interface DuplicatesChecked {
+  duplicateSearch: string;
+  open: Candidate[];
+  [k: string]: unknown;
+}
+/**
+ * An open task a duplicate search found: `status` is its lane as the search index holds it.
+ */
+export interface Candidate {
+  status: string;
+  task: string;
+  title: string;
   [k: string]: unknown;
 }
 /**
@@ -456,23 +474,6 @@ export interface ApiError {
   schema?: {
     [k: string]: unknown;
   } | null;
-  [k: string]: unknown;
-}
-/**
- * A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates.
- */
-export interface DuplicatesChecked {
-  duplicateSearch: string;
-  open: Candidate[];
-  [k: string]: unknown;
-}
-/**
- * An open task a duplicate search found: `status` is its lane as the search index holds it.
- */
-export interface Candidate {
-  status: string;
-  task: string;
-  title: string;
   [k: string]: unknown;
 }
 /**

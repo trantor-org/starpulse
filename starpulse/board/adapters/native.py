@@ -77,7 +77,7 @@ from starpulse.board.model.seam import (
     TaskRetirer,
     Written,
 )
-from starpulse.contracts.doc_links import doc_link
+from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
@@ -866,7 +866,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "members": dict(meta.get("members") or {}),
         "frozen": dict(meta.get("frozen") or {}),
         "references": list(row["references"]),
-        "documentation": list(row["documentation"]),
+        "documentation": upcast(row["documentation"]),
         "modifiedFiles": list(row["modified_files"]),
         "description": description,
         "start_criteria": criteria.authored(description),
@@ -915,7 +915,6 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
     return frontmatter, body
 
 
-_DOC_ID = re.compile(r"doc-\d+")
 _Linker = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 
@@ -923,33 +922,15 @@ def _unlinked(changes: Mapping[str, Any]) -> Mapping[str, Any]:
     return changes
 
 
-def _doc_linker(index: DocIndex, base: Path) -> _Linker:
-    """`changes` with each doc id in its `documentation` list read as that open doc's file, keeping one link per file; an
-    id no open doc has, or an entry that is a JSON object or array (a command's reply), raises ValueError.
-
-    The file is named from the repository the board sits in (the nearest folder above it holding `.git`), as a task's
-    other links are, else from `base`.
-    """
-    read = native_docs.reader(index.root, index)
-    root = index.root
-
-    def prefix() -> Path:
-        board = root.resolve()
-        top = next((folder for folder in board.parents if (folder / ".git").exists()), base.resolve())
-        return Path(os.path.relpath(board, top))
+def _doc_linker(index: DocIndex) -> _Linker:
+    """`changes` with its `documentation` list as `native_docs.linked` stores it; an id no doc has, or an entry that is
+    a JSON object or array (a command's reply), raises ValueError."""
 
     def link(changes: Mapping[str, Any]) -> Mapping[str, Any]:
         listed = changes.get("documentation")
         if not isinstance(listed, list) or not all(isinstance(item, str) for item in listed):
             return changes  # `_set_front` refuses a value that is not a list of text
-        paths = []
-        for item in listed:
-            if _DOC_ID.fullmatch(doc := doc_link(item)):
-                if (record := read(doc)) is None:
-                    raise ValueError(f"{doc} is not an open doc")
-                item = (prefix() / "docs" / record["path"]).as_posix()
-            paths.append(item)
-        return {**changes, "documentation": list(dict.fromkeys(paths))}
+        return {**changes, "documentation": native_docs.linked(index, "documentation", listed)}
 
     return link
 
@@ -1030,16 +1011,15 @@ def _editor(
     return edit
 
 
-def _unlinker(
-    task: str, names: set[str], reason: str, ready: str | None, waiting: str | None, actor: str
-) -> Callable[[dict, str], str]:
-    """An edit that drops `task` from a task's dependencies and says why; a Waiting task left with no dependency and
-    no Start Criteria moves to `ready`, since the release pass reads only Waiting tasks that still have one."""
+def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[dict, str], str]:
+    """An edit that drops `task` from a task's dependencies and says why. It moves no lane: the task actor derives the
+    edited task again and releases a Waiting one left with nothing to wait on, to In Progress when it was started."""
     note = f"Removed dependency on {task}: archived" + (f" ({reason.strip()})" if reason.strip() else "")
 
     def edit(frontmatter: dict, body: str) -> str:
-        kept = [name for name in _strings(frontmatter.get("dependencies")) if name.casefold() not in names]
-        frontmatter["dependencies"] = kept
+        frontmatter["dependencies"] = [
+            name for name in _strings(frontmatter.get("dependencies")) if name.casefold() not in names
+        ]
         if needs := [
             need
             for need in _strings(frontmatter.get("dependency_needs"))
@@ -1048,21 +1028,16 @@ def _unlinker(
             frontmatter["dependency_needs"] = needs
         else:
             frontmatter.pop("dependency_needs", None)
-        held = lane_id(str(frontmatter.get("status") or "")) == waiting
-        if held and not kept and ready is not None and not frontmatter.get("frozen") and not criteria.authored(body):
-            frontmatter["status"] = ready
-            return _comment(body, f"{note}; no dependency is left, so it moved to {ready}.", actor)
         return _comment(body, note, actor)
 
     return edit
 
 
-def _archiver(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> TaskArchiver:
+def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
     An archived task never reaches Done, so each open task that depends on it has that dependency removed first, with
-    a comment saying why; a Waiting one left with no dependency is released to Ready."""
-    ready = shelf.spelled.get(roles.ready or "")
+    a comment saying why; the task actor releases a Waiting one left with no dependency."""
 
     def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
         if (row := shelf.row(task)) is None:
@@ -1083,26 +1058,13 @@ def _archiver(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> TaskA
             return noted
         names = shelf.names(task)
         dependents = shelf.dependents(names)
-        moves = []
         for dependent in dependents:
-            unlink = _unlinker(task, names, reason, ready, roles.waiting, actor)
-            released = False
-
-            def edit(frontmatter: dict, body: str) -> str:
-                nonlocal released
-                before = frontmatter.get("status")
-                body = unlink(frontmatter, body)
-                released = frontmatter.get("status") != before
-                return body
-
-            if not (unlinked := _update(shelf, dependent, edit, guard, actor)).ok:
+            if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), guard, actor)).ok:
                 return unlinked
-            if released and ready is not None:
-                moves.append((dependent, ready))
         held = shelf.view.row(task)
         appended(str(row["id"]), None, actor, head=None if held is None else held["version"])
         unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
-        return _moved(Written(True, f"Archived task {task}{unlinked}"), ARCHIVED)._replace(moves=tuple(moves))
+        return _moved(Written(True, f"Archived task {task}{unlinked}"), ARCHIVED)
 
     return archive
 
@@ -1358,7 +1320,7 @@ def _writer(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> MoveWri
     A move to `archived` is an archive, so `restore` finds it; a move out of Done returns a completed task to the board.
     """
     spelled = shelf.spelled
-    archive = _archiver(shelf, roles, guard)
+    archive = _archiver(shelf, guard)
 
     def write(task: str, status: str, actor: str) -> Written:
         if lane_id(status) == ARCHIVED:
@@ -1694,7 +1656,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     root = base / str(settings.get("path", DEFAULT_PATH))
     _create(root, base.resolve().name)
     docs_index = index_of(root)
-    link = _doc_linker(docs_index, base)
+    link = _doc_linker(docs_index)
     migrations: Mapping[str, str] = {}
     labelled: Mapping[str, str] = {}
     if "machine" in settings:
@@ -1758,7 +1720,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
-            "archive": _archiver(shelf, roles, gate),
+            "archive": _archiver(shelf, gate),
             "restore": _restorer(shelf, retired, migrations, gate),
             "complete": _completer(shelf, roles, settings.get("complete_keep_labels"), gate),
             "reopen": _reopener(shelf, roles, gate),
@@ -1794,6 +1756,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
         native_doc_import.import_files(root, docs_index)  # a doc file added on disk since the last start gets its row
+        stored_milestones.import_files(log.engine, root)  # so does a milestone file
         history.attach(log.engine)
         view.attach(log.engine)
         if settings.get("complete_done"):
