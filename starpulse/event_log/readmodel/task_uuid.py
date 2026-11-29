@@ -15,6 +15,7 @@ KEYED = (
     ("starpulse_task_verdicts", "task"),
     ("starpulse_scheduler_runs", "task"),
     ("starpulse_stays", "task"),
+    ("starpulse_traces", "task"),
 )
 
 

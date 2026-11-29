@@ -288,6 +288,7 @@ def default_starters(
             work_machines(feed.machines, BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             types=config.board.get("types", ()),
+            attended_label=config.board.get("attended_label", ""),
         )
         return lambda: logger.info("conformance: the board config is read at start; restart to apply a change")
 

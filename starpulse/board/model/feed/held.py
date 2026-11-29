@@ -22,7 +22,8 @@ from collections import Counter
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.feed.shared import LIVE_WINDOW_S, local_midnight
+from starpulse.board.model.feed.shared import LIVE_WINDOW_S
+from starpulse.board.model.feed.views import local_midnight
 from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.machine_ties import derive

@@ -156,8 +156,10 @@ class Conformance:
         done: str | None = None,
         types: Collection[str] = (),
         busy: Callable[[str], bool] = lambda _task: False,
+        attended: Callable[[str], bool] = lambda _task: False,
     ) -> None:
         self._busy = busy
+        self._attended = attended
         self._names = list(machines)
         self._done, self._types = done, set(types)
         self._entered: dict[str, int] = dict.fromkeys(entered, 0)
@@ -360,13 +362,15 @@ class Conformance:
         working = self._working_now()
         live = {task: last for task, last in self._active.items() if task in working}
         quiet = {task: last for task, last in live.items() if not self._busy(task)}
-        idle = {task: last for task, last in quiet.items() if not self._harness_active(task)}
+        # an attended task's operator drives its session, so a settled holder between their messages is no idle one
+        resting = {task for task in quiet if self._attended(task) and not self._harness_active(task)}
+        idle = {task: last for task, last in quiet.items() if task not in resting and not self._harness_active(task)}
         return {
             "stalled": sum(task in self._stalled for task in live),
             "due": sorted(last + STALL_S for task, last in live.items() if task not in self._stalled),
             "idle": idle,
-            "idle_due": {task: last for task, last in quiet.items() if task not in idle},
-            "active": {task: last for task, last in live.items() if task not in idle},
+            "idle_due": {task: last for task, last in quiet.items() if task not in idle and task not in resting},
+            "active": {task: last for task, last in live.items() if task not in idle and task not in resting},
         }
 
     def _harness_active(self, task: str) -> bool:

@@ -55,6 +55,11 @@ def held_busy(board: Any, log: EventLog) -> Callable[[str], bool]:
     ) or task in start_requests.wanted(log)
 
 
+def held_attended(board: Any, label: str) -> Callable[[str], bool]:
+    """Whether a task carries `label`, the one that says its operator drives its session; never, with no label."""
+    return lambda task: bool(label) and label in ((board.read(task) or {}).get("labels") or ())
+
+
 def monitor(
     feed: Any,
     board: Any,
@@ -63,9 +68,11 @@ def monitor(
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
     types: Collection[str] = (),
+    attended_label: str = "",
 ) -> None:
     """Run the conformance monitor (`work`: the machines whose events are work; `sessions` the harness machine it judges
-    beside the board's) until `stop`, and keep its exposition in `log` after each entry that changed it: the entries
+    beside the board's; `attended_label` the label of a task whose operator drives its session, never idle) until
+    `stop`, and keep its exposition in `log` after each entry that changed it: the entries
     once it has read the log it found and every `PROGRESS_S` before, since a write per replayed entry outpaced no
     replay. The stalled gauge ages with no entry, so `log` keeps its deadlines and `metrics_of` counts them at scrape; a
     replay keeps the last deadlines, so the gauge stays sampled until it has read up."""
@@ -80,6 +87,7 @@ def monitor(
         done=feed.roles.done,
         types=types,
         busy=held_busy(board, log),
+        attended=held_attended(board, attended_label),
     )
     written: tuple[str, dict[str, Any]] | None = None
     guard = threading.Lock()  # a thread reads each stream
