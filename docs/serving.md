@@ -310,6 +310,12 @@ and no pointer, key or wheel input for 30 s. A tab in the background reloads at 
 records the build it reloaded for in `sessionStorage` (`starpulse.reloadedFor`), so a build that still differs after the
 reload does not reload it again.
 
+Until it reloads, a task view opened on that page shows `The board was updated since this page loaded.` with a Reload
+button in place of the read-failure Retry, since the old build may read through a route the new one retired. The Reload
+puts the task in the address (`?task=`), so the new build opens it again. A task record read answered 404 marks the build
+outdated the same way, for a page that never heard the new build named; the demo's replay answers a task it has no
+recording for with an empty task, as the server does, so its 404 never reads as a retired route.
+
 ## Endpoint reference
 
 Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The schema is `starpulse/schemas/api.schema.json`; the OpenAPI 3.1 document of every route is `starpulse/schemas/openapi.json`, served at

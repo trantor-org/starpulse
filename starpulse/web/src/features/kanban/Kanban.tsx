@@ -32,6 +32,7 @@ import { useScrollRest } from "../../shared/scrollRest";
 import { TaskView } from "./TaskView";
 import { PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, fetchRecord, fetchRevisions, type TaskRecord } from "./taskViewModel";
 import type { Pull, Roles } from "../../api";
+import { pageBuild } from "../../api/pageBuild";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
 const milestoneName = (milestone: string) => milestone || "No milestone";
@@ -370,6 +371,14 @@ export function HeldBy({ holders: held, roles, open, hover }: {
   );
 }
 
+/** Reload the page with `id` in its address, so the new build opens the task the old one was showing. */
+const reloadOnto = (id: string) => {
+  const q = new URLSearchParams(location.search);
+  q.set("task", id);
+  history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
+  location.reload();
+};
+
 function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, marks, now, profiles, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
   task: KanbanTask; guarded: (id: string) => Promise<KanbanTask["moves"] | null>; tasks: KanbanTask[]; records: RecordCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; profiles: string[]; milestones: string[];
   close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; constellation: () => void;
@@ -392,6 +401,8 @@ function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, m
   const [attempt, setAttempt] = useState(0);
   const [revisions, setRevisions] = useState(0);
   const [saves, setSaves] = useState(0);
+  // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
+  const outdated = useSyncExternalStore(pageBuild.subscribe, () => pageBuild.outdated());
   useEffect(() => {
     let current = true;
     // the read ahead is awaited even once it has landed, since it may have landed after this render initialized `record`;
@@ -415,7 +426,9 @@ function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, m
         profiles={profiles} milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
         refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
         startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
-        readNote={failed && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Retry</button></div>}
+        readNote={outdated
+          ? <div className="editrefusal" role="alert"><b>The board was updated since this page loaded.</b> Reload reopens this task on the new board; an unsaved edit is lost. <button className="hidebtn" onClick={() => reloadOnto(task.id)}>Reload</button></div>
+          : failed && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Retry</button></div>}
         close={close} hide={hide} archive={archive} freeze={freeze} constellation={constellation} move={move} start={start}
         onSaved={(next) => { setRecord(next); setSaves((n) => n + 1); saved(next); }} />
   );

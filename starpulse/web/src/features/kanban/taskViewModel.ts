@@ -1,6 +1,7 @@
 // The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { pageBuild } from "../../api/pageBuild";
 import { taskQuery } from "../../api/taskQuery";
 import type { KanbanTask } from "./kanbanModel";
 
@@ -273,10 +274,18 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/** The task's record from the task query, or null when the board cannot read it or the request failed. index.html's early read asks the same. */
+/**
+ * The task's record from the task query, or null when the board cannot read it or the request failed. index.html's early read asks the
+ * same. A 404 is the route itself gone, which only a newer build retires, so it marks the page's build outdated.
+ */
 export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskRecord | null> {
+  const seen: typeof apiFetch = async (url, init) => {
+    const response = await fetcher(url, init);
+    if (response.status === 404) pageBuild.mark();
+    return response;
+  };
   try {
-    return (await taskQuery<{ record: TaskRecord }>(id, "record", fetcher))?.record ?? null;
+    return (await taskQuery<{ record: TaskRecord }>(id, "record", seen))?.record ?? null;
   } catch {
     return null;
   }

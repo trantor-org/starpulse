@@ -66,6 +66,7 @@ import { feedOf, finished, heldTasks } from "./feed";
 import { dagData, kanbanTasks, loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
+import { pageBuild } from "../api/pageBuild";
 import { traceDraw } from "./traceDraw";
 
 // the seeded night sky and its twinkle, the same as the current board's backdrop
@@ -470,6 +471,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** The server runs a page build other than the one loaded: the dot says so and the page reloads once nobody is using it. */
   function onBuild(id: string) {
     updating = true;
+    pageBuild.mark();
     cancelReload?.();
     void import("../api/reload").then(({ reloadWhenIdle }) => {
       if (!stopped && updating) cancelReload = reloadWhenIdle(id);
