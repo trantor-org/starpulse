@@ -52,6 +52,13 @@ describe("the Recent feed's lines", () => {
     expect(html).not.toContain("deliver");
   });
 
+  it("says how many repeats a grouped line stands for", () => {
+    const html = renderToStaticMarkup(<FeedLines lines={[line({ who: "Slow", count: 30 }), line({ key: "j", who: "TASK-1" })]} />);
+
+    expect(html).toContain("<em>16:00</em> <i>×30</i> <b>Slow</b>");
+    expect(html).not.toContain("<i>×1");
+  });
+
   it("colours a run's name by its outcome, green or red, and leaves the others as they are", () => {
     const html = renderToStaticMarkup(
       <FeedLines lines={[line({ key: "a", who: "temporal/a", tone: "ok" }), line({ key: "b", who: "temporal/b", tone: "failed" }), line({ key: "c", who: "temporal/c" })]} />,

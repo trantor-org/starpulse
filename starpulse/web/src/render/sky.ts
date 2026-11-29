@@ -225,6 +225,8 @@ export interface Move {
   machine: string;
   task?: string | null;
   at: number;
+  /** When the step happened on the page's clock, which `at` leaves for the time it plays; the feed reads it. A Board move has none. */
+  stamp?: number;
   event: string;
   to: string;
   from: string | null;
@@ -290,7 +292,7 @@ export class Moves {
           const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
           if (this.seen.has(id)) return;
           this.seen.add(id);
-          add({ machine: f.name, task: s.id, at: fresh ? queue(s.id) : st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : null }, s.id);
+          add({ machine: f.name, task: s.id, at: fresh ? queue(s.id) : st.at + off, stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : null }, s.id);
         });
       }
     }

@@ -115,7 +115,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #rail .recent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #feed { font: calc(10.5px * var(--fs)) / calc(10.5px * 1.75 * var(--fs)) "JetBrains Mono", ui-monospace, monospace; flex: 1; min-height: 0; overflow: hidden; }
 #feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#feed b { font-weight: 400; color: var(--ink); } #feed em { font-style: normal; opacity: .6; }
+#feed b { font-weight: 400; color: var(--ink); } #feed em, #feed i { font-style: normal; opacity: .6; }
 /* a line that points at a task or DAG lights it on the view while hovered; the note says why the Kanban shows no card for it */
 #feed div.go { border-radius: 3px; } #feed div.go:hover { background: color-mix(in srgb, var(--slate) 10%, transparent); } #feed div.go:hover b { color: var(--white); }
 /* its own row under the line; the feed holds still while hovered, so the rows it pushes down don't move the pointer's line */
