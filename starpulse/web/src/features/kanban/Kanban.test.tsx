@@ -86,14 +86,6 @@ describe("a Kanban card's pull request chips", () => {
     expect(failing[0].title).toContain("checks failing");
   });
 
-  it("draws a queued PR as queued, ahead of its checks, and names it in the hover", () => {
-    const queued = chips(drawPulls([pull(1, { queued: true }), pull(2, { queued: true, checks: "failing" }), pull(3, { queued: true, merged: true })]));
-
-    expect(queued.map((c) => c.cls.split(" ")[0])).toEqual(["queued", "queued", "merged"]);
-    expect(queued[0].title).toContain("queued");
-    expect(queued[2].title).not.toContain("queued");
-  });
-
   it("marks the +N chip with the worst state among the PRs it hides, so a failure past the third is never lost", () => {
     const drawn = chips(drawPulls([pull(1), pull(2), pull(3), pull(4, { merged: true }), pull(5, { checks: "failing", conflicting: true })]));
 

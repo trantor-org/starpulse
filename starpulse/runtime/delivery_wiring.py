@@ -20,7 +20,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_admitted, follow_failed
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
-from starpulse.github.adapters.outbound.rest import connect, pull_mergeable
+from starpulse.github.adapters.outbound.rest import connect, pull_comments, pull_mergeable
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
@@ -143,6 +143,7 @@ def start_delivery(
             main_green=_main_green(config, pins),
             owner_source=config.owner_source,
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
+            closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
             checks=_stranded_checks(pulls),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log

@@ -10,7 +10,7 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 
 const NOW = Date.now() / 1000;
-const run = (status: string) => ({ url: "https://temporal/runs/1", status, startedAt: "2026-10-29T17:00:00Z" });
+const run = (status: string) => ({ url: "https://woodpecker/repos/1/pipeline/7", status, startedAt: "2026-10-29T17:00:00Z" });
 const card = (id: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
   id, title: id, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
   live: { machine: "lifecycle", state: "ready", at: NOW - 600 }, ...extra,
@@ -36,12 +36,13 @@ afterEach(() => {
   host.remove();
 });
 
-describe("a card's queued line", () => {
-  it("draws queued in place of the machine state while the task's run waits in its queue", () => {
+describe("a card's CI queued line", () => {
+  it("draws CI queued in place of the machine state while the task's CI pipeline waits for an agent", () => {
     mount([card("TASK-1", { runs: [run("succeeded"), run("queued")] }), card("TASK-2", { runs: [run("running"), run("failed")] })]);
 
     expect(line("TASK-1")!.classList.contains("queued")).toBe(true);
-    expect(line("TASK-1")!.textContent).toContain("queued");
+    expect(line("TASK-1")!.textContent).toBe("CI queued");
+    expect(line("TASK-1")!.title).toBe("Its CI pipeline waits for a CI agent");
     expect(line("TASK-2")!.classList.contains("queued")).toBe(false);
     expect(line("TASK-2")!.textContent).toContain("lifecycle");
   });

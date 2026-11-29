@@ -39,6 +39,9 @@ class ActorFacts:
     def record(self, url: str) -> dict[str, Any] | None:
         return self._actor._record(url)
 
+    def closing(self, url: str) -> Sequence[str] | None:
+        return self._actor._closing_comments(url)
+
     def own_prs(self, agent: dict[str, Any]) -> list[str]:
         return self._actor._own_prs(agent)
 

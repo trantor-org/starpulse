@@ -97,6 +97,7 @@ from starpulse.pulls.model.task_actor.derivation import (
     FAULT,
     FAULT_NEXT,
     TERMINAL,
+    successor_url,
 )
 
 if TYPE_CHECKING:  # annotation only: the pull store and the event log open the database stack
@@ -252,6 +253,12 @@ def _ignore(_task: str) -> None:
     return None
 
 
+def _run_ended(delivery: Mapping[str, Any]) -> bool:
+    # a holder settling after its run's `DELIVER_FINISHED` has ended its `deliver --link`: a link missing then was refused
+    trail = delivery.get("trail") or ()
+    return bool(trail) and trail[-1]["event"] == "DELIVER_FINISHED"
+
+
 def _exit_links(machines: Mapping[str, Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
     """Each lifecycle machine's links that exit on a skill machine's state: `{machine: [link]}`.
 
@@ -400,8 +407,16 @@ class TaskActor:
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         faulted: Callable[[str, str], str] | None = None,
+        closing: Callable[[str, int], Sequence[str] | None] | None = None,
     ) -> None:
         self._main_green = main_green
+        #: Reads the comments of a pull request that closed unmerged, whose closing one may name the merged pull request
+        #: that superseded it; None reads none. Per pull request, the stored record's `updatedAt` it was read at and the
+        #: comments, None while the read runs off the lock: a read that fails or answers None reads as no comment.
+        self._closing = closing
+        # a closed pull request's version, its newest comment naming a successor, and whether that read stands
+        self._closings: dict[str, tuple[str, tuple[str, ...] | None, bool]] = {}
+        self._successors: dict[str, str] = {}  # each closed pull request's named successor, watched for its merge
         #: The open task that owns a board fault stranding a task, given the task and `<what>: <why>`, filed when none
         #: does (`[board] faulted`): the task waits on it, so the fault's fix releases every task it stranded.
         self._faulted = faulted
@@ -464,6 +479,9 @@ class TaskActor:
         self._nudged: dict[str, float] = {}
         #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
         self._awake: set[str] = set()
+        #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the
+        #: next derivation that reads one settles it again, as its holder may never settle again.
+        self._unread_settles: set[str] = set()
         #: The lanes that wait on the service level expectation.
         self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
@@ -1381,6 +1399,7 @@ class TaskActor:
         self._refused.pop(name, None)
         self._released_visit.discard(name)
         self._entered_end.pop(name, None)
+        self._unread_settles.discard(name)
         self._unready_logged.pop(name, None)
         self._deadlines.cancel(name)
         self._deadlines.cancel(_STARTED + name)
@@ -1450,6 +1469,8 @@ class TaskActor:
         """The tasks linking a pull request whose state changed since it was last read."""
         touched: set[str] = set()
         watched = {url: set(names) for url, names in self._by_pr.items()}
+        for closed, successor in self._successors.items():  # its merge closes the tasks the closed one asked about
+            watched.setdefault(successor, set()).update(self._by_pr.get(closed, ()))
         for url, names in watched.items():
             if self._pull_states.get(url) != (state := self._pull_state(url)):
                 self._pull_states[url] = state
@@ -1524,13 +1545,15 @@ class TaskActor:
 
         self._hand_in(url, "checks read", settle)
 
-    def _hand_in(self, url: str, why: str, settle: Callable[[], None] = lambda: None) -> None:
-        """Run `settle` and derive the tasks citing `url` once a read made off the lock has its answer."""
+    def _hand_in(self, url: str, why: str, settle: Callable[[], bool | None] = lambda: None) -> None:
+        """Run `settle` and derive the tasks citing `url` once a read made off the lock has its answer, unless `settle`
+        says the answer changed nothing."""
         try:
             with self._pressing(), self._lock:
                 if self._noticing_ended:  # a move made after the notices close would miss its hook
                     return
-                settle()
+                if settle() is False:
+                    return
                 self._pull_states[url] = self._pull_state(url)
                 if not self._noticing_ended:  # a move made after the notices close would miss its hook
                     self.touch(self._webhooks(sorted(self._by_pr.get(url, ())), why))
@@ -1582,6 +1605,48 @@ class TaskActor:
             self._store.amend(repo, number, change)
         except Exception:  # the in-memory answer still stands; the next version's read stores again
             logger.exception("task actor: cannot store whether %s#%s merges", repo, number)
+
+    def _closing_comments(self, url: str) -> tuple[str, ...] | None:
+        """The comments of `url`, a pull request that closed unmerged, at its stored version; None while their read runs
+        on a thread of its own, whose hand-in derives the tasks citing it."""
+        if not self._closing:
+            return ()
+        record = self._record(url)
+        version = record["updatedAt"] or ""
+        held = self._closings.get(url, ("", None, False))
+        shown = held[1] if held[0] == version else None
+        if held[0] == version and held[2]:
+            return shown
+        self._closings[url] = (version, shown, True)  # a read runs: a failed one is read again on the next derivation
+        threading.Thread(
+            target=self._settle_closing,
+            args=(url, version, record["repo"], record["number"], self._closing),
+            name="task-actor-closing",
+            daemon=True,
+        ).start()
+        return shown
+
+    def _settle_closing(
+        self, url: str, version: str, repo: str, number: int, read: Callable[[str, int], Sequence[str] | None]
+    ) -> None:
+        try:
+            comments = read(repo, number)
+        except Exception as error:  # a failed read shows as no comment, so the task is asked, and is read again
+            logger.warning("task actor: cannot read the comments of %s: %s", url, error)
+            comments = None
+        named = None if comments is None else tuple(text for text in comments if successor_url(text, repo))[-1:]
+
+        def settle() -> bool:
+            held = self._closings.get(url)
+            if not held or held[0] != version:
+                return False
+            shown = (held[1] or ()) if named is None else named
+            self._closings[url] = (version, shown, named is not None)
+            if named:
+                self._successors[url] = successor_url(named[0], repo) or ""
+            return shown != held[1]
+
+        self._hand_in(url, "closing read", settle)
 
     def _own_prs(self, agent: dict[str, Any]) -> list[str]:
         return agent["delivered"]
@@ -1884,7 +1949,8 @@ class TaskActor:
         has work left, so the `idle` hook nudges the same session with its phase machine's next step; the task stays In
         Progress and no clock runs. A settle an awaited event held runs again from the derivation that finds the wait
         ended, as the session that settled may never settle again, unless its holder is at work by then (a lens's end woke it): that
-        holder settles anew. The one nudge is the only one: a settle after it with no progress (a phase or
+        holder settles anew. So does a settle the board could not read the task for, from the next derivation of it. The
+        one nudge is the only one: a settle after it with no progress (a phase or
         submachine event, a new head) restarts the holder once through the scheduler's admission (`_restarted`), and the
         next moves the task to Needs attention with its session kept and its profile unchanged,
         except a settle that an ended wait on checks or an awaited machine queued, which resets the count. A task whose own pull requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's
@@ -1896,6 +1962,10 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
+            if agent is None:
+                self._unread_settles.add(name)
+            else:
+                self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None)
                 self._nudged.pop(name, None)
@@ -2441,6 +2511,10 @@ class TaskActor:
             self._queue(name, lambda: self.holder_settled(name))
 
     def _settle_awaited(self, name: str) -> None:
+        if name in self._unread_settles:
+            self._unread_settles.discard(name)
+            self._queue(name, lambda: self.holder_settled(name, wait_ended=True))
+            return
         memory = self._memory.of(name)
         if "awaited" not in memory:
             return
@@ -2474,7 +2548,8 @@ class TaskActor:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none
         does: its open pull request's checks still pending (a CI pass,
         fail or merge), a pull request of its own the store holds no record of yet (the record landing), a task citing
-        none whose deliver machine opened its pull request (the cite or the record landing), or an unfinished
+        none whose deliver machine opened its pull request (the cite or the record landing) until the run's
+        `DELIVER_FINISHED`, after which a missing link was refused and the holder is nudged to link it, or an unfinished
         placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit state (a
         placement left while the task is in no such phase holds nothing), else a machine no link names, until a final
         state."""
@@ -2487,7 +2562,7 @@ class TaskActor:
                 found = PULL_URL.fullmatch(url)
                 return {"event": "checks" if state else "pull request record", **({"pr": int(found[2])} if found else {})}
         delivery = self._feed.machine_task("deliver", name)
-        if not own and delivery and delivery["state"] in _DELIVERED:  # its cite and record lag
+        if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
             return {"event": "deliver machine"}
         for machine in self._awaiting:
             placed = self._feed.machine_task(machine, name)

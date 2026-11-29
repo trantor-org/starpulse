@@ -9515,11 +9515,6 @@
             "description": "The open PR is still a draft.",
             "type": "boolean"
           },
-          "queued": {
-            "default": false,
-            "description": "The open PR waits in its base branch's merge queue.",
-            "type": "boolean"
-          },
           "merge_sha": {
             "anyOf": [
               {
@@ -9759,7 +9754,7 @@
               }
             ],
             "default": null,
-            "description": "A task's scheduler runs: those whose run id names it (`dag-run-task-<N>-<ts>`)."
+            "description": "A task's runs: those a runs adapter tags with its id."
           },
           "task": {
             "anyOf": [

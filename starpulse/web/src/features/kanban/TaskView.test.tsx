@@ -568,7 +568,6 @@ describe("the task view's Pull requests section carries each pull request's CI h
     expect(at("failing")).toContain('class="chk fail"');
     expect(at("conflicting")).toContain('class="chk fail"');
     expect(at("passing")).toContain('class="chk pass"');
-    expect(at("queued")).toContain('class="chk pending"');
     expect(at("running")).toContain('class="chk phase"');
     expect(at("opened")).toContain('class="chk phase"');
     expect(styles).toMatch(/#kbm \.chk\.phase i[^{]*\{[^}]*var\(--mapped\)/);

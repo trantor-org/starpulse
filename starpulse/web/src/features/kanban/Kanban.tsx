@@ -43,13 +43,13 @@ const profileColor = (a: string) => (/deep/.test(a) ? "var(--agent)" : /standard
 const shortProfile = (a: string) => sessionNickname(a) ?? a.replace(/^@agent-/, "").replace(/^@/, "");
 /** A card draws this many PR chips; the rest fold into one `+N` chip whose hover lists them. */
 const SHOWN_PRS = 3;
-const checksClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.queued ? "queued" : p.checks === "failing" ? "fail" : p.checks);
+const checksClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);
 const pullClass = (p: Pull) => `${checksClass(p)}${p.conflicting && !p.merged && !p.closed ? " conflict" : ""}`;
 const pullState = (p: Pull) =>
-  [p.merged ? "merged" : p.closed ? "closed" : p.queued ? `queued, checks ${p.checks}` : `checks ${p.checks}`, p.conflicting && !p.merged && !p.closed && "merge conflict", p.threads && `${p.threads} open review threads`]
+  [p.merged ? "merged" : p.closed ? "closed" : `checks ${p.checks}`, p.conflicting && !p.merged && !p.closed && "merge conflict", p.threads && `${p.threads} open review threads`]
     .filter(Boolean).join(", ") + (p.stale ? " (not read yet)" : "");
 /** The `+N` chip's state: the worst among the PRs it hides, so a failure or conflict past the third still shows. */
-const RANK = ["fail", "pending", "queued", "pass", "none", "merged", "closed"];
+const RANK = ["fail", "pending", "pass", "none", "merged", "closed"];
 const worstClass = (pulls: Pull[]) => {
   const worst = pulls.map(checksClass).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
   return `${worst}${pulls.some((p) => p.conflicting && !p.merged && !p.closed) ? " conflict" : ""}`;
@@ -152,8 +152,8 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
           {claim.url && <a className="ago" href={claim.url} target="_blank" rel="noopener" title="Open session" onClick={stop} onPointerDown={stop}>↗</a>}
         </div>
       ) : queued ? (
-        <div className="mach queued" title="Its scheduler run waits in the queue for a slot">
-          <span className="p" /><a href={queued.url} target="_blank" rel="noopener" title="Open run" onClick={stop} onPointerDown={stop}><b>queued</b></a>
+        <div className="mach queued" title="Its CI pipeline waits for a CI agent">
+          <span className="p" /><a href={queued.url} target="_blank" rel="noopener" title="Open CI pipeline" onClick={stop} onPointerDown={stop}><b>CI queued</b></a>
         </div>
       ) : task.released ? (
         <div className="mach released" title="Left Waiting when its dependencies finished">
