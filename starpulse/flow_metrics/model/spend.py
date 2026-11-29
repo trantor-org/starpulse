@@ -18,13 +18,14 @@ phase norms (the kind and size each member's record keeps), and it has none whil
 A row's `profile` is the `<model>-<effort>` of its first main-thread step, so a subagent's model does not stand for
 the session's; a row of subagent steps alone takes its first step's.
 
-A task's rows depend only on the sessions that name it (`named`), so `task_spend` reports one task from its own
-sessions' folds and its peers' stored `phase_rows`.
+A task's rows depend only on the sessions that name it (`named`), so `task_spend` reports one task from its stored
+`phase_rows`, or its own sessions' folds when a window cuts one, weighed against its peers' stored rows.
 """
 
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from operator import itemgetter
 from statistics import median
 from typing import Any
 
@@ -54,27 +55,7 @@ def _phase(step: Mapping[str, Any], editing: bool) -> str:
     return _SKILL_PHASE.get(skill) or ("implement" if editing else "claim")
 
 
-def _phases(steps: list[dict[str, Any]], claims: Mapping[str, float]) -> list[tuple[str, dict[str, Any]]]:
-    """Each of `steps` with its phase, `claims` the time each task was first claimed."""
-    first_edit: dict[str, float] = {}
-    for step in steps:
-        if step["edits"]:
-            first_edit.setdefault(step["task"], step["at"])
-    return [
-        (
-            _phase(
-                step,
-                step["at"] > claims[step["task"]]
-                if step["task"] in claims
-                else step["at"] >= first_edit.get(step["task"], 0),
-            ),
-            step,
-        )
-        for step in steps
-    ]
-
-
-def _row(task: str, phase: str) -> dict[str, Any]:
+def _row(task: str, phase: str, at: float) -> dict[str, Any]:
     return {
         "task": task,
         "phase": phase,
@@ -86,6 +67,7 @@ def _row(task: str, phase: str) -> dict[str, Any]:
         "compactions": 0,
         "models": set(),
         "profile": "",
+        "first_at": at,
     }
 
 
@@ -97,32 +79,30 @@ def named(fold: Mapping[str, Any]) -> set[str]:
 def combine_spend(folds: Iterable[Mapping[str, Any]], tasks: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
     """the spend report of the sessions whose `ledger.spend_of` results `folds` holds, in the order the sessions are given:
     the whole-week reference each `task_spend` answer equals its task's rows of, read by the tests rather than a route."""
-    return _flagged(phase_rows(folds), tasks, {})
-
-
-def task_spend(
-    folds: Iterable[Mapping[str, Any]], task: str, tasks: Mapping[str, Mapping[str, Any]], peers: Peers
-) -> list[dict[str, Any]]:
-    """`task`'s rows of the spend report, `folds` every session naming it in the order `combine_spend` takes them and
-    `peers` the other tasks' phase rows its norms weigh it against."""
-    return _flagged({key: row for key, row in phase_rows(folds).items() if key[0] == task}, tasks, peers)
+    return task_spend(phase_rows(folds), tasks, {})
 
 
 def phase_rows(folds: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
     """Each (task, phase) row the sessions' `folds` sum to, before the norms; exact for a task when `folds` holds every
     session that names it."""
     held = list(folds)
-    steps = sorted((step for fold in held for step in fold["steps"]), key=lambda step: step["at"])
-    rows: dict[tuple[str, str], dict[str, Any]] = {}
-    main_profiled: set[tuple[str, str]] = set()
+    steps = sorted((step for fold in held for step in fold["steps"]), key=itemgetter("at"))
     claims: dict[str, float] = {}
     for fold in held:
         for task, at in fold.get("claims", {}).items():
             claims[task] = min(at, claims.get(task, at))
-    for phase, step in _phases(steps, claims):
-        key = (step["task"], phase)
-        row = rows.setdefault(key, _row(step["task"], phase))
-        tokens = step["tokens"]
+    first_edit: dict[str, float] = {}
+    for step in steps:
+        if step["edits"] and step["task"] not in first_edit:
+            first_edit[step["task"]] = step["at"]
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    main_profiled: set[tuple[str, str]] = set()
+    for step in steps:
+        task, at, tokens = step["task"], step["at"], step["tokens"]
+        key = (task, _phase(step, at > claims[task] if task in claims else at >= first_edit.get(task, 0)))
+        row = rows.get(key)
+        if row is None:
+            row = rows[key] = _row(task, key[1], at)
         row["steps"] += 1
         row["side_steps"] += step["origin"] == "side"
         for name in CLASSES:
@@ -134,8 +114,7 @@ def phase_rows(folds: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], dict
             row["profile"] = profile_of(step["model"], step["effort"])
             if step["origin"] == "main":
                 main_profiled.add(key)
-        row.setdefault("first_at", step["at"])
-        row["last_at"] = step["at"]
+        row["last_at"] = at
     compactions: dict[str, list[float]] = defaultdict(list)
     for fold in held:
         for task, times in fold["compactions"].items():
@@ -150,11 +129,12 @@ def phase_rows(folds: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], dict
     return rows
 
 
-def _flagged(
+def task_spend(
     rows: dict[tuple[str, str], dict[str, Any]], tasks: Mapping[str, Mapping[str, Any]], others: Peers
 ) -> list[dict[str, Any]]:
-    """The `rows` with each task's cell, total, norm and flag, by task then first step; the norms are drawn over `rows`
-    and the `others` of tasks `rows` does not hold."""
+    """The spend report of `rows`, each task's `phase_rows` over every session naming it: each row with its task's cell,
+    total, norm and flag, by task then first step; the norms are drawn over `rows` and the `others` of tasks `rows` does
+    not hold."""
     total: dict[str, float] = defaultdict(float)
     for (task, _), row in rows.items():
         total[task] += row["wte"]

@@ -408,9 +408,9 @@ def _create(
         return 400, {"error": f'a create needs {{"title": "<1 to {_TITLE_MAX} characters>"}}'}
     details = _create_details(spec)
     searched = _searched(spec, who, title, details, duplicates)
-    if isinstance(searched, tuple):
+    if isinstance(searched, tuple) and searched[0] != 200:
         return searched
-    if searched is not None:
+    if isinstance(searched, str):
         details["duplicateSearch"] = searched
     if "dependencies" in details:
         dependencies = [
@@ -426,6 +426,11 @@ def _create(
             return refused
     # the id is the writer's to choose, so the lane is recorded under the id the write returns
     extra = {"cohort": True} if cohort else {}
+    if isinstance(searched, tuple):  # a check files nothing, but answers the refusal the create would meet
+        judged = create(title, {**details, "created_by": who.created_by}, actor=who.actor, audit=True, **extra)
+        if judged.ok:
+            return searched
+        return 409, {"error": judged.output, "skill": judged.skill, "duplicateSearch": searched[1]["duplicateSearch"]}
     try:
         written = record_written(
             feed, None, who, lambda: create(title, {**details, "created_by": who.created_by}, actor=who.actor, **extra)

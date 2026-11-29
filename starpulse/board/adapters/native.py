@@ -1496,12 +1496,15 @@ def _creator(
     It starts in the first lane; any detail beyond the ones the page fills (a `status`, `type`, `references`,
     `documentation`, `definitionOfDone`, `plan`, `notes` or other field `edit` sets) is set as `edit` sets it, so a
     detail it cannot set refuses the create and nothing is written. A refused create leaves its id to the next one.
-    With `cohort_milestone`, a task created as one of a batch of two or more (`cohort`) must name a `milestone`.
+    With `cohort_milestone`, a task created as one of a batch of two or more (`cohort`) must name a `milestone`. An
+    `audit` writes nothing and answers the verdict the create would meet.
     """
     lock = threading.Lock()  # two creates, in this process or another, must not both read the same highest id
     spelled = shelf.spelled
 
-    def create(title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
+    def create(
+        title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False, audit: bool = False
+    ) -> Written:
         if cohort and cohort_milestone and not str(details.get("milestone") or "").strip():
             return Written(
                 False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec"
@@ -1516,8 +1519,9 @@ def _creator(
                 frontmatter, body = _split(_new_task(task, title, config.statuses[0], details))
                 body = _apply(task, frontmatter, body, link(rest), spelled)
                 write_steps.step("apply")
-                landed = _land(shelf, task, None, 0, _stamped(shelf, frontmatter, created=True), body, guard, actor)
-                if not landed.ok:
+                stamped = _stamped(shelf, frontmatter, created=True)
+                landed = _land(shelf, task, None, 0, stamped, body, guard, actor, audit=audit)
+                if audit or not landed.ok:
                     return landed
             except ValueError as refusal:
                 return Written(False, f"{title}: {refusal}")

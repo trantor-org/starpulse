@@ -162,7 +162,7 @@ def spend_response(
     now: float,
 ) -> tuple[bytes, int]:
     """The body and status of `task`'s spend: its tokens by phase (`spend.task_spend`) over the last `hours`, from its
-    sessions' `spend` fold rows, against its cell's peers; no telemetry is 501, and a database that cannot be read or a
+    phase rows, against its cell's peers; no telemetry is 501, and a database that cannot be read or a
     task_spend family being refolded 503.
 
     The oldest signal folded is where its history begins: a window that starts before it is 400 with the history's
@@ -182,6 +182,6 @@ def spend_response(
         return _error("the telemetry log cannot be read"), 503
     if held is None:
         return _error("the task spend is being refolded from the spend folds: ask again shortly"), 503
-    folds, peers, tasks = held
-    report = task_spend(folds, task, tasks, peers)
+    rows, peers, tasks = held
+    report = task_spend(rows, tasks, peers)
     return encode("spend", {"now": now, "window_s": window * 3600, "spend": report}), 200

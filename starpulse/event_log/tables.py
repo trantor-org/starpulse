@@ -346,7 +346,8 @@ task_sessions = Table(
 )
 
 #: Each task's spend in each phase over every session naming it (`spend.phase_rows`): the peers one task's norms are
-#: drawn over, a phase whose last step is in the window standing in with its all-time `wte`. Derived as `task_sessions`.
+#: drawn over, a phase whose last step is in the window standing in with its all-time `wte`, and in `row` the whole
+#: phase row a task's own spend read answers from while its window cuts none of its sessions. Derived as `task_sessions`.
 task_phase_spend = Table(
     "starpulse_task_phase_spend",
     metadata,
@@ -355,6 +356,7 @@ task_phase_spend = Table(
     Column("profile", String, nullable=False),
     Column("wte", Float, nullable=False),
     Column("last_at", Float, nullable=False),
+    Column("row", JSON, nullable=False),
     PrimaryKeyConstraint("task", "phase"),
     Index("ix_starpulse_task_phase_spend_last_at", "last_at"),
 )
