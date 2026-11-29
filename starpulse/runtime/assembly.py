@@ -243,21 +243,6 @@ def prune_steps(log: EventLog, config: Config, base: Path) -> list[Step]:
     return [Step("event-log-prune", events)]
 
 
-def stored_updates(store: PullStore) -> Callable[[str, int], str | None]:
-    """The `updatedAt` the store holds for a pull request, `None` for one it lacks."""
-
-    def stored(repository: str, number: int) -> str | None:
-        found = store.find(repository, number, bodies=False)
-        return found[0]["updatedAt"] if found else None
-
-    return stored
-
-
-def pull_updates(log: EventLog) -> Callable[[str, int], str | None]:
-    """`stored_updates` over the scheduler's store of `log`, built on first use: a sweeper with no `[github]` never reads it."""
-    return lambda repository, number: stored_updates(_pull_store(log.engine))(repository, number)
-
-
 class GithubKind:
     """The sweeper's `github` kind: one reconcile pass of the inbox against GitHub. A list read is a sample, an
     inbox row inserted a correction; a redelivery asked is the webhook pushed again, so it is none."""
@@ -293,6 +278,8 @@ def github_kinds(config: Any, log: EventLog) -> list[GithubKind | Divergence]:
     settings = config.github
     if settings is None or not settings.reconcile_token_env:
         return []
+    from starpulse.pulls.adapters.outbound.pulls import stored_updated_at  # only the sweeper's github kind reads it
+
     inbox = SqlInbox(log.engine)
     client = connect_client(lambda: os.environ.get(settings.reconcile_token_env or ""), app_jwt, caller="reconcile")
 
@@ -301,7 +288,9 @@ def github_kinds(config: Any, log: EventLog) -> list[GithubKind | Divergence]:
         return reply.status, reply.body
 
     return [
-        GithubKind(client, inbox, SqlCursors(inbox.engine), settings, time.time, pull_updates(log)),
+        GithubKind(
+            client, inbox, SqlCursors(inbox.engine), settings, time.time, functools.partial(stored_updated_at, log.engine)
+        ),
         Divergence(GitHubReader(transport), lambda: _open_pulls(log.engine), time.time),
     ]
 

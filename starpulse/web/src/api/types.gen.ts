@@ -37,6 +37,7 @@ export interface ApiContract {
     | WindowTooLong
     | Link
     | NotHolder
+    | NotLive
     | DeliveredElsewhere
     | UnrecognisedUrl
   )[];
@@ -579,6 +580,18 @@ export interface NotHolder {
     [k: string]: unknown;
   } | null;
   session: string;
+  [k: string]: unknown;
+}
+/**
+ * A dispatch refused because no harness confirms the session live: that session, which a caller may replace.
+ */
+export interface NotLive {
+  error: string;
+  model?: string | null;
+  not_live: string;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**

@@ -224,7 +224,8 @@ class Streams:
             change = {"id": data["id"], "machine": "board", "task": self._feed.task(data["id"])}
             yield _frame("next", render({**change, "settled": settled and {"id": data["id"], **settled}}))
         elif name == "move":
-            yield _frame("next", render({"id": data["id"], "machine": data["machine"], "machineTask": data["agent"]}))
+            machine_task = {**data["agent"], "machine": data["machine"]}  # the move's instance names no machine itself
+            yield _frame("next", render({"id": data["id"], "machine": data["machine"], "machineTask": machine_task}))
 
     def _job_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
         if name == "dags":

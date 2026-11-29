@@ -1476,6 +1476,9 @@
                       "$ref": "#/components/schemas/StaleEdit"
                     },
                     {
+                      "$ref": "#/components/schemas/NotLive"
+                    },
+                    {
                       "$ref": "#/components/schemas/SkillRefusal"
                     },
                     {
@@ -1494,6 +1497,9 @@
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
                     },
                     {
                       "$ref": "#/components/schemas/SkillRefusal"
@@ -8771,6 +8777,46 @@
           "session"
         ],
         "title": "NotHolder",
+        "type": "object"
+      },
+      "NotLive": {
+        "description": "A dispatch refused because no harness confirms the session live: that session, which a caller may replace.",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "not_live": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "not_live"
+        ],
+        "title": "NotLive",
         "type": "object"
       },
       "Pack": {

@@ -251,6 +251,8 @@ class RecordProjection:
                 return None  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
             if name in ROLLUPS and found and at < ((found.get("rollup") or {}).get("at") or 0):
                 return None  # an older rollup, of a head the pull request has since left, must not replace the newer verdict
+            if name[1] == "PUSHED" and found and at < ((found["detail"] or {}).get("headAt") or 0):
+                return None  # a delivery applied after this push already named the head it made
             record = found or opened(repo, number, self._body(key), at)
             stamps = {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}  # a late event never ages it
             patched = record | _DELTAS[name](record, fields, at) | stamps

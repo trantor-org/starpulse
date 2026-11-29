@@ -106,7 +106,8 @@ def dispatch_task(
         return refused
     if live is not None and not live(session):
         return 409, {
-            "error": f"{session} is not a session its harness confirms live: only a running session holds {task}"
+            "error": f"{session} is not a session its harness confirms live: only a running session holds {task}",
+            "not_live": session,
         }
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)

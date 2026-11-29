@@ -35,11 +35,11 @@ class Kind(Protocol):
 
 
 class Housekeeping(Protocol):
-    """A step the pass runs after the kinds and does not count: `run` may raise."""
+    """A step the pass runs after the kinds and does not count: `run` may raise, and a text it returns says what it did."""
 
     name: str
 
-    def run(self) -> None: ...
+    def run(self) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,8 @@ def run_pass(
 ) -> None:
     """Run every kind in order, then every housekeeping step; one that raises is logged and counted as an error, and the
     rest still run. With `progress`, a step the resumed pass already finished is skipped. A step that raises `Stopped`
-    ends the pass there, unrecorded. Writes one INFO line naming each kind and its corrections (`error` for one that
+    ends the pass there, unrecorded. Writes one INFO line per housekeeping step that succeeded, with what it said it
+    did, and one naming each kind and its corrections (`error` for one that
     raised, `earlier` for one skipped)."""
     done = progress.begin(clock()) if progress else frozenset()
     ran = progress.ran if progress else lambda _step, _now: None
@@ -181,13 +182,15 @@ def run_pass(
         if HOUSEKEEPING + step.name in done:
             continue
         try:
-            step.run()
+            did = step.run()
         except Stopped:
             logger.info("sweeper: stopped during housekeeping %s", step.name)
             return
         except Exception:
             logger.exception("sweeper: housekeeping %s failed", step.name)
             metrics.failed(HOUSEKEEPING + step.name)
+        else:
+            logger.info("sweeper: housekeeping %s done: %s", step.name, did if isinstance(did, str) and did else "ok")
         ran(HOUSEKEEPING + step.name, clock())
     if progress:
         progress.end()

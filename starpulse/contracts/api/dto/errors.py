@@ -42,6 +42,12 @@ class NotHolder(ApiError):
     holder: str | None = None
 
 
+class NotLive(ApiError):
+    """A dispatch refused because no harness confirms the session live: that session, which a caller may replace."""
+
+    not_live: str
+
+
 class DeliveredElsewhere(ApiError):
     """A `delivers` link of a pull request that already delivers another task, named by UUID and current handle."""
 

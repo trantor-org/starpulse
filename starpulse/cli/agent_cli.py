@@ -89,9 +89,11 @@ import argparse
 import dataclasses
 import functools
 import importlib
+import itertools
 import json
 import os
 import re
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -142,6 +144,9 @@ EXIT_CODES = {
 #: The exit code of each error `code`.
 _ERROR_EXIT = {"refused": 1, "usage": 2, "unavailable": 3, "not_found": 4}
 
+#: Seconds `changes` reads a stream that never goes idle long enough to ping: past them it is reading new changes.
+_CATCH_UP_S = 20
+
 #: Seconds `watch` waits for the next byte: the server pings every 15, so a longer silence is a server that is gone.
 _STREAM_TIMEOUT_S = 45.0
 
@@ -187,7 +192,11 @@ _MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePa
 def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The task's Board lane changes, or with `--machine` its events on that machine, both as the server's history has them."""
     base = agent_wire.server_url(args.server, environ)
-    query, variables = (_MACHINE_TRACE, {"id": args.task, "machine": args.machine}) if args.machine else (_LANE_TRACE, {"id": args.task})
+    query, variables = (
+        (_MACHINE_TRACE, {"id": args.task, "machine": args.machine})
+        if args.machine
+        else (_LANE_TRACE, {"id": args.task})
+    )
     status, document = agent_wire.post(base, "/graphql", {"query": query, "variables": variables})
     errors = document.get("errors") or []
     if args.machine and errors and "unknown machine" in str(errors[0].get("message")):
@@ -199,7 +208,13 @@ def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
         found = found.get("machinePath") or {"path": [], "steps": 0}
         return {"task": args.task, "machine": args.machine, "path": found["path"], "steps": found["steps"]}
     path = found.get("path", [])
-    return {"task": args.task, "machine": None, "path": path, "steps": len(path), "plan_revisions": found.get("plan_revisions", 0)}
+    return {
+        "task": args.task,
+        "machine": None,
+        "path": path,
+        "steps": len(path),
+        "plan_revisions": found.get("plan_revisions", 0),
+    }
 
 
 def _machines(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -269,12 +284,17 @@ def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
 
 
 _TASK_CHANGES = """subscription ($from: Int!) { taskChanges(from: $from) {
-  id machine task { id title state } settled { id state } machineTask { machine id title task }
+  id machine task { id title state } settled { id state at title labels } machineTask { machine id title task }
 } }"""
 
 
-def _frames(base: str, position: int) -> Iterator[dict[str, Any]]:
-    """Each `taskChanges` change after `position`, keep-alive comments skipped; the stream's end is an error."""
+class _Reread(Exception):
+    """The server no longer holds the deltas after the position asked for (its 410 `REREAD`): read the tasks again."""
+
+
+def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
+    """Each `taskChanges` change after `position`, and None for each keep-alive comment, which the server sends once
+    it has replayed what it missed and goes idle; the stream's end is an error, and its 410 `_Reread`."""
     body = json.dumps({"query": _TASK_CHANGES, "variables": {"from": position}}).encode()
     headers = {**agent_wire.auth(base), "Content-Type": "application/json", "Accept": "text/event-stream"}
     try:
@@ -285,7 +305,9 @@ def _frames(base: str, position: int) -> Iterator[dict[str, Any]]:
             name = ""
             for raw in resp:
                 line = raw.decode().rstrip("\r\n")
-                if line.startswith("event: "):
+                if line.startswith(":"):
+                    yield None
+                elif line.startswith("event: "):
                     name = line.removeprefix("event: ")
                 elif line.startswith("data: ") and name == "next":
                     change = json.loads(line.removeprefix("data: "))
@@ -293,6 +315,8 @@ def _frames(base: str, position: int) -> Iterator[dict[str, Any]]:
                         raise agent_wire.CliError("unavailable", f"{base} /graphql: {errors[0].get('message')}")
                     yield change["data"]["taskChanges"]
     except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
+        if exc.code == 410:
+            raise _Reread from exc
         if isinstance(base, agent_wire.Server) and (refusal := base.refusal(exc.code, None)):
             raise refusal from exc
         raise agent_wire.CliError(
@@ -311,9 +335,35 @@ def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dic
     if args.machine and args.machine not in flows:
         raise agent_wire.CliError("not_found", f"{args.machine} is not a machine; the server draws {', '.join(flows)}")
     position = agent_wire.graphql(base, "query { tasks { position } }", {})["tasks"]["position"]
-    for change in _frames(base, position):
-        if args.machine in (None, change["machine"]) and args.task in (None, change["id"], (change.get("machineTask") or {}).get("task")):
+    for change in filter(None, _frames(base, position)):
+        if args.machine in (None, change["machine"]) and args.task in (
+            None,
+            change["id"],
+            (change.get("machineTask") or {}).get("task"),
+        ):
             yield {"event": "task", "data": change}
+
+
+def _changes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
+    """The stream position the tasks are read at now with the tasks settled in the last day, and each task change after
+    `--from` until the server has replayed what it missed, or for `_CATCH_UP_S` on a board too busy to ping; `reread`
+    true, with no changes, when no `--from` is given or the server no longer holds it."""
+    base = agent_wire.server_url(args.server, environ)
+    read = agent_wire.graphql(base, "query { tasks { position settled { id state at title labels } } }", {})["tasks"]
+    changes = None
+    if args.start is not None:
+        try:
+            deadline = time.monotonic() + _CATCH_UP_S
+            frames = _frames(base, args.start)
+            changes = list(itertools.takewhile(lambda c: c is not None and time.monotonic() < deadline, frames))
+        except _Reread:
+            pass
+    return {
+        "position": read["position"],
+        "reread": changes is None,
+        "changes": changes or [],
+        "settled": read["settled"],
+    }
 
 
 def _doctor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -601,7 +651,9 @@ def _parser() -> argparse.ArgumentParser:
     board.add_argument("--state", help="only this column, by its state id (`in_progress`)")
     board.add_argument("--milestone", help="only tasks in this milestone")
     board.add_argument(
-        "--no-cold", action="store_true", help="with `--milestone`, skip the Done tasks past their first day (a request per hundred)"
+        "--no-cold",
+        action="store_true",
+        help="with `--milestone`, skip the Done tasks past their first day (a request per hundred)",
     )
     board.add_argument(
         "--limit", type=int, help="ask for one page of at most this many Done tasks past their first day, not every one"
@@ -1161,6 +1213,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     watch.add_argument("--machine", help="only changes on this machine (`board`, `in-progress`)")
     watch.add_argument("--task", help="only changes to this task (`PROJ-45`) and the machine tasks that cite it")
+    changes = leaf(
+        verbs,
+        "changes",
+        "the stream position the tasks are read at, the tasks settled in the last day, and every task change after "
+        "--from, read until the stream catches up; reread is true when the server no longer holds --from, or none is "
+        "given: read the tasks again",
+        _changes,
+        ("position", "reread", "changes", "settled"),
+        (0, 2, 3),
+    )
+    changes.add_argument("--from", dest="start", type=int, help="the stream position a previous read returned")
     command = verbs.add_parser("command", description="the project's commands", help="the project's commands")
     command_verbs = command.add_subparsers(dest="verb", required=True, metavar="verb")
     command_run = leaf(

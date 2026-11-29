@@ -13,6 +13,7 @@ from starpulse.contracts.api.dto.errors import (
     ApiError,
     DeliveredElsewhere,
     NotHolder,
+    NotLive,
     SkillRefusal,
     StaleEdit,
     UnrecognisedUrl,
@@ -161,6 +162,7 @@ class ApiContract(_Api):
         | WindowTooLong
         | Link
         | NotHolder
+        | NotLive
         | DeliveredElsewhere
         | UnrecognisedUrl
     ]

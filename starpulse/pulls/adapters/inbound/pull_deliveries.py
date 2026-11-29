@@ -65,7 +65,12 @@ def _state(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
 
 def _draft(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     # stamped so the store refuses a read begun before this delivery, saved after it, that still says draft
-    return {"isDraft": bool(pull["draft"]), "fetchedAt": max(at, record["fetchedAt"])}
+    return {"isDraft": bool(pull["draft"])} | _stamped(record, pull, at)
+
+
+def _stamped(record: Record, _pull: Mapping[str, Any], at: float) -> Record:
+    """The delivery's time as the record's read time, so the store refuses a read begun before it that lands after it."""
+    return {"fetchedAt": max(at, record["fetchedAt"])}
 
 
 def _text(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
@@ -80,12 +85,14 @@ def _head_ref(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
     return {"headRefName": pull["head"]["ref"]}
 
 
-def _head(record: Record, pull: Mapping[str, Any], _at: float) -> Record:
+def _head(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     sha = pull["head"]["sha"]
     if sha == record["headRefOid"]:
-        return {"headRefOid": sha}
+        return {"headRefOid": sha}  # a resent head keeps its stamp, so it hides no later push
+    # `headAt` is when a delivery named a new head: a push's `PUSHED` from before it, projected after it, leaves it alone
+    named = {"headRefOid": sha, "detail": _detail(record, at) | {"headAt": at}}
     forgotten = [{"name": check["name"], "result": "pending"} for check in record["requiredChecks"]]  # the old head's verdicts
-    return {"headRefOid": sha, "requiredChecks": forgotten} | unjudged(record)
+    return named | {"requiredChecks": forgotten} | unjudged(record)
 
 
 def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
@@ -115,7 +122,7 @@ _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "synchronize": (_head,),
     "ready_for_review": (_draft,),
     "converted_to_draft": (_draft,),
-    "closed": (_state, _merge),
+    "closed": (_state, _merge, _stamped),
     "reconciled": (_state, _draft, _text, _base, _head_ref, _head, _merge),  # a reconcile row: the whole listing, not one action
     "enqueued": (_queued(True),),
     "dequeued": (_queued(False),),
