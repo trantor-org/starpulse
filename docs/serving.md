@@ -1108,7 +1108,7 @@ lists it with `reason` `start halted: <refusal>`, and one start tries again when
 The loop keeps a start's time before it sends the start, so a StarPulse restart while the session still launches does
 not start the task again inside the 15-minute start cooldown; a failed start drops that time unless its
 `StartFailedError` is `unanswered` (a start the service gave no answer to, timed out or unreadable), whose session may
-still be launching. A start the board or the session-start service did not answer (`did not answer`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which parks the task in Waiting on the task owning the fault through the board's `faulted` command, else in Needs attention with the reason.
+still be launching. A start the board or the session-start service did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which parks the task in Waiting on the task owning the fault through the board's `faulted` command, else in Needs attention with the reason.
 
 A session starts through `session_start_url` when the config sets it; the loop's request is
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
