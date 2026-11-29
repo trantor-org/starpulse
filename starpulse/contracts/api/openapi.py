@@ -15,6 +15,7 @@ from starpulse.contracts.api.dto.errors import (
     ApiError,
     DeliveredElsewhere,
     NotHolder,
+    NotLive,
     SkillRefusal,
     StaleEdit,
     UnrecognisedUrl,
@@ -65,7 +66,7 @@ def _ref(models: list[type[BaseModel]]) -> dict[str, Any]:
 _REFUSED: dict[str, tuple[type[ApiError], ...]] = {
     "400": (ApiError, SkillRefusal, UnrecognisedUrl),
     "403": (ApiError, NotHolder),
-    "409": (ApiError, SkillRefusal, StaleEdit, DeliveredElsewhere),
+    "409": (ApiError, SkillRefusal, StaleEdit, DeliveredElsewhere, NotLive),
 }
 
 

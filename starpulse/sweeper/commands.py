@@ -72,12 +72,18 @@ class CommandKind:
         return Outcome(_count(self.name, printed, "count"))
 
 
+#: The most of a housekeeping command's last line its journal line keeps.
+_SAID_CHARS = 200
+
+
 class CommandHousekeeping:
-    """A housekeeping step that runs `command` and reads nothing back; a non-zero exit is its failure."""
+    """A housekeeping step that runs `command` and returns its last output line as what it did; a non-zero exit is its
+    failure."""
 
     def __init__(self, name: str, command: list[str], base: Path, timeout_s: float, stop: StopEvent) -> None:
         self.name = name
         self._args = (command, base, timeout_s, stop)
 
-    def run(self) -> None:
-        _run(self.name, *self._args)
+    def run(self) -> str:
+        lines = _run(self.name, *self._args).strip().splitlines()
+        return lines[-1].strip()[:_SAID_CHARS] if lines else ""

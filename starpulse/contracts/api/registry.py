@@ -10,6 +10,7 @@ from starpulse.contracts.api.dto.errors import (
     ApiError,
     DeliveredElsewhere,
     NotHolder,
+    NotLive,
     SkillRefusal,
     StaleEdit,
     UnrecognisedUrl,
@@ -171,6 +172,7 @@ BODIES: dict[str, Any] = {
     | Parked
     | FreezeRequested
     | Dispatched
+    | NotLive
     | SkillRefusal
     | ApiError,
     "task_delete": Archived | SkillRefusal | ApiError,

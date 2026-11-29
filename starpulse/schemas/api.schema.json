@@ -5786,6 +5786,46 @@
       "title": "NotHolder",
       "type": "object"
     },
+    "NotLive": {
+      "description": "A dispatch refused because no harness confirms the session live: that session, which a caller may replace.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "not_live": {
+          "type": "string"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error",
+        "not_live"
+      ],
+      "title": "NotLive",
+      "type": "object"
+    },
     "Outlier": {
       "properties": {
         "distance": {
@@ -9963,6 +10003,9 @@
           },
           {
             "$ref": "#/$defs/NotHolder"
+          },
+          {
+            "$ref": "#/$defs/NotLive"
           },
           {
             "$ref": "#/$defs/DeliveredElsewhere"

@@ -12,7 +12,7 @@ from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.tables import pull_requests
 from starpulse.pulls.model.histogram import Timings
 
-__all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head"]
+__all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
 
 #: The GraphQL names a record is served under, by column.
 _FIELDS = {
@@ -342,6 +342,16 @@ class PullStore:
 def stored_head(engine: Engine, repo: str, number: int) -> str | None:
     """The head the database holds for `repo`'s pull request `number`, None when it holds none: read from the database,
     not a `PullStore`'s memory, which a save in another process leaves behind."""
+    return _stored(engine, pull_requests.c.head, repo, number)
+
+
+def stored_updated_at(engine: Engine, repo: str, number: int) -> str | None:
+    """The `updatedAt` the database holds for `repo`'s pull request `number`, None when it holds none, read as
+    `stored_head` reads the head."""
+    return _stored(engine, pull_requests.c.updated_at, repo, number)
+
+
+def _stored(engine: Engine, column: Any, repo: str, number: int) -> str | None:
     with engine.connect() as db:
-        query = select(pull_requests.c.head).where(pull_requests.c.repo == repo, pull_requests.c.number == number)
+        query = select(column).where(pull_requests.c.repo == repo, pull_requests.c.number == number)
         return db.execute(query).scalar()
