@@ -77,6 +77,7 @@ from starpulse.board.model.seam import (
     TaskRetirer,
     Written,
 )
+from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
@@ -593,6 +594,7 @@ def _record_of(text: str) -> dict[str, Any]:
         "impact": str(frontmatter.get("impact") or ""),
         "urgency": str(frontmatter.get("urgency") or ""),
         "tier": str(frontmatter.get("tier") or ""),
+        **{field: frontmatter.get(field) for field in ALLOWED},
         "labels": list(_strings(frontmatter.get("labels"))),
         "milestone": str(frontmatter.get("milestone") or ""),
         "source": str(frontmatter.get("source") or ""),
@@ -763,6 +765,13 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[key] = text
         if not text:
             del frontmatter[key]
+    elif field in ALLOWED:
+        if value in (None, ""):
+            frontmatter.pop(field, None)
+        elif value in ALLOWED[field]:
+            frontmatter[field] = value
+        else:
+            raise ValueError(f"{field} must be one of {', '.join(map(str, ALLOWED[field]))}, not {value!r}")
     elif field == "profile":
         frontmatter["profile"] = [_text(field, value)]
         if not frontmatter["profile"][0]:
@@ -853,6 +862,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "impact": _said(meta, "impact"),
         "urgency": _said(meta, "urgency"),
         "tier": _said(meta, "tier"),
+        **{field: row.get(field) for field in ALLOWED},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
         "source": _said(meta, "source"),
@@ -894,7 +904,7 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
     if record.get("uuids"):
         frontmatter["uuids"] = record["uuids"]
     spelled = {lane_id(record["status"]): record["status"]}
-    for field in (*_SCALARS, "profile", "status", "actorMemory", "frozen", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", *_LISTS):
         if record.get(field):
             _set_front(frontmatter, field, record[field], spelled)
     frontmatter |= {

@@ -845,6 +845,24 @@
         "impact": {
           "type": "string"
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mechanical",
+                "execute",
+                "diagnose",
+                "decide",
+                "spike",
+                "one-off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "labels": {
           "items": {
             "type": "string"
@@ -859,6 +877,20 @@
         },
         "milestone": {
           "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "attended",
+                "unattended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "modifiedFiles": {
           "items": {
@@ -889,6 +921,23 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                2,
+                3,
+                5,
+                8
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "source": {
           "type": "string"
@@ -1240,6 +1289,26 @@
           ],
           "default": null
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mechanical",
+                "execute",
+                "diagnose",
+                "decide",
+                "spike",
+                "one-off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of work the task is."
+        },
         "labels": {
           "anyOf": [
             {
@@ -1278,6 +1347,22 @@
             }
           ],
           "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "attended",
+                "unattended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a person attends the task's session."
         },
         "notes": {
           "anyOf": [
@@ -1365,13 +1450,21 @@
         "size": {
           "anyOf": [
             {
-              "type": "string"
+              "enum": [
+                1,
+                2,
+                3,
+                5,
+                8
+              ],
+              "type": "integer"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "The task's size in points."
         },
         "skill": {
           "anyOf": [
@@ -1484,7 +1577,7 @@
     },
     "CreateSpec": {
       "additionalProperties": false,
-      "description": "One task a create files: its `title` and details, and an optional `ref` that a sibling in the same batch names\nas `ref:<label>` in its `dependencies`.\n\nText is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.\n`task`, `size` and `skill` are read and left unused by a create.",
+      "description": "One task a create files: its `title` and details, and an optional `ref` that a sibling in the same batch names\nas `ref:<label>` in its `dependencies`.\n\nText is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.\n`task` and `skill` are read and left unused by a create.",
       "properties": {
         "acceptanceCriteria": {
           "anyOf": [
@@ -1648,6 +1741,26 @@
           ],
           "default": null
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mechanical",
+                "execute",
+                "diagnose",
+                "decide",
+                "spike",
+                "one-off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of work the task is."
+        },
         "labels": {
           "anyOf": [
             {
@@ -1686,6 +1799,22 @@
             }
           ],
           "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "attended",
+                "unattended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a person attends the task's session."
         },
         "notes": {
           "anyOf": [
@@ -1748,13 +1877,21 @@
         "size": {
           "anyOf": [
             {
-              "type": "string"
+              "enum": [
+                1,
+                2,
+                3,
+                5,
+                8
+              ],
+              "type": "integer"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "The task's size in points."
         },
         "skill": {
           "anyOf": [
@@ -2912,6 +3049,24 @@
         "impact": {
           "type": "string"
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mechanical",
+                "execute",
+                "diagnose",
+                "decide",
+                "spike",
+                "one-off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "labels": {
           "items": {
             "type": "string"
@@ -2926,6 +3081,20 @@
         },
         "milestone": {
           "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "attended",
+                "unattended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "modifiedFiles": {
           "items": {
@@ -2953,6 +3122,23 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                2,
+                3,
+                5,
+                8
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "source": {
           "type": "string"
@@ -6669,6 +6855,26 @@
           "default": null,
           "description": "Whether an accepted take-over made the task interactive; absent off the held view."
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mechanical",
+                "execute",
+                "diagnose",
+                "decide",
+                "spike",
+                "one-off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The kind of work a Board task is; absent until set."
+        },
         "labels": {
           "anyOf": [
             {
@@ -6694,6 +6900,22 @@
           ],
           "default": null,
           "description": "A Board task's milestone; empty or absent when it has none."
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "attended",
+                "unattended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a person attends a Board task's session; absent until set."
         },
         "model": {
           "type": "string"
@@ -6814,6 +7036,25 @@
           ],
           "default": null,
           "description": "What a held In Progress task's holder session is doing; absent off that lane or when unheld."
+        },
+        "size": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                2,
+                3,
+                5,
+                8
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A Board task's size in points; absent until set."
         },
         "skill": {
           "anyOf": [

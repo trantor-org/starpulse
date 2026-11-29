@@ -6,6 +6,7 @@ from typing import Annotated, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, ValidationInfo, WithJsonSchema
 
 from starpulse.contracts.api.dto.brief import Brief
+from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
 
@@ -60,6 +61,9 @@ class _Fields(TypedDict, total=False):
     impact: str
     urgency: str
     tier: str
+    kind: Kind | None
+    size: Size | None
+    mode: Mode | None
     milestone: str
     source: str
     adrNeeded: str

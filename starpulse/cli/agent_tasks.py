@@ -21,6 +21,7 @@ from starpulse.board.model.seam import OPERATOR
 from starpulse.board.model.view import AGENT, board_columns, board_flow, cold_agent, done_ids, roles_of, task_view
 from starpulse.cli import agent_wire, step_times
 from starpulse.cli.agent_keys import LIFECYCLE_KEYS
+from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import cited_pull
 from starpulse.machine_engine.model.board_lanes import ARCHIVED, lane_id
 from starpulse.sessions.harness import DEFAULT, configured
@@ -40,6 +41,7 @@ _TASK_EDIT_FIELDS = {
     "impact": "impact",
     "urgency": "urgency",
     "tier": "tier",
+    **{field: field for field in ALLOWED},
     "profile": "profile",
     "milestone": "milestone",
     "source": "source",
@@ -460,6 +462,7 @@ def _created_task(args: argparse.Namespace) -> dict[str, Any]:
         "impact": args.impact,
         "urgency": args.urgency,
         "tier": args.tier,
+        **{field: getattr(args, field) for field in ALLOWED},
         "milestone": args.milestone,
         "source": args.source,
         "follows": args.follows,
@@ -658,6 +661,7 @@ def task_edit(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str,
     changes = {
         field: getattr(args, flag) for flag, field in _TASK_EDIT_FIELDS.items() if getattr(args, flag) is not None
     }
+    changes |= {field: None for field in ALLOWED if changes.get(field) == ""}  # a blank flag clears the field
     if args.append_notes:
         changes["appendNotes"] = "\n".join(args.append_notes)
     if args.reason is not None:

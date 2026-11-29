@@ -834,6 +834,7 @@ def _parser() -> argparse.ArgumentParser:
     edit.add_argument(
         "--tier", help="`regression`, `bug`, `leverage`, `standard` or `decide`; blank returns it to the default"
     )
+    agent_flags.classification_flags(edit, clearable=True)
     edit.add_argument(
         "--profile",
         "--assignee",

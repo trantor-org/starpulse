@@ -786,11 +786,19 @@ export interface RawTask {
    * Whether an accepted take-over made the task interactive; absent off the held view.
    */
   interactive?: boolean | null;
+  /**
+   * The kind of work a Board task is; absent until set.
+   */
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[] | null;
   /**
    * A Board task's milestone; empty or absent when it has none.
    */
   milestone?: string | null;
+  /**
+   * Whether a person attends a Board task's session; absent until set.
+   */
+  mode?: ("attended" | "unattended") | null;
   model: string;
   /**
    * The verdict on each Board column the task may move to, by state id; a snapshot keeps it for an active task only.
@@ -830,6 +838,10 @@ export interface RawTask {
    * What a held In Progress task's holder session is doing; absent off that lane or when unheld.
    */
   session_activity?: SessionActivity | null;
+  /**
+   * A Board task's size in points; absent until set.
+   */
+  size?: (1 | 2 | 3 | 5 | 8) | null;
   /**
    * The skill machine an In Progress task is held in; absent off the held view.
    */
@@ -1816,11 +1828,19 @@ export interface CreateRequest {
   follows?: string | null;
   harness?: string | null;
   impact?: string | null;
+  /**
+   * The kind of work the task is.
+   */
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[] | null;
   members?: {
     [k: string]: MemberKindSize;
   } | null;
   milestone?: string | null;
+  /**
+   * Whether a person attends the task's session.
+   */
+  mode?: ("attended" | "unattended") | null;
   notes?: string | null;
   priority?: string | null;
   profile?: string | null;
@@ -1831,7 +1851,10 @@ export interface CreateRequest {
    */
   request_key?: string | null;
   session?: string | null;
-  size?: string | null;
+  /**
+   * The task's size in points.
+   */
+  size?: (1 | 2 | 3 | 5 | 8) | null;
   skill?: string | null;
   source?: string | null;
   status?: string | null;
@@ -1894,7 +1917,7 @@ export interface MemberKindSize {
  * as `ref:<label>` in its `dependencies`.
  *
  * Text is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.
- * `task`, `size` and `skill` are read and left unused by a create.
+ * `task` and `skill` are read and left unused by a create.
  */
 export interface CreateSpec {
   acceptanceCriteria?: string[] | null;
@@ -1920,17 +1943,28 @@ export interface CreateSpec {
   duplicateSearch?: string | null;
   follows?: string | null;
   impact?: string | null;
+  /**
+   * The kind of work the task is.
+   */
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[] | null;
   members?: {
     [k: string]: MemberKindSize;
   } | null;
   milestone?: string | null;
+  /**
+   * Whether a person attends the task's session.
+   */
+  mode?: ("attended" | "unattended") | null;
   notes?: string | null;
   priority?: string | null;
   profile?: string | null;
   ref?: string | null;
   references?: string[] | null;
-  size?: string | null;
+  /**
+   * The task's size in points.
+   */
+  size?: (1 | 2 | 3 | 5 | 8) | null;
   skill?: string | null;
   source?: string | null;
   status?: string | null;
@@ -1994,11 +2028,13 @@ export interface EditBase {
   follows?: string;
   frozen?: FrozenEdit;
   impact?: string;
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[];
   members?: {
     [k: string]: MemberKindSize;
   };
   milestone?: string;
+  mode?: ("attended" | "unattended") | null;
   modifiedFiles?: string[];
   needsAttention?: string;
   notes?: string;
@@ -2006,6 +2042,7 @@ export interface EditBase {
   priority?: string;
   profile?: string;
   references?: string[];
+  size?: (1 | 2 | 3 | 5 | 8) | null;
   source?: string;
   status?: string;
   tier?: string;
@@ -2053,11 +2090,13 @@ export interface Changes {
   follows?: string;
   frozen?: FrozenEdit;
   impact?: string;
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[];
   members?: {
     [k: string]: MemberKindSize;
   };
   milestone?: string;
+  mode?: ("attended" | "unattended") | null;
   modifiedFiles?: string[];
   needsAttention?: string;
   notes?: string;
@@ -2066,6 +2105,7 @@ export interface Changes {
   priority?: string;
   profile?: string;
   references?: string[];
+  size?: (1 | 2 | 3 | 5 | 8) | null;
   source?: string;
   status?: string;
   tier?: string;

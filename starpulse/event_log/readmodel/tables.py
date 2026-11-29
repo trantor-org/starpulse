@@ -27,6 +27,10 @@ tasks = Table(
     Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
     Column("previous", String, nullable=False, server_default=""),
+    #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
+    Column("kind", String, nullable=True),
+    Column("size", Integer, nullable=True),
+    Column("mode", String, nullable=True),
     Column("released", JSON, nullable=True),
     Column("archived", Boolean, nullable=False),
     Column("description", Text, nullable=False),
