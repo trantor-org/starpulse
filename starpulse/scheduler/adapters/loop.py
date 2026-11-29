@@ -15,7 +15,8 @@ active the loop adds its demand to the sampler's readings itself; once it is act
 a timer makes (`period`) only finishes runs.
 
 The runs in flight, each task's last start time and the last capacity sample live in the history store, so a restart
-restores them. A start still inside `START_COOLDOWN` is not admitted again when that restore misses the run.
+restores them. A start still inside `START_COOLDOWN` is not admitted again when that restore misses the run; its time is
+kept before the start is sent, so a restart while the session still launches finds the task cooling.
 """
 
 import logging
@@ -800,9 +801,15 @@ class Loop:
                 break
             agent = next(a for a in tasks if a["id"] == picked.task)
             harness = self.selected_harness()
+            # kept before the start, so a restart while its session still launches finds the task cooling
+            self._starts[picked.task] = now
+            self._remember()
             try:
                 session = self._start(picked.task, harness=harness, **prompt)
             except StartFailedError as exc:
+                if not exc.unanswered:  # an answered failure launched nothing; an unanswered one may still be launching
+                    self._starts.pop(picked.task)
+                    self._remember()
                 logger.warning("StarPulse scheduler: cannot start %s: %s", picked.task, exc)
                 self._note_limit(str(exc), now, harness)
                 self._note_halt(str(exc), now, harness)
@@ -816,7 +823,6 @@ class Loop:
                     start_requests.fail(self._log, picked.task, str(exc))
                 continue
             self._full = (0, 0.0)
-            self._starts[picked.task] = now
             self._running[picked.task] = _Run(
                 session,
                 tier_of(agent),

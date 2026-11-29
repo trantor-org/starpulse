@@ -185,8 +185,9 @@ def decide(
     ones still refused, so a task that is admitted and refused again, or refused for another cause, logs again.
 
     A task of `starting` (a resume or a nudge the task actor wants sent, with the time it asked) is decided whatever its
-    lane: it holds its session slot already, so it draws no session, and the room it needs is the rest of its demand. It
-    ranks ahead of Ready work, first come first served by that time.
+    lane: it holds its session slot already, so it draws no session, and the room it needs is the rest of its demand. A
+    dimension a task draws none of never refuses it, so held sessions over the cap never keep an idle holder from being
+    woken to free its slot. It ranks ahead of Ready work, first come first served by that time.
     """
     depths, dependents = _depths(tasks), _dependents(tasks)
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
@@ -199,7 +200,7 @@ def decide(
         if task["id"] in starting:
             need = {**need, "sessions": 0}
         room = {name: headroom[name] - (reserved[name] if _leftover(task) else 0) for name in DIMENSIONS}
-        overfit = tuple(name for name in DIMENSIONS if need[name] > room[name])
+        overfit = tuple(name for name in DIMENSIONS if need[name] and need[name] > room[name])
         if tier_of(task) not in policy.tier_weights:
             blocked_by: str | None = NO_PROFILE
             overfit = ()

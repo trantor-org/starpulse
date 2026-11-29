@@ -49,7 +49,8 @@ class Guard:
 
     def entered(self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> Mapping[str, Any]:
         """`front` once the effects of the lane it enters have run, whichever writer made the move."""
-        return entry.entered(self.effects, front, earlier)
+        # a board with no effects never enters `entry`, so the coverage map selects only the tests that declare some
+        return entry.entered(self.effects, front, earlier) if self.effects else front
 
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
         """The move update of the board rule that refuses moving the task to `lane`, or None when none does.

@@ -302,7 +302,13 @@ class ViewMethods:
     def ledger_marks(self) -> dict:
         """The snapshot's merge strip and pins as of the clock now."""
         with self._lock:
-            return self._ledger_marks(self._ledger_full)
+            return self._marks_now()
+
+    def _marks_now(self) -> dict:
+        # a feed that ties no workflow to an event has no Ledger, so it has no merge strip or pins to read
+        if not self._ties:
+            return {"mergeStrip": None, "mergePins": []}
+        return self._ledger_marks(self._ledger_full)
 
     def interactive(self) -> dict[str, bool]:
         with self._lock:
@@ -316,7 +322,7 @@ class ViewMethods:
             "dags": self._workflow_rows,
             "pools": self._drawn_pools(),
             "pulls": self._pulls,
-            **self._ledger_marks(self._ledger_full),
+            **self._marks_now(),
             "roles": self._roles.wire(),
             "interactive": dict.fromkeys(self._interactive, True),
             "error": self._error(),

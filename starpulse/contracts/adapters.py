@@ -46,7 +46,14 @@ __all__ = [
 
 
 class StartFailedError(Exception):
-    """A runs adapter's start capability could not start the workflow; its message is the reason shown to the operator."""
+    """A runs adapter's start capability could not start the workflow; its message is the reason shown to the operator.
+
+    `unanswered` marks a start whose service gave no answer, so its session may still be launching.
+    """
+
+    def __init__(self, message: str, *, unanswered: bool = False) -> None:
+        super().__init__(message)
+        self.unanswered = unanswered
 
 
 class _Contract(BaseModel):

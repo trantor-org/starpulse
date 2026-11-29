@@ -51,7 +51,10 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         except urllib.error.HTTPError as exc:
             raise StartFailedError(exc.read().decode(errors="replace").strip() or str(exc)) from exc
         except (OSError, ValueError) as exc:
-            raise StartFailedError(f"the session-start service at {base} did not answer: {exc}") from exc
+            refused = isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)  # nothing took the start
+            raise StartFailedError(
+                f"the session-start service at {base} did not answer: {exc}", unanswered=not refused
+            ) from exc
         if not isinstance(session, str) or not session:
             raise StartFailedError(f"the session-start service at {base} named no session for {task}")
         return session
