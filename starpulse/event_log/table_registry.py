@@ -1,8 +1,9 @@
 """Every StarPulse table's class, and the tables each derived family folds from.
 
-A durable table holds rows no event rebuilds; a derived one is dropped, created and refolded when its family's stamp
-changes, except the read model's, which has no stamp: its shape changes by a migration; an ephemeral one is rewritten by its owner while it runs; a dead one nothing writes or reads, left declared
-until the baseline squash drops it. The search, facets and vectors tables are created outside this chain and left out.
+A durable table holds rows no event rebuilds, the task rows among them: only a migration changes them; a derived
+one is dropped, created and refolded when its family's stamp changes; an
+ephemeral one is rewritten by its owner while it runs; a dead one nothing writes or reads, left declared until the
+baseline squash drops it. The search, facets and vectors tables are created outside this chain and left out.
 """
 
 import hashlib
@@ -30,13 +31,12 @@ def _t(*names: str) -> tuple[str, ...]:
 
 
 FAMILIES: dict[str, Family] = {
-    "read_model": Family(_t("tasks", "task_criteria", "board_keys"), _t("events")),
-    "read_model_machines": Family(_t("machine_tasks"), _t("machine_events")),
     "snapshots": Family(_t("snapshots", "snapshot_deltas"), _t("tasks")),
     "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds")),
 }
 _DURABLE = _t(
-    "events", "machine_events", "lane_changes", "signal_folds", "stream_events", "checkpoints", "settings",
+    "events", "machine_events", "tasks", "task_criteria", "board_keys", "machine_tasks",
+    "lane_changes", "signal_folds", "stream_events", "checkpoints", "settings",
     "learned_steps", "scheduler_runs",
     "retired_tasks", "pull_requests", "machine_versions", "machine_active", "policy_versions",
     "policy_active", "task_links", "daily_report", "doc_index", "traces", "stays",
