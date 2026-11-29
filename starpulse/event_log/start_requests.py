@@ -1,7 +1,7 @@
 """The start a task actor wants sent and the scheduler's admission gate lets through, and the start the scheduler could not make:
 three states in the event log.
 
-The task actor (Delivery) keeps a `want` for a resume or a nudge it has to send; the scheduler loop decides each wanted
+The task actor (Delivery) keeps a `want` for a resume, a nudge or a restart it has to send; the scheduler loop decides each wanted
 start against the room left and keeps the `admitted` ones. The two contexts meet only here, so a refused start waits on the
 log's write that admits it, never on a clock.
 """
@@ -20,7 +20,7 @@ FAILED = "starts.failed"
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each task whose start waits for the gate: its `verb` (`resume` or `nudge`) and the `at` it was wanted."""
+    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge` or `restart`) and the `at` it was wanted."""
     _, kept = log.state(WANTED)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 

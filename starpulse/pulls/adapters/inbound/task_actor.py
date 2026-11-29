@@ -83,7 +83,7 @@ from starpulse.event_log import start_requests
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
-from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
+from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.model.histogram import Histogram
@@ -831,7 +831,8 @@ class TaskActor:
 
     def _resume_unstarted(self, name: str) -> None:
         """The bound on a dispatch's start fell: a harness trail still ending on the dispatch means its session never
-        started, so the task moves to Needs attention naming the dispatch."""
+        started, so the board restarts it once (`_restarted`) and moves the task to Needs attention naming the dispatch
+        only when the restart's own start never came either."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             placed = self._feed.machine_task(HARNESS_MACHINE, name)
@@ -839,13 +840,16 @@ class TaskActor:
             if agent is None or agent["state"] != self._feed.roles.working or last.get("event") != DISPATCHED:
                 return
             session = (last.get("data") or {}).get("session", "")
-            self._attend(
-                name,
-                _unstarted_why(session),
-                "dispatch never started",
-                "Start one by hand or rescope?",
-                ("start a session on it by hand", "rescope the task"),
-            )
+            if self._idle is None or self._restarted(name, agent, f"{_unstarted_why(session)}; "):
+                self._attend(
+                    name,
+                    _unstarted_why(session),
+                    "dispatch never started",
+                    "Start one by hand or rescope?",
+                    ("start a session on it by hand", "rescope the task"),
+                )
+                return
+        self._send_restart(name)
 
     def reconcile_waiting(self) -> tuple[int, int]:
         """The sweeper's `waiting` pass: (the tasks in the lanes that wait on `deps_done`, those it released). A task whose
@@ -1108,7 +1112,7 @@ class TaskActor:
                 kept["work_floor"] = entered
             elif agent["state"] not in (roles.working, roles.attention):
                 kept["work_floor"] = None
-            self._memory.keep(name, **kept)
+            self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
         self._watch(name, agent)
         for url in agent.get("prs", ()):
             self._by_pr.setdefault(url, set()).add(name)
@@ -1821,7 +1825,8 @@ class TaskActor:
         Progress and no clock runs. A settle an awaited event held runs again from the derivation that finds the wait
         ended, as the session that settled may never settle again, unless its holder is at work by then (a lens's end woke it): that
         holder settles anew. The one nudge is the only one: a settle after it with no progress (a phase or
-        submachine event, a new head) moves the task to Needs attention with its session kept and its profile unchanged,
+        submachine event, a new head) restarts the holder once through the scheduler's admission (`_restarted`), and the
+        next moves the task to Needs attention with its session kept and its profile unchanged,
         except a settle that an ended wait on checks or an awaited machine queued, which resets the count. A task whose own pull requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's
         earlier merge is no such rule, so its holder is nudged to deliver the reopened work on a new pull request. A `confirm` that
         raises (the holder is busy) holds the task: the next move of a machine other than the harness settles it again, and the
@@ -1832,7 +1837,7 @@ class TaskActor:
             agent = self._feed.task(name, lean=True)
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
             if agent is None or agent["state"] != self._feed.roles.working:
-                self._memory.keep(name, resumes=None)
+                self._memory.keep(name, resumes=None, restarted=None, restart=None)
                 self._nudged.pop(name, None)
                 self._unwant(name)
                 self._end_closed(name)
@@ -1840,7 +1845,7 @@ class TaskActor:
             if self._idle is None or agent.get("frozen"):  # a frozen task's session is halted, never idle
                 return
             if wait_ended and name in self._awake:
-                self._memory.keep(name, resumes=None)
+                self._memory.keep(name, resumes=None, restarted=None, restart=None)  # a woken holder needs no restart
                 return
             if awaited := self._awaits(agent):
                 self._memory.keep(name, awaited=awaited)
@@ -1976,6 +1981,13 @@ class TaskActor:
                 with self._lock:
                     self._memory.keep(name, unreachable=True)
             return
+        if self._resume(name):
+            with self._lock:
+                self._memory.count(name, key, count + 1)
+
+    def _resume(self, name: str, before: str = "") -> bool:
+        """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume
+        that fails moves a task still In Progress to Needs attention naming why after `before`; False then."""
         try:
             self._idle(name, "resume")
         except Exception as error:
@@ -1986,16 +1998,44 @@ class TaskActor:
                 if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator
                     self._park_on_fault(
                         name,
-                        f"no session can start for it: {error}",
+                        f"{before}no session can start for it: {error}",
                         "could not be resumed",
                         "Start one by hand or rescope?",
                         ("start a session on it by hand", "rescope the task"),
                     )
-            return
+            return False
         self._unwant(name)
-        with self._lock:
-            self._memory.count(name, key, count + 1)
         self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
+        return True
+
+    def _restarted(self, name: str, agent: dict[str, Any], before: str = "") -> bool:
+        """Whether the board's one restart of a holder it gave up on (a dispatch that never started, a settle after its
+        last nudge) is spent at `agent`'s progress and criteria, one key for every path, so the caller moves the task to
+        Needs attention. Otherwise, or while a restart still waits for its admission, the restart is kept for the caller
+        to send once it releases the lock (`_send_restart`): a `resume` through the scheduler's admission, whose park on
+        a failure names why after `before`."""
+        key = digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
+        memory = self._memory.of(name)
+        if memory.get("restart") is None and memory.get("restarted") == key:
+            self._memory.keep(name, restarted=None)
+            return True
+        self._memory.keep(name, restarted=key, restart=memory.get("restart") or before)
+        return False
+
+    def _send_restart(self, name: str) -> None:
+        if not self._admitted(name, "restart"):
+            logger.info("task actor: %s's restart waits for the scheduler's admission", name)
+            return
+        with self._lock:
+            before = self._memory.of(name).get("restart")
+            self._memory.keep(name, restart=None)
+            now = self._feed.task(name, lean=True)
+        if before is None or now is None or now["state"] != self._feed.roles.working:
+            self._unwant(name)  # sent already, or the task left In Progress while the admission waited
+            return
+        if not self._resume(name, before):  # parked: a return to In Progress starts its nudges and restart afresh
+            with self._lock:
+                self._memory.keep(name, resumes=None, restarted=None)
 
     def dispatched(self, name: str, session: str) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one
@@ -2115,7 +2155,9 @@ class TaskActor:
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
         if self._log is None or start_requests.wanted(self._log).get(name) != row:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
-        if row["verb"] == "resume":
+        if row["verb"] == "restart":
+            self._send_restart(name)
+        elif row["verb"] == "resume":
             self.holder_ended(name)
         else:
             self.holder_settled(name)
@@ -2131,7 +2173,9 @@ class TaskActor:
         if count >= _ONE_TRY:
             with self._lock:
                 now = self._feed.task(name, lean=True)
-                if now and now["state"] == self._feed.roles.working:
+                if not now or now["state"] != self._feed.roles.working:
+                    return
+                if self._restarted(name, now):
                     self._memory.keep(name, resumes=None)
                     if not self._own_prs(now) and self._feed.machine_task("deliver", name):
                         self._attend(
@@ -2142,6 +2186,8 @@ class TaskActor:
                         )
                     else:
                         self._attend(name, "it settled idle again after its one nudge with no progress")
+                    return
+            self._send_restart(name)
             return
         if refusal:
             latest = (self._comments({"id": name}) or [""])[-1].strip()
@@ -2192,7 +2238,8 @@ class TaskActor:
 
     def _nudge(self, name: str, opened: list[tuple[int, str]], ticks: tuple[bool, ...], wait_ended: bool) -> None:
         """Nudge an idle holder whose criteria are open; its hook's message names them. The `_NUDGES + 1`th idle with no
-        criterion checked or struck through in between moves the task to Needs attention with them as the question. A holder
+        criterion checked or struck through in between restarts the holder once (`_restarted`), and the idle after that
+        moves the task to Needs attention with them as the question. A holder
         still busy (`confirm` raises) settles again and costs no nudge, and the wake of an ended wait restarts the count."""
         if not self._confirmed(name):
             return
@@ -2200,7 +2247,7 @@ class TaskActor:
             _, count = self._memory.resumes(name, ticks)
             if wait_ended:  # an awaited CI result is the wake, not a settle with no progress
                 count = 0
-            if count >= _NUDGES:
+            if count >= _NUDGES and (now := self._feed.task(name, lean=True)) and self._restarted(name, now):
                 self._memory.keep(name, resumes=None)
                 listing = "; ".join(f"#{number} {text}" for number, text in opened)
                 self._attend(
@@ -2210,6 +2257,9 @@ class TaskActor:
                     ask=f"Open: {listing}. Which will you resolve, strike through or rescope?",
                 )
                 return
+        if count >= _NUDGES:
+            self._send_restart(name)
+            return
         if not self._nudge_sent(name):
             return
         with self._lock:
@@ -2457,8 +2507,10 @@ class TaskActor:
             if source == roles.waiting and target == roles.working:
                 self._released_visit.add(name)
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
+                if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
+                    start_requests.want(self._log, name, "resume")  # admission sends it when a stop drops the notice
                 self._notice(
-                    self._released,
+                    self._release if target == roles.working else self._released,
                     name,
                     "was released but its holder was not told",
                     on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
@@ -2592,6 +2644,12 @@ class TaskActor:
             machine_events.publish(IN_PROGRESS, event, actor=ACTOR, task=name, data={"reason": reason}, log=self._log)
             is not None
         )
+
+    def _release(self, name: str) -> None:
+        try:
+            self._released(name)
+        finally:
+            self._unwant(name)
 
     def _attend_unstarted(self, name: str) -> None:
         with self._lock:
