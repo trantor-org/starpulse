@@ -7,13 +7,16 @@ import copy
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.store import StoredEvent
-from starpulse.event_log.store.event_store import MIGRATED
+from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 
 Row = dict[str, Any]
 
 TEXT_FIELDS = ("title", "type", "state", "priority", "milestone", "description", "plan", "notes", "final_summary")
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
+#: The fields held as the value they name, or None while unset (`starpulse.contracts.classification`).
+VALUE_FIELDS = tuple(ALLOWED)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 
 
@@ -29,6 +32,7 @@ def _blank(event: StoredEvent) -> Row:
     row: Row = {"id": event.subject_id, "version": 0, "created_at": event.at, "updated_at": event.at}
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
+    row |= dict.fromkeys(VALUE_FIELDS)
     return row | {
         "assignee": "",
         "legacy": "",
@@ -47,6 +51,8 @@ def _set(row: Row, values: dict[str, Any]) -> None:
     for name, value in values.items():
         if name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
+        elif name in VALUE_FIELDS:
+            row[name] = value
         elif name in ("assignee", "archived", "fields", "meta", "criteria", "comments"):
             row[name] = copy.deepcopy(value)
         else:
@@ -164,7 +170,9 @@ def apply(row: Row | None, event: StoredEvent) -> Row:
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
         rule(row, event)
-    row |= {"version": event.version, "updated_at": event.at}
+    row["version"] = event.version
+    if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
+        row["updated_at"] = event.at
     return row
 
 

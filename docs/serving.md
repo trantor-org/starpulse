@@ -432,7 +432,11 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
 - `event_log/migration_steps.py` holds the migration steps a field slice registers with `@step(name)`. `migrate(store,
   tasks)` runs each step once per task, appends the step's Events and a `Migrated {step}` marker in one append, skips a
   step whose marker the stream holds (so a second run appends nothing), and reports the tasks still legacy by id. A
-  step appends Events and never changes a stored row. A retired task reads legacy in `/api/retired` (`legacy` is
+  step appends Events and never changes a stored row. Its Events, written by `migration`, leave a Task's `updated_at`,
+  so a migration never reads as the Task entering its lane. `starpulse migrate` runs every step over the unarchived
+  Tasks after its fold and folds what they append. `kind-size-mode-fields` edits each open Task to hold the `kind`, `size` and `mode`
+  (`starpulse/contracts/classification.py`) its `kind-*`, `size-*` and `mode-*` labels name, when exactly one label
+  names an allowed value and the field is unset. A retired task reads legacy in `/api/retired` (`legacy` is
   `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events

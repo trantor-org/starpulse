@@ -27,6 +27,9 @@ SUMMARY = (
     tasks.c.released,
     tasks.c.archived,
     tasks.c.labels,
+    tasks.c.kind,
+    tasks.c.size,
+    tasks.c.mode,
     tasks.c.updated_at,
 )
 
@@ -64,6 +67,11 @@ def held_states() -> Select[Any]:
 def live_uuids(done: str, since: float) -> Select[Any]:
     """The UUIDs of the live Tasks (`live`)."""
     return select(tasks.c.uuid).where(live(done, since))
+
+
+def unarchived_uuids() -> Select[Any]:
+    """The UUIDs of the unarchived Tasks, Done ones of any age included."""
+    return select(tasks.c.uuid).where(tasks.c.archived == false())
 
 
 def held_done(done: str) -> Select[Any]:

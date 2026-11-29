@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
+from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "META", "Comment", "Task"]
@@ -45,6 +46,9 @@ class Task(BaseModel):
     impact: str
     urgency: str
     tier: str
+    kind: Kind | None
+    size: Size | None
+    mode: Mode | None
     milestone: str
     source: str
     adr_needed: str
@@ -98,7 +102,7 @@ ALIASES: dict[str, dict[str, str]] = {
 #: Per surface, the fields it holds that are not task data: a write's own controls, a view's derived values, a row's
 #: bookkeeping.
 EXTRA: dict[str, frozenset[str]] = {
-    "create": frozenset({"ref", "task", "size", "skill", "duplicateQueries", "checkDuplicates", "blocks"}),
+    "create": frozenset({"ref", "task", "skill", "duplicateQueries", "checkDuplicates", "blocks"}),
     "edit": frozenset({"appendNotes", "planReason"}),
     "response": frozenset(
         {

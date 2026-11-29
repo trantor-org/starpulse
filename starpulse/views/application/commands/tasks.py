@@ -42,6 +42,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskDeleteRequest,
     TaskPutRequest,
 )
+from starpulse.contracts.classification import ALLOWED
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -349,6 +350,7 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     """The filled details of a create, as the board's writer takes them."""
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
+    details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
     if request.brief is not None:
         details["description"] = request.brief.render(request.follows)
     if request.members:

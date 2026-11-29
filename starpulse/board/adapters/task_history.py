@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
+from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -56,6 +57,7 @@ _OWN = {
     "references": "references",
     "documentation": "documentation",
     "modifiedFiles": "modified_files",
+    **{field: field for field in ALLOWED},
 }
 _LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles")
 #: The creation answers a task's History holds in `meta`.
@@ -118,7 +120,7 @@ def seed(record: Record, at: float) -> dict[str, Any]:
     """What a Task's first Event holds: every column the record shows."""
     seed: dict[str, Any] = {}
     for key, name in _OWN.items():
-        seed[name] = list(record.get(key) or []) if key in _LISTS else record.get(key) or ""
+        seed[name] = _column(record, key)
     seed["meta"] = {key: record[key] for key in _META if record.get(key)}
     seed["assignee"] = record.get("assignee") or ""
     seed["criteria"] = _fold_criteria(record)
@@ -141,7 +143,10 @@ def _replayed(row: Record) -> dict[str, Any]:
 
 
 def _column(record: Record, key: str) -> Any:
-    return list(record.get(key) or []) if key in _LISTS else record.get(key) or ""
+    value = record.get(key)
+    if key in _LISTS:
+        return list(value or [])
+    return value if key in ALLOWED else value or ""
 
 
 def _field_changes(before: Record, after: Record) -> dict[str, Any]:

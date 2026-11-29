@@ -106,6 +106,8 @@ class StoredEvent:
 
 MIGRATED = "Migrated"
 """The Event type a migration appends once a stream reads as the current model again."""
+MIGRATION = "migration"
+"""The actor and writer of a migration's Events, which change no Task's last-changed time."""
 
 
 class Upcasters:

@@ -20,6 +20,7 @@ from starpulse.board.model.feed.shared import (
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.contracts.adapters import DEFAULT_TIER
+from starpulse.contracts.classification import ALLOWED
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
 
@@ -87,6 +88,7 @@ def summary_agent(
         "impact": meta.get("impact", ""),
         "urgency": meta.get("urgency", ""),
         "tier": meta.get("tier") or DEFAULT_TIER,
+        **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
         "source": meta.get("source", ""),
         "follows": meta.get("follows", ""),
         "frozen": dict(meta["frozen"]) if meta.get("frozen") else None,

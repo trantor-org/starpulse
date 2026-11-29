@@ -4,6 +4,8 @@ from typing import Literal, NotRequired, TypedDict
 
 from pydantic import ConfigDict, JsonValue, StrictBool, with_config
 
+from starpulse.contracts.classification import Kind, Mode, Size
+
 __all__ = ["PAYLOADS", "FrozenEdit", "MemberKindSize", "TaskFields"]
 
 _STRICT = ConfigDict(extra="forbid")
@@ -92,6 +94,9 @@ class TaskFields(TypedDict, total=False):
     modified_files: list[str]
     assignee: str
     archived: StrictBool
+    kind: Kind | None
+    size: Size | None
+    mode: Mode | None
     fields: dict[str, JsonValue]
     meta: Meta
     criteria: list[Criterion]

@@ -2,6 +2,20 @@
 
 import argparse
 
+from starpulse.contracts.classification import ALLOWED, parsed
+
+
+def classification_flags(sub: argparse.ArgumentParser, *, clearable: bool = False) -> None:
+    """Add `--kind`, `--size` and `--mode`, each refused outside its allowed values; `clearable` lets a blank remove it."""
+    for field, values in ALLOWED.items():
+        sub.add_argument(
+            f"--{field}",
+            type=parsed,
+            choices=[*values, ""] if clearable else values,
+            metavar=f"{{{','.join(map(str, values))}}}",
+            help=f"the task's {field}" + ("; blank removes it" if clearable else ""),
+        )
+
 
 def writer_flags(sub: argparse.ArgumentParser) -> None:
     """Add the flags that name the session and harness a task write is made from."""
@@ -40,6 +54,7 @@ def create_flags(sub: argparse.ArgumentParser) -> None:
     sub.add_argument(
         "--tier", help="the task's tier: `regression`, `bug`, `leverage`, `standard` (default) or `decide`"
     )
+    classification_flags(sub)
     sub.add_argument("--milestone", help="the milestone's id (`m-106`)")
     sub.add_argument("--source", help="the key a producer files its task under, so a rerun finds it again")
     sub.add_argument(

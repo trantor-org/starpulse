@@ -21,6 +21,7 @@ from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineDefinition, PolicyRows
 from starpulse.contracts.api.dto.scheduler import QuietHours
 from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
+from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import TIERS
 
@@ -161,7 +162,7 @@ class CreateSpec(_Request):
     as `ref:<label>` in its `dependencies`.
 
     Text is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.
-    `task`, `size` and `skill` are read and left unused by a create.
+    `task` and `skill` are read and left unused by a create.
     """
 
     ref: str | None = None
@@ -189,7 +190,9 @@ class CreateSpec(_Request):
     checkDuplicates: bool = Field(False, description="Answer the duplicate search's record and file nothing.")
     follows: str | None = None
     task: str | None = None
-    size: str | None = None
+    kind: Kind | None = Field(None, description="The kind of work the task is.")
+    size: Size | None = Field(None, description="The task's size in points.")
+    mode: Mode | None = Field(None, description="Whether a person attends the task's session.")
     skill: str | None = None
     labels: list[str] | None = None
     dependencies: list[str] | None = None

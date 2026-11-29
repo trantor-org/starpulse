@@ -8,9 +8,10 @@ stays legacy and is reported by id."""
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from starpulse.contracts.classification import from_labels
 from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
-from starpulse.event_log.store.event_store import MIGRATED
+from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 
 Step = Callable[[Row], Sequence[NewEvent]]
 
@@ -57,8 +58,18 @@ def _run(store: EventStore, task: str, name: str, run: Step) -> int:
     if not stored or any(event.type == MIGRATED and event.payload.get("step") == name for event in stored):
         return 0
     try:
-        batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, "migration", "migration")]
+        batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, MIGRATION, MIGRATION)]
     except CannotUpcast:
         return 0
     store.append("task", task, stored[-1].version, batch)
     return len(batch)
+
+
+@step("kind-size-mode-fields")
+def classified(row: Row) -> list[NewEvent]:
+    """The edit that gives a Task each of kind, size and mode its labels name and it does not hold yet; a legacy Task
+    stays legacy."""
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    changes = {field: value for field, value in from_labels(row["labels"]).items() if row.get(field) is None}
+    return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []

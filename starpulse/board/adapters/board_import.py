@@ -14,6 +14,7 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from starpulse.board.model.seam import OPERATOR
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
+from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.event_log.readmodel.fold import BrokenHistory, replay
 from starpulse.event_log.store import EventStore, NewEvent
 
@@ -68,6 +69,9 @@ class _Record(TypedDict, total=False):
     aliases: list[str]
     acceptanceCriteria: list[dict[str, JsonValue]]
     definitionOfDone: list[dict[str, JsonValue]]
+    kind: Kind | None
+    size: Size | None
+    mode: Mode | None
 
 
 _RECORD = TypeAdapter(_Record)

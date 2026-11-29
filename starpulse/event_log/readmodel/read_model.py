@@ -147,6 +147,10 @@ class ReadModel:
         """The states unarchived Tasks hold, Done ones of any age included."""
         return set(self._ids(queries.held_states()))
 
+    def unarchived_uuids(self) -> list[str]:
+        """The UUIDs of the unarchived Tasks, Done ones of any age included: the streams a migration step runs over."""
+        return self._ids(queries.unarchived_uuids())
+
     def held_done(self, done: str) -> list[str]:
         """The ids of unarchived Done Tasks of any age, in id order."""
         return self._ids(queries.held_done(done))
