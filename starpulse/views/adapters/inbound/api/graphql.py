@@ -156,7 +156,7 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
     ]
 
 
-_HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "__typename"})
+_HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "traces", "__typename"})
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "record", "archived", "entered", "__typename"})
 
@@ -499,6 +499,11 @@ async def _machine_path(agent: dict, info: GraphQLResolveInfo, machine: str) -> 
 @task.field("planRevisions")
 async def _plan_revisions(agent: dict, info: GraphQLResolveInfo) -> int:
     return await _worker(info, info.context["api"].history.plan_revisions, _history_key(agent, info))
+
+
+@task.field("traces")
+async def _traces(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+    return await _worker(info, info.context["api"].history.traces, _history_key(agent, info))
 
 
 @task.field("events")

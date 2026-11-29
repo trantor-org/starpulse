@@ -377,8 +377,10 @@ GET /api/done[?before=T][&limit=N][&milestone=M]
                    board on request. `before` is the `entered` of the last one held (epoch seconds; none: the newest). `milestone`
                    keeps the tasks of that milestone, filtered in the read model, so `board --milestone` pages only that milestone.
                    A board that cannot read a task is 404, a bad `before` or `limit` 400
-POST /graphql      a Task's history is four fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
-                   {path [{at, event, state}], steps}, `planRevisions` and `events(since)` [{at, machine, event, from, to}].
+POST /graphql      a Task's history is five fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
+                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}] and
+                   `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the
+                   task's sessions oldest first, read by the task's UUID from the Trace rows its session ledger stored.
                    An unknown `machine` is a GraphQL error, and an id the board does not
                    hold, a run id included, answers `task: null`. The machine events are copied from their stream as they
                    arrive into the history database (`database_url`, else starpulse-history.sqlite beside
@@ -1454,7 +1456,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
 
 - `flows` carries open and hot done tasks, each without `description` and `criteria` (read them from
   the task query's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
-  the `task` delta that moves it, for the Star Map's black hole and the counts (`done_dot` in `board/model/feed/shared.py`);
+  the `task` delta that moves it, for the Star Map's black hole and the counts (`done_dot` in `board/model/feed/views.py`);
 - every other flow names its states and events once in `names`, and each task's `trail` is points `[state, event, dt]`
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into

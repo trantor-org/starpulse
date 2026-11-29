@@ -48,6 +48,7 @@ from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, summaries  # noqa: F401 - declares the dead step-summaries table until a migration drops it
+from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
 from starpulse.machine_engine.model.transitions import Table as Transitions
 from starpulse.machine_engine.model.board_lanes import lane_id
 
@@ -424,6 +425,10 @@ class HistoryStore:
                 .order_by(*_LANE_ORDER)
             ).all()
         return lane_changes([tuple(row) for row in rows])
+
+    def traces(self, task: str) -> list[dict]:
+        """The task's Traces, oldest first, from their stored rows alone."""
+        return task_traces(self.engine, task)
 
     def plan_revisions(self, task: str) -> int:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""

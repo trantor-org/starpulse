@@ -1,15 +1,17 @@
-"""The `starpulse_traces` table: a Trace row per case, written as its session folds, read as trace clusters."""
+"""The `starpulse_traces` table: a Trace row per case, written as its session folds, read as trace clusters and as
+one task's Traces."""
 
 from typing import Any
 
 from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.dialects import sqlite
 
+from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import signal_folds
 from starpulse.event_log.tables import traces as table
 from starpulse.flow_metrics.model.traces import cluster_key
 
-__all__ = ["close", "clusters", "write"]
+__all__ = ["close", "clusters", "of_task", "write"]
 
 
 def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]], unfinished: bool) -> None:
@@ -20,6 +22,7 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
             "harness": harness,
             "session": session,
             "task": case["task"],
+            "task_uuid": task_uuid.of(case["task"]),
             "skill": case["skill"],
             "started_at": case["started_at"],
             "ended_at": case["ended_at"],
@@ -32,13 +35,12 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
     ]
     if not rows:
         return
-    insert = sqlite.insert(table)
+    insert = sqlite.insert(table).values(rows)
     db.execute(
         insert.on_conflict_do_update(
             index_elements=[*table.primary_key.columns],
             set_={c.name: insert.excluded[c.name] for c in table.c if c.name not in table.primary_key.columns},
-        ),
-        rows,
+        )
     )
 
 
@@ -67,5 +69,25 @@ def clusters(engine: Engine) -> list[dict[str, Any]]:
             )
             .group_by(table.c.cluster_key)
             .order_by(func.count().desc(), table.c.cluster_key)
+        ).all()
+    return [dict(row._mapping) for row in found]
+
+
+def of_task(engine: Engine, task: str) -> list[dict[str, Any]]:
+    """Each case of `task`'s sessions, oldest first, read by its UUID: the session, skill, Activities, cluster key, when it
+    started and ended, and whether it `finished` before its session did."""
+    with engine.connect() as db:
+        found = db.execute(
+            select(
+                table.c.session,
+                table.c.skill,
+                table.c.activities,
+                table.c.cluster_key.label("clusterKey"),
+                table.c.started_at.label("startedAt"),
+                table.c.ended_at.label("endedAt"),
+                (~table.c.unfinished).label("finished"),
+            )
+            .where(table.c.task_uuid == task_uuid.of(task))
+            .order_by(table.c.started_at)
         ).all()
     return [dict(row._mapping) for row in found]

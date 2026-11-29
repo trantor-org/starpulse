@@ -6,15 +6,9 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from starpulse.board.model.feed.shared import (
-    DELIVERS,
-    done_dot,
-    local_midnight,
-    read_model_detail,
-    summary_agent,
-)
+from starpulse.board.model.feed.shared import DELIVERS
+from starpulse.board.model.feed.views import done_dot, local_midnight, read_model_detail, summary_agent
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
-
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 

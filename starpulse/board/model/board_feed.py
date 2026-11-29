@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
+from starpulse.machine_engine.model.machine_definition import Writer
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.workflow_names import Qualify, qualifier
 
@@ -38,7 +39,6 @@ from starpulse.board.model.feed.shared import (
     LaneRecorder,
     entry_position,
     logger,
-    read_model_lane_moves,
 )
 from starpulse.board.model.feed.views import ViewMethods
 
@@ -57,6 +57,17 @@ __all__ = [
     "logger",
     "retained",
 ]
+
+
+def read_model_lane_moves(machine: dict) -> dict[str, dict[str, dict]]:
+    """The Board machine's moves out of each lane, as dumps a read-model agent carries, keyed by source lane id."""
+    writers = {
+        event: tuple(Writer(**writer) for writer in declared) for event, declared in machine.get("writers", {}).items()
+    }
+    return {
+        source: {target: move.model_dump() for target, move in moves.items()}
+        for source, moves in board_moves(machine, writers).items()
+    }
 
 
 class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, LedgerMethods, ViewMethods):

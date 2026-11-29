@@ -294,13 +294,15 @@ signal_folds = Table(
 
 #: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
 #: collapsed) and their `cluster_key`, so two cases of the same distinctive work share a key. Written by the session
-#: ledger when the case ends, or `unfinished` when its session ended first; the trace clusters read it (`traces`).
+#: ledger when the case ends, or `unfinished` when its session ended first; the trace clusters read it (`traces`), and
+#: the task detail reads one task's by its `task_uuid`.
 traces = Table(
     "starpulse_traces",
     metadata,
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
     Column("task", String, nullable=False),
+    Column("task_uuid", String),
     Column("skill", String, nullable=False),
     Column("started_at", Float, nullable=False),
     Column("ended_at", Float, nullable=False),
@@ -309,6 +311,7 @@ traces = Table(
     Column("unfinished", Boolean, nullable=False),
     PrimaryKeyConstraint("harness", "session", "task", "skill", "started_at"),
     Index("ix_starpulse_traces_cluster_key", "cluster_key"),
+    Index("ix_starpulse_traces_task_uuid", "task_uuid", "started_at"),
 )
 
 #: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it), and in
