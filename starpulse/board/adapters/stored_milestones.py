@@ -264,7 +264,8 @@ def import_files(bound: Engine, root: Path) -> int:
 def compare(bound: Engine, root: Path) -> dict[str, Any]:
     """Each milestone file against its stored record: `files`, `equal`, `differing` (a milestone to the fields its row
     and its file disagree on, `missing` for a file with no row) and `described` (a milestone to the sections its
-    description keeps, `Description` naming the prose before the first heading). A row edited since its import differs.
+    description keeps, `Description` naming the prose before the first heading). A row edited since its import differs;
+    a spec or ADR link is compared as the doc id it names, as the row reads it.
     """
     files = native_milestones.filed(root)
     with bound.connect() as db:
@@ -277,7 +278,8 @@ def compare(bound: Engine, root: Path) -> dict[str, Any]:
         if (row := rows.get(record["id"])) is None:
             differing[record["id"]] = ["missing"]
             continue
-        fields = [field for field in _COMPARED if row[field] != record[field]]
+        filed = {**record, **{field: upcast(record[field]) for field in _LISTS}}
+        fields = [field for field in _COMPARED if row[field] != filed[field]]
         fields += ["description"] if _filled(row["description"]) != kept else []
         if fields:
             differing[record["id"]] = fields
