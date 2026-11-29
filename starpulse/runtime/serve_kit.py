@@ -16,8 +16,8 @@ from starpulse.board.model.seam import Board, Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.transitions import DEFAULT_STATUSES
 from starpulse.runtime.config import Config
 from starpulse.runtime.placed import Placed
 from starpulse.runtime.placed import assembled as placed_assembled

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from starpulse.board.model import lane_writes, write_steps
 from starpulse.event_log import lane_events
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from sqlalchemy import Connection

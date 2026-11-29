@@ -23,7 +23,7 @@ from starpulse.bridge.last_event import readable
 from starpulse.contracts.api.dto.requests import (
     Park,
 )
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,

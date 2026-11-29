@@ -42,7 +42,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
 from starpulse.harness_telemetry.model.harness import ended_id
-from starpulse.machine_engine.model.transitions import ARCHIVED, COMPLETED
+from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import SessionHarness

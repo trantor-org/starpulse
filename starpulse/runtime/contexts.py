@@ -307,7 +307,7 @@ def default_starters(
 
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
-        from starpulse.machine_engine.model.transitions import lane_id
+        from starpulse.machine_engine.model.board_lanes import lane_id
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime.session_delivery import exit_watcher, forget_ended, route, running
         from starpulse.sessions.adapters.outbound.registry import Registry, directory

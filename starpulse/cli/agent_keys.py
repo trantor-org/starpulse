@@ -53,6 +53,7 @@ TASK_KEYS = (
     "moves",
     "released",
     "frozen",
+    "updated_at",
     "members",
     "description",
 )

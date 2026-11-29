@@ -85,7 +85,7 @@ from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import pull_requests, retired_tasks, task_links
 from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.transitions import ARCHIVED, COMPLETED
+from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:

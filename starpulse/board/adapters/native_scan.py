@@ -28,7 +28,7 @@ from starpulse.board.model.policy import waits_of
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.transitions import DEFAULT_STATUSES, board_machine, board_moves, lane_id
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves, lane_id
 
 if TYPE_CHECKING:
     from starpulse.contracts.adapters import Move

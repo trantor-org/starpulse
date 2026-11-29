@@ -17,7 +17,7 @@ from starpulse.board.model.ledger import (
 )
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.contracts.adapters import TaskKeys
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     pass

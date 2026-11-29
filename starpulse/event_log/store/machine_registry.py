@@ -20,7 +20,7 @@ from starpulse.event_log.store.tables import machine_active, machine_versions
 from starpulse.machine_engine.adapters.machine_loader import validate
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, compile_document
 from starpulse.machine_engine.model.machine_namespace import definition_of
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 #: The machine that moves Tasks; the one a Task stream is validated and stamped under.
 TASK_MACHINE = "board"
