@@ -69,6 +69,7 @@ from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_colle
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
 from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, cached, docs_exposition, storage_exposition
 from starpulse.views.adapters.outbound.take_over import command_take_over
+from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Services
 lazy from starpulse.board.adapters.search import SearchIndex
@@ -131,6 +132,7 @@ def serve_page(
 ) -> None:
     """Build the Page API and serve it on `listening` until stopped: in the `starpulse worker api` child."""
     tracing.configure(os.environ)
+    guard.writers = config.writers
     producer_tokens, opted_in = ready
     base = args.config.parent if args.config else Path.cwd()
     board_dir = base / str(config.board.get("path", DEFAULT_PATH))

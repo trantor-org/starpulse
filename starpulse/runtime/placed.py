@@ -3,6 +3,7 @@
 The adapter kit and the tests draw a `BoardFeed` from it: a record becomes the History Events the Board writer's files
 become in a served board, and the Projector folds them into the rows the feed reads."""
 
+import os
 import shutil
 import threading
 import uuid
@@ -94,7 +95,7 @@ class Placed:
     ) -> None:
         """A temporary database, or `events.sqlite` in `directory` when a test shares its store with other readers."""
         kept = directory is not None
-        directory = directory or Path(mkdtemp(prefix="placed-"))
+        directory = directory or _store_directory()
         url = f"sqlite:///{directory / 'events.sqlite'}"
         engine = store_engine(url)
         migrate(engine)  # the schema alone: no operator files to import, and `fold` folds its own records
@@ -159,6 +160,27 @@ class Placed:
 
 def _new(kind: str, payload: dict[str, Any]) -> NewEvent:
     return NewEvent(type=kind, payload=payload, actor="adin", writer="operator")
+
+
+def _store_directory() -> Path:
+    """A new store directory named for this process, once the stores of processes that are gone are removed: a SIGTERM
+    or SIGKILL ends a process before its finalizer removes its store, which held RAM in a tmpfs `/tmp`."""
+    directory = Path(mkdtemp(prefix=f"placed-{os.getpid()}-"))
+    for store in directory.parent.glob("placed-*-*"):
+        owner = store.name.split("-")[1]
+        if owner.isdigit() and _gone(int(owner)):
+            shutil.rmtree(store, ignore_errors=True)
+    return directory
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:  # another user's live process
+        pass
+    return False
 
 
 def _discard(log: EventLog, directory: Path | None) -> None:

@@ -786,6 +786,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
 - `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it.
+- `writers` (list of text, default `['127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `hours` (number, above 0, default `6.0`): How far back a task's latest move on a machine counts; Admin's override replaces it. The `--hours` flag overrides it.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
@@ -998,7 +999,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 the quiet hours; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
 harness's session cap; `{"cpuLimit": <percent above 0, up to 100>}` or `{"memoryLimit": <percent>}` sets, and `null` clears, that
 admission limit; a body may carry several. It answers the same body as the `GET`, and a body with anything wrong is a 400
-that changes nothing. It answers only loopback and private-network (RFC 1918) addresses, with 403 elsewhere, and like every write it needs
+that changes nothing. It answers only the `writers` networks, with 403 elsewhere, and like every write it needs
 `Content-Type: application/json`. A `serve` that runs no scheduler, an adapter-kit server, answers 404.
 
 The sampler reads every 60 seconds. The first sample is a baseline; after it, a dimension going from below its limit
@@ -1183,8 +1184,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `pr_merged`: `pr_terminal` holds and at least one cited pull request merged, so a task whose every pull request
   closed unmerged stays. A state that parks work for a person may declare `waits: {pr_merged: MERGED}` to close a task
   whose delivery merged while it waited there. In the working lane a merge older than the task's latest entry (a
-  reopened task) holds only when its holder's session settles on a newest comment opening `No merge needed:`, the
-  holder's word that the reopen left nothing to fix.
+  reopened task) holds only when its newest comment, the actor's notes aside, opens `Reopen cleared:`, the reopening
+  check's word that its failure cleared without a change, or when its holder's session settles on a newest comment
+  opening `No merge needed:`, the holder's word that the reopen left nothing to fix.
 - `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. A state that waits on it moves the task
   to Needs attention, asking whether to redeliver or archive it.
   A task whose comments show an `Operator answer` after the last comment carrying an ask's question is not parked on it
@@ -1315,7 +1317,9 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
 - `starpulse_task_park_release_seconds`: a histogram of the seconds from the first event a Waiting task was released on
   to the write that released it. The actor logs each event subject with the Waiting tasks it matched, and each release.
 - `starpulse_task_merge_move_seconds`: a histogram of the seconds from a pull request's merge time to the actor's write
-  that moved a task citing it. Start recovery yields to a pending store save, task change or move before it takes its
+  that moved a task citing it. A close out of Needs attention on a merge older than the task's entry there, and a
+  reopened task closed again on a merge older than its last entry to the working lane, are not observed: the first
+  waited on the operator, the second's merge is no new delivery. Start recovery yields to a pending store save, task change or move before it takes its
   next task, and a save derives the tasks citing a merged pull request first, so a merge during recovery lands in a
   bucket of 10 s or less.
 - `starpulse_task_receipt_done_seconds`: a histogram of the seconds from saving a merge webhook (`pull_request`

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from ipaddress import IPv4Network, IPv6Network
     from pathlib import Path
 
     from starpulse.board.model.search_config import Search
@@ -33,5 +34,6 @@ class ApiConfig(Protocol):
     webhook_producer: str | None
     webhook_token_env: str | None
     tls: tuple[Path, Path] | None
+    writers: tuple[IPv4Network | IPv6Network, ...]
 
     def session_harness(self) -> SessionHarness: ...

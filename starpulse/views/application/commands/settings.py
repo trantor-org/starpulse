@@ -16,7 +16,7 @@ from starpulse.contracts.api.dto.requests import (
     WindowRequest,
 )
 from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
-from starpulse.views.application.commands.guard import lan_refusal, on_lan, with_request
+from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.scheduler.adapters.remote import Remote
@@ -39,8 +39,8 @@ def history_window(source: str, method: str, raw: bytes, window: HistoryWindow) 
     the HTTP status and JSON body, which is the window's state, or the refusal."""
     if method == "PUT":
         return _set_window(source, raw, window)
-    if not on_lan(source):
-        return lan_refusal("The history window")
+    if not may_write(source):
+        return source_refusal("The history window", source)
     if method == "DELETE":
         window.reset()
     return 200, window.state()
@@ -117,7 +117,7 @@ def admin(
     scheduler's settings (`scheduler`'s body), `{"display": {...}}` with only the fields that change and/or
     `{"theme": {...}}` whole, for a browser at `source`.
 
-    A read answers any address; a write answers only loopback and RFC 1918. A body with anything wrong changes nothing.
+    A read answers any address; a write answers only the `writers` networks. A body with anything wrong changes nothing.
     """
     if runtime is None or store is None:
         return 404, {"error": "this instance runs no scheduler" if runtime is None else "this instance keeps no display settings"}

@@ -20,6 +20,7 @@ from starpulse.board.model.markdown import (
     FREEZE_REQUEST,
     MOVE_REQUEST,
     NO_MERGE,
+    REOPEN_CLEARED,
     UNFREEZE_REQUEST,
     WAIT_REQUEST,
     attention_reason,
@@ -248,7 +249,7 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The merge evidence when the task cites pull requests and every one has ended, else None. A check task that
     cites only other tasks' pull requests has no delivery of its own to wait for: its checked criteria close it.
     Review proves its work on `proof_prs`; every other lane still waits on its own pull requests only. In the
-    working lane the latest merge must follow the task's work floor, unless the holder settles on `nothing_to_fix`."""
+    working lane the latest merge must follow the task's work floor, unless `nothing_to_fix` holds."""
     own = facts.own_prs(agent)
     if not own and agent["prs"] and agent["type"] == "check":
         if not all(criterion["checked"] for criterion in agent.get("criteria", ())):
@@ -290,9 +291,12 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 
 def nothing_to_fix(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether the holder's session settles on a newest comment (the actor's notes aside) that opens `NO_MERGE`: a
-    reopened task whose holder found nothing to fix, so its earlier merge is the delivery again. The merge alone is no
-    proof, and the statement alone none while the holder may still be at work."""
+    """Whether a reopened task's earlier merge is the delivery again: its newest comment (the actor's notes aside) opens
+    `REOPEN_CLEARED`, the reopening check's word that its failure cleared, or the holder's session settles on one that
+    opens `NO_MERGE`, the holder finding nothing to fix. The merge alone is no proof, and the holder's statement alone
+    none while it may still be at work."""
+    if _requested(REOPEN_CLEARED)(facts, agent) is not None:
+        return True
     return facts.settling(agent["id"]) and _requested(NO_MERGE)(facts, agent) is not None
 
 

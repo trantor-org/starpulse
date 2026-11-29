@@ -28,6 +28,7 @@ from starpulse.board.model.seam import (
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
+from starpulse.views.model.writers import DEFAULT_WRITERS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     pass
@@ -36,20 +37,9 @@ lazy from starpulse.sessions.identity import same_session
 logger = logging.getLogger(__name__)
 
 
-#: Who may write, loopback and the RFC 1918 ranges as (octets, prefix): the page is never
-#: exposed to the internet, so a LAN browser needs no token (the React/Vite ADR).
-_LAN = (
-    ipaddress.ip_network("::1"),
-    *(
-        ipaddress.ip_network((bytes(octets), prefix))
-        for octets, prefix in (
-            ((127, 0, 0, 0), 8),
-            ((10, 0, 0, 0), 8),
-            ((172, 16, 0, 0), 12),
-            ((192, 168, 0, 0), 16),
-        )
-    ),
-)
+#: The networks a write may come from: no write needs a token, so the page's reach is this list (the React/Vite ADR).
+#: An API worker sets it from its config's `writers`.
+writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 
 
 #: Saves hold this from reading a task's current record to writing, so two browsers saving one task cannot both pass the stale check.
@@ -87,13 +77,17 @@ def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:
     return 503, {"error": f"{task} is not on the board yet: the board is replaying its feed, retry"}
 
 
-def on_lan(source: str) -> bool:
-    return any(ipaddress.ip_address(source) in net for net in _LAN)
+def may_write(source: str) -> bool:
+    try:
+        address = ipaddress.ip_address(source)
+    except ValueError:
+        return False
+    return any(address in net for net in writers)
 
 
-def lan_refusal(what: str) -> tuple[int, dict[str, str]]:
-    """The 403 for `what` written from an address beyond the LAN."""
-    return 403, {"error": f"{what} answers only loopback and private network (RFC 1918) browsers"}
+def source_refusal(what: str, source: str) -> tuple[int, dict[str, str]]:
+    """The 403 for `what` written from `source`, an address outside `writers`."""
+    return 403, {"error": f"{what} answers only the networks this server's writers setting names, not {source or 'an unknown address'}"}
 
 
 def _invalid(error: ValidationError, model: type[BaseModel]) -> tuple[int, dict[str, Any]]:
@@ -137,15 +131,15 @@ type _Answer = tuple[int, Any]
 def with_request[R: BaseModel, **P](
     model: type[R], what: str, context: Callable[..., dict[str, Any]] | None = None
 ) -> Callable[[Callable[Concatenate[R, P], _Answer]], Callable[Concatenate[str, bytes, P], _Answer]]:
-    """Make a handler of a parsed `model` into a write route's: `what` is refused 403 from beyond the LAN, a body
+    """Make a handler of a parsed `model` into a write route's: `what` is refused 403 from a source outside `writers`, a body
     `model` refuses is the one 400 `_invalid` words, and the handler takes the parsed request in the body's place.
     `context` reads the validation context (the board's task `keys`) from the handler's own arguments."""
 
     def decorate(handler: Callable[Concatenate[R, P], _Answer]) -> Callable[Concatenate[str, bytes, P], _Answer]:
         @functools.wraps(handler)
         def parsed(source: str, raw: bytes, *args: P.args, **kwargs: P.kwargs) -> _Answer:
-            if not on_lan(source):
-                return lan_refusal(what)
+            if not may_write(source):
+                return source_refusal(what, source)
             try:
                 read = context(*args, **kwargs) if context is not None else None
                 request = model.model_validate_json(raw, strict=True, context=read)

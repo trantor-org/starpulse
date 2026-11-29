@@ -11,7 +11,7 @@ from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.views.application.commands.guard import lan_refusal, on_lan, with_request
+from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
 
 _NO_STORE = (503, {"error": "this server keeps no machine store"})
 
@@ -111,8 +111,8 @@ def put_machine(request: MachinePutRequest, name: str, store: MachineStore | Non
 def delete_machine(source: str, name: str, store: MachineStore | None) -> tuple[int, dict[str, Any]]:
     """Retire `name`, keeping every version: 200 with `machine`, 404 for a machine with no active version, 409 for the
     Board's machine or one an active machine lists as a submachine."""
-    if not on_lan(source):
-        return lan_refusal("Retiring a machine")
+    if not may_write(source):
+        return source_refusal("Retiring a machine", source)
     if store is None:
         return _NO_STORE
     try:

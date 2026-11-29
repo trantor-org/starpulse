@@ -127,6 +127,8 @@ UNFREEZE_REQUEST = "Unfreeze requested:"
 #: The line a freeze or unfreeze request ends on: who asked, written by the server, so the task actor records and checks it.
 REQUESTED_BY = "Requested by:"
 NO_MERGE = "No merge needed:"
+#: A comment the reopening check writes once its failure clears without a change: the earlier merge is the delivery again.
+REOPEN_CLEARED = "Reopen cleared:"
 #: A comment recording the operator's answer: `backlog-task answer`'s line, or the audit comment of a relayed answer.
 ANSWER_COMMENT = re.compile(r"\W*Operator answer\b")
 #: An answer comment whose words open with the choice to archive.
