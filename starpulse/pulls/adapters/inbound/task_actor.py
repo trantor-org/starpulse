@@ -142,12 +142,11 @@ _PROGRESS_S = 30.0
 _GRACE = "grace:"
 #: Seconds after a settle refused inside the deliver grace that it is settled again: just past the grace (180).
 _GRACE_S = 190.0
-#: Seconds before a pull request GitHub could not yet answer for (`mergeable` gave None) is asked again.
-_MERGEABLE_RETRY_S = 30.0
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
 _STARTED = "started:"
+_SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
 #: Seconds the merged Review tasks count is kept, so a scrape loop never makes the scan over the open tasks a load.
@@ -169,6 +168,11 @@ _TOUCH_SOURCES = frozenset(
 )
 #: Seconds before a `mergeable` lookup that gave no answer (still computing, or unreachable) is asked again.
 _MERGEABLE_RETRY_S = 30.0
+#: Seconds the actor waits for the answer `pull_deliveries` reads after a base push before it asks GitHub itself: that read
+#: follows the compares of every open pull request, which take minutes under load.
+_JUDGE_WAIT_S = 300.0
+#: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
+_JUDGED = ("MERGEABLE", "CONFLICTING")
 LATENCY_METRIC = "starpulse_task_actor_latency_seconds"
 #: The upper bounds of the latency histogram's buckets, in seconds; the count past the last is the `+Inf` bucket's.
 BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
@@ -409,8 +413,9 @@ class TaskActor:
         self._checked: dict[tuple[str, str], float | tuple[str, ...] | None] = {}
         #: GitHub's answer now whether a pull request merges; a push that clears a conflict sends no event for it.
         self._mergeable = mergeable
-        #: Per pull request, the stored record's version, what `mergeable` answered for it and when: an answer is read once,
-        #: a None (GitHub still computing, or out of reach) again after `_MERGEABLE_RETRY_S`. A record's version is its head and
+        #: Per pull request, the stored record's version, what `mergeable` answered for it and when it is read next: an answer
+        #: is read once, a None (GitHub still computing, or out of reach) again after `_MERGEABLE_RETRY_S`, and a base push's
+        #: version (`detail.judgingAt`) after `_JUDGE_WAIT_S` unless `pull_deliveries` stores its answer first. A record's version is its head and
         #: the base tip its mergeability was last judged at (`detail.mergeBase`: a base push that changes a file of the pull request).
         self._settled: dict[str, tuple[tuple[str, str | None], str | None, float]] = {}
         #: The pull request versions whose `mergeable` read is running off the lock, and the tries of each task's write the
@@ -1462,13 +1467,23 @@ class TaskActor:
             detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
             version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
             settled = self._settled.get(url, ((), None, 0.0))
+            if detail.get("mergeableAt") == list(version) and record["mergeable"] in _JUDGED:
+                self._settled[url] = (version, record["mergeable"], settled[2])  # GitHub's answer for this version, read once
+                return record
+            judging = detail.get("judgingAt") == list(version)  # a base push, whose answer `pull_deliveries` reads
             if settled[0] != version:
-                self._read_mergeable(url, version, record["repo"], record["number"])
+                if judging:
+                    self._settled[url] = (version, None, self._clock() + _JUDGE_WAIT_S)
+                    _later(_JUDGE_WAIT_S, self._hand_in, url, "mergeable unjudged")
+                else:
+                    self._read_mergeable(url, version, record["repo"], record["number"])
                 return {**record, "mergeable": "UNKNOWN"}  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
-            if settled[1] is None and self._clock() - settled[2] >= _MERGEABLE_RETRY_S:
+            if settled[1] is None and self._clock() >= settled[2]:
                 self._read_mergeable(url, version, record["repo"], record["number"])
-            if settled[1] in ("MERGEABLE", "CONFLICTING"):
+            if settled[1] in _JUDGED:
                 return {**record, "mergeable": settled[1]}
+            if judging:  # the stored label judged the tip before the push
+                return {**record, "mergeable": "UNKNOWN"}
         return record
 
     @staticmethod
@@ -1540,12 +1555,12 @@ class TaskActor:
         ) as error:  # a read that fails leaves the stored answer to stand, as a read that says nothing does
             logger.warning("task actor: cannot read whether %s merges: %s", url, error)
             answer = None
-        if answer in ("MERGEABLE", "CONFLICTING") and version[0]:
+        if answer in _JUDGED and version[0]:
             self._store_mergeable(repo, number, version, answer)
 
         def settle() -> None:
             self._reading_pulls.discard((url, version))
-            self._settled[url] = (version, answer, self._clock())
+            self._settled[url] = (version, answer, self._clock() + _MERGEABLE_RETRY_S)
 
         self._hand_in(url, "mergeable read", settle)
 
@@ -1553,12 +1568,15 @@ class TaskActor:
         # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
         # a record whose head or base tip moved since the read keeps its value for the next read to settle
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
-            if current is None or current["state"] != "OPEN" or current["mergeable"] == answer:
+            if current is None or current["state"] != "OPEN":
                 return None
             detail = current.get("detail") or {}
             if (current["headRefOid"], detail.get("mergeBase") or detail.get("baseOid")) != version:
                 return None
-            return current | {"mergeable": answer}
+            if (current["mergeable"], detail.get("mergeableAt")) == (answer, list(version)):
+                return None
+            judged = {"detail": detail | {"mergeableAt": list(version)}} if detail else {}  # a bare record gains no partial detail
+            return current | {"mergeable": answer} | judged
 
         try:
             self._store.amend(repo, number, change)
@@ -1853,9 +1871,12 @@ class TaskActor:
             return self._nudged.get(name, 0.0) >= at
 
     def session_moved(self, name: str, event: str) -> None:
-        """The tail read harness `event` for `name`'s session: it is at work after a wake and until it stops, settles or ends."""
+        """The tail read harness `event` for `name`'s session: it is at work after a wake and until it stops, settles or ends.
+        A start answers the task's resume, so the next end is a loss of its own."""
         with self._lock:
             (self._awake.add if event in WOKE else self._awake.discard)(name)
+            if event == _SESSION_STARTED:
+                self._memory.keep(name, resumed=None)
 
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
         """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by
@@ -1978,7 +1999,8 @@ class TaskActor:
         An awaited event holds the resume until it ends. A task with no work left is the settle's (`holder_settled`),
         and a held resume whose holder is at work again by the time the wait ends is dropped. A nudge that reached no
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
-        comes."""
+        comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
+        by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             unreachable = unreachable or self._memory.has(name, "unreachable")  # a deferred resume keeps its reason
@@ -1993,6 +2015,8 @@ class TaskActor:
                 self._unwant(name)
                 return
             if wait_ended and name in self._awake:
+                return
+            if self._memory.has(name, "resumed"):
                 return
             items = agent.get("criteria", ())
             opened = open_criteria(items)
@@ -2029,6 +2053,8 @@ class TaskActor:
                 with self._lock:
                     self._memory.keep(name, unreachable=True)
             return
+        with self._lock:
+            self._memory.keep(name, resumed=True)  # before the start, so a start heard during the hook's wait clears it
         if self._resume(name):
             with self._lock:
                 self._memory.count(name, key, count + 1)

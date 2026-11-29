@@ -143,11 +143,17 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
     )
 
 
-def _judged(store: PullStore, reads: PullReads, record: dict[str, Any]) -> bool:
-    """Store GitHub's answer whether `record` merges; False while GitHub still computes it."""
+def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str) -> bool:
+    """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
+    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it."""
     answer = reads.mergeable(record["repo"], record["number"])
     if answer:
-        _amend(store, record, lambda current: {} if current["mergeable"] == answer else {"mergeable": answer})
+        judged = [record["headRefOid"], tip]
+        _amend(
+            store,
+            record,
+            lambda current: {"mergeable": answer, "detail": (current["detail"] or record["detail"]) | {"mergeableAt": judged}},
+        )
     return answer is not None
 
 
@@ -208,15 +214,18 @@ def refresh(
                 record = _detailed(store, repository, open_pull["number"], now)
                 files = record["detail"].get("files")
                 moved = changed is None or files is None or not changed.isdisjoint(files)
-                _put(store, record, baseOid=body["after"], **({"mergeBase": body["after"]} if moved else {}))
+                # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
+                judging = {"mergeBase": body["after"], "judgingAt": [record["headRefOid"], body["after"]]}
+                _put(store, record, baseOid=body["after"], **(judging if moved else {}))
                 records.append((record, moved))
         # a read GitHub refuses fails the delivery here, after every tip is saved, so its retry judges none by less;
         # GitHub sends no event when a base push turns a pull request conflicting, so each one the push moved is read
-        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record)]
+        tip = body["after"]
+        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record, tip)]
         for record, _ in records:
             _behind(store, reads, record, record["headRefOid"], base)
         for record in unjudged:  # the first read set GitHub computing, which the compares gave time to finish
-            _judged(store, reads, record)
+            _judged(store, reads, record, tip)
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         for base in sorted({pull["baseRefName"] for pull in opened}):
