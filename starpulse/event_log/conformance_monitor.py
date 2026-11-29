@@ -7,7 +7,7 @@ because the log keeps no earlier history. The moves into each lane named in `ent
 lane change from the first to the second is counted as a review move (a first sight is none), and the tasks in the
 `working` lane now are a gauge, and so are those among them stalled: a stall is `STALL_S` with no lane change and no
 event of a work machine (`work`: the machines `liveness.work_machines` names) or of the harness's `TOOL_USED` for the task in the working lane,
-and a task counts from its first stall until it leaves the lane, a stall still open at the scrape included. Every other machine is judged on the `machine:events` stream (`events`):
+and a task counts only while its stall is open at the scrape: a work event or tool call closes it. Every other machine is judged on the `machine:events` stream (`events`):
 an event is a violation when no state the task or run may be in declares it (`replay.EventJudge`). A guard that reads
 a task's facts is not judged. The counts cover the entries the log retains and everything appended since.
 
@@ -52,7 +52,7 @@ REVIEW_MOVES_HELP = "Recorded lane changes from the working lane to the review l
 WORKING_METRIC = "starpulse_board_in_progress_tasks"
 WORKING_HELP = "Tasks in the working lane now."
 STALLED_METRIC = "starpulse_board_in_progress_stalled_tasks"
-STALLED_HELP = "Tasks in the working lane now that had a stall, 5 minutes with no lane change and no work event or tool call, in their stay."
+STALLED_HELP = "Tasks in the working lane now whose stall, 5 minutes with no lane change and no work event or tool call, is open at the scrape."
 REMAINING_METRIC = "starpulse_conformance_replay_remaining_entries"
 REMAINING_HELP = "Entry ids of the board and machine streams past the monitor's cursors up to the heads it found at start, 0 once it has read them."
 IDLE_METRIC = "starpulse_board_in_progress_idle_seconds"
@@ -79,7 +79,7 @@ NO_EVENT_HELP = "Seconds since the last lane move, work event or tool call of a 
 #: The setting the counts and states are saved under, with the last entry of each stream they cover.
 CHECKPOINT = "conformance:checkpoint"
 #: Raised when what a checkpoint holds, or how an entry is counted, changes, so an older one is replayed over.
-CHECKPOINT_VERSION = 7
+CHECKPOINT_VERSION = 8
 #: Seconds after a cursor moves before its changed checkpoint is saved.
 CHECKPOINT_DEBOUNCE_S = 10.0
 _STREAMS = (lane_events.STREAM, events.STREAM)
@@ -171,12 +171,11 @@ class Conformance:
         self._clock = clock
         self._open_tasks = open_tasks
         self._work = set(work)
-        #: When each task in the working lane last moved or took an event, and those among them that had a stall.
+        #: When each task in the working lane last moved or took an event.
         self._active: dict[str, float] = {}
-        self._stalled: set[str] = set()
-        #: The work events of each task outside the working lane as far as the lane stream has read; its entry into the
-        #: lane takes those at or after it, and its exit drops those up to it, whichever stream is read first.
-        self._seen: dict[str, list[float]] = {}
+        #: The last work event of each task outside the working lane as far as the lane stream has read, which its entry
+        #: into the lane takes when later, whichever stream is read first.
+        self._seen: dict[str, float] = {}
         judged = {**sessions, **machines}
         self._basis = _basis(judged, entered, (working, review, done, *sorted(self._types)), self._work)
         #: The id of the last entry of each stream handled, which the counts cover.
@@ -238,9 +237,6 @@ class Conformance:
                 return
             if self._working:
                 self._active.pop(task, None)
-                self._stalled.discard(task)
-                if source == self._working:
-                    self._seen[task] = [at for at in self._seen.get(task, ()) if at > entry.at]
                 if lane == self._working:
                     self._enter(task, entry.at)
             if lane in self._entered:
@@ -321,26 +317,15 @@ class Conformance:
         return text
 
     def _enter(self, task: str, entered: float) -> None:
-        last = entered
-        self._seen[task] = [at for at in sorted(self._seen.get(task, ())) if at >= entered]
-        for at in self._seen[task]:
-            if at - last >= STALL_S:
-                self._stalled.add(task)
-            last = at
-        self._active[task] = last
+        self._active[task] = max(entered, self._seen.get(task, entered))
 
     def _touch(self, task: str, machine: str | None, event: str | None, at: float) -> None:
         if not (self._working and (machine in self._work or (machine == _HARNESS and event == _COMMAND))):
             return
         last = self._active.get(task)
         if last is None:
-            seen = self._seen.setdefault(task, [])
-            seen.append(at)
-            if len(seen) > 2 and seen[-3] <= seen[-2] <= at and at - seen[-3] < STALL_S:
-                del seen[-2]  # no stay entered anywhere in this span could count a stall within it
+            self._seen[task] = max(at, self._seen.get(task, at))
             return
-        if at - last >= STALL_S:
-            self._stalled.add(task)
         self._active[task] = max(last, at)
 
     def _working_now(self) -> set[str]:
@@ -351,8 +336,8 @@ class Conformance:
         return {task for task, lane in self._lanes.items() if lane == self._working}
 
     def stall_state(self) -> dict[str, Any]:
-        """The working tasks already stalled and the epoch deadlines of the others, which the gauge counts as time passes
-        them (`stalled_exposition`); empty while the lane streams are not read up."""
+        """The epoch stall deadline of each working task, which the gauge counts while the scrape clock is past it
+        (`stalled_exposition`); empty while the lane streams are not read up."""
         with self._lock:
             return self._stall_state()
 
@@ -366,8 +351,7 @@ class Conformance:
         resting = {task for task in quiet if self._attended(task) and not self._harness_active(task)}
         idle = {task: last for task, last in quiet.items() if task not in resting and not self._harness_active(task)}
         return {
-            "stalled": sum(task in self._stalled for task in live),
-            "due": sorted(last + STALL_S for task, last in live.items() if task not in self._stalled),
+            "due": sorted(last + STALL_S for last in live.values()),
             "idle": idle,
             "idle_due": {task: last for task, last in quiet.items() if task not in idle and task not in resting},
             "active": {task: last for task, last in live.items() if task not in idle and task not in resting},
@@ -451,8 +435,7 @@ class Conformance:
                 "run_start": {name: dict(runs) for name, runs in self._run_start.items()},
                 "job_hist": {name: hist.held() for name, hist in self._job_hist.items()},
                 "active": dict(self._active),
-                "stalled": sorted(self._stalled),
-                "seen": {task: list(times) for task, times in self._seen.items()},
+                "seen": dict(self._seen),
                 "occurrences": [[name, event, count] for (name, event), count in self._occurrences.items()],
                 "where": {name: judge.held() for name, judge in self._judges.items()},
             }
@@ -491,8 +474,7 @@ class Conformance:
             for name, hist in self._job_hist.items():
                 hist.restore(held["job_hist"][name])
             self._active = dict(held["active"])
-            self._stalled = set(held["stalled"])
-            self._seen = {task: list(times) for task, times in held["seen"].items()}
+            self._seen = dict(held["seen"])
             for name, event, count in held["occurrences"]:
                 self._occurrences[name, event] = count
             for name, judge in self._judges.items():
@@ -584,11 +566,11 @@ class Conformance:
 
 
 def stalled_exposition(state: Mapping[str, Any], now: float) -> str:
-    """Prometheus text of the stalled gauge at `now` from a `stall_state`: the tasks already stalled and those whose
-    deadline has passed; empty for no state."""
+    """Prometheus text of the stalled gauge at `now` from a `stall_state`: the tasks whose deadline has passed; empty for
+    no state."""
     if not state:
         return ""
-    stalled = state["stalled"] + sum(due <= now for due in state["due"])
+    stalled = sum(due <= now for due in state["due"])
     # a state kept before this series existed has none until the monitor rewrites it; an entry stamped after the scrape
     # clock reads 0, never negative
     quiet = "".join(

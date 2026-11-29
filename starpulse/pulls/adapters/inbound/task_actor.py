@@ -41,6 +41,7 @@ import hashlib
 import json
 import logging
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -702,6 +703,15 @@ class TaskActor:
         """Whether a Review task has a merged proof pull request and the actor has tried no move for it."""
         return agent["id"] not in self._tried and self._merged_review(agent)
 
+    def _merge_after_entry(self, agent: dict[str, Any], merged: float | None) -> bool:
+        # a merge before a parked task's entry waited on the operator, and one before a reopen is no new delivery
+        roles = self._feed.roles
+        floors = {
+            roles.working: derivation.work_floor(self._port, agent),
+            roles.attention: self._memory.of(agent["id"]).get("lane_entered", ["", 0.0])[1],
+        }
+        return merged is not None and merged >= floors.get(agent["state"], 0.0)
+
     def _merged_review(self, agent: dict[str, Any]) -> bool:
         """Whether a Review task has a merged proof pull request, whatever move was tried or refused."""
         if agent["state"] != self._review or agent.get("frozen"):
@@ -1184,7 +1194,22 @@ class TaskActor:
                 self._memory.keep(name, **kept)
             if before is None or (before[0], before[3]) != (now[0], now[3]):
                 events += self._dependency_touched(self._dependents(name), name)
+            if before is not None and lane and now[0] == self._feed.roles.done:
+                self._wake_citing(name)
             self.touch(events, observed)
+
+    def _wake_citing(self, name: str) -> None:
+        """Wake the holder of each Needs attention task whose reason names `name`, which just reached Done: the blocker
+        it names may be fixed, so the holder re-checks it, then resumes or re-parks with a current reason."""
+        cited = re.compile(rf"(?i)(?<![\w-]){re.escape(name)}(?!\d)")
+        attention = self._feed.roles.attention
+        for other in [other for other, (lane, *_) in self._seen.items() if lane == attention]:
+            agent = self._feed.task(other, lean=True)
+            if not (agent and cited.search(needs_attention_text(agent["description"]))):
+                continue
+            why = f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
+            if not self._wake_holder(other, "FEEDBACK", why):
+                logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
     def _moved(self, data: dict[str, Any]) -> None:
         with self._lock:
@@ -1722,7 +1747,15 @@ class TaskActor:
             merged = derivation.merged_at(self._port, agent) if fact in _MERGE_FACTS else None
             feedback = fact == "operator_pushback"
             if self._write(
-                name, target, comment, observed, source=agent["state"], stale=changes, merged=merged, feedback=feedback
+                name,
+                target,
+                comment,
+                observed,
+                source=agent["state"],
+                stale=changes,
+                merged=merged,
+                timed=self._merge_after_entry(agent, merged),
+                feedback=feedback,
             ):
                 if feedback and not self._wake_holder(name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
@@ -2482,6 +2515,7 @@ class TaskActor:
         source: str,
         stale: Mapping[str, Any] = {},
         merged: float | None = None,
+        timed: bool = False,
         feedback: bool = False,
     ) -> bool:
         changes = {"status": target, **stale}
@@ -2509,7 +2543,8 @@ class TaskActor:
                 self._memory.keep(name, own_send_back=True)
             self._landed(self._clock() - observed)
             if merged is not None:  # timed at the lane write, ahead of the hooks that tell the board and the holder
-                self._merge_move.observe(max(0.0, self._wall() - merged))
+                if timed:
+                    self._merge_move.observe(max(0.0, self._wall() - merged))
                 if self._received is not None:
                     self._receipt_done.observe(max(0.0, self._wall() - self._received))
             roles = self._feed.roles

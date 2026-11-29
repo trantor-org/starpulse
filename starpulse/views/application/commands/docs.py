@@ -5,7 +5,7 @@ from typing import Any
 
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.requests import DocCreateRequest, DocListRequest, DocPutRequest
-from starpulse.views.application.commands.guard import lan_refusal, on_lan, with_request
+from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
 from starpulse.views.application.commands.revisions import lock, revised
 
 
@@ -76,8 +76,8 @@ def put_doc(request: DocPutRequest, doc: str, board: Board) -> tuple[int, dict[s
 
 def delete_doc(source: str, doc: str, board: Board) -> tuple[int, dict[str, Any]]:
     """Archive the open doc `doc` through the board's `archive_doc`: the HTTP status and JSON body."""
-    if not on_lan(source):
-        return lan_refusal("Archiving a doc")
+    if not may_write(source):
+        return source_refusal("Archiving a doc", source)
     with lock:
         if (current := board.read_doc(doc)) is None or current["archived"]:
             return 404, {"error": f"{doc} is not an open doc"}

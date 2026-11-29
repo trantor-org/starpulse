@@ -4,7 +4,7 @@ from typing import Any
 
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest, MilestoneListRequest, MilestonePutRequest
-from starpulse.views.application.commands.guard import lan_refusal, on_lan, with_request
+from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
 from starpulse.views.application.commands.revisions import lock, revised
 
 
@@ -66,8 +66,8 @@ def put_milestone(request: MilestonePutRequest, milestone: str, board: Board) ->
 
 def delete_milestone(source: str, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:
     """Archive the open milestone `milestone` through the board's `archive_milestone`: the HTTP status and JSON body."""
-    if not on_lan(source):
-        return lan_refusal("Archiving a milestone")
+    if not may_write(source):
+        return source_refusal("Archiving a milestone", source)
     with lock:
         if (current := board.read_milestone(milestone)) is None or current["archived"]:
             return 404, {"error": f"{milestone} is not an open milestone"}

@@ -11,7 +11,7 @@ coercion), and refuses the first violation as one line naming its key; a check t
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyNetwork, StringConstraints, field_validator, model_validator
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.reach import parse_reach
@@ -20,6 +20,7 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts import task_graphql
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
+from starpulse.views.model.writers import DEFAULT_WRITERS
 
 #: An environment variable's name: the setting holds the name, never the value.
 EnvName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
@@ -463,6 +464,15 @@ class ConfigFile(_Table):
     )
     port: int = Field(
         default=8766, ge=1, le=65535, description="The port `serve` listens on. The `--port` flag overrides it."
+    )
+    writers: list[IPvAnyNetwork] = Field(
+        default=list(DEFAULT_WRITERS),
+        validate_default=True,
+        description=(
+            "The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a "
+            "loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs "
+            "code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges."
+        ),
     )
     hours: float = Field(
         default=6.0,
