@@ -97,6 +97,10 @@ class Metrics:
         return "\n".join(lines) + "\n"
 
 
+class Stopped(Exception):
+    """A step the worker's stop cut short: the pass ends there, and the next worker runs the step again."""
+
+
 @runtime_checkable
 class Exposes(Protocol):
     """A kind that keeps Prometheus series of its own beyond the sweeper's counts."""
@@ -111,26 +115,26 @@ def kind_series(kinds: Sequence[Kind]) -> str:
 
 class Progress:
     """The steps the pass under way has finished, kept in the event log, so a worker a reload replaces mid-pass leaves the
-    next worker to resume that pass rather than start it over; a pass begun `interval_s` or more ago starts over."""
+    next worker to resume that pass rather than start it over; a pass whose last step finished `interval_s` or more ago
+    starts over, so one that advances across frequent reloads still ends."""
 
     def __init__(self, log: EventLog, interval_s: float) -> None:
         self._log = log
         self._interval_s = interval_s
-        self._started = 0.0
         self._done: list[str] = []
 
     def begin(self, now: float) -> frozenset[str]:
         """Start a pass at `now`, or resume the one a replaced worker left; return the steps it already finished."""
         kept = kept_state(self._log, PROGRESS)()
-        if kept and now - kept["started"] < self._interval_s:
-            self._started, self._done = kept["started"], list(kept["done"])
+        if kept and now - kept.get("finished", 0.0) < self._interval_s:
+            self._done = list(kept["done"])
         else:
-            self._started, self._done = now, []
+            self._done = []
         return frozenset(self._done)
 
-    def ran(self, step: str) -> None:
+    def ran(self, step: str, now: float) -> None:
         self._done.append(step)
-        self._keep({"started": self._started, "done": self._done})
+        self._keep({"finished": now, "done": self._done})
 
     def end(self) -> None:
         self._keep({})
@@ -150,10 +154,11 @@ def run_pass(
     progress: Progress | None = None,
 ) -> None:
     """Run every kind in order, then every housekeeping step; one that raises is logged and counted as an error, and the
-    rest still run. With `progress`, a step the resumed pass already finished is skipped. Writes one INFO line naming each
-    kind and its corrections (`error` for one that raised, `earlier` for one skipped)."""
+    rest still run. With `progress`, a step the resumed pass already finished is skipped. A step that raises `Stopped`
+    ends the pass there, unrecorded. Writes one INFO line naming each kind and its corrections (`error` for one that
+    raised, `earlier` for one skipped)."""
     done = progress.begin(clock()) if progress else frozenset()
-    ran = progress.ran if progress else lambda _step: None
+    ran = progress.ran if progress else lambda _step, _now: None
     said = []
     for kind in kinds:
         if kind.name in done:
@@ -161,6 +166,9 @@ def run_pass(
             continue
         try:
             outcome = kind.run()
+        except Stopped:
+            logger.info("sweeper: stopped during %s", kind.name)
+            return
         except Exception:
             logger.exception("sweeper: kind %s failed", kind.name)
             metrics.failed(kind.name)
@@ -168,16 +176,19 @@ def run_pass(
         else:
             metrics.counted(kind.name, outcome)
             said.append(f"{kind.name}={outcome.corrected}")
-        ran(kind.name)
+        ran(kind.name, clock())
     for step in housekeeping:
         if HOUSEKEEPING + step.name in done:
             continue
         try:
             step.run()
+        except Stopped:
+            logger.info("sweeper: stopped during housekeeping %s", step.name)
+            return
         except Exception:
             logger.exception("sweeper: housekeeping %s failed", step.name)
             metrics.failed(HOUSEKEEPING + step.name)
-        ran(HOUSEKEEPING + step.name)
+        ran(HOUSEKEEPING + step.name, clock())
     if progress:
         progress.end()
     number = metrics.pass_done(clock())

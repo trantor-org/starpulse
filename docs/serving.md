@@ -473,7 +473,7 @@ Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model
 commits its rows and the checkpoint together. The task rows (`starpulse_tasks`, `starpulse_task_criteria`, `starpulse_task_comments`,
 `starpulse_board_keys`, `starpulse_machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
 them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
-folds each named Task from its whole History and replaces that Task's row alone; a replay and an incremental fold give the
+folds each named Task from its whole History and replaces that Task's row alone, and given a `SearchIndex` its search row, since the replayed row folds to no position past the search checkpoint; a replay and an incremental fold give the
 same rows. Consumer cursors in
 `starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.

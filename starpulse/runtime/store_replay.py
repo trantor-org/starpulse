@@ -13,6 +13,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.projector import BATCH, Projector
@@ -59,12 +60,13 @@ def replay(
     last: int | None = None,
 ) -> list[str]:
     """Replace the row of each Task in `tasks`, and of each with an Event at a position from `first` to `last`, with one
-    folded from its whole History; the Tasks replaced."""
+    folded from its whole History, and its search row; the Tasks replaced."""
     engine = store_engine(url)
     try:
         store = EventStore(engine)
         named = {*tasks, *_ranged(store, first, last)}
-        return Projector(engine, store, log=EventLog(url, engine=engine), drawn=machines).rebuild(named)
+        search = SearchIndex.open(engine)
+        return Projector(engine, store, search, log=EventLog(url, engine=engine), drawn=machines).rebuild(named)
     finally:
         engine.dispose()
 

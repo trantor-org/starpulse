@@ -82,11 +82,11 @@ def start(
     kinds: list[Kind] = [
         Readers(log, wake=log.committed),
         *contexts,
-        *(CommandKind(k.name, k.command, base, k.timeout_s) for k in declared.kinds),
+        *(CommandKind(k.name, k.command, base, k.timeout_s, stop) for k in declared.kinds),
     ]
     housekeeping: list[Housekeeping] = [
         *prune,
-        *(CommandHousekeeping(h.name, h.command, base, h.timeout_s) for h in declared.housekeeping),
+        *(CommandHousekeeping(h.name, h.command, base, h.timeout_s, stop) for h in declared.housekeeping),
     ]
     args = (log, lease, kinds, housekeeping, declared.interval_s, stop)
     threading.Thread(target=_loop, args=args, name="sweeper", daemon=True).start()
