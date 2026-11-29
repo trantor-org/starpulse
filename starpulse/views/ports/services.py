@@ -4,6 +4,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
+
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.adapters.display_settings import DisplaySettings
     from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
@@ -25,6 +27,8 @@ class Services:
     harnesses: Harnesses | None = None
     harness_settings: HarnessSettings | None = None
     """The harness config `PUT /api/harnesses` keeps over `harnesses`; None refuses the PUT."""
+    harness: str = DEFAULT_HARNESS
+    """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     start_session: Callable[..., str] | None = None
     """Starts a task's session in the harness the page picked."""
     dispatch: Callable[[str, str, str], bool] | None = None

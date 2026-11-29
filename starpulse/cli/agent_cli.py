@@ -269,7 +269,7 @@ def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
 
 
 _TASK_CHANGES = """subscription ($from: Int!) { taskChanges(from: $from) {
-  id machine task { id title lane } settled { id state } machineTask { machine id title task }
+  id machine task { id title state } settled { id state } machineTask { machine id title task }
 } }"""
 
 

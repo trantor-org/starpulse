@@ -439,6 +439,14 @@ class HistoryStore:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""
         return sum(1 for event in EventStore(self.engine).read("task", task) if event.type == "PlanRevised")
 
+    def sessions(self, task: str) -> list[dict]:
+        """`{session, pinned_at}` for each session a `Claimed` Event pinned to the task, once, at its first pin, oldest first."""
+        pins: dict[str, float] = {}
+        for event in EventStore(self.engine).read("task", task):
+            if event.type == "Claimed":
+                pins.setdefault(event.payload["assignee"], event.at)
+        return [{"session": session, "pinned_at": at} for session, at in pins.items()]
+
     def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
         """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their count."""
         c = _machine_events.c

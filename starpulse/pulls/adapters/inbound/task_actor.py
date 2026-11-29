@@ -428,6 +428,9 @@ class TaskActor:
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
         self._end = end
         self._end_lanes = end_lanes
+        #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
+        #: the move, whichever came first: the other is the same entry.
+        self._entered_end: dict[str, str] = {}
         self._memory = TaskMemory(read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""))
         self._advance = advance
         #: The phases a task of each type goes through, in order (`[sequences]`); `default` serves an unnamed type.
@@ -1104,6 +1107,8 @@ class TaskActor:
         self._seen[name] = _view(agent)
         left = self._memory.of(name).get("lane_entered", [""])[0]
         if left != agent["state"]:
+            if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
+                self._end_entered(name, agent["state"])
             entered = agent.get("entered") or 0.0
             kept: dict[str, Any] = {"lane_entered": [agent["state"], entered]}
             roles = self._feed.roles
@@ -1345,6 +1350,7 @@ class TaskActor:
         self._lint_held.pop(name, None)
         self._refused.pop(name, None)
         self._released_visit.discard(name)
+        self._entered_end.pop(name, None)
         self._unready_logged.pop(name, None)
         self._deadlines.cancel(name)
         self._deadlines.cancel(_STARTED + name)
@@ -1886,16 +1892,25 @@ class TaskActor:
     def lane_entered(self, name: str, lane: str) -> None:
         """A task entered `lane`: its holder's session ends when the lane is one of `end_lanes`, which the reaper does once
         the session is idle; a session busy now is ended by `holder_settled` when it settles."""
-        if lane in self._end_lanes:
+        with self._lock:  # the board's read of the same move runs `_end_entered` under it
+            self._end_entered(name, lane)
+
+    def _end_entered(self, name: str, lane: str) -> None:
+        """End `name`'s session for its entry into `lane` once, from the lane event or the board's read of the move: an
+        end the event queued is lost at a stop, and a board that read the move late (its fold degraded) still ends it."""
+        if lane not in self._end_lanes:
+            self._entered_end.pop(name, None)
+        elif self._entered_end.get(name) != lane:
+            self._entered_end[name] = lane
             self._end_session(name, lane)
 
     def _end_closed(self, name: str) -> None:
         """A holder of `name` settled or ended while the task sits in a closed lane: end its session."""
-        if derivation.closed_lane(self._port, name, self._end_lanes):
-            self._end_session(name)
+        if lane := derivation.closed_lane(self._port, name, self._end_lanes):
+            self._end_session(name, lane)
 
-    def _end_session(self, name: str, lane: str = "") -> None:
-        """Run the end hook, given the lane the move entered so a reap that cannot read it ends the session all the same."""
+    def _end_session(self, name: str, lane: str) -> None:
+        """Run the end hook, given the lane the task sits in so a reap that cannot read it ends the session all the same."""
         end = self._end
         if end is None:
             return

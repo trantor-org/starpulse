@@ -57,9 +57,10 @@ type Awaiting {
 type Task {
   id: ID!
   title: String!
-  """The lane the task is in: its state, lower-cased, spaces as `_`."""
-  lane: String!
-  profile: String
+  """The state the task is in, lower-cased, spaces as `_`."""
+  state: String!
+  """The profile the task's sessions run on; null when it names none."""
+  model: String
   impact: String!
   urgency: String!
   tier: String!
@@ -72,13 +73,13 @@ type Task {
   dependencies: [String!]!
   workable: Boolean!
   """Seconds since the epoch the task was made."""
-  createdAt: Float!
-  """Seconds since the epoch the task last moved."""
-  movedAt: Float!
+  created: Float!
+  """Seconds since the epoch the task entered its state: an archived task's last one."""
+  entered: Float!
   description: String!
   """The pull requests the task cites, as the PR store holds them."""
   prs: [PullRequest!]!
-  """The lane the task held before its last lane change, as `lane` spells it; null for a task that never changed lane."""
+  """The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane."""
   previousLane: String
   """The task's lane changes, oldest first; none for a task the history has never seen."""
   lanePath: [LaneStep!]!
@@ -119,8 +120,6 @@ type Task {
   pauseReason: String!
   """What the board's `readable` rules find broken in the description; empty when it reads well or the task is done."""
   readable: String!
-  """The claim a TTL sweep or an idle holder's release ended; null when the task's claim was never released."""
-  released: ClaimRelease
   """
   Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
   edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
@@ -128,8 +127,10 @@ type Task {
   record: JSON!
   """The task was archived: its record is read from the archive, off the board's lanes."""
   archived: Boolean!
-  """When an archived task entered its last lane, epoch seconds; null for any other."""
-  entered: Float
+  """The scheduler runs that name the task, each once, newest first."""
+  runs: [TaskRun!]!
+  """The sessions pinned to the task, each once, in the order they were first pinned."""
+  sessions: [TaskSession!]!
 }
 
 """One state a task held on a machine, stored with its length and its spend as the task left it."""
@@ -195,17 +196,22 @@ type TaskSkill {
   next: HeldNext
 }
 
-"""The claim a Board task's claim-TTL sweep, or its idle holder's release, ended. Field names match the REST `ClaimRelease`."""
-type ClaimRelease {
-  """When the release was recorded, epoch seconds."""
-  at: Float!
+"""One scheduler run a task's id names. Field names match the REST `TaskRun`."""
+type TaskRun {
+  """When the run started, ISO 8601 UTC."""
+  startedAt: String!
+  status: String!
+  """A link to the run in the scheduler's own page; empty when it has none."""
+  url: String!
+}
+
+"""One session pinned to a task."""
+type TaskSession {
+  """The board's harness, the one every session runs in: a pin records none of its own."""
+  harness: String!
   session: String!
-  """The session's last renewal before the release, epoch seconds."""
-  last_renewal: Float!
-  """The claim TTL, in seconds, the session missed."""
-  ttl: Float!
-  """The task actor ended this claim because its holder sat idle, not the TTL sweep."""
-  idle: Boolean!
+  """When the session was first pinned to the task, epoch seconds."""
+  pinned_at: Float!
 }
 
 """One board rule a move breaks: what it needs and the skill that produces it."""
