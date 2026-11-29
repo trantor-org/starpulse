@@ -34,7 +34,7 @@ class ReadMethods:
     def uuid_of(self, task_id: str) -> str | None:
         """The stored UUID of the Task `task_id` names (its key, an alias or the UUID), archived or not; None when it has none."""
         row = self._row(task_id)
-        return str(row["uuid"]) or None if row else None
+        return row["meta"].get("uuid") or None if row else None
 
     def _row(self, key: str) -> Mapping[str, Any] | None:
         """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included."""
