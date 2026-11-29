@@ -34,10 +34,13 @@ _KEPT = 512
 
 @dataclass(frozen=True)
 class Plan:
-    """The `events` to post for a delivery; `settle` records that the rollups among them were posted."""
+    """The `events` to post for a delivery; `settle` records that the rollups among them were posted. `unlinked` is a
+    check or pull request delivery whose open pull requests link no task yet, which a read-model refold leaves until it
+    ends."""
 
     events: list[dict[str, Any]]
     settle: Callable[[], None]
+    unlinked: bool = False
 
 
 def _put(cache: dict[Any, Any], key: Any, value: Any) -> None:
@@ -167,10 +170,12 @@ class HeadChecks:
         rerun = report is not None and report.state == "pending" and self._results.get((report.repository, report.sha), {}).get(report.name) in _FINAL
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
+        unlinked = bool(heads or (report is not None and report.pulls))
         for head in heads:
             task = links.task_for(repository, head.number)
             if task is None:
                 continue
+            unlinked = False
             required = self._required_of(repository, head.base, fresh=fresh)
             if report is not None:
                 data = {"repository": repository, "pr": head.number, "sha": sha, "name": report.name, "state": report.state}
@@ -191,7 +196,7 @@ class HeadChecks:
             if refailed and report is not None:
                 data |= {"check": report.name, "at": report.at or None}  # the wake line reads alike without them
             events.append(_event(f"ROLLUP_{state.upper()}", task, (repository, head.number, sha, state, key), data))
-        return Plan(events, lambda: self._last.update(rolled))
+        return Plan(events, lambda: self._last.update(rolled), unlinked)
 
     @staticmethod
     def _rollup(required: frozenset[str], seen: dict[str, str]) -> tuple[str, list[str]]:

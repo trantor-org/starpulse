@@ -289,3 +289,7 @@ class ReadMethods:
         whether it has; at once for a feed that reads none."""
         # adr-exempt: handshake
         return self.ready.wait(timeout) if self._awaiting else True
+
+    def lagging(self) -> bool:
+        """Whether the read model has yet to fold a stored Task Event, as through a refold, so a card may be stale."""
+        return self._read_model.lagging()

@@ -207,6 +207,25 @@ daily_report = Table(
     PrimaryKeyConstraint("machine", "day", "from_state", "to_state", name="pk_starpulse_daily_report"),
 )
 
+#: Each milestone as the API last wrote it, keyed by its id (`m-N`): a row is written in the transaction that appends
+#: its `milestone-*` event to the `milestone` stream of that id, so the row is the stream's fold. `at` and `event_id`
+#: are the last write's; `uuid` is minted at the create. Read by `stored_milestones`; a milestone file with no row is still read until the import.
+milestones = Table(
+    "starpulse_milestones",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("uuid", String, nullable=False),
+    Column("title", String, nullable=False),
+    Column("outcome", Text, nullable=False, server_default=""),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("retro", Text, nullable=False, server_default=""),
+    Column("specs", JSON, nullable=False),
+    Column("adrs", JSON, nullable=False),
+    Column("archived", Boolean, nullable=False, server_default=text("0")),
+    Column("at", Float, nullable=False),
+    Column("event_id", String, nullable=False),
+)
+
 #: Every qa verdict a lens gave a task, kept per round so a later PASS never hides an earlier CHANGES.
 task_verdicts = Table(
     "starpulse_task_verdicts",

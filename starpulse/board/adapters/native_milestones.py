@@ -175,7 +175,7 @@ def _write(path: Path, text: str) -> None:
     os.replace(scratch, path)
 
 
-def _next_id(root: Path) -> str:
+def next_id(root: Path) -> str:
     """`m-N` with N one past the highest on the board, its archived milestones included."""
     highest = -1
     for folder in ("milestones", "archive/milestones"):
@@ -200,7 +200,7 @@ def creator(root: Path) -> MilestoneCreator:
             return Written(False, str(refusal))
         sections.setdefault("Retro", RETRO_MARKER)
         with lock:
-            milestone = _next_id(root)
+            milestone = next_id(root)
             path = root / "milestones" / f"{milestone} - {_slug(title.strip())}.md"
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
