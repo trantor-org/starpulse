@@ -20,7 +20,7 @@
     starpulse machine show in-progress
     starpulse milestone list
     starpulse milestone show <milestone>
-    starpulse milestone add "Launch" --outcome "Shipped" --spec "<doc> - spec" --adr docs/adr/a.md
+    starpulse milestone add "Launch" --outcome "Shipped" --spec doc-<N> --adr docs/adr/a.md
     starpulse milestone edit <milestone> --outcome "Shipped and measured"
     starpulse milestone archive <milestone>
     starpulse doc show <doc>
@@ -679,7 +679,7 @@ def _parser() -> argparse.ArgumentParser:
     dispatch = leaf(
         task_verbs,
         "dispatch",
-        "dispatch a session to a task: the task actor pins it and moves a Ready or Needs attention task to In Progress; refused when another session holds it or this one holds another",
+        "dispatch a session to a task: the task actor pins it and moves a Ready or Needs attention task to In Progress; refused when the task is frozen, another session holds it or this one holds another",
         _in_tasks("task_dispatch"),
         DISPATCH_KEYS,
         (0, 1, 2, 3, 4),
@@ -1064,10 +1064,10 @@ def _parser() -> argparse.ArgumentParser:
     for command in (milestone_add, milestone_edit):
         command.add_argument("--outcome", help="the milestone's Outcome section")
         command.add_argument(
-            "--spec", action="append", help="a Spec bullet; repeat for more (replaces the list on edit)"
+            "--spec", action="append", help="a Spec bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)"
         )
         command.add_argument(
-            "--adr", action="append", help="an ADRs bullet; repeat for more (replaces the list on edit)"
+            "--adr", action="append", help="an ADRs bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)"
         )
         command.add_argument("--retro", help="the milestone's Retro section")
     milestone_archive = leaf(

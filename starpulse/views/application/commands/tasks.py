@@ -11,7 +11,14 @@ from sqlalchemy.exc import OperationalError
 from starpulse.board.adapters.native_scan import dependencies
 from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.markdown import ARCHIVE_REQUEST, FREEZE_REQUEST, MOVE_REQUEST, REQUESTED_BY, UNFREEZE_REQUEST
+from starpulse.board.model.claims import unfreeze_refusal
+from starpulse.board.model.markdown import (
+    ARCHIVE_REQUEST,
+    FREEZE_REQUEST,
+    MOVE_REQUEST,
+    REQUESTED_BY,
+    UNFREEZE_REQUEST,
+)
 from starpulse.board.model.seam import (
     AGENT,
     OPERATOR,
@@ -235,11 +242,13 @@ def _freeze_requested(
     task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor
 ) -> tuple[int, dict[str, Any]]:
     """Record a request that the task actor freeze `task`, or lift its freeze: the actor alone writes `frozen`."""
-    if held_task(feed, task) is None:
+    if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     freezing = request.freeze is not None
     first = f"{FREEZE_REQUEST} {request.freeze}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
+    if not freezing and (frozen := agent.get("frozen")) and (refusal := unfreeze_refusal(task, frozen, by)):
+        return 409, {"error": refusal}
     comment = f"{first}\n{REQUESTED_BY} {by}"
     written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
     if not written.ok:

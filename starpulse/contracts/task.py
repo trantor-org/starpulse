@@ -10,7 +10,8 @@ from typing import TypedDict
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task import ClaimRelease
-from starpulse.contracts.api.dto.task_fields import ChecklistItem, FrozenEdit, MemberKindSize, Title
+from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
+from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "META", "Comment", "Task"]
 
@@ -91,6 +92,7 @@ ALIASES: dict[str, dict[str, str]] = {
     "edit": _WRITE,
     "response": {"state": "status", "criteria": "acceptance_criteria", "created": "created_at"},
     "column": {"state": "status"},
+    "event": {"state": "status", "criteria": "acceptance_criteria"},
 }
 
 #: Per surface, the fields it holds that are not task data: a write's own controls, a view's derived values, a row's
@@ -108,14 +110,17 @@ EXTRA: dict[str, frozenset[str]] = {
     "column": frozenset(
         {"seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy", "previous"}
     ),
+    "event": frozenset({"fields", "meta"}),
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria
 #: as text where the record holds items, and a create or an edit takes the typed brief where the record holds the
-#: description it renders to.
+#: description it renders to. An Event holds both criteria lists as one list tagged by kind, with evidence, and a comment
+#: with the stamp its task file showed.
 FORMS: dict[str, frozenset[str]] = {
     "create": frozenset({"brief", "acceptanceCriteria", "definitionOfDone"}),
     "edit": frozenset({"brief"}),
+    "event": frozenset({"criteria", "comments"}),
 }
 
 #: The keys of the read model's `meta` column, each with the canonical field it carries, or None while its field is

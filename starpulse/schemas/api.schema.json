@@ -1859,13 +1859,16 @@
       "type": "object"
     },
     "CreatedEach": {
-      "description": "A batch create's answer: each spec's new task, or why it was refused, in the order the specs came.",
+      "description": "A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs\ncame.",
       "properties": {
         "results": {
           "items": {
             "anyOf": [
               {
                 "$ref": "#/$defs/Created"
+              },
+              {
+                "$ref": "#/$defs/DuplicatesChecked"
               },
               {
                 "$ref": "#/$defs/SkillRefusal"

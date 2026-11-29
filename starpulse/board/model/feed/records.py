@@ -123,9 +123,6 @@ class RecordsMixin:
             with self.recording_moves(who):
                 written = write()
             if written.ok and written.lane:
-                at = written.at or time.time()
-                self.record_written(task or written.output, written.lane, at, who)
-                for moved, lane in written.moves:
-                    self.record_written(moved, lane, at, who)
+                self.record_written(task or written.output, written.lane, written.at or time.time(), who)
                 write_steps.step("record")
         return written

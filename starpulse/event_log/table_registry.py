@@ -35,7 +35,7 @@ FAMILIES: dict[str, Family] = {
     "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds")),
 }
 _DURABLE = _t(
-    "events", "machine_events", "tasks", "task_criteria", "board_keys", "machine_tasks",
+    "events", "machine_events", "tasks", "task_criteria", "task_comments", "board_keys", "machine_tasks",
     "lane_changes", "signal_folds", "stream_events", "checkpoints", "settings",
     "learned_steps", "scheduler_runs",
     "retired_tasks", "pull_requests", "machine_versions", "machine_active", "policy_versions",

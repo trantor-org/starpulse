@@ -5,7 +5,8 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from functools import cache
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ColumnElement, Connection, Engine, bindparam, exists, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
@@ -54,15 +55,25 @@ class CannotUpcast(ValueError):
 class LegacyStream(Exception):
     """An append named a stream that holds an Event no upcast reaches."""
 
+if TYPE_CHECKING:
+    from pydantic import JsonValue, TypeAdapter
+
+#: An Event's payload: what its JSON column holds.
+type Payload = Mapping[str, JsonValue]
+
 
 class StaleVersion(Exception):
     """An append named a head the stream no longer has; the caller rereads the stream and decides again."""
 
 
+class InvalidPayload(ValueError):
+    """An append carried an Event whose payload breaks its subject's model; nothing was appended."""
+
+
 @dataclass(frozen=True)
 class NewEvent:
     type: str
-    payload: Mapping[str, Any]
+    payload: Payload
     actor: str
     writer: str
     schema_version: int | None = None
@@ -86,7 +97,7 @@ class StoredEvent:
     definition_hash: str | None
     causation_id: str | None
     correlation_id: str | None
-    payload: Mapping[str, Any]
+    payload: Payload
     position: int = 0
     """The Event's place in the order every stream was appended in; 0 on an Event not yet stored."""
     legacy: str = ""
@@ -113,14 +124,19 @@ class Upcasters:
         """The newest schema version the registered steps reach for `type`, 1 when none does."""
         return max((version + 1 for kind, version in self._steps if kind == type), default=1)
 
+    def read(self, type: str, version: int, payload: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """A `type` payload of `version` read at the newest schema version; raises `CannotUpcast` when a step cannot."""
+        payload = dict(payload)
+        while (step := self._steps.get((type, version))) is not None:
+            payload, version = step(payload), version + 1
+        return version, payload
+
     def apply(self, event: StoredEvent) -> StoredEvent:
         """`event` read at the newest schema version the registered steps reach, or marked legacy when a step cannot."""
         if (event.type, event.schema_version) not in self._steps:
             return event
-        version, payload = event.schema_version, dict(event.payload)
         try:
-            while (step := self._steps.get((event.type, version))) is not None:
-                payload, version = step(payload), version + 1
+            version, payload = self.read(event.type, event.schema_version, event.payload)
         except CannotUpcast as reason:
             return replace(event, legacy=str(reason))
         return replace(event, schema_version=version, payload=payload)
@@ -140,6 +156,15 @@ class EventStore:
         self._engine = engine
         self._upcasters = UPCASTERS if upcasters is None else upcasters
 
+    def _as_read(self, event: NewEvent) -> Mapping[str, Any] | None:
+        # what a reader sees: an older schema version upcast, None when it reads legacy (its migration's concern)
+        if not event.schema_version:
+            return event.payload
+        try:
+            return self._upcasters.read(event.type, event.schema_version, event.payload)[1]
+        except CannotUpcast:
+            return None
+
     def append(
         self,
         subject_kind: str,
@@ -153,6 +178,8 @@ class EventStore:
         """Write `events` as the versions after `expected_version`, the head the caller read (0 for a new stream).
         Raises `StaleVersion` when the head has moved. With `connection`, the write joins the caller's transaction, so
         appends to several streams commit or roll back together."""
+        for event in events:
+            _check(subject_kind, event.type, self._as_read(event))
         at = time.time() if at is None else at
         if self._upcasters and not any(event.type == MIGRATED for event in events) and (
             reason := self.legacy(subject_kind, subject_id)
@@ -278,6 +305,34 @@ class EventStore:
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:
         return db.execute(_HEAD, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}).scalar_one()
+
+
+# Built on a kind's first append, so a board read never loads pydantic.
+@cache
+def _models(subject_kind: str) -> Mapping[str, TypeAdapter[Any]] | None:
+    if subject_kind != "task":
+        return None
+    from pydantic import TypeAdapter
+
+    from starpulse.contracts.task_events import PAYLOADS
+
+    return {type: TypeAdapter(model) for type, model in PAYLOADS.items()}
+
+
+def _check(subject_kind: str, type: str, payload: Mapping[str, Any] | None) -> None:
+    if (models := _models(subject_kind)) is None:
+        return
+    from pydantic import ValidationError
+
+    if (model := models.get(type)) is None:
+        raise InvalidPayload(f"{type} is no {subject_kind} Event type")
+    if payload is None:
+        return
+    try:
+        model.validate_python(dict(payload), strict=True)
+    except ValidationError as error:
+        fields = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
+        raise InvalidPayload(f"{type} payload refused at {fields}") from error
 
 
 def _stored(row: Mapping[str, Any]) -> StoredEvent:

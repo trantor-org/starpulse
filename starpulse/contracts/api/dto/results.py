@@ -80,9 +80,10 @@ class DuplicatesChecked(_Api):
 
 
 class CreatedEach(_Api):
-    """A batch create's answer: each spec's new task, or why it was refused, in the order the specs came."""
+    """A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs
+    came."""
 
-    results: list[Created | SkillRefusal | ApiError]
+    results: list[Created | DuplicatesChecked | SkillRefusal | ApiError]
 
 
 class MilestoneCreated(_Api):

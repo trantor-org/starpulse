@@ -237,7 +237,7 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
     """Make the reads each `READ_EVENTS` delivery due now names, once, then return: a pull request action with no read is
     skipped, one GitHub refuses, or one read ahead of its record's write, is retried and then dead. A push reads the branch
     as GitHub holds it now, so only the newest push of a branch in the claim reads: a merge burst costs one compare per open
-    pull request, not one per merge."""
+    pull request, and one or two mergeable reads per open pull request whose files it changed, not one per merge."""
     entries = queue.claim()
     newest = {_branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"}
     with queue.batch():

@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.event_log.readmodel.fold import replay
-from starpulse.event_log.store import EventStore, LegacyStream, NewEvent, StaleVersion
+from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
 from starpulse.machine_engine.model.board_lanes import lane_id
 
 WRITER = "native-board"
@@ -146,7 +146,7 @@ def _column(record: Record, key: str) -> Any:
 
 def _field_changes(before: Record, after: Record) -> dict[str, Any]:
     return {
-        name: after.get(key)
+        name: _column(after, key)
         for key, name in _OWN.items()
         if key != "status" and _column(before, key) != _column(after, key)
     }
@@ -418,7 +418,7 @@ class TaskHistory:
                 record(db)
         except LegacyStream as error:
             raise Refused(str(error)) from error
-        except (OSError, SQLAlchemyError) as error:
+        except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
     @staticmethod

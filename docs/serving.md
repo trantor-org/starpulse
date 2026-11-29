@@ -377,10 +377,14 @@ GET /api/done[?before=T][&limit=N][&milestone=M]
                    board on request. `before` is the `entered` of the last one held (epoch seconds; none: the newest). `milestone`
                    keeps the tasks of that milestone, filtered in the read model, so `board --milestone` pages only that milestone.
                    A board that cannot read a task is 404, a bad `before` or `limit` 400
-POST /graphql      a Task's history is five fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
-                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}] and
+POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
+                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}],
                    `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the
-                   task's sessions oldest first, read by the task's UUID from the Trace rows its session ledger stored.
+                   task's sessions oldest first, read by the task's UUID from the Trace rows its session ledger stored, and
+                   `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
+                   output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
+                   `machine` is null, read by the task's UUID from its Stay rows; `spend` is [] for a Stay no session spent
+                   in and null when unknown.
                    An unknown `machine` is a GraphQL error, and an id the board does not
                    hold, a run id included, answers `task: null`. The machine events are copied from their stream as they
                    arrive into the history database (`database_url`, else starpulse-history.sqlite beside
@@ -415,6 +419,10 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
 - `EventStore.append(kind, id, expected_version, events)` is the one write path. It compares `expected_version` with the
   stream's head and raises `StaleVersion` on a mismatch; the unique `(kind, id, version)` constraint turns a racing
   writer's collision into the same error. The events of one append commit together or not at all.
+- An append to a `task` stream first validates each payload, strictly, against its type's model in
+  `starpulse/contracts/task_events.py` and raises `InvalidPayload` naming the field, appending nothing; a type with no
+  model is refused the same way. Every writer (the board's verbs, break-glass, import, migrations) passes this check.
+  `TaskHistory` turns the refusal into a failed board write.
 - `Upcasters` upgrade an old `schema_version` while a stream is read; the stored row is never rewritten. A new Event is
   stamped with the newest version the registered steps reach. A step that raises `CannotUpcast` leaves the Event as
   stored and marks it legacy (`StoredEvent.legacy` holds the reason). A legacy stream takes no append: `append` raises
@@ -462,7 +470,7 @@ the same for the governing policy as one JSON document.
 
 `starpulse/event_log/readmodel` folds the `task` streams into tables that answer reads by index, so no read loads every
 Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model:tasks`, in `Checkpoints`); each batch of 500
-commits its rows and the checkpoint together. The task rows (`starpulse_tasks`, `starpulse_task_criteria`,
+commits its rows and the checkpoint together. The task rows (`starpulse_tasks`, `starpulse_task_criteria`, `starpulse_task_comments`,
 `starpulse_board_keys`, `starpulse_machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
 them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
 folds each named Task from its whole History and replaces that Task's row alone; a replay and an incremental fold give the
@@ -470,9 +478,12 @@ same rows. Consumer cursors in
 `starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
 
-- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, JSON `fields`, `meta` and `comments`, and
+- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, JSON `fields` and `meta`, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
   reader folding from a stale checkpoint adds no Criterion twice. `starpulse_task_criteria` holds one row per Criterion.
+  `starpulse_task_comments` (migration 0092) holds one row per comment, keyed by task UUID and position, so a new comment
+  writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
+  `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it.
 - Partial indexes `WHERE archived = 0` (`ix_starpulse_tasks_live_{id,state,milestone,assignee}`) keep the live set small
   whatever the archive holds. `ix_starpulse_tasks_seq` serves the delta read. `ix_starpulse_tasks_dependents` (migration
   0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
@@ -608,7 +619,7 @@ type = "native"
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
 #            | { to = "Done", while = true }   ... and a write that leaves the task in Done
 #            | { write = true }                every write, whatever the task's state
-#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, pull_proof, matrix_profile, qa_verdict, pulls_ready, pulls_failing, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
+#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, pull_proof, matrix_profile, qa_verdict, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
 #              none_of over a list of them
 #   unless_actor = ["temporal/reconciler"]         actors the rule does not judge: operator, agent, <instance>/<workflow>
 # [[board.guards]]

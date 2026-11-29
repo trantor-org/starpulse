@@ -168,6 +168,13 @@ def apply(row: Row | None, event: StoredEvent) -> Row:
     return row
 
 
+def lists_comments(event: StoredEvent) -> bool:
+    """Whether `event` sets the Task's whole comment list, replacing the comments it held, rather than adding one."""
+    rule, payload = _RULES.get(event.type), event.payload
+    listed = payload if rule is _created else payload.get("changes", {}) if rule is _edited else {}
+    return not event.legacy and "comments" in listed
+
+
 def fold(row: Row | None, event: StoredEvent) -> Row:
     """`row` after `event`, as a new row; `row` is None before a Task's first Event."""
     return apply(copy.deepcopy(row), event)

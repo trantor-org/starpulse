@@ -5,7 +5,8 @@
 delivery (`starpulse.cli.github_inbox`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
 (`starpulse.runtime.rehearse`), `import-history` adds a
-board's earlier lane changes to the store (`starpulse.runtime.history_import`), and `conform` replays the recorded
+board's earlier lane changes to the store (`starpulse.runtime.history_import`), `import-milestones` stores the
+milestone files (`starpulse.runtime.milestone_import`), and `conform` replays the recorded
 history against the machines the project declares (`starpulse.runtime.conform`); each reads the rest of the
 line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a verb that reads the
 running server as JSON (`starpulse.cli.agent_cli`), and `starpulse help --agent` lists them.
@@ -40,6 +41,7 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "import-history": _lazy("starpulse.runtime.history_import"),
     "import-board": _lazy("starpulse.runtime.board_import"),
     "doc-index": _lazy("starpulse.runtime.doc_index"),
+    "import-milestones": _lazy("starpulse.runtime.milestone_import"),
     "conform": _lazy("starpulse.runtime.conform"),
     "policy": _lazy("starpulse.runtime.policy"),
     "machines": _lazy("starpulse.runtime.machine_files"),

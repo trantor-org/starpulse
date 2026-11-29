@@ -28,6 +28,7 @@ from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,
     held_task,
+    holder_refusal,
     not_held,
     record_written,
 )
@@ -341,13 +342,15 @@ def park_task(
     A Review or Needs attention task is parked on a task or an event the same way, as a request. A Ready task waiting
     on tasks and a Waiting task waiting on events are gated by the edit with no request, and the park itself moves a
     Ready one to Waiting. A wait on one criterion parks In Progress work only, and an ask the task already records
-    with an operator answer is refused.
+    with an operator answer is refused, as is a park of an In Progress task by an agent session that does not hold it.
     """
     reasons = [key for key in _PARK_REASONS if key in park.model_fields_set]
     if len(reasons) != 1:
         return 400, _BAD_PARK
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
+    if (refused := holder_refusal(feed, agent, task, who)) is not None:
+        return refused
     reason, roles = reasons[0], feed.roles
     state, value = agent["state"], getattr(park, reasons[0])
     settles = (roles.ready, roles.review, roles.waiting)

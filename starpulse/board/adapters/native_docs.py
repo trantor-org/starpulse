@@ -38,6 +38,7 @@ from starpulse.board.model.seam import (
     DocRestorer,
     Written,
 )
+from starpulse.contracts.doc_links import doc_id, doc_link, upcast
 
 _TYPES = ("specification", "guide", "readme", "postmortem", "other")
 _CREATE = {"type", "folder", "body", "extension"}
@@ -141,6 +142,16 @@ def _record(prefix: str, path: Path, frontmatter: dict, archived: bool = False) 
         "path": str(path).removeprefix(prefix),
         "archived": archived,
     }
+
+
+def linked(index: DocIndex, field: str, entries: list[str]) -> list[str]:
+    """The links a task or milestone list `field` holds, each naming a board doc stored as its id, once, and every other
+    link as given; ValueError naming `field` for an id no open or archived doc has, or for a command's JSON reply."""
+    links = [doc_link(entry) for entry in entries]
+    for doc in filter(None, map(doc_id, links)):
+        if index.find(doc, False) is None and index.find(doc, True) is None:
+            raise ValueError(f"{field} names {doc}, which the doc index does not hold")
+    return upcast(links)
 
 
 def reader(root: Path, index: DocIndex) -> DocReader:

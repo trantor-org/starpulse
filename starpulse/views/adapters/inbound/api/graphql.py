@@ -156,7 +156,7 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
     ]
 
 
-_HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "traces", "__typename"})
+_HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "__typename"})
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "record", "archived", "entered", "__typename"})
 
@@ -499,6 +499,13 @@ async def _machine_path(agent: dict, info: GraphQLResolveInfo, machine: str) -> 
 @task.field("planRevisions")
 async def _plan_revisions(agent: dict, info: GraphQLResolveInfo) -> int:
     return await _worker(info, info.context["api"].history.plan_revisions, _history_key(agent, info))
+
+
+@task.field("stays")
+async def _stays(agent: dict, info: GraphQLResolveInfo, machine: str | None = None) -> list[dict]:
+    if machine is not None and machine not in info.context["feed"].machines:
+        raise GraphQLError(f"unknown machine {machine}")
+    return await _worker(info, info.context["api"].history.stays, _history_key(agent, info), machine)
 
 
 @task.field("traces")

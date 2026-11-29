@@ -42,13 +42,13 @@ def _description(body: str) -> str:
     return body[heading.end() :].strip() if heading else ""
 
 
-def _sections(description: str) -> dict[str, str]:
+def sections(description: str) -> dict[str, str]:
     """The text under each `## ` heading of a milestone's description, trimmed, in file order; prose before the first is `""`."""
     found = list(_HEADING.finditer(description))
     preface = description[: found[0].start() if found else None].strip()
     return {"": preface} | {
         heading[1]: description[heading.end() : following.start() if following else None].strip()
-        for heading, following in zip(found, [*found[1:], None], strict=True)
+        for heading, following in zip(found, [*found[1:], None], strict=False)
     }
 
 
@@ -86,17 +86,33 @@ def _find(root: Path, milestone: str, folder: str = "milestones") -> tuple[Path,
 
 def _record(frontmatter: dict, body: str, archived: bool = False) -> dict[str, Any]:
     description = _description(body)
-    sections = _sections(description)
+    found = sections(description)
     return {
         "id": str(frontmatter["id"]).strip(),
         "title": str(frontmatter.get("title") or ""),
-        "outcome": sections.get("Outcome", ""),
-        "specs": _bullets(sections.get("Spec", "")),
-        "adrs": _bullets(sections.get("ADRs", "")),
-        "retro": sections.get("Retro", ""),
+        "outcome": found.get("Outcome", ""),
+        "specs": _bullets(found.get("Spec", "")),
+        "adrs": _bullets(found.get("ADRs", "")),
+        "retro": found.get("Retro", ""),
         "description": description,
         "archived": archived,
     }
+
+
+def prose(description: str) -> str:
+    """A milestone description's text outside the sections it is read by: the prose before the first heading, then each
+    other section under its own heading."""
+    kept = {name: text for name, text in sections(description).items() if name not in {n for n, _ in _ORDER}}
+    return "\n\n".join(f"## {name}\n\n{text}".strip() if name else text for name, text in kept.items() if name or text)
+
+
+def filed(root: Path) -> list[dict[str, Any]]:
+    """Every milestone file's record, the open ones then the archived, with the `uuid` its front matter holds."""
+    return [
+        {**_record(frontmatter, body, archived=folder != "milestones"), "uuid": str(frontmatter.get("uuid") or "")}
+        for folder in ("milestones", "archive/milestones")
+        for _, frontmatter, body in _files(root, folder)
+    ]
 
 
 def lister(root: Path) -> MilestoneLister:

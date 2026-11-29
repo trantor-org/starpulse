@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +62,13 @@ def _pull_store(engine: Engine) -> PullStore:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
     return PullStore(engine)
+
+
+def _open_pulls(engine: Engine) -> list[dict[str, Any]]:
+    # read from the database each pass: the cached `_pull_store` never takes the saves the pulls worker makes
+    from starpulse.pulls.adapters.outbound.pulls import PullStore
+
+    return PullStore(engine, window=timedelta(0)).find(state="OPEN", bodies=False)
 
 
 def own_pull_merged(log: EventLog, agent: Mapping[str, Any]) -> bool:
@@ -294,9 +302,7 @@ def github_kinds(config: Any, log: EventLog) -> list[GithubKind | Divergence]:
 
     return [
         GithubKind(client, inbox, SqlCursors(inbox.engine), settings, time.time, pull_updates(log)),
-        Divergence(
-            GitHubReader(transport), lambda: _pull_store(log.engine).find(state="OPEN", bodies=False), time.time
-        ),
+        Divergence(GitHubReader(transport), lambda: _open_pulls(log.engine), time.time),
     ]
 
 
