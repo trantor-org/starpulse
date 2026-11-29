@@ -50,7 +50,7 @@ from sqlalchemy.pool import NullPool
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.follower_wakes import STATE as WAKES_STATE, samples as wake_samples
 from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.signals import Signals, read_value
+from starpulse.event_log.signals import Signals, read_value, state_version
 from starpulse.event_log.tables import events, settings, worker_state
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
@@ -412,8 +412,8 @@ class EventLog:
     ) -> threading.Thread:
         """Call `apply` each time the state under `name` is written after this call, on a thread until `stop`; with
         `catch_up`, once at the start as well. An `apply` that raises is logged and called again after `RETRY_DELAY`,
-        so one failure never ends the thread. The thread rereads the version when the log is appended to, here or by
-        another process, and sleeps otherwise."""
+        so one failure never ends the thread. On a log kept in a file the thread rereads the version only when the commit
+        watch saw it move, so a commit to anything else wakes no follower; an in-memory log wakes it on every append."""
         seen = -1 if catch_up else self.version_or(name, 0)
 
         def step() -> None:
@@ -423,7 +423,7 @@ class EventLog:
                 seen = version  # only a success moves it, so a failed `apply` runs again
 
         def run() -> None:
-            self.run_on_wake(stop, step, f"event log: following {name} failed; retrying")
+            self.run_on_wake(stop, step, f"event log: following {name} failed; retrying", state_version(name))
 
         thread = threading.Thread(target=run, name=thread_name, daemon=True)
         thread.start()

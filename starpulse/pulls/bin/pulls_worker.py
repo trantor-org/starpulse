@@ -8,15 +8,19 @@ loops in the same process.
 
 import argparse
 import logging
+import os
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy.exc import OperationalError
+
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
+from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.wake import StopEvent
 from starpulse.event_log.watch import open_watch
 from starpulse.pulls.adapters.inbound.delivery import (
@@ -220,6 +224,11 @@ def main(
     except ValueError as exc:
         stop.set()  # `worker_board` may have started its read model follower before the start refused
         parser.exit(1, f"{exc}\n")
+    except (OperationalError, StaleVersion) as exc:  # a write the old worker still held during a reload
+        stop.set()
+        if isinstance(exc, OperationalError) and "locked" not in str(exc.orig):
+            raise
+        parser.exit(os.EX_TEMPFAIL, f"the store was busy: {exc}\n")
     if started is not None:
         started(log)  # after a standby's go, so a prepared replacement does not read as the running actor
     hold(stop, reload_config)

@@ -51,7 +51,8 @@ def import_files(root: Path, index: DocIndex) -> int:
     """Give every doc file with no row its row, leaving the rows there alone: how many rows were added."""
     held = {entry.path for entry in index.entries()}
     new = [entry for path, entry in _found(root).items() if path not in held]
-    index.put(new)
+    if new:  # a write waits on the store, which a reload's old children still write
+        index.put(new)
     return len(new)
 
 

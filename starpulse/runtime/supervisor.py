@@ -54,6 +54,9 @@ _MB = 1024 * 1024
 #: Seconds `_run` sleeps at most when a child's exit cannot be watched, so `tick` still polls it.
 _WATCH_RETRY = 1.0
 
+#: Times a reload starts a replacement again that exited `EX_TEMPFAIL` (a store its old child still wrote) before serving.
+_BUSY_RETRIES = 2
+
 
 def adapter_contexts(config: Config) -> list[str]:
     """The opt-in worker of each run adapter a `[[runs]]` instance of `config` names, once each, in config order."""
@@ -138,6 +141,7 @@ class _Beside:
     ready: int
     go: int | None
     deadline: float
+    tries: int = 0
 
 
 class Supervisor:
@@ -335,8 +339,9 @@ class Supervisor:
         dropped.
 
         Each child that can run beside its old one (the Page API, and a standby one) is started beside it, all before
-        any is waited on; each old one ends once its replacement is serving. Raises `ReloadError` when a replacement
-        exited before serving, its old child kept; `serve` keeps supervising on any raise."""
+        any is waited on; each old one ends once its replacement is serving. A replacement that exits `EX_TEMPFAIL` (a
+        store its old child still wrote) starts again up to `_BUSY_RETRIES` times. Raises `ReloadError` when a
+        replacement exited before serving otherwise, its old child kept; `serve` keeps supervising on any raise."""
         started = time.monotonic()
         with self._lock:
             if self._halt.is_set():
@@ -429,7 +434,7 @@ class Supervisor:
         try:
             while waiting:
                 for fd, _ in serving.poll(100):
-                    self._ready(waiting.pop(fd), serving, ended, failures)
+                    self._ready(waiting.pop(fd), serving, waiting, ended, failures)
                 for p in [p for p in waiting.values() if p.child.proc.poll() is not None or time.monotonic() >= p.deadline]:
                     if p.child.proc.poll() is None:
                         logger.warning(
@@ -439,7 +444,7 @@ class Supervisor:
                             self._warm,
                         )
                     del waiting[p.ready]
-                    self._ready(p, serving, ended, failures)
+                    self._ready(p, serving, waiting, ended, failures)
                 for entry in [e for e in ended if e[0].old.poll() is not None]:
                     ended.remove(entry)
                     self._release(*entry)  # its replacement goes on now, not when the slowest one is ready
@@ -457,13 +462,28 @@ class Supervisor:
         finally:
             self._close(p)
 
-    def _ready(self, p: _Beside, serving: Any, ended: list[tuple[_Beside, float]], failures: list[str]) -> None:
+    def _ready(
+        self,
+        p: _Beside,
+        serving: Any,
+        waiting: dict[int, _Beside],
+        ended: list[tuple[_Beside, float]],
+        failures: list[str],
+    ) -> None:
+        """End `p`'s old child once `p` serves; a replacement that exited `EX_TEMPFAIL` starts again, by its first deadline."""
         serving.unregister(p.ready)
         if (code := p.child.proc.poll()) is not None:
-            logger.error("worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code)
-            failures.append(f"{p.name}: the replacement exited with {code} before it was serving")
             p.child.proc, (p.child.started, p.child.sampled, p.child.launches) = p.old, p.before
             self._close(p)
+            if code == os.EX_TEMPFAIL and p.tries < _BUSY_RETRIES and time.monotonic() < p.deadline:
+                logger.warning("worker %s replacement found the store busy before it was serving; starting it again", p.name)
+                again = self._start_beside(p.name, p.child, p.old)
+                again.deadline, again.tries = p.deadline, p.tries + 1
+                waiting[again.ready] = again
+                serving.register(again.ready, select.POLLIN)
+                return
+            logger.error("worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code)
+            failures.append(f"{p.name}: the replacement exited with {code} before it was serving")
             return
         p.old.terminate()
         ended.append((p, time.monotonic() + self._grace))

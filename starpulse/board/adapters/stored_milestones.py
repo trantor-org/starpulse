@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy.exc import IntegrityError
 
 from starpulse.board.adapters import item_uuid, native_docs, native_milestones
 from starpulse.board.adapters.native_doc_index import index_of
@@ -28,7 +29,7 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.doc_links import upcast
-from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
+from starpulse.event_log.store import EventStore, NewEvent, StaleVersion, StoredEvent
 from starpulse.event_log.tables import milestones
 
 __all__ = [
@@ -242,22 +243,28 @@ def import_files(bound: Engine, root: Path) -> int:
     """Store each milestone file the store lacks as its row, with a `milestone-imported` event; the count stored.
 
     A row keeps the file's uuid and, as its `description`, only the prose outside the sections a milestone is read by.
+    A milestone another process stored meanwhile is skipped: a reload starts every child together, and each imports.
     """
     imported = 0
-    with bound.begin() as db:
+    with bound.connect() as db:
         held = set(db.execute(select(milestones.c.id)).scalars())
-        for record in native_milestones.filed(root):
-            if record["id"] in held:
-                continue
-            fields = {
-                **{field: record[field] for field in _FIELDS},
-                "uuid": record["uuid"] or item_uuid.mint(),
-                "description": native_milestones.prose(record["description"]),
-            }
-            written = _append(db, record["id"], "milestone-imported", {**fields, "archived": record["archived"]})
-            db.execute(insert(milestones).values(**fields, archived=record["archived"], at=written.at, event_id=written.event_id))
-            held.add(record["id"])
-            imported += 1
+    for record in native_milestones.filed(root):
+        if record["id"] in held:
+            continue
+        fields = {
+            **{field: record[field] for field in _FIELDS},
+            "uuid": record["uuid"] or item_uuid.mint(),
+            "description": native_milestones.prose(record["description"]),
+        }
+        try:
+            with bound.begin() as db:
+                written = _append(db, record["id"], "milestone-imported", {**fields, "archived": record["archived"]})
+                db.execute(
+                    insert(milestones).values(**fields, archived=record["archived"], at=written.at, event_id=written.event_id)
+                )
+        except (StaleVersion, IntegrityError):
+            continue
+        imported += 1
     return imported
 
 
