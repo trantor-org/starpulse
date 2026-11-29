@@ -549,8 +549,8 @@ def _create_batch(args: argparse.Namespace, environ: Mapping[str, str], base: st
         )
     if unblocked:
         raise agent_wire.CliError("refused", _not_blocking(unblocked), task=created, **extra)
-    checked = [result for result in results if "open" in result]
-    return {"task": created, **({"checked": checked[0]} if checked else {})}
+    checked = {str(position): result for position, result in enumerate(results, 1) if "open" in result}
+    return {"task": created, **({"checked": checked} if checked else {})}
 
 
 def _task_edit_call(
