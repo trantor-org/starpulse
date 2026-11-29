@@ -299,6 +299,17 @@ describe("the moves", () => {
     expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", at: 1050 });
   });
 
+  it("keeps each fresh step's own time for the feed when a burst of them arrives together, while the sky queues them at the page's time", () => {
+    const m = new Moves();
+    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
+
+    m.observe(merge(snap(1600, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1100], ["worktree_ready", "FIX", 1300], ["pr_opened", "PR_OPENED", 1500]])])), 1600);
+
+    const fresh = m.events.filter((e) => e.at > 1000);
+    expect(fresh.map((e) => e.stamp)).toEqual([1100, 1300, 1500]);
+    expect(fresh.every((e) => e.at >= 1600)).toBe(true);
+  });
+
   it("places a move by the clock offset the server's health gave, not by how old the snapshot was when it arrived", () => {
     const m = new Moves();
     const stale = snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1030]])]);
