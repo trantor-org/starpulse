@@ -6,6 +6,7 @@ and every effect (a hold comment, the unsettled flag, the pin and held sets) a `
 adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger Set Through the Task Actor).
 """
 
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -28,6 +29,7 @@ from starpulse.board.model.markdown import (
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE
+from starpulse.github.model.pulls import cited_pull, pull_url
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -51,6 +53,9 @@ ADDRESSED = "Feedback addressed:"
 UNREAD = "unread"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
+#: The closing comment that names the pull request superseding the one it closes: its URL, `owner/name#N`, or `#N` in
+#: the same repository (`gh pr close <n> --comment 'Superseded by <url>'`).
+SUPERSEDED_BY = re.compile(r"\s*Superseded by\s+(\S+?)[.,;:]*(?:\s|$)")
 #: A Waiting task's service level expectation: seconds from entering Waiting, or past its latest `expect_by`.
 DAY_S = 86_400.0
 SLE_DAYS, GRACE_DAYS = 7, 2
@@ -77,6 +82,7 @@ class TaskFacts(Protocol):
 
     def now(self) -> float: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
+    def closing(self, url: str) -> Sequence[str] | None: ...
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
@@ -319,7 +325,7 @@ def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return terminal
 
 
-def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The closed pull requests and the question when every pull request the task cites has ended and none merged:
     its delivery is gone, and the operator picks a redelivery or the archive."""
     terminal = pr_terminal(facts, agent)
@@ -334,6 +340,41 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None
     )
 
 
+def successor_url(text: str, repo: str) -> str | None:
+    """The pull request a `SUPERSEDED_BY` comment names, `#N` read in `repo`; None for any other text."""
+    if not (named := SUPERSEDED_BY.match(text)):
+        return None
+    cited = cited_pull(repo + named[1] if named[1].startswith("#") else named[1])
+    return pull_url(cited.repo, cited.number) if cited else None
+
+
+def superseding(facts: TaskFacts, agent: Agent) -> list[dict[str, Any]] | None:
+    """The merged pull request on main that the newest `SUPERSEDED_BY` comment of each closed pull request of the task
+    names; empty when one names none, None while a comment read runs."""
+    successors = []
+    for url in proof_prs(facts, agent):
+        if (texts := facts.closing(url)) is None:
+            return None
+        repo = facts.record(url)["repo"]
+        named = next((found for text in reversed(texts) if (found := successor_url(text, repo))), None)
+        successor = named and facts.record(named)
+        if not successor or successor["state"] != "MERGED" or not successor["mergedAt"] or not facts.landed(successor):
+            return []
+        successors.append(successor)
+    return successors
+
+
+def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+    """`closed_unmerged`, unless a merged pull request superseded each closed one: `pr_closed_unmerged_complete`
+    closes that task Done. The task is unsettled while a closing comment read runs."""
+    if (closed := closed_unmerged(facts, agent)) is None:
+        return None
+    if (successors := superseding(facts, agent)) is None:
+        facts.unsettled()
+        return None
+    return None if successors else closed
+
+
 def closed_answer(facts: TaskFacts, agent: Agent, texts: Sequence[str], ask: str) -> str | None:
     """The operator's answer after the last `ask` comment once the task's session has settled, else None: a session that
     ended its turn on the answer redelivered nothing."""
@@ -344,13 +385,22 @@ def closed_answer(facts: TaskFacts, agent: Agent, texts: Sequence[str], ask: str
 
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The closed pull requests and the statement when `pr_closed_unmerged` holds, every criterion is checked and a
-    comment opens `NO_MERGE`: the work landed elsewhere or needed no merge, so nothing is left to ask. At the task's
-    session settle the operator's answer after the last ask is the statement too: a session that ended its turn on it
-    redelivered nothing. A checked task with neither is a rejected change: `pr_closed_unmerged` asks about it."""
-    closed = pr_closed_unmerged(facts, agent)
+    """The closed pull requests and the statement when `closed_unmerged` holds and a merged pull request superseded each
+    closed one, or every criterion is checked and a comment opens `NO_MERGE`: the work landed elsewhere or needed no
+    merge, so nothing is left to ask. At the task's session settle the operator's answer after the last ask is the
+    statement too: a session that ended its turn on it redelivered nothing. A checked task with neither is a rejected
+    change: `pr_closed_unmerged` asks about it."""
+    if (closed := closed_unmerged(facts, agent)) is None:
+        return None
+    if successors := superseding(facts, agent):
+        merged = "; ".join(
+            f"{record['repo']}#{record['number']} merged" + (f" as {record['mergeSha']}" if record["mergeSha"] else "")
+            for record in successors
+        )
+        proof = f"{closed[0]}; superseded by {merged}"
+        return proof, f"{MERGE_EVIDENCE} {proof}"
     ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
-    if not closed or not ticks or not all(ticks):
+    if not ticks or not all(ticks):
         return None
     if (texts := facts.comments(agent)) is None:
         facts.unsettled()
@@ -617,7 +667,7 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     closed-unmerged ask, so the choice archives whether or not the session wrote the request."""
     if (held := _archive_comment(facts, agent)) or not facts.settling(agent["id"]):
         return held
-    if (closed := pr_closed_unmerged(facts, agent)) is None:
+    if (closed := closed_unmerged(facts, agent)) is None:
         return None
     if (texts := facts.comments(agent)) is None:
         return None
@@ -743,9 +793,9 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies that are not done, when there are any. A task whose every pull request closed unmerged is
-    held by `pr_closed_unmerged` instead: waiting on a dependency would move it back out of Needs attention."""
+    held by `closed_unmerged` instead: waiting on a dependency would move it back out of Needs attention."""
     open_ = unmet(facts, agent)
-    return (open_, f"Not done: {', '.join(open_)}.") if open_ and not pr_closed_unmerged(facts, agent) else None
+    return (open_, f"Not done: {', '.join(open_)}.") if open_ and not closed_unmerged(facts, agent) else None
 
 
 def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

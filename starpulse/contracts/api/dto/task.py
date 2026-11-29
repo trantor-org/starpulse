@@ -111,7 +111,7 @@ class RawTask(_Api):
     prs: list[str] | None = Field(default=None, description="A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.")
     delivered: list[str] | None = Field(default=None, description="A task's pull requests it has a `delivers` link to.")
     runs: list[TaskRun] | None = Field(
-        default=None, description="A task's scheduler runs: those whose run id names it (`dag-run-task-<N>-<ts>`)."
+        default=None, description="A task's runs: those a runs adapter tags with its id."
     )
     task: str | None = Field(default=None, description="A machine's task: the id of the Backlog task its events name.")
     steps: int | None = None

@@ -89,14 +89,14 @@ const pullOf = (p: GqlPull): Pull => ({
   merge_sha: p.mergeSha, merged_at: p.mergedAt, stale: false,
 });
 
-/** A task as the page's card holds it: the view's fields renamed to the card's, its `runs` the scheduler runs that name it. */
+/** A task as the page's card holds it: the view's fields renamed to the card's, its `runs` the runs tagged with it. */
 const taskOf = ({ model, prs, previousLane, sessionActivity, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
   ...t, profile: model, model: model ?? "", workable_since: t.workable ? t.entered : null,
   previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, runs,
 });
 const settledOf = ({ id: _id, ...s }: GqlSettled): Settled => s;
 
-/** The scheduler runs that name a task, newest first, by task id. */
+/** The runs tagged with a task, newest first, by task id. */
 function runsByTask(dags: Dag[]): Map<string, TaskRun[]> {
   const by = new Map<string, TaskRun[]>();
   const seen = new Set<string>();

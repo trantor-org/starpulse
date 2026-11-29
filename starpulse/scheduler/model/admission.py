@@ -1,7 +1,8 @@
 """Admission: whether a Ready task fits the capacity left, and in what order the tasks that fit go.
 
-A task's demand is priced by what a task of its tier and size has drawn. The tasks that fit go in the
-order of the task's `tier` field's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
+A task's demand is priced by what a task of its tier and size has drawn. A `BLOCKER` task goes first and holds the room
+it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
+the order of the task's `tier` field's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
 on it directly, the deepest critical path and the id; nothing but the field picks a task's tier, and no dependents lift
 crosses tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
 headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
@@ -33,6 +34,8 @@ PERCENT_PER_UNIT = 1.0
 NO_PROFILE = "no agent profile"
 #: The label a post-merge QA miss puts on the task it sends back to In Progress: its fix goes before any other work.
 REGRESSION = "regression"
+#: The label a bug blocking deploys, the board or the scheduler carries: it is admitted before any other Ready task.
+BLOCKER = "blocker"
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +111,11 @@ def _leftover(task: Mapping[str, Any]) -> bool:
     return task.get("tier") in LEFTOVER_TIERS
 
 
+def _blocker(task: Mapping[str, Any]) -> bool:
+    """Whether `task` carries the `BLOCKER` label, so it ranks first and holds its room from other Ready work."""
+    return BLOCKER in task["labels"]
+
+
 def _dependents(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
     """How many open tasks wait on each task directly."""
     counts: dict[str, int] = {}
@@ -120,13 +128,14 @@ def _dependents(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
 def _enforced_key(
     task: Mapping[str, Any], dependents: int, decision: Decision, started: float | None
 ) -> tuple[Any, ...]:
-    """Where `task` goes in the enforced order: a task with a start time first, oldest first; then a leftover tier last,
-    else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the default tier), then the
-    heaviest weight, dependents, depth and id."""
+    """Where `task` goes in the enforced order: a task with a start time first, oldest first; then a blocker; then
+    a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
+    default tier), then the heaviest weight, dependents, depth and id."""
     tier = task.get("tier")
     return (
         started is None,
         started or 0.0,
+        not _blocker(task),
         _leftover(task),
         TIERS.index(tier if tier in TIERS else DEFAULT_TIER),
         -decision.weight,
@@ -175,7 +184,10 @@ def decide(
 
     The refused follow in that order too, so the first decision is the task that would start first.
 
-    A task whose profile names no tier in the policy's weights is refused `NO_PROFILE`, whatever room is left. A
+    A task whose profile names no tier in the policy's weights is refused `NO_PROFILE`, whatever room is left. A blocker
+    is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
+    blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
+    waiting blocker needs, and a blocker no room can ever fit holds none. A
     leftover-tier task is priced against the headroom less the demand of every other task admitted, so it starts only
     when nothing else needs the room, and ranks after them.
 
@@ -191,22 +203,33 @@ def decide(
     """
     depths, dependents = _depths(tasks), _dependents(tasks)
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
+    limits = {reading.name: reading.limit for reading in readings}
     decisions, keys = [], {}
     reserved = dict.fromkeys(DIMENSIONS, 0.0)
+    held = dict.fromkeys(DIMENSIONS, 0.0)  # what the blockers need, kept from every other Ready task
     workable = [task for task in tasks if task["workable"] and (task["state"] == lane or task["id"] in starting)]
 
-    for task in sorted(workable, key=_leftover):  # the decisions last, after the room the others take is known
+    # the blockers first, so the room they hold is known; the decisions last, after the room the others take is known
+    for task in sorted(workable, key=lambda task: (not _blocker(task), _leftover(task))):
         need = demand(task, policy, ledger)
+        first = _blocker(task) and task["id"] not in starting
         if task["id"] in starting:
             need = {**need, "sessions": 0}
-        room = {name: headroom[name] - (reserved[name] if _leftover(task) else 0) for name in DIMENSIONS}
+        room = {
+            name: headroom[name]
+            - (0 if first or task["id"] in starting else held[name])
+            - (reserved[name] if _leftover(task) else 0)
+            for name in DIMENSIONS
+        }
         overfit = tuple(name for name in DIMENSIONS if need[name] and need[name] > room[name])
         if tier_of(task) not in policy.tier_weights:
             blocked_by: str | None = NO_PROFILE
             overfit = ()
         else:
             blocked_by = overfit[0] if overfit else None
-        if blocked_by is None and not _leftover(task):
+        if first and blocked_by != NO_PROFILE and all(need[name] <= limits[name] for name in DIMENSIONS):
+            held = {name: held[name] + need[name] for name in DIMENSIONS}
+        elif blocked_by is None and not _leftover(task):
             reserved = {name: reserved[name] + need[name] for name in DIMENSIONS}
         priority, weight = policy.priority_of(task)
         decision = Decision(task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit)

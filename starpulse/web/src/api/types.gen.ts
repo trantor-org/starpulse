@@ -831,7 +831,7 @@ export interface RawTask {
    */
   released?: ClaimRelease | null;
   /**
-   * A task's scheduler runs: those whose run id names it (`dag-run-task-<N>-<ts>`).
+   * A task's runs: those a runs adapter tags with its id.
    */
   runs?: TaskRun[] | null;
   /**
@@ -2836,10 +2836,6 @@ export interface Pull {
    */
   merged_at: string | null;
   number: number;
-  /**
-   * The open PR waits in its base branch's merge queue.
-   */
-  queued?: boolean;
   /**
    * The `org/repo` the PR belongs to; a number alone repeats across repositories.
    */

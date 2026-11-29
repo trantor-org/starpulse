@@ -109,13 +109,6 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     return {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
 
 
-def _queued(flag: bool) -> Delta:
-    def delta(record: Record, _pull: Mapping[str, Any], at: float) -> Record:
-        return {"detail": _detail(record, at) | {"queued": flag}}  # no column holds it: `detail` does
-
-    return delta
-
-
 _OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, _head)
 #: The fields each action writes, by the Field Sources rows of its `pull_request` event.
 _ACTIONS: dict[str, tuple[Delta, ...]] = {
@@ -127,8 +120,6 @@ _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "converted_to_draft": (_draft,),
     "closed": (_state, _merge, _stamped),
     "reconciled": (_state, _draft, _text, _base, _head_ref, _head, _merge),  # a reconcile row: the whole listing, not one action
-    "enqueued": (_queued(True),),
-    "dequeued": (_queued(False),),
 }
 
 #: The deliveries the consumer holds a row for: a `push` (its force push), each fact event and each `pull_request` action

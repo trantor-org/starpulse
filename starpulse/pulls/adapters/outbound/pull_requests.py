@@ -171,7 +171,6 @@ class PullRequests:
             "closed": record["state"] == "CLOSED",
             "conflicting": record["state"] == "OPEN" and record["mergeable"] == "CONFLICTING",
             "draft": record["state"] == "OPEN" and bool(record["isDraft"]),
-            "queued": record["state"] == "OPEN" and bool(record["detail"].get("queued")),
             "merge_sha": record["detail"]["mergeSha"],
             "merged_at": record["detail"]["mergedAt"],
             "files": record["detail"]["files"],

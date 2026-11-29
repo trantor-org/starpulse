@@ -34,14 +34,14 @@ export interface PoolRow {
 
 export function poolRows(pools: Pool[] | undefined): PoolRow[] {
   const list = pools ?? [], labels = labelled(list.map((p) => p.name));
-  return list.map((p, i) => ({
-    name: p.name,
+  return list.map((pool, i) => ({
+    name: pool.name,
     label: labels[i],
-    count: `${p.running}/${p.cap}`,
-    queued: p.queued ? `+${p.queued}` : "",
-    full: p.cap > 0 && p.running >= p.cap,
-    busy: p.running > 0,
-    pct: p.cap > 0 ? Math.min(100, (p.running / p.cap) * 100) : 0,
+    count: `${pool.running}/${pool.cap}`,
+    queued: pool.queued ? `+${pool.queued}` : "",
+    full: pool.cap > 0 && pool.running >= pool.cap,
+    busy: pool.running > 0,
+    pct: pool.cap > 0 ? Math.min(100, (pool.running / pool.cap) * 100) : 0,
   }));
 }
 

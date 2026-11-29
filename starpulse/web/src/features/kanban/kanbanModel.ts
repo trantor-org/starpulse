@@ -42,7 +42,7 @@ export interface KanbanTask {
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
   prs: Pull[];
-  /** The scheduler runs whose run id names the task, each linked to the run's page. */
+  /** The runs a runs adapter tags with the task, each linked to the run's page. */
   runs?: { url: string; status: string; startedAt: string }[];
   description: string;
   /** The task's acceptance criteria and Definition of Done as the snapshot carries them; absent when the snapshot slims them off. */
@@ -343,8 +343,8 @@ export type PrReadState =
   | { read: false; label: "not read yet"; reason: string };
 
 /** An unread citation (`cited` marks it `stale`) is not read yet, never a failed read or no checks: the PR store reads every repository a task cites, so none waits on a grant. */
-const CI_TONES: Record<string, string> = { merged: "merged", closed: "closed", failing: "fail", conflicting: "fail", passing: "pass", queued: "pending" };
-/** The checks colour a `ci` state draws in: merged, closed, failing, passing and queued keep theirs, and every other phase is blue. */
+const CI_TONES: Record<string, string> = { merged: "merged", closed: "closed", failing: "fail", conflicting: "fail", passing: "pass" };
+/** The checks colour a `ci` state draws in: merged, closed, failing and passing keep theirs, and every other phase is blue. */
 export const ciTone = (state: string) => CI_TONES[state] ?? "phase";
 
 export const prReadState = (p: Pull): PrReadState =>

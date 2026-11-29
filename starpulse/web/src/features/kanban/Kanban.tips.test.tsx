@@ -19,7 +19,6 @@ describe("the tooltip on each state indicator a card draws", () => {
     ["failing", pull({ checks: "failing" }), "#7 checks failing"],
     ["pending", pull({ checks: "pending" }), "#7 checks pending"],
     ["merged", pull({ merged: true }), "#7 merged"],
-    ["queued", pull({ queued: true }), "#7 queued, checks pass"],
     ["closed", pull({ closed: true }), "#7 closed"],
     ["review threads", pull({ threads: 3 }), "#7 checks pass, 3 open review threads"],
   ])("names a PR chip's %s state", (_name, p, title) => {

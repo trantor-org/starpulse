@@ -9,13 +9,13 @@ export function Queues({ pools }: { pools: Pool[] | undefined }) {
   const rows = poolRows(pools);
   return (
     <Card title="Queues" id="queues">
-      {rows.length ? rows.map((p) => (
-        <div key={p.name} className={["q", p.full ? "full" : p.busy && "busy"].filter(Boolean).join(" ")} title={p.name}>
+      {rows.length ? rows.map((pool) => (
+        <div key={pool.name} className={["q", pool.full ? "full" : pool.busy && "busy"].filter(Boolean).join(" ")} title={pool.name}>
           <div className="r">
-            <span>{p.label}</span>
-            <b>{p.count}{p.queued && ` ${p.queued}`}</b>
+            <span>{pool.label}</span>
+            <b>{pool.count}{pool.queued && ` ${pool.queued}`}</b>
           </div>
-          <div className="m"><i style={{ width: `${p.pct}%` }} /></div>
+          <div className="m"><i style={{ width: `${pool.pct}%` }} /></div>
         </div>
       )) : <div className="none">no pools</div>}
     </Card>
