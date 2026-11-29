@@ -209,7 +209,7 @@ daily_report = Table(
 
 #: Each milestone as the API last wrote it, keyed by its id (`m-N`): a row is written in the transaction that appends
 #: its `milestone-*` event to the `milestone` stream of that id, so the row is the stream's fold. `at` and `event_id`
-#: are the last write's; `uuid` is minted at the create. Read by `stored_milestones`; a milestone file with no row is still read until the import.
+#: are the last write's; `uuid` is minted at the create. Read by `stored_milestones`, the only milestone source.
 milestones = Table(
     "starpulse_milestones",
     metadata,
