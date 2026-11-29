@@ -8165,7 +8165,7 @@
             }
           ],
           "default": null,
-          "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and `/api/task/<id>`), a feed's own snapshot does."
+          "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does."
         },
         "cues": {
           "anyOf": [
@@ -9135,7 +9135,7 @@
       "type": "object"
     },
     "TaskRecord": {
-      "description": "`GET /api/task/<id>`: the full record of a task from the board's reader, keyed by its editable fields.",
+      "description": "The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the\ntask query's `record`.",
       "properties": {
         "archived": {
           "default": false,
@@ -10089,9 +10089,6 @@
     "spend": {
       "$ref": "#/$defs/Spend"
     },
-    "taskRecord": {
-      "$ref": "#/$defs/TaskRecord"
-    },
     "taskRecords": {
       "$ref": "#/$defs/TaskRecords"
     },
@@ -10123,7 +10120,6 @@
     "readyReport",
     "jobs",
     "job",
-    "taskRecord",
     "taskRecords",
     "milestones",
     "milestoneShown",

@@ -138,7 +138,7 @@ _TASK_PARAM = "The task's key, an alias it carries or its UUID."
 
 def _path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-    if path.startswith(("/api/task/", "/api/tasks/")):
+    if path.startswith("/api/tasks/"):
         parameter["description"] = _TASK_PARAM
     return parameter
 

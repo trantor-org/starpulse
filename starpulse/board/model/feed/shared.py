@@ -77,7 +77,7 @@ def summary_agent(
     moves: Mapping[str, Any] = {},
     defaults: Mapping[str, Mapping[str, str]] = {},
 ) -> dict:
-    """One read-model summary as an agent on the Board machine: what a card draws; the record is `/api/task/<id>`.
+    """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
 
     A workable Task is workable since it last changed: the read model keeps no finer date. Its profile is the one the
     fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its labels.

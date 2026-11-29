@@ -159,12 +159,26 @@ def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
     return _read_document(server_url(args.server, environ), "/api/snapshot?view=full", set(SNAPSHOT_IDENTITY_KEYS), "snapshot")
 
 
-def graphql(base: str, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-    """The `data` of `query` run at `/graphql`; a refusal or a GraphQL error is a `CliError`."""
-    status, reply = post(base, "/graphql", {"query": query, "variables": variables})
-    if status != 200 or not isinstance(reply.get("data"), dict):
-        message = "; ".join(str(e.get("message")) for e in reply.get("errors", [])) or f"answered {status}"
-        raise CliError("unavailable", f"{base} /graphql: {message}")
+def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = False) -> dict[str, Any]:
+    """The `data` of `query` run at `/graphql`; a refusal, a GraphQL error that leaves no `data` (any error when
+    `whole`) or a 503 still busy after `BUSY_SENDS` sends is a `CliError`, which names a server older than this CLI when
+    it does not know a field the query asks for."""
+    for send in range(1, BUSY_SENDS + 1):
+        try:
+            status, reply = post(base, "/graphql", {"query": query, "variables": variables})
+            break
+        except CliError as busy:
+            if "retry_after" not in busy.extra or send == BUSY_SENDS:
+                raise
+            # adr-exempt: retry
+            time.sleep(min(busy.extra["retry_after"], BUSY_PAUSE_MAX_S))
+    else:
+        raise AssertionError("unreachable")
+    errors = [str(error.get("message")) for error in reply.get("errors") or []]
+    if status != 200 or not isinstance(reply.get("data"), dict) or (whole and errors):
+        older = any(error.startswith("Cannot query field") for error in errors)
+        hint = " (the server is older than this CLI: update it)" if older else ""
+        raise CliError("unavailable", f"{base} /graphql: {'; '.join(errors) or f'answered {status}'}{hint}")
     return reply["data"]
 
 

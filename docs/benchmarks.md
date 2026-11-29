@@ -71,7 +71,8 @@ It only reads: it opens task modals and closes them, and switches views, but nev
 Chrome (`--channel chrome`), so Playwright's own browser download is not needed. It prints one row per surface with
 its sample count, p50, p95 and budget, marks a row over budget `OVER`, and lists every `/api` request the page made
 that no row times. It exits 1 on either, so a new page request is measured before it can pass. A route that needs a
-record (`/api/task/<id>`) reads the first one the task query (`POST /graphql`) lists; the task list and the task detail are timed as `/graphql tasks` and `/graphql task` rows; a route the server does not
+record (`/api/task-records`) reads the first one the task query (`POST /graphql`) lists; the task list, the task detail
+and its record are timed as `/graphql tasks`, `/graphql task` and `/graphql task record` rows; a route the server does not
 serve reports its status in the row's note. Wall-clock times on a busy host carry its load: run it more than once
 before reading one slow row as a regression.
 

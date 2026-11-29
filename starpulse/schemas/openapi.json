@@ -945,48 +945,6 @@
         }
       }
     },
-    "/api/task/{id}": {
-      "get": {
-        "summary": "One task, by its key, an alias it carries or its UUID",
-        "tags": [
-          "tasks"
-        ],
-        "operationId": "get_api_task_id",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The task's key, an alias it carries or its UUID."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskRecord"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/task-records": {
       "get": {
         "summary": "Task records, the ids named when given",
@@ -11223,7 +11181,7 @@
               }
             ],
             "default": null,
-            "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and `/api/task/<id>`), a feed's own snapshot does."
+            "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does."
           },
           "archived_today": {
             "anyOf": [
@@ -11874,7 +11832,7 @@
         "type": "object"
       },
       "TaskRecord": {
-        "description": "`GET /api/task/<id>`: the full record of a task from the board's reader, keyed by its editable fields.",
+        "description": "The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the\ntask query's `record`.",
         "properties": {
           "id": {
             "default": "",

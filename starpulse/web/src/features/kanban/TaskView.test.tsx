@@ -279,7 +279,7 @@ describe("the task view's right rail", () => {
 
   describe("a dependency the snapshot leaves out", () => {
     const mounted = async (answer: object | null) => {
-      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ record: answer }) })));
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: answer && { record: answer } } }) })));
       const open = vi.fn();
       const host = document.body.appendChild(document.createElement("div"));
       const root = createRoot(host);

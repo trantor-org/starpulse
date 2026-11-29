@@ -93,7 +93,7 @@ describe("a Kanban opened on a direct task link", () => {
 
   const record = { title: "An older task", status: "Done", profile: "", priority: "", labels: [], milestone: "m-1", dependencies: [], description: "", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [] };
   const answering = async (answer: object | null) => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ record: answer }) })));
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: answer && { record: answer } } }) })));
     mount("?view=kanban&task=TASK-9");
     await act(async () => { await new Promise((done) => setTimeout(done)); });
   };

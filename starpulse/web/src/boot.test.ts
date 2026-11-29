@@ -68,14 +68,14 @@ describe("the page's boot", () => {
   it("reads the record of a task the address names at boot, before the renderer's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ record: { id: "TASK-9" } })); }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ data: { task: { record: { id: "TASK-9" } } } })); }));
     const { boot } = await import("./boot");
     const started = made.calls.length;
 
     const held = boot(vi.fn());
 
     expect(made.calls.length).toBe(started + 1);
-    expect(asked).toEqual(["/api/admin", "/api/task/TASK-9"]);
+    expect(asked).toEqual(["/api/admin", "/graphql"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
@@ -83,7 +83,7 @@ describe("the page's boot", () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
-    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ record: { title: "early" } }))) });
+    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ data: { task: { record: { title: "early" } } } }))) });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());

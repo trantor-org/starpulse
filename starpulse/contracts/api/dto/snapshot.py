@@ -52,7 +52,7 @@ class Snapshot(_Api):
     cold_done: list[str] | None = Field(
         default=None,
         description="The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: "
-        "the stored body never carries them (the page reads them from `/api/done` and `/api/task/<id>`), a feed's own snapshot does.",
+        "the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does.",
     )
     archived_today: int | None = Field(
         default=None, description="How many tasks were archived since local midnight, the window of the Done count."

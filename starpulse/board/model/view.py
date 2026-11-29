@@ -67,7 +67,7 @@ def _stored_pull(pull: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float | None = None) -> dict[str, Any]:
-    """A cold done task as a snapshot agent, built from its board record (`GET /api/task`) for a verb to view whole:
+    """A cold done task as a snapshot agent, built from its board record (the task query's `record`) for a verb to view whole:
     `entered` is when it entered its lane, and the record's stored pull requests ride as `pulls`."""
     pulls = [row for pull in record.get("pulls", []) if (row := _stored_pull(pull))]
     return {

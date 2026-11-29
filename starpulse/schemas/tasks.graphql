@@ -117,6 +117,15 @@ type Task {
   readable: String!
   """The claim a TTL sweep or an idle holder's release ended; null when the task's claim was never released."""
   released: ClaimRelease
+  """
+  Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
+  edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
+  """
+  record: JSON!
+  """The task was archived: its record is read from the archive, off the board's lanes."""
+  archived: Boolean!
+  """When an archived task entered its last lane, epoch seconds; null for any other."""
+  entered: Float
 }
 
 """One acceptance criterion of a task."""
@@ -739,7 +748,10 @@ type Query {
   id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.
   """
   tasks(filter: String, source: String, lane: String, milestone: String, offset: Int! = 0, limit: Int): TaskPage!
-  """One open or settled Done task, or null when the board holds neither by that id (another archived task included)."""
+  """
+  One open or settled Done task, or null when the board holds neither by that id (another archived task included). A
+  selection of only `id`, `record`, `archived` and `entered` reaches any task the board stores, archived ones too.
+  """
   task(id: ID!): Task
   """
   A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no

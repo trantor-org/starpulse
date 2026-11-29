@@ -26,7 +26,6 @@ from starpulse.contracts.api.dto.milestones import (
     Milestones,
     MilestoneShown,
     RetiredTasks,
-    TaskRecord,
     TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
@@ -105,7 +104,6 @@ class ApiContract(_Api):
     readyReport: ReadyReport
     jobs: Jobs
     job: DagBody
-    taskRecord: TaskRecord
     taskRecords: TaskRecords
     milestones: Milestones
     milestoneShown: MilestoneShown

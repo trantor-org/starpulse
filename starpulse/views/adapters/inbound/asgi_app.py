@@ -63,7 +63,7 @@ _tracer = trace.get_tracer("starpulse")
 REQUEST_THREADS = 128
 
 #: Further threads that only the board's own reads and writes (see `_light`) run on once the pool above is full, so
-#: a pool held by slow heavy reads still answers the snapshot, a task read, a write and the metrics scrape.
+#: a pool held by slow heavy reads still answers the snapshot, a write and the metrics scrape.
 RESERVE_THREADS = 16
 
 #: Streams open at once; a stream past the limit is refused with a 503.
@@ -151,12 +151,12 @@ _BUSY_LOG_S = 10.0
 
 def _light(scope: Scope) -> bool:
     """Whether the request is one of the board's own reads and writes, which hold a thread only for a moment: the
-    snapshot, a task read, any write under `/api`, the metrics scrape and an intake post."""
+    snapshot, any write under `/api`, the metrics scrape and an intake post."""
     path, method = scope["path"], scope["method"]
     return (
         path in ("/metrics", "/api/snapshot")
         or path.startswith("/intake/")
-        or (path.startswith("/api/") and (path.startswith("/api/task/") or method in ("POST", "PUT", "DELETE")))
+        or (path.startswith("/api/") and method in ("POST", "PUT", "DELETE"))
     )
 
 

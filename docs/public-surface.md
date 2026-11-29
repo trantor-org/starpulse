@@ -108,7 +108,7 @@ is public for the names listed here:
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, query, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
 - `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice.
-- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `get(base, path, timeout=10.0)` and `put(base, path, body)`, the server address, JSON read and JSON write a command that reads or links a task on the server makes.
+- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `get(base, path, timeout=10.0)`, `graphql(base, query, variables)` and `put(base, path, body)`, the server address, JSON read, query and JSON write a command that reads or links a task on the server makes.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
 - `starpulse.cli.lane_mcp`: `lane_argv(tool, task, arguments)`, the `starpulse` argv a lane tool runs, for a test that checks each names a command the project defines.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
@@ -160,7 +160,7 @@ meet the same rule and are refused with the same `reason` and `skill`, and nothi
 `to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`
 or `create` rule still refuses that actor. The `moves` field of a task in `POST /graphql` carries the board's guarded verdict on every lane for one task, that
 actor's with the same rules as `warnings` (`reason`, `skill` each); the stream's snapshot leaves its `moves` unguarded
-(judging every card each cycle costs seconds), and `GET /api/task/<id>` carries none. The kanban queries the field when a
+(judging every card each cycle costs seconds), and the task's `record` carries none. The kanban queries the field when a
 card is dragged, dropped or opened, and lists the warnings in a confirm box before it posts the move; Cancel writes
 nothing.
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the front matter

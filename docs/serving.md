@@ -325,10 +325,10 @@ GET /              the page, built by `pnpm --filter @starpulse/web build` into 
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
 GET /api/snapshot  the Board as one response, for the CLI: without each task's description and criteria
-                   (`/api/task/<id>`) and with only the day's settled tasks, each active task keeping its `moves`;
+                   (the task query's `record`) and with only the day's settled tasks, each active task keeping its `moves`;
                    `?view=full` and `/api/flows` send this same stored body (gzip once per stored body), which
                    `starpulse snapshot` and `starpulse board|task|machines|machine|doctor|incident` read; a verb
-                   that needs a task's description or criteria reads `/api/task/<id>`
+                   that needs a task's description or criteria reads the task query's `record`
 POST /api/jobs     {position, items, domains, cues, pools, error}: every runs workflow as a job with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported; `starpulse runs list` reads it
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
@@ -491,7 +491,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 ran as page deltas, to run after each `Projector.catch_up`. Without a read model the in-memory path serves unchanged. `serve`
 folds the History into the read tables on each commit to the store: `Projector.fold_tasks` on a `task-fold` thread of its own, so a new Task's row waits for no other fold, and on the `read-model-follow` thread `Projector.fold_machines`, then `follow_read_model`, then `Projector.index` for search, so the page never waits on the index, draws the board from them
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
-pulls and acceptance criteria are empty on the board card; `/api/task/<id>` returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); an archived task is read from the archive too, its body `archived: true` and `entered`, when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. `GET /api/task-records?ids=A,B` returns those records in one read as `{records: [...]}`, leaving out a task the board cannot read. A record costs about 3 ms, so a read of 8 ids holds p95 under the 50 ms budget in a local load run and 50 ids read about 180 ms; the agent CLI reads 8 at a time. The search index is its
+pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived` and `entered` reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. `GET /api/task-records?ids=A,B` returns those records in one read as `{records: [...]}`, leaving out a task the board cannot read. A record costs about 3 ms, so a read of 8 ids holds p95 under the 50 ms budget in a local load run and 50 ids read about 180 ms; the agent CLI reads 8 at a time. The search index is its
 own FTS table, queried by term and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_latency.py` (nightly) serves 20,000 Tasks with 18,000 archived and holds every read surface to the page
 budget and the board to its soft memory limit.
@@ -885,7 +885,7 @@ to be one span. Nothing is exported until the standard OpenTelemetry environment
 `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the other `OTEL_*` variables apply as the SDK reads them. The config
 file has no tracing setting.
 
-A span is named `<method> <route>` (`GET /api/task/{id}`) and runs from the request's arrival to the last byte sent.
+A span is named `<method> <route>` (`GET /api/docs/{id}`) and runs from the request's arrival to the last byte sent.
 Its attributes are `http.request.method`, `http.route`, `http.response.status_code`, `starpulse.workers_busy` and
 `starpulse.streams_open` (the request workers in use, the request itself included, and the streams open when it
 arrived), and `starpulse.caught_up_s` when the request waited for the workers' writes.
@@ -1453,7 +1453,7 @@ A task is hot for 24 h after it enters `done`, then cold: the board feed holds o
 publishes nothing, so a page keeps a card until it reloads. The page's snapshot (`/api/snapshot`) is slim:
 
 - `flows` carries open and hot done tasks, each without `description` and `criteria` (read them from
-  `GET /api/task/<id>`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
+  the task query's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
   the `task` delta that moves it, for the Star Map's black hole and the counts (`done_dot` in `board/model/feed/shared.py`);
 - every other flow names its states and events once in `names`, and each task's `trail` is points `[state, event, dt]`
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
@@ -1466,7 +1466,8 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
 - `/api/snapshot`, `?view=full` and `/api/flows` serve this one stored body: the CLI verbs read `/api/flows`, `/api/jobs`,
-  `/api/task/<id>` and the routes above, and a verb that needs a task's description or criteria reads `/api/task/<id>`.
+  the task query and the routes above, and a verb that needs a task's description or criteria reads the task query's
+  `record`.
 
 `GET /api/done[?before=<entered>][&limit=20][&milestone=<id>]` returns `{tasks, more}`, the next page of cold done tasks, newest done
 first, each `{id, title, state, model, labels, milestone, type, follows, entered}`, its card fields from the read model when the feed has one (no board file is opened), else read from the board on request. `before` is
