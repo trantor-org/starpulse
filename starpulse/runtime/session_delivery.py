@@ -212,12 +212,13 @@ def route(
     the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
-    line; `forgotten` is the keys `forget_ended` removed, so a routed registration gone for any other cause is logged once.
+    line; `forgotten` is the keys `forget_ended` removed, so a routed registration gone for any other cause is logged once,
+    and put back from the last one read while the harness still reports its session on the same socket.
     `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
-    routed: dict[str, str] = {}
+    routed: dict[str, tuple[str, Registration]] = {}
     gone = forgotten if forgotten is not None else set()
 
     def registered(name: str) -> tuple[str, Registration | None]:
@@ -228,12 +229,17 @@ def route(
 
     def find(name: str):
         key, registration = registered(name)
+        last = routed.pop(name, None)
+        if registration is None and last and last[0] not in gone and harness.socket(last[1].session) == last[1].socket:
+            key, registration = last
+            registry.put(key, registration)
+            logger.warning("registration %s was removed while its session runs: put back", key)
         if registration is None:
-            if (last := routed.pop(name, None)) is not None and last not in gone:
-                logger.warning("registration %s was routed before and is gone: nothing in this process removed it", last)
-            gone.discard(last)
+            if last and last[0] not in gone:
+                logger.warning("registration %s was routed before and is gone: nothing in this process removed it", last[0])
+            gone.discard(last[0] if last else None)
             return None
-        routed[name] = key
+        routed[name] = (key, registration)
         gone.discard(key)
 
         def deliver(events: list[Event]) -> bool:

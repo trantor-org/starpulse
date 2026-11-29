@@ -100,7 +100,8 @@ class Projector:
         """Replay: replace each named Task's row with one folded from its whole History; the Tasks replaced.
 
         The one fold that starts from a Task's first Event, run only by `starpulse replay` for an operator. It reads and
-        saves under the write lock, so no Event folds between the two, and it touches no checkpoint and no other Task.
+        saves under the write lock, so no Event folds between the two, and it touches no checkpoint and no other Task. Given a
+        search index, it reindexes each replaced row in the same transaction.
         """
         held: dict[str, tuple[Row | None, int]] = {}
         with self._engine.begin() as db:
@@ -110,6 +111,10 @@ class Projector:
             rows.save_all(db, held, replaced=held)
             replaced = _keys(held)
             self._restate(db, replaced)
+            if self._search is not None:  # a replayed row folds to no later position, so the search checkpoint skips it
+                for row, _ in held.values():
+                    if row is not None:
+                        self._index(db, row)
         return sorted(replaced)
 
     def restate_all(self) -> None:
