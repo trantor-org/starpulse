@@ -236,11 +236,12 @@ def unready(facts: TaskFacts, agent: Agent) -> str | None:
     return "; ".join(parts) or None
 
 
-def closed_lane(facts: TaskFacts, name: str, end_lanes: Collection[str]) -> bool:
-    """Whether `name` sits in a lane where its holder's session ends once idle (`end_lanes`). An archived task has no
-    lean record, so the archive names its lane."""
+def closed_lane(facts: TaskFacts, name: str, end_lanes: Collection[str]) -> str | None:
+    """The lane `name` sits in when it is one where its holder's session ends once idle (`end_lanes`), else None. An
+    archived task has no lean record, so the archive names its lane."""
     agent = facts.task(name)
-    return (agent["state"] if agent else "archived" if facts.is_archived(name) else None) in end_lanes
+    lane = agent["state"] if agent else "archived" if facts.is_archived(name) else None
+    return lane if lane in end_lanes else None
 
 
 def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

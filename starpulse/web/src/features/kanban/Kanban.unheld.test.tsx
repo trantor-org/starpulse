@@ -9,11 +9,9 @@ import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 
-const NOW = Date.now() / 1000;
 const card = (id: string, lane: string, assignee: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
   id, title: id, lane, milestone: "", labels: [], assignee, dependencies: [], openDeps: 0, prs: [], description: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [], ...extra,
 });
-const expired = { at: NOW - 45 * 60, last_renewal: NOW - 40 * 60, session: "@agent-deep", ttl: 1800 };
 
 let host: HTMLDivElement, root: Root;
 const mount = (cards: KanbanTask[]) => {
@@ -27,10 +25,10 @@ const chip = (id: string) => host.querySelector<HTMLElement>(`.card[data-id=${id
 
 const lane = [
   card("TASK-1", "in_progress", "@agent-a"),
-  card("TASK-2", "in_progress", "", { release: expired }),
+  card("TASK-2", "in_progress", ""),
   card("TASK-3", "in_progress", ""),
   card("TASK-4", "in_progress", "@agent-b"),
-  card("TASK-5", "ready", "", { release: expired }),
+  card("TASK-5", "ready", ""),
 ];
 
 beforeEach(() => {
@@ -85,13 +83,6 @@ describe("the In Progress lane's unheld toggle", () => {
 });
 
 describe("the In Progress card's footer chip", () => {
-  it("strikes an expired session and counts its idle time from the claim's expiry", () => {
-    mount(lane);
-
-    expect(host.querySelector(".card[data-id=TASK-2] .who s")?.textContent).toBe("deep");
-    expect(chip("TASK-2")).toBe("deep· idle 10m");
-  });
-
   it("draws a held card with only its holder", () => {
     mount(lane);
 
@@ -99,34 +90,10 @@ describe("the In Progress card's footer chip", () => {
     expect(chip("TASK-4")).toBe("b");
   });
 
-  it("draws a card outside the working lane with its holder only, whatever its release record", () => {
-    mount([card("TASK-7", "ready", "@agent-a", { release: expired })]);
-
-    expect(chip("TASK-7")).toBe("a");
-    expect(host.textContent).not.toMatch(/idle|left|released/);
-  });
-
-  it("draws an unheld card with no release record, and a card outside the working lane, as before", () => {
+  it("draws an unheld card, in the working lane or outside it, as unassigned", () => {
     mount(lane);
 
     expect(chip("TASK-3")).toBe("unassigned");
     expect(chip("TASK-5")).toBe("unassigned");
-  });
-});
-
-describe("an idle holder's released card", () => {
-  const idle = (seconds: number) => ({ at: NOW - seconds, last_renewal: NOW - seconds, session: "", ttl: 0, idle: true });
-
-  it("counts up from under a minute: <1m, 1m, 2m", () => {
-    mount([card("TASK-1", "in_progress", "", { release: idle(20) })]);
-    expect(chip("TASK-1")).toBe("idle <1m");
-    act(() => root.unmount());
-    root = createRoot(host);
-    mount([card("TASK-1", "in_progress", "", { release: idle(65) })]);
-    expect(chip("TASK-1")).toBe("idle 1m");
-    act(() => root.unmount());
-    root = createRoot(host);
-    mount([card("TASK-1", "in_progress", "", { release: idle(130) })]);
-    expect(chip("TASK-1")).toBe("idle 2m");
   });
 });

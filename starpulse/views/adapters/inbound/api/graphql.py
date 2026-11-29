@@ -67,7 +67,6 @@ task = ObjectType("Task")
 task_list = ObjectType("TaskPage")
 occurrence = ObjectType("Occurrence")
 pull_request = ObjectType("PullRequest")
-claim_release = ObjectType("ClaimRelease")
 board = ObjectType("Board")
 
 
@@ -141,7 +140,9 @@ async def _settled(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
 @task_list.field("milestoneDone")
 async def _milestone_done(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
     data, counts = await asyncio.gather(_settled_data(parent, info), _read(parent, info, "milestone_counts"))
-    return [{"milestone": name, "done": count} for name, count in milestone_done({**data, "milestone_done": counts}).items()]
+    return [
+        {"milestone": name, "done": count} for name, count in milestone_done({**data, "milestone_done": counts}).items()
+    ]
 
 
 @task_list.field("archivedToday")
@@ -156,8 +157,10 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
     ]
 
 
-_HISTORY_ONLY = frozenset({"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "__typename"})
-#: The fields the task's stored file answers alone, an archived task's too.
+_HISTORY_ONLY = frozenset(
+    {"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
+)
+#: The fields an archived task's stored file answers alone.
 _FILE_ONLY = frozenset({"id", "record", "archived", "entered", "__typename"})
 
 
@@ -170,10 +173,13 @@ def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
 async def _task(_: Any, info: GraphQLResolveInfo, id: str) -> dict | None:
     """A selection of history fields alone reads lean: the page's hover asks for nothing the board's rules decorate, and
     their per-lane verdicts and file reads cost far more than the history query behind it. A selection of the file's
-    fields alone reads the file and nothing else, so it reaches an archived task, which the board holds no card of."""
+    fields alone reads an archived task's file and nothing else, since the board holds no card of it."""
     if _selects_only(info, _FILE_ONLY):
         file = await _file(id, info)
-        return None if file is None else {"id": file["key"]}
+        if file is None:
+            return None
+        if file["archived"]:
+            return {"id": file["key"], "entered": file["entered"]}
     return await _worker(info, partial(info.context["feed"].held, lean=_selects_only(info, _HISTORY_ONLY)), id)
 
 
@@ -213,20 +219,13 @@ async def _archived(agent: dict, info: GraphQLResolveInfo) -> bool:
     return (await _held_file(agent, info))["archived"]
 
 
-@_reads_record("entered")
-async def _entered(agent: dict, info: GraphQLResolveInfo) -> float | None:
-    return (await _held_file(agent, info))["entered"]
-
-
 @query.field("finished")
 async def _finished(_: Any, info: GraphQLResolveInfo, ids: list[str]) -> list[str]:
     return await _worker(info, info.context["feed"].finished, ids)
 
 
 @query.field("occurrences")
-async def _occurrences(
-    _: Any, info: GraphQLResolveInfo, event: str, offset: int = 0, limit: int = 50
-) -> dict | None:
+async def _occurrences(_: Any, info: GraphQLResolveInfo, event: str, offset: int = 0, limit: int = 50) -> dict | None:
     if offset < 0 or not 0 < limit <= PAGE_LIMIT:
         raise GraphQLError(f"occurrences takes an offset of 0 or more and a limit from 1 to {PAGE_LIMIT}")
     return await _worker(info, info.context["feed"].ledger_rows, event, offset, limit)
@@ -266,21 +265,21 @@ def _machines(_: dict, info: GraphQLResolveInfo) -> list[dict]:
     ]
 
 
-async def _runs(parent: dict, info: GraphQLResolveInfo) -> dict:
+async def _runs(info: GraphQLResolveInfo) -> dict:
     """The jobs and the runs error, read once per query however many fields ask."""
-    if "runs" not in parent:
-        parent["runs"] = asyncio.ensure_future(_worker(info, info.context["feed"].run_list))
-    return await parent["runs"]
+    if "runs" not in info.context:
+        info.context["runs"] = asyncio.ensure_future(_worker(info, info.context["feed"].run_list))
+    return await info.context["runs"]
 
 
 @board.field("dags")
-async def _dags(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
-    return (await _runs(parent, info))["dags"]
+async def _dags(_: dict, info: GraphQLResolveInfo) -> list[dict]:
+    return (await _runs(info))["dags"]
 
 
 @board.field("error")
-async def _runs_error(parent: dict, info: GraphQLResolveInfo) -> str | None:
-    return (await _runs(parent, info))["error"]
+async def _runs_error(_: dict, info: GraphQLResolveInfo) -> str | None:
+    return (await _runs(info))["error"]
 
 
 @query.field("pull")
@@ -289,9 +288,9 @@ async def _pull(_: Any, info: GraphQLResolveInfo, repo: str, number: int) -> dic
     return found[0] if found else None
 
 
-@task.field("lane")
-def _lane(agent: dict, _: GraphQLResolveInfo) -> str:
-    return agent["state"]
+@task.field("model")
+def _model(agent: dict, _: GraphQLResolveInfo) -> str | None:
+    return agent.get("profile")
 
 
 @task.field("previousLane")
@@ -299,14 +298,39 @@ def _previous_lane(agent: dict, _: GraphQLResolveInfo) -> str | None:
     return agent["previous"]
 
 
-@task.field("createdAt")
-def _created_at(agent: dict, _: GraphQLResolveInfo) -> float:
-    return agent["created"]
+@task.field("runs")
+async def _task_runs(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+    if "task_runs" not in info.context:
+        info.context["task_runs"] = asyncio.ensure_future(_runs_by_task(info))
+    return (await info.context["task_runs"]).get(agent["id"], [])
 
 
-@task.field("movedAt")
-def _moved_at(agent: dict, _: GraphQLResolveInfo) -> float:
-    return agent["entered"]
+async def _runs_by_task(info: GraphQLResolveInfo) -> dict[str, list[dict]]:
+    """The scheduler runs that name a task, each once, newest first, by task id."""
+    by: dict[str, dict[str, dict]] = {}
+    for dag in (await _runs(info))["dags"]:
+        for run in (*(dag.get("active") or ()), *(dag.get("failed") or ()), *(dag.get("closed") or ())):
+            if run.get("task"):
+                by.setdefault(run["task"], {}).setdefault(
+                    run["runId"], {"startedAt": run["startedAt"], "status": run["status"], "url": run.get("url") or ""}
+                )
+    return {task: sorted(runs.values(), key=lambda run: run["startedAt"], reverse=True) for task, runs in by.items()}
+
+
+@task.field("sessions")
+async def _sessions(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+    api = info.context["api"]
+    return await _listed(
+        agent,
+        info,
+        "sessions",
+        lambda cards: {
+            card["id"]: [
+                {"harness": api.services.harness, **pin} for pin in api.history.sessions(_history_key(card, info))
+            ]
+            for card in cards
+        },
+    )
 
 
 async def _listed(agent: dict, info: GraphQLResolveInfo, key: Any, read: Callable[[list[dict]], dict[str, Any]]) -> Any:
@@ -398,11 +422,6 @@ async def _readable(agent: dict, info: GraphQLResolveInfo) -> str:
     return "" if record is None else record["readable"]
 
 
-@claim_release.field("idle")
-def _idle(released: dict, _: GraphQLResolveInfo) -> bool:
-    return released.get("idle", False)
-
-
 @_reads_record("description")
 async def _description(agent: dict, info: GraphQLResolveInfo) -> str:
     """A list's cards carry none: the record holds it."""
@@ -472,7 +491,16 @@ def _lazy(field: str, *path: str) -> None:
     pull_request.field(field)(resolve)
 
 
-for _field in ("baseRefName", "headRefName", "headRefOid", "body", "requiredChecks", "unresolvedThreads", "updatedAt", "fetchedAt"):
+for _field in (
+    "baseRefName",
+    "headRefName",
+    "headRefOid",
+    "body",
+    "requiredChecks",
+    "unresolvedThreads",
+    "updatedAt",
+    "fetchedAt",
+):
     _lazy(_field)
 _lazy("files", "detail", "files")
 
@@ -485,7 +513,9 @@ def _history_key(agent: dict, info: GraphQLResolveInfo) -> str:
 @task.field("lanePath")
 async def _lane_path(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
     lane_path = info.context["api"].history.lane_path
-    return await _listed(agent, info, "lanePath", lambda cards: {card["id"]: lane_path(_history_key(card, info)) for card in cards})
+    return await _listed(
+        agent, info, "lanePath", lambda cards: {card["id"]: lane_path(_history_key(card, info)) for card in cards}
+    )
 
 
 @task.field("machinePath")
@@ -520,9 +550,7 @@ async def _events(agent: dict, info: GraphQLResolveInfo, since: float) -> list[d
     )
 
 
-SCHEMA = make_executable_schema(
-    task_graphql.type_defs(), query, task, task_list, occurrence, pull_request, claim_release, board
-)
+SCHEMA = make_executable_schema(task_graphql.type_defs(), query, task, task_list, occurrence, pull_request, board)
 
 
 def _failed(request: Request, status: int, message: str) -> Response:

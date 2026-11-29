@@ -477,7 +477,7 @@ def _created_task(args: argparse.Namespace) -> dict[str, Any]:
     return {"title": args.title, **{k: v for k, v in given.items() if v is not None}}
 
 
-_BY_SOURCE = "query TasksBySource($source: String) { tasks(source: $source) { items { id title lane } } }"
+_BY_SOURCE = "query TasksBySource($source: String) { tasks(source: $source) { items { id title state } } }"
 
 
 def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], source: str) -> list[dict[str, Any]]:
@@ -488,7 +488,7 @@ def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], sour
 def task_find(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The open tasks filed under `--source`, each with its id, title and state; none is no error."""
     found = _open_with_source(args, environ, args.source)
-    return {"source": args.source, "tasks": [{"id": a["id"], "title": a["title"], "state": a["lane"]} for a in found]}
+    return {"source": args.source, "tasks": [{"id": a["id"], "title": a["title"], "state": a["state"]} for a in found]}
 
 
 def task_create(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

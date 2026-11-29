@@ -199,6 +199,7 @@ def serve_page(
         machines=MachineStore(log.engine),
         harnesses=config.harnesses,
         harness_settings=HarnessSettings(log, config.harnesses) if config.harnesses else None,
+        harness=config.harness,
         views=config.views,
         start_session=starter(config.session_start_url),
         dispatch=dispatcher(log),

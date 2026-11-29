@@ -58,7 +58,7 @@ describe("a stream event that changes no card the board shows", () => {
   });
 });
 
-describe("a working card's footer claim chip", () => {
+describe("a working card's footer holder", () => {
   const MIN = 60;
   const t0 = new Date("2026-11-16T10:00:00Z").getTime() / 1000;
   const working = (assignee: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({ ...card("TASK-9"), lane: "in_progress", assignee, ...extra });
@@ -80,21 +80,5 @@ describe("a working card's footer claim chip", () => {
 
     act(() => void vi.advanceTimersByTime(30 * MIN * 1000));
     expect(chip().textContent).toBe("a");
-  });
-
-  it("counts a swept claim's idle time from its expiry, the session struck", () => {
-    shown(working("", { release: { at: t0 - 30 * MIN, last_renewal: t0 - 45 * MIN, session: "@agent-deep", ttl: 10 * MIN } }));
-
-    expect(chip().className).toBe("who idle");
-    expect(chip().querySelector("s")!.textContent).toBe("deep");
-    expect(chip().textContent).toBe("deep· idle 35m");
-  });
-
-  it("clears the idle time when a returning session claims the task", () => {
-    shown(working("", { release: { at: t0 - 5 * MIN, last_renewal: t0 - 15 * MIN, session: "@agent-a", ttl: 10 * MIN } }));
-    expect(chip().textContent).toBe("a· idle 5m");
-
-    shown(working("@agent-b", { release: null }));
-    expect(chip().textContent).toBe("b");
   });
 });

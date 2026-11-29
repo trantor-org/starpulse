@@ -3,7 +3,7 @@ import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
 import type { TaskRecord } from "./taskViewModel";
 import type { Option } from "../../shared/ChoiceMenu";
-import type { ClaimRelease, Frozen, MachineState, Move, Pull, Roles, TrailStep } from "../../api";
+import type { Frozen, MachineState, Move, Pull, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 
@@ -56,8 +56,6 @@ export interface KanbanTask {
   released: boolean;
   /** The freeze the task actor holds the task in, who asked and why; absent or null when the task runs free. */
   frozen?: Frozen | null;
-  /** The claim the sweeper released from the task, which left it unheld; absent or null when none ended the claim. */
-  release?: ClaimRelease | null;
   /** What the holder session is doing, from the snapshot; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
@@ -234,9 +232,6 @@ export const unheld = (t: KanbanTask, roles: Roles) => t.lane === roles.working 
 export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
   tasks.filter((t) => unheld(t, roles) && !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
 
-/** What the footer chip says of a working card whose claim ended: its struck session and how long the task has sat idle. */
-export type ClaimChip = { session: string; age: string };
-
 /** What a held working card says of its session: the event the task awaits, else how long it has sat idle since its last turn, `unknown` when no running session holds the task, nothing while it works. */
 export type SessionChip = { kind: "awaiting"; what: string } | { kind: "idle"; age: string } | { kind: "unknown" };
 
@@ -247,16 +242,8 @@ export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   return a?.state === "idle" && a.last_turn_at ? { kind: "idle", age: idleAge(now - Date.parse(a.last_turn_at) / 1000) } : null;
 };
 
-/** How long a claim has sat idle, counting up by the minute: "<1m", "1m", "2m". */
+/** How long a session has sat idle, counting up by the minute: "<1m", "1m", "2m". */
 export const idleAge = (seconds: number) => (seconds < 60 ? "<1m" : ago(seconds));
-
-/** The idle claim a working card's footer chip adds to its assignee; null draws the chip as it is for any other card. */
-export function claimChip(t: KanbanTask, roles: Roles, now: number): ClaimChip | null {
-  const r = t.release;
-  if (t.lane !== roles.working || !unheld(t, roles) || !r) return null;
-  // a swept claim went idle when its TTL ran out, before the sweep that released it; an idle reap has no TTL to run out
-  return { session: r.session, age: idleAge(now - (r.ttl ? r.last_renewal + r.ttl : r.at)) };
-}
 
 const byId = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
@@ -413,7 +400,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, runs: a.runs ?? [], description: a.description ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      released: a.state === roles.ready && a.previous === roles.waiting, release: a.released ?? null, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

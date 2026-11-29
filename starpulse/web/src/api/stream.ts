@@ -36,9 +36,9 @@ export interface StreamHandlers {
 }
 
 const TASK =
-  "id title lane profile impact urgency tier source assignee labels milestone type dependencies workable createdAt movedAt description " +
+  "id title state model impact urgency tier source assignee labels milestone type dependencies workable created entered description " +
   "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } " +
-  "released { at session last_renewal ttl idle } sessionActivity { state last_turn_at } awaiting { event pr } skill { name states current next { kind name } } phase substate";
+  "sessionActivity { state last_turn_at } awaiting { event pr } skill { name states current next { kind name } } phase substate";
 const SETTLED = "id state at created title model milestone labels";
 const MACHINE_TASK = "machine id title model task state steps active trail { state event at id }";
 const MACHINE =
@@ -60,10 +60,8 @@ interface GqlPull {
   mergedAt: string | null;
   mergeSha: string | null;
 }
-type GqlTask = Pick<RawTask, "id" | "title" | "profile" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "milestone" | "type" | "dependencies" | "workable" | "description" | "criteria" | "released" | "skill" | "awaiting"> & {
-  lane: string;
-  createdAt: number;
-  movedAt: number;
+type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "milestone" | "type" | "dependencies" | "workable" | "description" | "criteria" | "skill" | "awaiting"> & {
+  model: string | null;
   prs: GqlPull[];
   previousLane: string | null;
   sessionActivity: RawTask["session_activity"];
@@ -92,8 +90,8 @@ const pullOf = (p: GqlPull): Pull => ({
 });
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its `runs` the scheduler runs that name it. */
-const taskOf = ({ lane, createdAt, movedAt, prs, previousLane, sessionActivity, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
-  ...t, state: lane, model: t.profile ?? "", created: createdAt, entered: movedAt, workable_since: t.workable ? movedAt : null,
+const taskOf = ({ model, prs, previousLane, sessionActivity, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
+  ...t, profile: model, model: model ?? "", workable_since: t.workable ? t.entered : null,
   previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, runs,
 });
 const settledOf = ({ id: _id, ...s }: GqlSettled): Settled => s;

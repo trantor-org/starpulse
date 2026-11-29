@@ -11,9 +11,9 @@ import { Viewport, ViewportRow } from "../../shared/ViewportRows";
 import { ago } from "../../shared/clock";
 import type { HudState } from "../../render/hud";
 import {
-  CLOSED, actorFault, applySuggestion, ciTone, applyTaskRecord, assigneeOptions, chainRole, claimChip, sessionChip, clearFilters, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll,
+  CLOSED, actorFault, applySuggestion, ciTone, applyTaskRecord, assigneeOptions, chainRole, sessionChip, clearFilters, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll,
   offBoardTask, stacked as stacksState, withRecordPulls, stackOf, stackStep, toggleFold, unheld, unheldShown, unstacked, whyHidden,
-  type ClaimChip, type KanbanTask, type Layout, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
+  type KanbanTask, type Layout, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
 } from "./kanbanModel";
 import { sessionNickname } from "./nickname";
 import { linkedTask, loadPrefs, savePrefs, withoutFilters } from "./kanbanPrefs";
@@ -133,7 +133,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
   const live = task.live, claim = marks.claim, queued = task.runs?.find((r) => r.status === "queued"), fault = actorFault(task.description);
   const playing = onPlay && !claim && startLane(task, roles);
   const cls = ["card", chain && `chain-${chain}`, under && "under", task.frozen && "frozen", compact && "compact", playing && "startable", marks.saving && "saving", (marks.refusal || marks.failed) && "bad", marks.lifted && "ghost", claim && "claiming"].filter(Boolean).join(" ");
-  const chip = claimChip(task, roles, now), session = sessionChip(task, now);
+  const session = sessionChip(task, now);
   const working = roles.working ? task.moves[roles.working] : undefined;
   const guard = working?.allowed === false ? working.reason : "";
   return (
@@ -183,7 +183,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
               ↗ <span className="nw">{d.milestone || "no milestone"}</span> · <span className="nw">{d.id}</span>
             </button>
           ))}
-          {chip ? <ClaimWho chip={chip} /> : task.assignee ? <span className="who"><i style={{ background: profileColor(task.assignee) }} />{shortProfile(task.assignee)}</span> : <span className="who">unassigned</span>}
+          {task.assignee ? <span className="who"><i style={{ background: profileColor(task.assignee) }} />{shortProfile(task.assignee)}</span> : <span className="who">unassigned</span>}
           {session && (session.kind === "awaiting"
             ? <span className="who sess" title="The task actor holds the session until this event ends the wait.">awaiting {session.what}</span>
             : session.kind === "idle"
@@ -267,17 +267,6 @@ function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
   );
 }
 
-/** The footer chip of a working card whose claim ended: in red how long it has sat idle, its session struck. */
-function ClaimWho({ chip }: { chip: ClaimChip }) {
-  const session = chip.session && shortProfile(chip.session);
-  return (
-    <span className="who idle" title={`Idle ${chip.age}: ${session ? `${session}'s` : "its"} claim ended. Any session may claim it.`}>
-      {session && <><i className="o" style={{ borderColor: profileColor(chip.session) }} /><s>{session}</s></>}
-      <span className="tl">{session && "· "}idle {chip.age}</span>
-    </span>
-  );
-}
-
 /** How a stack's cards are drawn: the card for a task, with what the stack adds to it. */
 const HANDLERS = new Set(["onCross", "onOpen", "onPress", "onPlay", "onHover", "onAhead", "dismiss", "dismissStart"]);
 const same = (a: unknown, b: unknown) => {
@@ -289,15 +278,15 @@ const same = (a: unknown, b: unknown) => {
   }
   return false;
 };
-/** The clock only reaches a card through its machine line, its phase track and its claim chip: the line's heat and age text, the track's heat and the chip's. */
-const stamp = (t: KanbanTask, roles: Roles, now: number) =>
-  `${t.live ? `${now - t.live.at < HOT_S} ${ago(now - t.live.at)}` : ""} ${t.phase ? now - t.phase.at < HOT_S : ""} ${JSON.stringify(claimChip(t, roles, now))} ${JSON.stringify(sessionChip(t, now))}`;
+/** The clock only reaches a card through its machine line, its phase track and its session chip: the line's heat and age text, the track's heat and the chip's. */
+const stamp = (t: KanbanTask, now: number) =>
+  `${t.live ? `${now - t.live.at < HOT_S} ${ago(now - t.live.at)}` : ""} ${t.phase ? now - t.phase.at < HOT_S : ""} ${JSON.stringify(sessionChip(t, now))}`;
 /**
  * A card redraws when something it shows changes. Its handlers are rebuilt on every board render yet act on the same task through stable stores,
  * so only whether one is set counts, and a tick of the clock redraws only the cards whose stamp text moved.
  */
 const BoardCard = memo(Card, (before, after) =>
-  stamp(before.task, before.roles, before.now) === stamp(after.task, after.roles, after.now) &&
+  stamp(before.task, before.now) === stamp(after.task, after.now) &&
   Object.keys({ ...before, ...after }).every((k) => {
     const key = k as keyof typeof before;
     if (key === "now") return true;

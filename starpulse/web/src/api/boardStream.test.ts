@@ -5,9 +5,9 @@ import type { Snapshot } from ".";
 
 const state = (id: string, initial = false, final = false) => ({ id, name: id, initial, final, role: null, priority: 0 });
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
-const task = (id: string, lane: string) => ({
-  id, title: id, lane, profile: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: "", type: "task",
-  dependencies: [], workable: true, createdAt: 100, movedAt: 200, description: "", prs: [], previousLane: null, criteria: [], released: null,
+const task = (id: string, state: string) => ({
+  id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: "", type: "task",
+  dependencies: [], workable: true, created: 100, entered: 200, description: "", prs: [], previousLane: null, criteria: [],
   sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {
