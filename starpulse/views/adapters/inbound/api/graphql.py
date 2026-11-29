@@ -119,31 +119,33 @@ async def _tasks(
     return {"position": position, "items": items, "total": len(found)}
 
 
-async def _done(parent: dict, info: GraphQLResolveInfo) -> dict:
-    """The snapshot's account of the Done tasks off the board, read once per query however many fields ask."""
-    if "done" not in parent:
-        parent["done"] = asyncio.ensure_future(_read_done(info))
-    return await parent["done"]
+def _read(parent: dict, info: GraphQLResolveInfo, name: str) -> asyncio.Future:
+    """The feed's `name` read once per query however many fields ask for it, and only when one does."""
+    key = f"read:{name}"
+    if key not in parent:
+        parent[key] = asyncio.ensure_future(_worker(info, getattr(info.context["feed"], name)))
+    return parent[key]
 
 
-async def _read_done(info: GraphQLResolveInfo) -> dict:
-    feed = info.context["feed"]
-    return {**await _worker(info, feed.done_fields), "now": info.context["api"].clock(), "roles": {"done": feed.roles.done}}
+async def _settled_data(parent: dict, info: GraphQLResolveInfo) -> dict:
+    roles = {"done": info.context["feed"].roles.done}
+    return {"settled": await _read(parent, info, "settled"), "now": info.context["api"].clock(), "roles": roles}
 
 
 @task_list.field("settled")
 async def _settled(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
-    return [{"id": task_id, **entry} for task_id, entry in recent_settled(await _done(parent, info)).items()]
+    return [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
 
 
 @task_list.field("milestoneDone")
 async def _milestone_done(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
-    return [{"milestone": name, "done": count} for name, count in milestone_done(await _done(parent, info)).items()]
+    data, counts = await asyncio.gather(_settled_data(parent, info), _read(parent, info, "milestone_counts"))
+    return [{"milestone": name, "done": count} for name, count in milestone_done({**data, "milestone_done": counts}).items()]
 
 
 @task_list.field("archivedToday")
 async def _archived_today(parent: dict, info: GraphQLResolveInfo) -> int:
-    return (await _done(parent, info))["archived_today"]
+    return await _read(parent, info, "archived_today")
 
 
 @task_list.field("machineTasks")
@@ -239,6 +241,11 @@ async def _pull(_: Any, info: GraphQLResolveInfo, repo: str, number: int) -> dic
 @task.field("lane")
 def _lane(agent: dict, _: GraphQLResolveInfo) -> str:
     return agent["state"]
+
+
+@task.field("previousLane")
+def _previous_lane(agent: dict, _: GraphQLResolveInfo) -> str | None:
+    return agent["previous"]
 
 
 @task.field("createdAt")

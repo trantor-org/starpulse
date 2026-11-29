@@ -25,6 +25,8 @@ tasks = Table(
     Column("milestone", String, nullable=False),
     Column("assignee", String, nullable=False),
     Column("legacy", Text, nullable=False, server_default=""),
+    #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
+    Column("previous", String, nullable=False, server_default=""),
     Column("released", JSON, nullable=True),
     Column("archived", Boolean, nullable=False),
     Column("description", Text, nullable=False),

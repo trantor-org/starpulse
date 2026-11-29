@@ -23,6 +23,7 @@ SUMMARY = (
     tasks.c.priority,
     tasks.c.milestone,
     tasks.c.assignee,
+    tasks.c.previous,
     tasks.c.released,
     tasks.c.archived,
     tasks.c.labels,
@@ -200,13 +201,11 @@ def archived_since(since: float) -> Select[Any]:
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
-    """The Done Tasks archived at or after `since`, with their meta, in id order: one range of the archive-time index;
-    `only` limits them to one."""
+    """The Done Tasks archived at or after `since`, with their meta, unordered: one range of the archive-time index,
+    which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    query = (
-        select(*SUMMARY, tasks.c.meta)
-        .where(tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done)))
-        .order_by(tasks.c.id)
+    query = select(*SUMMARY, tasks.c.meta).where(
+        tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done))
     )
     return query if only is None else query.where(tasks.c.id == only)
 

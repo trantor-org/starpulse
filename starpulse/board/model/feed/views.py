@@ -146,11 +146,17 @@ class ViewMethods:
         rows = self._read_model.settled_done(self._roles.done, self._clock() - LEDGER_WINDOW, only)
         return {row["id"]: settled_entry(row, self._default_profiles) for row in rows}
 
+    def milestone_counts(self) -> dict[str, int]:
+        """How many Done Tasks off the board and not settled each milestone holds."""
+        return self._read_model.milestone_done(self._roles.done, self._clock() - LIVE_WINDOW_S)
+
+    def archived_today(self) -> int:
+        """How many Tasks were archived since local midnight."""
+        return self._read_model.archived_since(local_midnight(self._clock()))
+
     def done_fields(self) -> dict[str, Any]:
         """The snapshot's account of Done Tasks off the board."""
-        now = self._clock()
-        counts = self._read_model.milestone_done(self._roles.done, now - LIVE_WINDOW_S)
-        archived = self._read_model.archived_since(local_midnight(now))
+        counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
     def _machine_lanes(self, now: float) -> dict[str, list[dict]]:

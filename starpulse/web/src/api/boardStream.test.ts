@@ -7,7 +7,7 @@ const state = (id: string, initial = false, final = false) => ({ id, name: id, i
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
 const task = (id: string, lane: string) => ({
   id, title: id, lane, profile: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: "", type: "task",
-  dependencies: [], workable: true, createdAt: 100, movedAt: 200, description: "", prs: [], lanePath: [], criteria: [], released: null,
+  dependencies: [], workable: true, createdAt: 100, movedAt: 200, description: "", prs: [], previousLane: null, criteria: [], released: null,
   sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {

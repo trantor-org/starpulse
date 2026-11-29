@@ -97,6 +97,7 @@ def summary_agent(
         "follows": meta.get("follows", ""),
         "frozen": dict(meta["frozen"]) if meta.get("frozen") else None,
         "assignee": summary["assignee"],
+        "previous": lane_id(summary["previous"]) if summary.get("previous") else None,
         "released": summary["released"],
         "labels": list(summary["labels"]),
         "milestone": summary["milestone"],
