@@ -12,7 +12,7 @@ from starpulse.event_log.conformance_monitor import Conformance, stalled_exposit
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept_text import kept_state, kept_text
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.transitions import ARCHIVED
+from starpulse.machine_engine.model.board_lanes import ARCHIVED
 
 logger = logging.getLogger(__name__)
 

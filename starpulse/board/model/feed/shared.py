@@ -9,7 +9,7 @@ from starpulse.board.model.entry import default_profile
 from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.machine_engine.model.machine_definition import Writer
-from starpulse.machine_engine.model.transitions import board_moves, lane_id
+from starpulse.machine_engine.model.board_lanes import board_moves, lane_id
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from pydantic import BaseModel

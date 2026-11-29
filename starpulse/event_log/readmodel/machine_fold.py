@@ -2,11 +2,12 @@
 and the trail keeps the task's latest steps. Only the Board child's projector calls it."""
 
 from collections.abc import Mapping
+from functools import cached_property
 
 from pydantic import ValidationError
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
-from starpulse.machine_engine.model.transitions import tables
+from starpulse.machine_engine.model.transitions import Table, tables
 
 #: How many of a task's latest steps travel with it, so a page that connected after several steps can still walk each one.
 TRAIL = 12
@@ -32,9 +33,14 @@ class Placer:
 
     def __init__(self, drawn: Mapping[str, dict], keys: TaskKeys | None = None) -> None:
         self._keys = keys
-        self._tables = tables(drawn)
+        self._drawn = drawn
         self._sourced = {name: bool(machine.get("source")) for name, machine in drawn.items()}
         self._trail = {name: TRAIL_SOURCED if sourced else TRAIL for name, sourced in self._sourced.items()}
+
+    @cached_property
+    def _tables(self) -> dict[str, Table]:
+        """Built at the first event, not with the projector: most projectors never place one."""
+        return tables(self._drawn)
 
     def place(self, before: dict | None, event: MachineEvent) -> tuple[str, str, dict] | None:
         """The (machine, task, agent) the event leaves, or None when it places nothing."""

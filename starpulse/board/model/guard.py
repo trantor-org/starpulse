@@ -10,7 +10,7 @@ from typing import Any
 
 from starpulse.board.model import entry, rules
 from starpulse.board.model.seam import TASK_ACTOR, Written
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 #: A task write's check: the file's path, its text before (None for a create) and the text about to be written; it
 #: returns why the write is refused, or None to let it land.

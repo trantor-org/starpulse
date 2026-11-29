@@ -43,6 +43,15 @@ describe("the start question", () => {
     expect(dropAsks(task("TASK-D1", lane), "in_progress", LIFECYCLE_ROLES)).toBe(true);
   });
 
+  it("starts a listed card, whose moves the list leaves unjudged, and leaves the refusal to the start", () => {
+    expect(startable(task("TASK-D1", "ready", "", {}), LIFECYCLE_ROLES)).toBe(true);
+    expect(dropAsks(task("TASK-D1", "ready", "", {}), "in_progress", LIFECYCLE_ROLES)).toBe(true);
+  });
+
+  it("does not start a frozen card, whose claim the freeze refuses", () => {
+    expect(startable({ ...task("TASK-D1", "ready", "", {}), frozen: { at: "2026-11-28T00:00:00Z", by: "operator", reason: "x" } }, LIFECYCLE_ROLES)).toBe(false);
+  });
+
   it("is not asked for another column, for Review's send-back, or for a move a guard refuses", () => {
     expect(dropAsks(task("TASK-D1", "ready", "", { waiting: OK, in_progress: OK }), "waiting", LIFECYCLE_ROLES)).toBe(false);
     expect(dropAsks(task("TASK-D1", "review"), "in_progress", LIFECYCLE_ROLES)).toBe(false);

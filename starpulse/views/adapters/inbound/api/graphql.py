@@ -48,7 +48,7 @@ from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
 from starpulse.github.model.pulls import pull_url
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import refused

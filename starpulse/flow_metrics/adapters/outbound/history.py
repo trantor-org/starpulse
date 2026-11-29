@@ -49,7 +49,7 @@ from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, summaries  # noqa: F401 - declares the dead step-summaries table until a migration drops it
 from starpulse.machine_engine.model.transitions import Table as Transitions
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 __all__ = ["HistoryStore", "machine_steps"]
 

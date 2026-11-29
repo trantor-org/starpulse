@@ -906,9 +906,9 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
       setLift(null);
       const to = overOf(u.clientX, u.clientY);
       const kind = to ? p.kinds[to]?.kind : undefined;
-      if (to && dropAsks(t, to, roles)) {
+      if (to && dropAsks(p.task, to, roles)) {
         if (rect) setHeld({ id: t.id, rect, w: p.w });
-        starts.ask(t, "drop", roles);
+        starts.ask(p.task, "drop", roles);
       } else if (to && (kind === "ok" || kind === "guard")) {
         if (rect && to && warnsOf(p.task, to).length) setHeld({ id: t.id, rect, w: p.w });
         else if (rect) dropRect.current = { id: t.id, rect };

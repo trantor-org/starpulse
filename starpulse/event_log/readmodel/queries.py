@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, Select, and_, bindparam, column, exists, f
 
 from starpulse.event_log.readmodel.tables import criteria, tasks
 from starpulse.event_log.tables import task_links
-from starpulse.machine_engine.model.transitions import done_lanes
+from starpulse.machine_engine.model.board_lanes import done_lanes
 
 SUMMARY = (
     tasks.c.id,

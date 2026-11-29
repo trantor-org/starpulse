@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 from starpulse.board.model import entry, post_merge_checks, readable
 from starpulse.board.model.sections import fenced_list, under
 from starpulse.github.model.pulls import pull_page
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 __all__ = ["Record", "Rule", "Verdict", "evaluate", "load", "readable_verdict", "refusal", "standing_refusal"]
 

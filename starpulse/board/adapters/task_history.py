@@ -20,7 +20,7 @@ from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore, LegacyStream, NewEvent, StaleVersion
-from starpulse.machine_engine.model.transitions import lane_id
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 WRITER = "native-board"
 #: The writer of Events an editor import appends: the operator's break-glass edit, not a command of the board (D5).

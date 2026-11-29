@@ -59,10 +59,11 @@ export interface StartState {
 const DEFAULT = { tier: "standard", effort: "high" };
 const PROFILE = /^@agent-([a-z]+)(?:-([a-z]+))?$/;
 
-/** A task in a State a session starts from (the machine's startable States); its ▶ is disabled while a guard refuses the move to the working State. */
+/** A task in a State a session starts from (the machine's startable States). */
 export const startLane = (task: KanbanTask, roles: Roles) => !!roles.startable?.includes(task.lane);
-/** A task a session can start: in a State a session starts from, with the move to the working State allowed. */
-export const startable = (task: KanbanTask, roles: Roles) => startLane(task, roles) && !!roles.working && task.moves[roles.working]?.allowed === true;
+/** A task a session can start: unfrozen, in a State a session starts from, with no judged refusal of the move to the working State. A listed card's moves are unjudged, so its start goes to the server, which refuses it there. */
+export const startable = (task: KanbanTask, roles: Roles) =>
+  !task.frozen && startLane(task, roles) && !!roles.working && task.moves[roles.working]?.allowed !== false;
 /** Whether dropping `task` on column `to` asks how it starts rather than moving it. */
 export const dropAsks = (task: KanbanTask, to: string, roles: Roles) => to === roles.working && startable(task, roles);
 

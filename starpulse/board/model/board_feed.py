@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.transitions import DEFAULT_STATUSES, board_machine
 from starpulse.machine_engine.model.workflow_names import Qualify, qualifier
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
