@@ -78,6 +78,8 @@ type Task {
   description: String!
   """The pull requests the task cites, as the PR store holds them."""
   prs: [PullRequest!]!
+  """The lane the task held before its last lane change, as `lane` spells it; null for a task that never changed lane."""
+  previousLane: String
   """The task's lane changes, oldest first; none for a task the history has never seen."""
   lanePath: [LaneStep!]!
   """The task's path on a machine the page draws, an error for any other."""
