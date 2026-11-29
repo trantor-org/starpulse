@@ -76,11 +76,12 @@ def started(engine: Engine, task: str) -> bool:
         return db.execute(found).first() is not None
 
 
-def _newest(engine: Engine, task: str, until: float) -> tuple[str, dict[str, str]] | None:
-    """The newest harness event of `task` up to `until`, a stop apart, and the data its log entry holds: one indexed lookup."""
+def _newest(engine: Engine, task: str, until: float) -> tuple[str, dict[str, str], float] | None:
+    """The newest harness event of `task` up to `until`, a stop apart, the data its log entry holds and when it occurred: one
+    indexed lookup."""
     c = machine_events.c
     newest = (
-        select(c.event, log_events.c.fields)
+        select(c.event, log_events.c.fields, c.occurred_at)
         .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == c.event_id))
         .where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event != STOPPED, c.occurred_at <= until)
         .order_by(c.occurred_at.desc(), c.id.desc())
@@ -88,7 +89,7 @@ def _newest(engine: Engine, task: str, until: float) -> tuple[str, dict[str, str
     )
     with engine.connect() as db:
         row = db.execute(newest).first()
-    return None if row is None else (row.event, (row.fields or {}).get("data") or {})
+    return None if row is None else (row.event, (row.fields or {}).get("data") or {}, row.occurred_at)
 
 
 def follow_holder_idle(
@@ -114,19 +115,24 @@ def follow_holder_idle(
     session of each dispatch, `session` with the task and event of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
     parked the task and settles no more, so the move is the only event that tells it. A task parked before this call
     and moved after a server restart is seen when `parked` names it: the lane map starts with those tasks in a parked lane.
+    `parked` is read at this call, before the live tail takes its start, so a move made while the follower starts is seen.
 
     Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
     whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`):
     its holder settled or died while the actor was down and was not started again since. The cost is one indexed lookup per working task, never a read of
     the stream. A settle `covered` says a nudge sent since already answers (it came while that nudge was in flight, as a Stop hook's
     second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
-    event but an end, the first `CATCH_UP_ENDS` of them only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
+    event but an end, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
     `unstarted` whose newest such event is a dispatch: the actor was down for it and pinned no session since. Nothing is called before `ready`, and the live tail's rows wait for it."""
     from starpulse.event_log.event_log import Tail  # the server imports no database stack until a store opens
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
-    lanes: dict[str, str] = {}
+    try:  # before the tail's start, so a move after it is seen
+        lanes = dict.fromkeys(parked(), "needs_attention")
+    except Exception as exc:  # the store is unreachable: `follow` reads the parked tasks once it is back
+        logger.warning("holder idle: cannot read the parked tasks at the start: %s", exc)
+        lanes = {}
     behind = Behind(log, HOLDER_IDLE)
 
     def handle(entry: Entry) -> None:
@@ -164,20 +170,21 @@ def follow_holder_idle(
             tasks, shut = working(), closed()
             for task in parked():
                 lanes.setdefault(task, "needs_attention")
-            newest = {task: _newest(log.engine, task, started) or ("", {}) for task in [*tasks, *shut, *unstarted()]}
-            for task, (event, _) in newest.items():
+            newest = {task: _newest(log.engine, task, started) or ("", {}, 0.0) for task in [*tasks, *shut, *unstarted()]}
+            for task, (event, *_) in newest.items():
                 session(task, event)  # a session at work before this call reads awake until its next harness event
             for task in [task for task in tasks if newest[task][0] == SETTLED]:
                 settled(task)
-            ending = [task for task in shut if newest[task][0] not in ("", ENDED)]
+            # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
+            ending = sorted((task for task in shut if newest[task][0] not in ("", ENDED)), key=lambda task: -newest[task][2])
             if len(ending) > CATCH_UP_ENDS:
-                logger.warning("holder idle: %d closed-lane sessions to end, ending the first %d", len(ending), CATCH_UP_ENDS)
+                logger.warning("holder idle: %d closed-lane sessions to end, ending the %d most recently active", len(ending), CATCH_UP_ENDS)
             for task in ending[:CATCH_UP_ENDS]:
                 settled(task)  # the reaper ends only an idle session, so a turn running now is left alone
             for task in [task for task in tasks if newest[task][0] == ENDED]:
                 lease_ended(task, str(newest[task][1].get("session") or ""))
                 ended(task)
-            for task in [task for task, (event, _) in newest.items() if event == DISPATCHED]:
+            for task in [task for task, (event, *_) in newest.items() if event == DISPATCHED]:
                 data = newest[task][1]
                 if replaces := str(data.get("replaces") or ""):
                     lease_ended(task, replaces)

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from sqlalchemy import Connection, and_, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.readmodel import task_uuid
@@ -13,14 +13,9 @@ from starpulse.event_log.readmodel.tables import board_keys, criteria, machine_t
 
 #: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
 _TASK = select(tasks).where(or_(tasks.c.id == bindparam("id"), tasks.c.uuid == bindparam("id")))
-_IN_ORDER = (criteria.c.kind, criteria.c.n)
-_CRITERIA = select(criteria).where(criteria.c.task_id == bindparam("id")).order_by(*_IN_ORDER)
-#: A renamed task's criteria follow its UUID; a criterion of another UUID is not told by the key it once held.
-_UUID_CRITERIA = (
-    select(criteria)
-    .where(or_(and_(criteria.c.task_id == bindparam("id"), criteria.c.task_uuid.is_(None)), criteria.c.task_uuid == bindparam("uuid")))
-    .order_by(*_IN_ORDER)
-)
+#: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads the primary key, so the read
+#: never scans the table.
+_CRITERIA = select(criteria).where(criteria.c.task_uuid == bindparam("uuid")).order_by(criteria.c.kind, criteria.c.n)
 
 
 def load(db: Connection, task_id: str) -> Row | None:
@@ -39,7 +34,7 @@ def load_at(db: Connection, task_id: str) -> tuple[Row | None, int]:
     found = db.execute(_TASK, {"id": task_id}).mappings().first()
     if found is None:
         return None, 0
-    items = db.execute(_UUID_CRITERIA if found["uuid"] else _CRITERIA, {"id": task_id, "uuid": found["uuid"]}).mappings()
+    items = db.execute(_CRITERIA, {"uuid": found["uuid"]}).mappings()
     row = {key: value for key, value in found.items() if key not in ("seq", "uuid", *STORED)} | {
         "criteria": [{key: value for key, value in item.items() if key not in ("task_id", "task_uuid")} for item in items]
     }
