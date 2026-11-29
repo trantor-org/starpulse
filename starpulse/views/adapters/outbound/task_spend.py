@@ -53,7 +53,14 @@ def _phases_of(
         for key in sessions
     ]
     return [
-        {"task": task, "phase": phase, "profile": row["profile"], "wte": row["wte"], "last_at": row["last_at"]}
+        {
+            "task": task,
+            "phase": phase,
+            "profile": row["profile"],
+            "wte": row["wte"],
+            "last_at": row["last_at"],
+            "row": {**row, "models": sorted(row["models"])},
+        }
         for (task, phase), row in spend.phase_rows(folds).items()
         if task in linked
     ]

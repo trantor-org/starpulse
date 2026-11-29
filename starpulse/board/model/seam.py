@@ -159,9 +159,12 @@ class TaskCreator(Protocol):
     """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled
     (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
     `acceptanceCriteria`); a caller in the same process may pass any other field `TaskEditor` sets. `cohort` says the
-    task is one of a batch of two or more. A successful `Written.output` is the new task's id."""
+    task is one of a batch of two or more. A successful `Written.output` is the new task's id; an `audit` writes nothing
+    and answers the verdict the create would meet."""
 
-    def __call__(self, title: str, details: Mapping[str, Any], /, actor: str = ..., cohort: bool = ...) -> Written: ...
+    def __call__(
+        self, title: str, details: Mapping[str, Any], /, actor: str = ..., cohort: bool = ..., audit: bool = ...
+    ) -> Written: ...
 
 
 #: Every open milestone as `{id, title, outcome, specs, adrs, retro, description}`, oldest id first.

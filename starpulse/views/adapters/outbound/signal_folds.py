@@ -19,11 +19,11 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.table_registry import is_stamped
-from starpulse.event_log.tables import signal_folds, task_phase_spend, task_sessions
+from starpulse.event_log.tables import settings, signal_folds, task_phase_spend, task_sessions
 from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS
-from starpulse.flow_metrics.model import cells
+from starpulse.flow_metrics.model import cells, spend
 from starpulse.views.adapters.outbound import skill_cost, task_spend
 
 __all__ = ["CURSOR", "VIEWS", "SignalFolds", "changed"]
@@ -34,21 +34,33 @@ log = logging.getLogger(__name__)
 CURSOR = "skill_cost_cursor"
 _COUNTED = "counted"
 
+_LINKED = task_sessions.join(
+    signal_folds,
+    and_(
+        signal_folds.c.view == "spend",
+        signal_folds.c.harness == task_sessions.c.harness,
+        signal_folds.c.session == task_sessions.c.session,
+    ),
+)
 _OWN = (
     select(signal_folds.c.first_at, signal_folds.c.result)
-    .select_from(
-        task_sessions.join(
-            signal_folds,
-            and_(
-                signal_folds.c.view == "spend",
-                signal_folds.c.harness == task_sessions.c.harness,
-                signal_folds.c.session == task_sessions.c.session,
-            ),
-        )
-    )
+    .select_from(_LINKED)
     .where(task_sessions.c.task == bindparam("task"), signal_folds.c.last_at >= bindparam("floor"))
     .order_by(task_sessions.c.harness, task_sessions.c.session)
 )
+#: Whether a session naming the task began before the floor or is not yet summed into its stored phase rows: without
+#: one those rows are what its folds sum to in the window, and no fold is read or decoded.
+_UNSTORED = select(
+    select(signal_folds.c.session)
+    .select_from(_LINKED)
+    .where(
+        task_sessions.c.task == bindparam("task"),
+        (signal_folds.c.first_at < bindparam("floor")) | (signal_folds.c.folded_through > bindparam("cursor")),
+    )
+    .exists()
+)
+_CURSOR = select(settings.c.value).where(settings.c.key == task_spend.CURSOR)
+_ROWS = select(task_phase_spend.c.phase, task_phase_spend.c.row).where(task_phase_spend.c.task == bindparam("task"))
 _PEERS = select(
     task_phase_spend.c.task,
     task_phase_spend.c.phase,
@@ -150,18 +162,30 @@ class SignalFolds:
 
     def task_spend(
         self, task: str, since: float
-    ) -> tuple[list[Any], dict[tuple[str, str], tuple[str, float]], Mapping[str, Mapping[str, Any]]] | None:
-        """The spend folds of `task`'s sessions with a signal at or after `since`, cut as `window` cuts them and in the
-        order `combine_spend` takes them, the phase rows with a step in that window of the tasks in its (kind, size) cell (a batch umbrella's, each member's cell),
+    ) -> (
+        tuple[dict[tuple[str, str], dict[str, Any]], dict[tuple[str, str], tuple[str, float]], Mapping[str, Mapping[str, Any]]]
+        | None
+    ):
+        """`task`'s phase rows (`spend.phase_rows`) over its sessions' spend folds with a signal at or after `since`, cut
+        as `window` cuts them, the phase rows with a step in that window of the tasks in its (kind, size) cell (a batch umbrella's, each member's cell),
         as `spend.task_spend` weighs `task` against them, and the board's labels of those tasks and `task`; None while
         the task_spend family is being refolded. A peer's row is its spend over all its sessions, so a task that began
         before `since` weighs in whole. The cell's rows and labels are kept for `PEER_TTL_S` seconds: only `task`'s own
-        rows and labels are read each call. Without a board (`titled`), no task has a cell and no peers."""
+        rows and labels are read each call. Without a board (`titled`), no task has a cell and no peers.
+
+        While the window cuts none of `task`'s sessions and the family has summed each one's fold, its own rows are the
+        family's stored ones; else they are summed from its folds."""
         titled = self._titled or (lambda _: {})
         with self._engine.connect() as db:
             if not is_stamped(db, task_spend.FAMILY, task_spend.STAMP):
                 return None
-            own = db.execute(_OWN, {"task": task, "floor": since}).all()
+            cursor = db.execute(_CURSOR).scalar() or 0
+            if not db.execute(_UNSTORED, {"task": task, "floor": since, "cursor": cursor}).scalar():
+                rows = {(task, phase): row for phase, row in db.execute(_ROWS, {"task": task})}
+            else:
+                own = db.execute(_OWN, {"task": task, "floor": since})
+                folds = [_inside("spend", row.result, since) if row.first_at < since else row.result for row in own]
+                rows = {key: row for key, row in spend.phase_rows(folds).items() if key[0] == task}
             held = self._peers_of(db, titled, since)
         mine = titled({task})
         peers = {
@@ -170,11 +194,7 @@ class SignalFolds:
             for peer, phase, profile, wte, last_at in held.cells.get(cell, ())
             if last_at >= since
         }
-        return (
-            [_inside("spend", row.result, since) if row.first_at < since else row.result for row in own],
-            peers,
-            ChainMap(dict(mine), held.tasks),
-        )
+        return rows, peers, ChainMap(dict(mine), held.tasks)
 
     def _peers_of(
         self, db: Connection, titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]], since: float
