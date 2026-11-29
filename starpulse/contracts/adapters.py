@@ -9,9 +9,9 @@ Each model is also published as a JSON Schema under `schemas/`, regenerated with
 
 import uuid
 from pathlib import Path
-from typing import Any, Literal, Protocol, Self
+from typing import Annotated, Any, Literal, Protocol, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
@@ -25,6 +25,7 @@ __all__ = [
     "SCHEMAS",
     "ActiveRun",
     "BoardTask",
+    "BridgeMessage",
     "ChangeRef",
     "CloudEvent",
     "CommitRef",
@@ -552,6 +553,7 @@ class LaneEvent(_Contract):
     harness: str = Field(
         default="", description="The harness (`claude`) of that session; empty when the write named none."
     )
+    type: str = Field(default="", description="The task's type (`bug`, `story`); empty when it has none.")
 
 
 class VerdictEvent(_Contract):
@@ -591,6 +593,26 @@ class SessionRef(_Ref):
     kind: Literal["session"] = Field(default="session", description="The kind of thing named: a harness session.")
 
 
+class _Bridged(_Contract):
+    event_id: str = Field(min_length=1, description="The log entry's unique id, which a subscriber dedupes on.")
+    at: float = Field(ge=0, allow_inf_nan=False, description="When the log took the entry, in epoch seconds.")
+
+
+class _LaneMessage(_Bridged):
+    stream: Literal["board:lanes"] = Field(description="The log stream the entry came from.")
+    fields: LaneEvent = Field(description="The entry's record.")
+
+
+class _MachineMessage(_Bridged):
+    stream: Literal["machine:events"] = Field(description="The log stream the entry came from.")
+    fields: MachineEvent = Field(description="The entry's record.")
+
+
+class BridgeMessage(RootModel[Annotated[_LaneMessage | _MachineMessage, Field(discriminator="stream")]]):
+    """One message the NATS bridge publishes: a `board:lanes` or `machine:events` log entry, its `fields` that stream's
+    record. The bridge builds every message through this model, so a subscriber reads no shape it does not define."""
+
+
 #: Each contract's model, by the name its checked-in schema file carries.
 CONTRACTS: dict[str, type[BaseModel]] = {
     "board": BoardTask,
@@ -598,6 +620,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "run-events": RunEvent,
     "lane-events": LaneEvent,
     "verdict-events": VerdictEvent,
+    "bridge-messages": BridgeMessage,
     "runs": Dag,
     "pools": Pool,
     "change-ref": ChangeRef,

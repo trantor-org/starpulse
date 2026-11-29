@@ -25,6 +25,9 @@ does not validate against its stream's schema. An `Entry`'s `fields` are the rec
 idempotency key, `Entry.at` is when the log took it, and `Entry.id` is the cursor to resume after. The records here are
 those of an instance's log.
 
+The NATS bridge publishes a `board:lanes` or `machine:events` entry as a `bridge-messages` (`BridgeMessage`) body:
+the entry's `event_id`, `stream`, `at` and its record as `fields`.
+
 ## References
 
 A pull request, a commit and a session are named by a typed reference: `change-ref` (`ChangeRef`), `commit-ref`

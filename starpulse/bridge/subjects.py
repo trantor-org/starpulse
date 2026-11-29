@@ -11,10 +11,11 @@ The `alert-notice` machine's `NOTICE_RECEIVED`, keyed by the digest of the notic
 The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.<component>.applied`.
 """
 
-import json
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+
+from starpulse import contracts
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry
@@ -96,9 +97,11 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
 
 
 def payload(entry: Entry) -> bytes:
-    """The message body: the entry as the log holds it, so a subscriber dedupes on `event_id`."""
+    """The message body, built through `BridgeMessage` so a subscriber dedupes on `event_id` and reads `fields` as its
+    stream's record; a field the record leaves unset stays absent. Raises `ValidationError` naming the field on an
+    entry no model defines. `contracts` loads its models on this first read, so a CLI that only needs `token` skips them."""
     body = {"event_id": entry.event_id, "stream": entry.stream, "at": entry.at, "fields": entry.fields}
-    return json.dumps(body, separators=(",", ":")).encode()
+    return contracts.BridgeMessage.model_validate(body).model_dump_json(exclude_unset=True).encode()
 
 
 def headers_for(board: str, subject: str, entry: Entry) -> dict[str, str]:
