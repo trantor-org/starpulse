@@ -31,6 +31,7 @@ __all__ = [
     "DocMover",
     "DocRestorer",
     "MilestoneArchiver",
+    "MilestoneRestorer",
     "MilestoneCreator",
     "MilestoneEditor",
     "MilestoneLister",
@@ -179,6 +180,9 @@ MilestoneCreator = Callable[[str, Mapping[str, Any]], Written]
 MilestoneEditor = Callable[[str, Mapping[str, Any]], Written]
 #: Archive a milestone.
 MilestoneArchiver = Callable[[str], Written]
+#: Return an archived milestone's file, unchanged, to the open milestones; one with no archived file, or whose id or
+#: file is already open, is refused.
+MilestoneRestorer = Callable[[str], Written]
 #: One doc's record with its `body`, or None when the board has no open doc with that id.
 DocReader = Callable[[str], Mapping[str, Any] | None]
 #: File a doc with this title and details (`type`: `specification`, `guide`, `readme`, `postmortem` or `other`, the default; `folder`
@@ -271,6 +275,8 @@ class Board:
     """Saves a milestone's changes in one write."""
     archive_milestone: MilestoneArchiver
     """Archives a milestone."""
+    restore_milestone: MilestoneRestorer
+    """Returns an archived milestone to the open milestones."""
     read_doc: DocReader
     """Reads one doc's record."""
     create_doc: DocCreator

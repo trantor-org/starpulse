@@ -38,23 +38,30 @@ def create_milestone(request: MilestoneCreateRequest, board: Board) -> tuple[int
 def put_milestone(request: MilestonePutRequest, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:
     """Upsert the fields `request` names into a milestone, if it still reads `base`: the HTTP status and JSON body.
 
-    A stale `base`, or a write to an archived milestone, is 409. `changed` names what the write changed; one that
-    changes nothing writes nothing.
+    A stale `base`, or a write to an archived milestone that does not restore it, is 409. `archived: false` returns an
+    archived milestone to the open ones first, and an edit refused after it says the restore stands. `changed` names what the write changed; one that changes nothing writes
+    nothing.
     """
     with lock:
         if (current := board.read_milestone(milestone)) is None:
             return 404, {"error": f"{milestone} is not a milestone"}
         if request.base != revised(current)["revision"]:
             return 409, {"error": f"{milestone} changed since its revision {request.base}: read it again"}
-        if current["archived"]:
-            return 409, {"error": f"{milestone} is archived"}
-        fields = request.model_dump(exclude_unset=True, exclude={"base"})
-        if not (todo := {field: value for field, value in fields.items() if value != current.get(field)}):
-            return 200, {"milestone": milestone, "changed": []}
-        written = board.edit_milestone(milestone, todo)
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"milestone": milestone, "changed": list(todo)}
+        restoring = request.archived is False and current["archived"]
+        if request.archived is False and not restoring:
+            return 409, {"error": f"{milestone} is already open: it has nothing to restore"}
+        if current["archived"] and not restoring:
+            return 409, {"error": f"{milestone} is archived: PUT it with archived false to restore it"}
+        if restoring and not (written := board.restore_milestone(milestone)).ok:
+            return 409, {"error": written.output, "skill": written.skill}
+        changed = ["archived"] if restoring else []
+        fields = request.model_dump(exclude_unset=True, exclude={"base", "archived"})
+        if todo := {field: value for field, value in fields.items() if value != current.get(field)}:
+            if not (written := board.edit_milestone(milestone, todo)).ok:
+                kept = f"{milestone} is restored, but its edit is refused: " if restoring else ""
+                return 409, {"error": kept + written.output, "skill": written.skill}
+            changed += list(todo)
+    return 200, {"milestone": milestone, "changed": changed}
 
 
 def delete_milestone(source: str, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:

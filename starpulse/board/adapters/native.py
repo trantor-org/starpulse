@@ -1771,7 +1771,8 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read_milestone": native_milestones.reader(root),
             "create_milestone": native_milestones.creator(root),
             "edit_milestone": native_milestones.editor(root),
-            "archive_milestone": native_milestones.archiver(root),
+            "archive_milestone": native_milestones.archiver(root, lambda names: view.holding(roles.done, names)),
+            "restore_milestone": native_milestones.restorer(root),
         }
 
     made = project_board(
@@ -1824,13 +1825,25 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
+    reopen_milestone = native_milestones.reopener(root)
+
+    def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
+        def land(task: str, *rest: Any, **named: Any) -> Written:
+            written = write(task, *rest, **named)
+            row = view.row(task) if written.ok else None
+            if row and not row["archived"] and lane_id(row["state"]) != made.roles.done:
+                reopen_milestone(str(row.get("milestone") or ""))  # an open task's milestone is never archived
+            return written
+
+        return land
+
     recorded = {
-        "writer": completing(history.recorded(made.writer, moves=True)),
+        "writer": reopening(completing(history.recorded(made.writer, moves=True))),
         "assign": history.recorded(made.assign),
-        "edit": completing_edit(history.recorded(made.edit, unstarted=_unstarted(made.roles))),
+        "edit": reopening(completing_edit(history.recorded(made.edit, unstarted=_unstarted(made.roles)))),
         "archive": history.recorded(made.archive),
         "restore": history.recorded(made.restore),
-        "reopen": history.recorded(made.reopen),
+        "reopen": reopening(history.recorded(made.reopen)),
         "complete": complete,
         "retire": history.recorded(made.retire),
         "create": history.recorded(made.create),

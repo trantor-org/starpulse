@@ -76,6 +76,7 @@ def refusing(**fields: Any) -> Board:
             "create_milestone": _refused,
             "edit_milestone": _refused,
             "archive_milestone": _refused,
+            "restore_milestone": _refused,
             "read_doc": _absent,
             "create_doc": _refused,
             "edit_doc": _refused,

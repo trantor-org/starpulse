@@ -50,6 +50,14 @@ class TaskView:
         dependencies, references and meta."""
         return [] if self._model is None else self._model.snapshot(done or "", _FOREVER)
 
+    def holding(self, done: str | None, milestone: Collection[str]) -> list[str] | None:
+        """The ids of the open tasks whose milestone is one of the names in `milestone`, in any case; None before the view
+        is attached, when no task can be read."""
+        if self._model is None:
+            return None
+        wanted = {name.casefold() for name in milestone if name}
+        return [item["id"] for item in self.open(done) if str(item.get("milestone") or "").casefold() in wanted]
+
     def finished(self, done: str | None) -> list[str]:
         """The ids of the unarchived tasks in the `done` lane, of any age, as the read model has folded them."""
         return [] if self._model is None or not done else self._model.held_done(done)

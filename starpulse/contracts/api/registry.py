@@ -276,7 +276,7 @@ ROUTES: dict[tuple[str, str], Op] = {
     ),
     ("GET", "/api/milestones/{id}"): _read("One milestone, archived or open", "milestone"),
     ("PUT", "/api/milestones/{id}"): _write(
-        "Write a milestone over the revision named", "milestone_put", MilestonePutRequest
+        "Write or restore a milestone over the revision named", "milestone_put", MilestonePutRequest
     ),
     ("DELETE", "/api/milestones/{id}"): _write("Archive a milestone", "milestone_archive"),
     ("POST", "/api/milestones"): _write("The open milestones", "milestones", MilestoneListRequest),
