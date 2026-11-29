@@ -4,12 +4,12 @@ The adapter kit and the tests draw a `BoardFeed` from it: a record becomes the H
 become in a served board, and the Projector folds them into the rows the feed reads."""
 
 import shutil
-import tempfile
 import threading
 import uuid
 import weakref
 from collections.abc import Mapping
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -94,7 +94,7 @@ class Placed:
     ) -> None:
         """A temporary database, or `events.sqlite` in `directory` when a test shares its store with other readers."""
         kept = directory is not None
-        directory = directory or Path(tempfile.mkdtemp(prefix="placed-"))
+        directory = directory or Path(mkdtemp(prefix="placed-"))
         url = f"sqlite:///{directory / 'events.sqlite'}"
         engine = store_engine(url)
         migrate(engine)  # the schema alone: no operator files to import, and `fold` folds its own records

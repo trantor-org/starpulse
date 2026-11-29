@@ -3,7 +3,8 @@ becomes one run event.
 
 `consume` makes one pass over the deliveries due; `run` repeats it on each commit to the store until it is told to stop.
 A delivery is done once the ingest accepts its event (a repeat of the fact is accepted and collapses on the event id),
-is retried with a growing wait while the ingest is out of reach or the pull request is not yet linked to a task, and is
+is retried with a growing wait while the ingest is out of reach or the pull request, or a check's open pull request, is
+not yet linked to a task (as while the read model refolds), and is
 dead at once when the ingest refuses the event for good.
 """
 
@@ -67,7 +68,7 @@ def _one(
     bots = bool(facts) and all(fact.bot for fact in facts)
     if bots:
         facts = []
-    if not facts and not extra:
+    if not facts and not extra and (bots or not (planned and planned.unlinked)):
         queue.skip(delivery_id, "no-task" if bots else "no-fact")
         return
     tasks = [(fact, links.task_for(fact.repository, fact.number)) for fact in facts]

@@ -107,7 +107,7 @@ class Projector:
             db.exec_driver_sql("BEGIN IMMEDIATE")
             for task in tasks:
                 self._fold(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
-            rows.save_all(db, held.values())
+            rows.save_all(db, held)
             replaced = _keys(held)
             self._restate(db, replaced)
         return sorted(replaced)
@@ -141,7 +141,7 @@ class Projector:
                     break  # another folder took this batch: the next pass folds from its cursor
                 keys = self._store.keys_of(db, {event.subject_id for event in batch})
                 self._fold(batch, folded_rows, lambda task: rows.load_at(db, task), keys)
-                rows.save_all(db, folded_rows.values())
+                rows.save_all(db, folded_rows)
                 self._restate(db, _keys(folded_rows))
                 position = batch[-1].position
                 self._checkpoints.save(CHECKPOINT, position, conn=db)

@@ -383,6 +383,8 @@ class Loop:
             return f"{paused} is paused"
         if not self._room():
             return "no account has room"
+        if self._feed.lagging():  # a half-folded table shows a finished task in the lane it left
+            return "the read model has Task Events to fold"
         return None
 
     def run_forever(self, stop: StopEvent) -> None:

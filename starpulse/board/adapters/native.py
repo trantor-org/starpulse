@@ -29,7 +29,7 @@ import yaml
 from sqlalchemy import and_, delete, func, insert, or_, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, native_milestones, qa_verdicts, ref_uuids
+from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, qa_verdicts, ref_uuids, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.holder_idle import GRACE_EXIT, UNREACHABLE_EXIT, HolderInGrace, HolderUnreachable
 from starpulse.board.adapters.native_scan import (
@@ -1730,6 +1730,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
             return _update(shelf, task, edit, gate, actor)
 
+        def stored() -> Engine | None:
+            return retired.engine
+
         return {
             "writer": _writer(shelf, roles, gate),
             "assign": assign,
@@ -1767,12 +1770,12 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "archive_doc": native_docs.archiver(root, docs_index),
             "restore_doc": native_docs.restorer(root, docs_index),
             "move_doc": native_docs.mover(root, docs_index),
-            "milestones": native_milestones.lister(root),
-            "read_milestone": native_milestones.reader(root),
-            "create_milestone": native_milestones.creator(root),
-            "edit_milestone": native_milestones.editor(root),
-            "archive_milestone": native_milestones.archiver(root, lambda names: view.holding(roles.done, names)),
-            "restore_milestone": native_milestones.restorer(root),
+            "milestones": stored_milestones.lister(stored, root),
+            "read_milestone": stored_milestones.reader(stored, root),
+            "create_milestone": stored_milestones.creator(stored, root),
+            "edit_milestone": stored_milestones.editor(stored, root),
+            "archive_milestone": stored_milestones.archiver(stored, root, lambda names: view.holding(roles.done, names)),
+            "restore_milestone": stored_milestones.restorer(stored, root),
         }
 
     made = project_board(
@@ -1825,7 +1828,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
-    reopen_milestone = native_milestones.reopener(root)
+    reopen_milestone = stored_milestones.reopener(lambda: retired.engine, root)
 
     def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
         def land(task: str, *rest: Any, **named: Any) -> Written:

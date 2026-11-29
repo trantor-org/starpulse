@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import Connection, Engine, bindparam, func, insert, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, bindparam, exists, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store.tables import stream_events
@@ -19,7 +19,7 @@ _OF_STREAM = (
 #: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
 _STREAM = select(stream_events).where(*_OF_STREAM, stream_events.c.version > bindparam("after")).order_by(stream_events.c.version)
 _HEAD = select(func.coalesce(func.max(stream_events.c.version), 0)).where(*_OF_STREAM)
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _KEYED = text(
     "SELECT subject_id FROM starpulse_stream_events WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
     "ORDER BY id DESC LIMIT 1"
@@ -32,7 +32,7 @@ _KEYS = text(
 def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
     """The `subject_id` a stream is stored under: a task named by its key is the UUID stream whose `TaskKeyed` Event
     carries the key, and any other name, a key no stream carries included, is its own stream."""
-    if subject_kind != "task" or _UUID.fullmatch(subject_id):
+    if subject_kind != "task" or UUID.fullmatch(subject_id):
         return subject_id
     return db.execute(_KEYED, {"key": subject_id}).scalar() or subject_id
 
@@ -40,11 +40,11 @@ def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
 def _minted(subject_kind: str, subject_id: str, rows: list[dict[str, Any]]) -> str | None:
     """The UUID a new task stream is stored under: the one its first Event's `meta` holds, none for another kind, a
     stream already named by a UUID or one whose first Event holds none."""
-    if subject_kind != "task" or _UUID.fullmatch(subject_id) or not rows:
+    if subject_kind != "task" or UUID.fullmatch(subject_id) or not rows:
         return None
     meta = rows[0]["payload"].get("meta")
     minted = meta.get("uuid") if isinstance(meta, dict) else None
-    return minted if isinstance(minted, str) and _UUID.fullmatch(minted) else None
+    return minted if isinstance(minted, str) and UUID.fullmatch(minted) else None
 
 
 class CannotUpcast(ValueError):
@@ -268,6 +268,12 @@ class EventStore:
     def keys_of(db: Connection, subjects: Collection[str]) -> dict[str, str]:
         """The key each of the task streams `subjects` carries in its `TaskKeyed` Event; a stream with none is left out."""
         return dict(db.execute(_KEYS, {"subjects": list(subjects)}).all())
+
+    @staticmethod
+    def stored_after(db: Connection, subject_kind: str, position: ColumnElement[int] | int) -> bool:
+        """Whether an Event of `subject_kind` is stored past `position`, read inside the caller's transaction `db`."""
+        query = select(exists().where(stream_events.c.subject_kind == subject_kind, stream_events.c.id > position))
+        return bool(db.execute(query).scalar())
 
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:

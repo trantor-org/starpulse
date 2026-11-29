@@ -395,10 +395,12 @@ class TaskActor:
         #: The open task that owns a board fault stranding a task, given the task and `<what>: <why>`, filed when none
         #: does (`[board] faulted`): the task waits on it, so the fault's fix releases every task it stranded.
         self._faulted = faulted
-        #: Reads a stored open pull request's head checks live and stores them; once per head, again after a failed read, for a
-        #: record that holds no rollup, which only an event lost before it was stored leaves.
+        #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read, for a
+        #: record that holds no rollup or a pending one: an event lost before it was stored leaves none, and a rollup GitHub
+        #: settled while its event was skipped (a read-model refold) or a required-set change rewrote stays pending.
         self._checks = checks
-        self._checked: dict[tuple[str, str], float | None] = {}
+        #: per (url, head): None while a read is in flight, the time a read failed, or the required names a read stored
+        self._checked: dict[tuple[str, str], float | tuple[str, ...] | None] = {}
         #: GitHub's answer now whether a pull request merges; a push that clears a conflict sends no event for it.
         self._mergeable = mergeable
         #: Per pull request, the stored record's version, what `mergeable` answered for it and when: an answer is read once,
@@ -1409,7 +1411,7 @@ class TaskActor:
 
     def _record(self, url: str) -> dict[str, Any] | None:
         record = pull_record(self._store, url)
-        if record and self._checks and self._unrolled(record) and self._check_due(key := (url, record["headRefOid"])):
+        if record and self._checks and self._unrolled(record) and self._check_due(key := (url, record["headRefOid"]), record):
             self._checked[key] = None
             threading.Thread(
                 target=self._settle_checks, args=(url, record, self._checks), name="task-actor-checks", daemon=True
@@ -1427,20 +1429,26 @@ class TaskActor:
                 return {**record, "mergeable": settled[1]}
         return record
 
-    def _check_due(self, key: tuple[str, str]) -> bool:
-        """Whether the head's checks are unread, or the last read of them failed `_MERGEABLE_RETRY_S` ago; a read in flight or answered is not."""
-        return (
-            key not in self._checked
-            or (failed := self._checked[key]) is not None
-            and self._clock() - failed >= _MERGEABLE_RETRY_S
-        )
+    @staticmethod
+    def _required_names(record: dict[str, Any]) -> tuple[str, ...]:
+        return tuple(sorted(check["name"] for check in record.get("requiredChecks") or ()))
+
+    def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
+        """Whether the head's checks are unread, the last read of them failed `_MERGEABLE_RETRY_S` ago, or the base's
+        required set changed since they were read (a ruleset edit rewrites the rollup pending); a read in flight is not."""
+        if key not in self._checked:
+            return True
+        held = self._checked[key]
+        if isinstance(held, float):
+            return self._clock() - held >= _MERGEABLE_RETRY_S
+        return held is not None and held != self._required_names(record)
 
     @staticmethod
     def _unrolled(record: dict[str, Any]) -> bool:
         return (
             record["state"] == "OPEN"
             and not record["isDraft"]
-            and (record["rollup"] is None or not record["headRefOid"])
+            and (record["rollup"] is None or record["rollup"].get("state") == "pending" or not record["headRefOid"])
         )
 
     def _settle_checks(self, url: str, record: dict[str, Any], read: Callable[[dict[str, Any]], None]) -> None:
@@ -1454,6 +1462,8 @@ class TaskActor:
         def settle() -> None:
             if failed:
                 self._checked[url, record["headRefOid"]] = self._clock()
+            elif read_back := pull_record(self._store, url):  # the head and required names the read stored
+                self._checked[url, read_back["headRefOid"]] = self._required_names(read_back)
 
         self._hand_in(url, "checks read", settle)
 
