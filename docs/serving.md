@@ -460,11 +460,11 @@ the same for the governing policy as one JSON document.
 
 `starpulse/event_log/readmodel` folds the `task` streams into tables that answer reads by index, so no read loads every
 Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model:tasks`, in `Checkpoints`); each batch of 500
-commits its rows and the checkpoint together. The read model and the stored snapshot are derived families on the table registry: each keeps a stamp
-in `starpulse_settings` (`derived_stamp:<family>`), and writer start (`build()`, from `starpulse migrate`) folds the read model
-again only when it differs, from the table definitions, the fold and placement code and the machines that place a task.
-`rebuild()` folds the whole History in memory, then swaps the tables, rows, fold cursors and stamp in one transaction, so a
-reader sees the old rows or the new, never none; a replay and an incremental fold give the same rows. Consumer cursors in
+commits its rows and the checkpoint together. The task rows (`starpulse_tasks`, `starpulse_task_criteria`,
+`starpulse_board_keys`, `starpulse_machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
+them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
+folds each named Task from its whole History and replaces that Task's row alone; a replay and an incremental fold give the
+same rows. Consumer cursors in
 `starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
 
