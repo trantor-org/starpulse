@@ -110,7 +110,7 @@ def task_record(
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
         return 404, {"error": f"{task} has no record to read"}
-    return 200, {"id": record.get("uuid") or "", "key": task, "task": task, "record": record, "archived": archived, "entered": entered if archived else None, "done": feed.roles.done}
+    return 200, {"id": record.get("uuid") or "", "key": task, "task": task, "record": record, "archived": archived, "entered": entered, "done": feed.roles.done}
 
 
 _REPLAYS = Replays()

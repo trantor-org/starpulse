@@ -337,3 +337,7 @@ class Board:
     """The open task that owns a fault the task actor met working a task, given the task's id and the fault, filed when
     none does, so the task parks in Waiting on it; a raise leaves the task with the operator. None when the config sets
     no `faulted` command."""
+    owned: Callable[[str], bool] = lambda _task: False
+    """Whether an open task owns the red required check of a task's pull request, given the task's id, having parked the
+    task on that owner, so the bridge acks the failing-checks event without waking the holder; a raise wakes it. No
+    task's red check is owned when the config sets no `owned` command."""

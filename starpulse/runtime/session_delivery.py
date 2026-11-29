@@ -16,7 +16,9 @@ An event the session already received is acked with no line: the server redelive
 resume wake heard again would start a turn with nothing to do.
 
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
-task's red check rather than waiting on the task actor's Review move, which only passing checks fire.
+task's red check rather than waiting on the task actor's Review move, which only passing checks fire. One that `owned`
+says an open task already owns is acked with no line: the board's `owned` hook parked the task on that owner, and its
+merge re-runs the checks. A failing match sends the line, so the holder is woken as without the hook.
 
 An `incident.<type>.<key>` event, which `starpulse incident open` publishes straight to NATS, is one line naming its owner task
 and finder; one older than `INCIDENT_FRESH_S`, one whose owner task is done or archived, and one that names the
@@ -179,6 +181,20 @@ def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
 
 
+def _owned(event: Event, owned: Callable[[str], bool] | None) -> bool:
+    if owned is None or not event.subject.endswith(".checks.failing"):
+        return False
+    try:
+        task = json.loads(event.body)["fields"]["task"]
+    except ValueError, KeyError, TypeError:
+        return False
+    try:
+        return isinstance(task, str) and owned(task)
+    except Exception as failed:  # noqa: BLE001 - a hook fault wakes the holder as before the hook
+        logger.warning("owner match for %s failed, waking its holder: %s", task, failed)
+        return False
+
+
 def _seen_key(event: Event) -> tuple[str, str] | None:
     try:
         return event.subject, str(json.loads(event.body)["event_id"])
@@ -202,6 +218,7 @@ def route(
     closed: Callable[[str], bool] | None = None,
     forgotten: set[str] | None = None,
     frozen: Callable[[str], bool] | None = None,
+    owned: Callable[[str], bool] | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -216,7 +233,8 @@ def route(
     and put back from the last one read while the harness still reports its session on the same socket.
     `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
-    unfreeze resumes the session."""
+    unfreeze resumes the session. `owned` is whether an open task owns a task's red required check, having parked the
+    task on it: its failing-checks event is acked with no line."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     routed: dict[str, tuple[str, Registration]] = {}
     gone = forgotten if forgotten is not None else set()
@@ -255,6 +273,7 @@ def route(
                 and not _passed(event, head)
                 and not _parked(event, lane_of, working)
                 and not _quieted(event, quiet or {}, own, harness)
+                and not _owned(event, owned)
             ]
             held = [event for event in sent if _held(event, frozen)]
             sent = [event for event in sent if event not in held]
@@ -323,6 +342,7 @@ def exit_watcher(
         telemetry_log(log).close(CLAUDE_CODE, session)
 
     watch = ExitWatch(ended)
+
     def sync() -> None:
         registered = (registration.session for key in registry.keys() if (registration := registry.get(key)))
         watch_registered(registered, harness.process, watch.watch)

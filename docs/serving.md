@@ -599,6 +599,7 @@ type = "native"
 # released = "my-released {id}"  # runs after the task actor moves a task from Waiting to Ready, so a session parked mid-work is resumed whether or not anything admits Ready tasks (see Task actor)
 # returned = "my-returned {id}"  # runs after the task actor moves a task into the working lane (a Review task whose pull request turned red, draft or conflicting, or a failed post-merge QA), so the session that delivered it is woken to fix it
 # alive = "my-alive {id}"  # exits 0 while the session holding the task is alive; `pr_unfinished_alive` holds on it, `pr_unfinished_dead` on a nonzero exit
+# owned = "my-owned {id}"  # exits 0 when an open task owns the task's red required check and the command parked the task on it; the bridge then acks the task's `checks.failing` event with no line, and a nonzero exit, a fault or a 60 s timeout delivers it
 # enqueued = "my-enqueued {id}"  # runs when a same-lane route fires (an `ENQUEUE` that leaves the task where it is), such as queueing a green Review pull request for merge
 # closed = "my-closed {id}"  # runs after the task actor moves a task to Done, so the board can file what follows the close (see Task actor)
 # archived = "my-archived {id}"  # runs after the task actor archives a task, so the board can close the pull requests it leaves open (see Task actor)
