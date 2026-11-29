@@ -2,9 +2,7 @@
 
 A create appends `milestone-created` with every field, an edit `milestone-edited` with the fields it changed, an archive
 `milestone-archived` and a restore `milestone-restored`, each in the transaction that writes the row, so the row is the
-stream's fold. `import_files` gives each milestone file with no row its row with a `milestone-imported` event, and the
-board runs it at attach; `compare` reports where a file and its row disagree; a milestone with no row is read, edited, archived and restored as its file: `native_milestones`
-is the fallback, and before the board is attached to its event log it is the whole adapter.
+stream's fold. A milestone with no row does not exist, and before the board is attached to its event log it holds none.
 """
 
 import re
@@ -14,9 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, select, update
-from sqlalchemy.exc import IntegrityError
 
-from starpulse.board.adapters import item_uuid, native_docs, native_milestones
+from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.model.seam import (
     RETRO_MARKER,
@@ -29,11 +26,10 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.doc_links import upcast
-from starpulse.event_log.store import EventStore, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.tables import milestones
 
-__all__ = [
-    "KIND", "archiver", "compare", "creator", "editor", "import_files", "lister", "reader", "reopener", "restorer"]
+__all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer", "uuid_of"]
 
 KIND = "milestone"
 WRITER = "board-api"
@@ -41,8 +37,6 @@ _TEXTS = ("outcome", "retro")
 _LISTS = ("specs", "adrs")
 _FIELDS = ("id", "title", "outcome", "description", "retro", "specs", "adrs")
 _SECTIONS = (("Outcome", "outcome"), ("Spec", "specs"), ("ADRs", "adrs"), ("Retro", "retro"))
-#: The fields an imported row is compared on with its file; the description is compared as its non-empty sections.
-_COMPARED = ("title", "outcome", "specs", "adrs", "retro", "archived")
 
 Engines = Callable[[], Engine | None]
 
@@ -87,44 +81,50 @@ def _append(db: Connection, milestone: str, kind: str, payload: Mapping[str, Any
     )[0]
 
 
-def lister(engine: Engines, root: Path) -> MilestoneLister:
-    """A board reader of every open milestone, stored or still a file, by ascending number."""
-    files = native_milestones.lister(root)
+def lister(engine: Engines) -> MilestoneLister:
+    """A board reader of every open milestone by ascending number."""
 
     def listed() -> list[Mapping]:
         if (bound := engine()) is None:
-            return files()
+            return []
         with bound.connect() as db:
-            stored = {row.id: _record(row) for row in db.execute(select(milestones))}
-        held = [record for record in stored.values() if not record["archived"]]
-        found = held + [record for record in files() if record["id"] not in stored]
-        return sorted(found, key=lambda record: _number(record["id"]))
+            held = [record for row in db.execute(select(milestones)) if not (record := _record(row))["archived"]]
+        return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed
 
 
-def reader(engine: Engines, root: Path) -> MilestoneReader:
-    """A board reader of one milestone's record, an archived one's included: its row, else its file, else None."""
-    files = native_milestones.reader(root)
+def reader(engine: Engines) -> MilestoneReader:
+    """A board reader of one milestone's record, an archived one's included, or None."""
 
     def read(milestone: str, /) -> Mapping | None:
-        if (bound := engine()) is not None:
-            with bound.connect() as db:
-                if (row := _row(db, milestone)) is not None:
-                    return _record(row)
-        return files(milestone)
+        if (bound := engine()) is None:
+            return None
+        with bound.connect() as db:
+            return None if (row := _row(db, milestone)) is None else _record(row)
 
     return read
 
 
+def uuid_of(engine: Engines) -> Callable[[str], str]:
+    """The stored UUID of a milestone by id, or empty when no row holds it."""
+
+    def found(milestone: str) -> str:
+        if (bound := engine()) is None:
+            return ""
+        with bound.connect() as db:
+            return str(db.execute(select(milestones.c.uuid).where(milestones.c.id == milestone)).scalar() or "")
+
+    return found
+
+
 def creator(engine: Engines, root: Path) -> MilestoneCreator:
-    """A board writer that stores a new milestone under the next id past every stored and filed one."""
-    files = native_milestones.creator(root)
+    """A board writer that stores a new milestone under the next id past every stored one."""
     lock = threading.Lock()  # two adds must not both take the same next id
 
     def create(title: str, details: Mapping[str, Any], /) -> Written:
         if (bound := engine()) is None:
-            return files(title, details)
+            return Written(False, "the board is not attached to its history store, so it stores no milestone")
         if not title.strip():
             return Written(False, "a milestone needs a title")
         try:
@@ -135,7 +135,7 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
             return Written(False, str(refusal))
         with lock, bound.begin() as db:
             stored = max((_number(ident) for ident in db.execute(select(milestones.c.id)).scalars()), default=-1)
-            milestone = f"m-{max(stored + 1, _number(native_milestones.next_id(root)))}"
+            milestone = f"m-{stored + 1}"
             fields = {
                 "id": milestone, "uuid": item_uuid.mint(), "title": title.strip(), "outcome": "", "description": "",
                 "retro": RETRO_MARKER, "specs": [], "adrs": [], **given,
@@ -149,11 +149,10 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
 
 def editor(engine: Engines, root: Path) -> MilestoneEditor:
     """A board writer that applies every change to a stored milestone in one event, or refuses the whole edit."""
-    files = native_milestones.editor(root)
 
     def edit(milestone: str, changes: Mapping[str, Any], /) -> Written:
         if (bound := _stored(engine, milestone)) is None:
-            return files(milestone, changes)
+            return _missing(milestone)
         try:
             if unknown := sorted(changes.keys() - {"title", *_TEXTS, *_LISTS}):
                 raise ValueError(f"{unknown[0]} is not an editable field")
@@ -168,17 +167,16 @@ def editor(engine: Engines, root: Path) -> MilestoneEditor:
     return edit
 
 
-def archiver(engine: Engines, root: Path, holding: Callable[[Collection[str]], list[str] | None]) -> MilestoneArchiver:
+def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> MilestoneArchiver:
     """A board writer that archives a stored milestone with its `milestone-archived` event once every task in it is done.
 
-    `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: as for a
-    milestone file, a stored milestone holding one, or whose tasks cannot be read, is refused and stays open.
+    `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: a
+    milestone holding one, or whose tasks cannot be read, is refused and stays open.
     """
-    files = native_milestones.archiver(root, holding)
 
     def archive(milestone: str, /) -> Written:
         if (bound := _stored(engine, milestone)) is None:
-            return files(milestone)
+            return _missing(milestone)
         with bound.connect() as db:
             title = _row(db, milestone).title
         if (open_tasks := holding({milestone, title})) is None:
@@ -193,13 +191,12 @@ def archiver(engine: Engines, root: Path, holding: Callable[[Collection[str]], l
     return archive
 
 
-def restorer(engine: Engines, root: Path) -> MilestoneRestorer:
+def restorer(engine: Engines) -> MilestoneRestorer:
     """A board writer that returns an archived stored milestone to the open ones with its `milestone-restored` event."""
-    files = native_milestones.restorer(root)
 
     def restore(milestone: str, /) -> Written:
         if (bound := _stored(engine, milestone)) is None:
-            return files(milestone)
+            return _missing(milestone)
         with bound.connect() as db:
             if not _row(db, milestone).archived:
                 return Written(False, f"{milestone} is already open")
@@ -209,92 +206,31 @@ def restorer(engine: Engines, root: Path) -> MilestoneRestorer:
     return restore
 
 
-def reopener(engine: Engines, root: Path) -> Callable[[str], None]:
-    """Restores the archived milestone, stored or filed, named by id or title in any case, unless an open one has that
-    name: a task in it is open again, and a milestone reads archived only while every task in it is done."""
-    files, restore, open_files = native_milestones.reopener(root), restorer(engine, root), native_milestones.lister(root)
+def reopener(engine: Engines) -> Callable[[str], None]:
+    """Restores the archived milestone named by id or title in any case, unless an open one has that name: a task in it
+    is open again, and a milestone reads archived only while every task in it is done."""
+    restore = restorer(engine)
 
     def reopen(name: str) -> None:
         wanted = name.strip().casefold()
         if not wanted or (bound := engine()) is None:
-            return files(name)
+            return
         with bound.connect() as db:
             rows = list(db.execute(select(milestones)))
         named = [row for row in rows if wanted in {row.id.casefold(), row.title.casefold()}]
-        if any(not row.archived for row in named):
-            return None
-        held = {row.id for row in rows}
-        filed = (found for found in open_files() if found["id"] not in held)
-        if any(wanted in {str(found["id"]).casefold(), str(found["title"]).casefold()} for found in filed):
-            return None
-        files(name)
-        for row in named:
-            restore(row.id)
-        return None
+        if all(row.archived for row in named):
+            for row in named:
+                restore(row.id)
 
     return reopen
 
 
-def _filled(description: str) -> dict[str, str]:
-    return {name: text for name, text in native_milestones.sections(native_milestones.prose(description)).items() if text}
-
-
-def import_files(bound: Engine, root: Path) -> int:
-    """Store each milestone file the store lacks as its row, with a `milestone-imported` event; the count stored.
-
-    A row keeps the file's uuid and, as its `description`, only the prose outside the sections a milestone is read by.
-    A milestone another process stored meanwhile is skipped: a reload starts every child together, and each imports.
-    """
-    imported = 0
-    with bound.connect() as db:
-        held = set(db.execute(select(milestones.c.id)).scalars())
-    for record in native_milestones.filed(root):
-        if record["id"] in held:
-            continue
-        fields = {
-            **{field: record[field] for field in _FIELDS},
-            "uuid": record["uuid"] or item_uuid.mint(),
-            "description": native_milestones.prose(record["description"]),
-        }
-        try:
-            with bound.begin() as db:
-                written = _append(db, record["id"], "milestone-imported", {**fields, "archived": record["archived"]})
-                db.execute(
-                    insert(milestones).values(**fields, archived=record["archived"], at=written.at, event_id=written.event_id)
-                )
-        except (StaleVersion, IntegrityError):
-            continue
-        imported += 1
-    return imported
-
-
-def compare(bound: Engine, root: Path) -> dict[str, Any]:
-    """Each milestone file against its stored record: `files`, `equal`, `differing` (a milestone to the fields its row
-    and its file disagree on, `missing` for a file with no row) and `described` (a milestone to the sections its
-    description keeps, `Description` naming the prose before the first heading). A row edited since its import differs;
-    a spec or ADR link is compared as the doc id it names, as the row reads it.
-    """
-    files = native_milestones.filed(root)
-    with bound.connect() as db:
-        rows = {row.id: _record(row) for row in db.execute(select(milestones))}
-    differing: dict[str, list[str]] = {}
-    described: dict[str, list[str]] = {}
-    for record in files:
-        if kept := _filled(record["description"]):
-            described[record["id"]] = [name or "Description" for name in kept]
-        if (row := rows.get(record["id"])) is None:
-            differing[record["id"]] = ["missing"]
-            continue
-        filed = {**record, **{field: upcast(record[field]) for field in _LISTS}}
-        fields = [field for field in _COMPARED if row[field] != filed[field]]
-        fields += ["description"] if _filled(row["description"]) != kept else []
-        if fields:
-            differing[record["id"]] = fields
-    return {"files": len(files), "equal": len(files) - len(differing), "differing": differing, "described": described}
+def _missing(milestone: str) -> Written:
+    return Written(False, f"{milestone} is not a stored milestone")
 
 
 def _stored(engine: Engines, milestone: str) -> Engine | None:
-    """The attached engine when it holds `milestone`'s row; None sends the write to its file."""
+    """The attached engine when it holds `milestone`'s row, else None."""
     if (bound := engine()) is None:
         return None
     with bound.connect() as db:

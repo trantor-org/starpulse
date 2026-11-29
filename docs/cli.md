@@ -90,8 +90,8 @@ lists exactly the verbs there are.
 | `milestone show` | `MILESTONE` | one milestone's record as above; one that is not open exits 4 |
 | `milestone add` | `TITLE`, `--outcome`, `--spec`, `--adr`, `--retro` | `milestone`: the new id (the next number past every open and archived milestone); `--spec` and `--adr` repeat, one naming a board doc stored as its id; a blank title, or an id the doc index does not hold, exits 1 |
 | `milestone edit` | `MILESTONE`, `--title`, `--outcome`, `--spec`, `--adr`, `--retro` | `milestone` and `changed`, the fields whose value differs; `--spec` or `--adr` given at all replaces that whole list, and a change that changes nothing writes nothing; naming no field exits 2, a refused change exits 1, an unknown milestone exits 4 |
-| `milestone archive` | `MILESTONE` | `milestone`: moves the file to `archive/milestones/`; refused, exiting 1, while a task in it is not done; refusals as `milestone edit` |
-| `milestone restore` | `MILESTONE` | `milestone`: moves the archived file back to `milestones/`, unchanged; refused, exiting 1, when it is open; other refusals as `milestone edit` |
+| `milestone archive` | `MILESTONE` | `milestone`: marks the stored milestone archived with its `milestone-archived` event; refused, exiting 1, while a task in it is not done; refusals as `milestone edit` |
+| `milestone restore` | `MILESTONE` | `milestone`: reopens the archived stored milestone with its `milestone-restored` event; refused, exiting 1, when it is open; other refusals as `milestone edit` |
 | `doc show` | `DOC`, `--json` | one doc's record as above plus its `body`, the text after its front matter; one that is not open exits 4 |
 | `doc create` | `TITLE`, `--type`, `--folder`, `--body`, `--task` | `doc`: the new id (the next number past every open and archived doc); with `--task`, also `task` and `changed`, the doc's id added to that task's documentation in one edit; `--type` is `specification`, `guide`, `readme` or `other` (the default), `--folder` a folder of plain names under `docs/` such as `specs`; a blank title, an unknown type or a folder that leaves `docs/` exits 1 |
 | `doc update` | `DOC`, `--title`, `--type`, `--body` | `doc` and `changed`, the fields whose value differs; a change that changes nothing writes nothing, naming no field exits 2, a refused change exits 1, an unknown doc exits 4 |
@@ -497,10 +497,3 @@ the files and the index disagree. It is not an agent verb. It prints one JSON li
 they agree, 1 when they do not, and 2 for a config that cannot be read or a board that does not assemble. `--check`
 writes nothing. A file added by hand while `serve` runs shows in `unindexed` until the next start or a `doc-index` run.
 
-`starpulse import-milestones [--config starpulse.toml] [--check]` gives every milestone file with no row its stored
-record and `milestone-imported` event, then compares each file with its record. It is not an agent verb. It prints one
-JSON line: `files`, `imported` (rows added now), `equal`, `differing` (a milestone to the fields its file and record
-disagree on, `missing` for a file with no row, so a record edited since its import differs) and `described` (a milestone to the sections its description keeps,
-`Description` naming the prose before the first heading). The exit code is 0 when every file has an equal record, 1
-when one does not, and 2 for a config that cannot be read or a board that does not assemble. `--check` writes nothing.
-`serve` runs the same import at start.

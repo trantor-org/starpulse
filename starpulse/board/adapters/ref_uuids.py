@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from starpulse.board.adapters import native_docs, native_milestones
+from starpulse.board.adapters import native_docs
 from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.adapters.native_scan import _strings
 
@@ -31,23 +31,24 @@ def _named(frontmatter: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(key for key in named if _KEY.fullmatch(key)))
 
 
-def _uuid_of(root: Path, key: str, tasks: Callable[[str], str]) -> str:
-    if _DOC.fullmatch(key):
-        front = native_docs.front(root, index_of(root), key)
-    elif _MILESTONE.fullmatch(key):
-        found = native_milestones._find(root, key)
-        front = found[1] if found else None
-    else:
+def _uuid_of(root: Path, key: str, tasks: Callable[[str], str], milestones: Callable[[str], str]) -> str:
+    if _MILESTONE.fullmatch(key):
+        return milestones(key)
+    if not _DOC.fullmatch(key):
         return tasks(key)
+    front = native_docs.front(root, index_of(root), key)
     return str(front.get("uuid") or "") if isinstance(front, dict) else ""
 
 
-def stamp(root: Path, frontmatter: dict, tasks: Callable[[str], str]) -> None:
+def stamp(root: Path, frontmatter: dict, tasks: Callable[[str], str], milestones: Callable[[str], str]) -> None:
     """Set `frontmatter`'s `uuids` to the UUID of each item it names: one it holds already is kept, a new key is looked
-    up under `root` (a task's by `tasks`, from its History), and a key it no longer names is dropped."""
+    up (a doc's under `root`, a task's by `tasks` from its History, a milestone's by `milestones` from its row), and a
+    key it no longer names is dropped."""
     kept = frontmatter.get("uuids")
     kept = kept if isinstance(kept, dict) else {}
-    uuids = {key: found for key in _named(frontmatter) if (found := kept.get(key) or _uuid_of(root, key, tasks))}
+    uuids = {
+        key: found for key in _named(frontmatter) if (found := kept.get(key) or _uuid_of(root, key, tasks, milestones))
+    }
     if uuids:
         frontmatter["uuids"] = uuids
     else:

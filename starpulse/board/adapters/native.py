@@ -337,6 +337,7 @@ class _Shelf(NamedTuple):
     view: TaskView
     spelled: Mapping[str, str]
     done: str | None
+    milestone_uuid: Callable[[str], str]
 
     def row(self, task: str) -> Row | None:
         """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it."""
@@ -383,7 +384,7 @@ class _Shelf(NamedTuple):
 def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
     """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the profile or status,
     and the UUID of each item it names in `uuids`."""
-    ref_uuids.stamp(shelf.root, frontmatter, shelf.uuid_of)
+    ref_uuids.stamp(shelf.root, frontmatter, shelf.uuid_of, shelf.milestone_uuid)
     now = f"{datetime.now(timezone.utc):{_STAMP}}"
     stamps = {key: now for key in ("created_date", "updated_date") if created or key == "updated_date"}
     anchor = next((key for key in ("profile", "assignee") if key in frontmatter), "status")
@@ -1699,7 +1700,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
         ready = next((status for status in config.statuses if lane_id(status) == roles.ready), "")
         spelled = {lane_id(status): status for status in config.statuses}
-        shelf = _Shelf(root, view, spelled, roles.done)
+        shelf = _Shelf(root, view, spelled, roles.done, stored_milestones.uuid_of(lambda: retired.engine))
         gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders)
 
         def assign(task: str, profile: str, /, actor: str = OPERATOR) -> Written:
@@ -1750,12 +1751,12 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "archive_doc": native_docs.archiver(root, docs_index),
             "restore_doc": native_docs.restorer(root, docs_index),
             "move_doc": native_docs.mover(root, docs_index),
-            "milestones": stored_milestones.lister(stored, root),
-            "read_milestone": stored_milestones.reader(stored, root),
+            "milestones": stored_milestones.lister(stored),
+            "read_milestone": stored_milestones.reader(stored),
             "create_milestone": stored_milestones.creator(stored, root),
             "edit_milestone": stored_milestones.editor(stored, root),
-            "archive_milestone": stored_milestones.archiver(stored, root, lambda names: view.holding(roles.done, names)),
-            "restore_milestone": stored_milestones.restorer(stored, root),
+            "archive_milestone": stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names)),
+            "restore_milestone": stored_milestones.restorer(stored),
         }
 
     made = project_board(
@@ -1772,7 +1773,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
         native_doc_import.import_files(root, docs_index)  # a doc file added on disk since the last start gets its row
-        stored_milestones.import_files(log.engine, root)  # so does a milestone file
         history.attach(log.engine)
         view.attach(log.engine)
         if settings.get("complete_done"):
@@ -1809,7 +1809,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
-    reopen_milestone = stored_milestones.reopener(lambda: retired.engine, root)
+    reopen_milestone = stored_milestones.reopener(lambda: retired.engine)
 
     def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
         def land(task: str, *rest: Any, **named: Any) -> Written:

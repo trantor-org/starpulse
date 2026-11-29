@@ -83,23 +83,13 @@ Each open task in the snapshot carries `workable` and `workable_since` (epoch se
 not workable while a dependency is not done (completed, or in the `done` lane) or while it is Waiting on an event its
 Start Criteria name; a Waiting task with neither is workable. It is workable since the latest of when it entered its lane
 and when each dependency was done.
-Once the board is attached to its event log, a milestone the API creates is a row of `starpulse_milestones` written in
-the transaction that appends its `milestone-created`, `milestone-edited`, `milestone-archived` or `milestone-restored`
-event to the `milestone` stream, so it reads back with no milestone file; a new one takes the next number past every row
-and file. A stored milestone archives, restores and reopens as a milestone file does.
-On each attach, every milestone file with no row gets its row and a `milestone-imported` event: the row keeps the file's
-`uuid`, and its `description` keeps only the text outside the `## Outcome`, `## Spec`, `## ADRs` and `## Retro` sections
-(the prose before the first heading, then each other section under its heading). Once imported, the row is the record
-and the file is no longer read or written. `starpulse import-milestones` runs the same import on demand ([cli.md](cli.md)).
-A milestone with no row, before the board is attached, is still its file, as below.
-The native board also keeps milestones in Backlog.md's format, so a Backlog.md project's milestone files read
-unchanged: `milestones/m-N - slug.md`, with the front matter `id` and `title` and, under `## Description`, the sections `## Outcome`, `## Spec`
-and `## ADRs` (bullet lists) and `## Retro`. The slug is the title lowercased, whitespace to `-`, `<>:"/\|?*` removed
-and cut to 50 characters. A new milestone takes the next number past every file in `milestones/` and
-`archive/milestones/`; an edit rewrites only the sections it names (keeping unknown sections and the text before the
-first heading byte for byte) and renames the file when the title changes, and an archive moves the file to
-`archive/milestones/`.
-It keeps docs in Backlog.md's format too: `docs/<folder>/doc-N - slug.md`, with the front matter `id`, `title`, `type`
+A milestone is a row of `starpulse_milestones` written in the transaction that appends its `milestone-created`,
+`milestone-edited`, `milestone-archived` or `milestone-restored` event to the `milestone` stream; a new one takes the
+next number past every row. The board reads and writes no milestone file: a file in `milestones/` or
+`archive/milestones/` is ignored, and before the board is attached to its event log it holds no milestone and refuses
+every milestone write. Its description is the stored prose, then the `## Outcome`, `## Spec`, `## ADRs` and `## Retro`
+sections it fills.
+The native board keeps docs in Backlog.md's format too: `docs/<folder>/doc-N - slug.md`, with the front matter `id`, `title`, `type`
 (`specification`, `guide`, `readme`, `postmortem` or `other`), `created_date` and `updated_date` and the doc's text after it. A
 subfolder of `docs/` such as `specs/` is part of the doc's path and stays through every edit. The slug is the title
 with `<>:"/\|?*` read as a space, `'(),` dropped and runs of space made `-`, its case kept. A new doc takes the next
