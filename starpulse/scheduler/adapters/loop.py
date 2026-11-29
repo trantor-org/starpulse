@@ -668,13 +668,9 @@ class Loop:
         """The eligible-lane tasks a live session still holds: a park wake returns a Waiting task to Ready while the
         session that was parked runs on, and a second session would work the same branch beside it. Only `active` counts:
         a `stopped` session on a Ready task is one that ended its turn, which the start cooldown already covers."""
-        now = self._clock()
-        resident = set()
-        for agent in self._feed.open_tasks():
-            seen = self._feed.machine_task(HARNESS.name, agent["id"]) if agent["state"] == self._lane else None
-            if seen is not None and seen["state"] == "active" and now - seen["active"] <= STALE_S:
-                resident.add(agent["id"])
-        return resident
+        eligible = {agent["id"] for agent in self._feed.open_tasks() if agent["state"] == self._lane}
+        recent = self._feed.machine_tasks(HARNESS.name, since=self._clock() - STALE_S)  # one indexed read, not one per task
+        return {seen["id"] for seen in recent if seen["id"] in eligible and seen["state"] == "active"}
 
     def _live(self) -> set[str]:
         """The In Progress tasks a session outside `_running` holds: one the harness or its transcript shows at work."""
@@ -708,16 +704,27 @@ class Loop:
     def next_pick(self) -> dict[str, Any] | None:
         """The task the next pass would start, or, when none fits, the top-ranked one and the dimension it waits on.
 
-        Read for `GET /api/admin`, so it decides over the sampler's last reading without sampling and logs nothing;
+        Read for `GET /api/admin` through `outlook`, so it decides over the sampler's last reading without sampling and logs nothing;
         None before the first sample or with no workable task in the eligible lane. It does not depend on the switch; inside
         quiet hours the top task waits for them, whatever room the host has, and with no account that has room it waits for one.
         """
+        return self.outlook()[0]
+
+    def blocks(self) -> list[dict[str, Any]]:
+        """Every gate holding admission back now, each with its use and limit: every dimension the top task overfits, and
+        `start-limit` with its refusal count while the session-start service's limit is full. Empty before the first sample."""
+        return self.outlook()[1]
+
+    def outlook(self) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """`next_pick` and `blocks` from one admission decision, as a status reads both."""
         if not self._sampler.readings()[0]:
-            return None
-        tasks, decisions = self._decide(self.readings(), set(), log=False)
-        if not decisions:
-            return None
-        top = decisions[0]  # the admitted in enforced order come first, then the refused in the same order
+            return None, self._block_rows([], (), self._clock())
+        readings = self.readings()
+        tasks, decisions = self._decide(readings, set(), log=False)
+        blocks = self._block_rows(readings, decisions[0].overfit if decisions else (), self._clock())
+        return (self._pick(tasks, decisions[0]) if decisions else None), blocks
+
+    def _pick(self, tasks: list[dict[str, Any]], top: Decision) -> dict[str, Any]:
         agent = next(a for a in tasks if a["id"] == top.task)
         now = self._clock()
         pause = self._selected_paused(now)
@@ -743,15 +750,6 @@ class Loop:
             "reason": reason,
             "priority": top.priority,
         }
-
-    def blocks(self) -> list[dict[str, Any]]:
-        """Every gate holding admission back now, each with its use and limit: every dimension the top task overfits, and
-        `start-limit` with its refusal count while the session-start service's limit is full. Empty before the first sample."""
-        if not self._sampler.readings()[0]:
-            return self._block_rows([], (), self._clock())
-        readings = self.readings()
-        _, decisions = self._decide(readings, set(), log=False)
-        return self._block_rows(readings, decisions[0].overfit if decisions else (), self._clock())
 
     def gate_history(self, limit: int = GATE_HISTORY_MAX) -> list[dict[str, Any]]:
         """The last `limit` rows of gate readings and block reasons, oldest first, kept in the worker state."""
