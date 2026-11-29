@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from starpulse.event_log.store import StoredEvent
+from starpulse.event_log.store.event_store import MIGRATED
 
 Row = dict[str, Any]
 
@@ -30,6 +31,7 @@ def _blank(event: StoredEvent) -> Row:
     row |= {name: [] for name in LIST_FIELDS}
     return row | {
         "assignee": "",
+        "legacy": "",
         "released": None,
         "archived": False,
         "archived_at": None,
@@ -142,6 +144,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "Remapped": _remapped,
     "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
     "Rehydrated": lambda row, event: row.update(archived=False, archived_at=None),
+    MIGRATED: _nothing,
 }
 
 
@@ -151,7 +154,9 @@ def apply(row: Row | None, event: StoredEvent) -> Row:
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
-    rule(row, event)
+    row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
+    if not event.legacy:
+        rule(row, event)
     row |= {"version": event.version, "updated_at": event.at}
     return row
 

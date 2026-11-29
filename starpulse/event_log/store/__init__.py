@@ -1,6 +1,8 @@
 """The event store: one append-only stream per subject, appended by compare-and-swap on the stream head."""
 
 from starpulse.event_log.store.event_store import (
+    CannotUpcast,
+    LegacyStream,
     EventStore,
     NewEvent,
     StaleVersion,
@@ -11,6 +13,8 @@ from starpulse.event_log.store.event_store import (
 from starpulse.event_log.store.tables import NEWEST_EVENT, metadata
 
 __all__ = [
+    "CannotUpcast",
+    "LegacyStream",
     "NEWEST_EVENT",
     "metadata",
     "EventStore",

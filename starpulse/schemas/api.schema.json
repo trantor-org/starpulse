@@ -7232,6 +7232,10 @@
     "RetiredTask": {
       "description": "A retired task as the board's history store keeps it: its id, its file name and the file's text, byte-for-byte.",
       "properties": {
+        "legacy": {
+          "description": "Why the record is legacy: a retired task is kept as file text, never as Events.",
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -7245,7 +7249,8 @@
       "required": [
         "task",
         "name",
-        "text"
+        "text",
+        "legacy"
       ],
       "title": "RetiredTask",
       "type": "object"

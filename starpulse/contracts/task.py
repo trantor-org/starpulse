@@ -105,7 +105,9 @@ EXTRA: dict[str, frozenset[str]] = {
             "awaiting",
         }
     ),
-    "column": frozenset({"seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies"}),
+    "column": frozenset(
+        {"seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy"}
+    ),
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria
