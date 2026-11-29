@@ -122,9 +122,8 @@ class Runtime:
         }
         if self.loop is not None:
             body["inFlight"] = self.loop.in_flight()
-            body["next"] = self.loop.next_pick()
+            body["next"], body["blockedBy"] = self.loop.outlook()
             body["sessionsByHarness"] = by
-            body["blockedBy"] = self.loop.blocks()
             body["gateHistory"] = self.loop.gate_history(GATE_HISTORY_SERVED)
             body["needsOperator"] = self.loop.needs_operator()
             if pauses := self.loop.pauses():
