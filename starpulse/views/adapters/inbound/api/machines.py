@@ -1,11 +1,11 @@
-"""Machines.
+"""Machines, in the structured shape: states, transitions, writers and launches as rows, links both ways.
 
-- `POST /api/machines`: every machine the board draws: its states, transitions, drawing and `roles`.
-- `GET /api/machines/{name}`: one machine's declared config and the `hash` of its stored version; the Board's also
-  holds each lane's surface.
-- `PUT /api/machines`: add a machine to the store (201; 409 taken; 422 bad definition).
-- `PUT /api/machines/{name}`: write a new version over a `base` hash, with optional `policy` rows (409 stale base or
-  stranded task; 404 unknown; 422 bad).
+- `POST /api/machines`: a page of the declared machines by name (`offset`, `limit`, `filter.name`): `items`, `total`.
+- `GET /api/machines/{name}`: one machine's definition and the `hash` of its stored version; the Board's also holds
+  the governing policy rows.
+- `PUT /api/machines`: add a machine to the store, with its policy rows (201; 409 taken; 422 bad definition).
+- `PUT /api/machines/{name}`: write a new version over a `base` hash, with its policy rows (409 stale base or stranded
+  task; 404 unknown; 422 bad).
 - `DELETE /api/machines/{name}`: retire a machine, keeping every version (409 for the Board's or a submachine).
 """
 
@@ -33,24 +33,25 @@ if TYPE_CHECKING:  # annotation only
 @reading
 def record(request: Request) -> Response:
     api = seams(request)
-    status, body = machine_record(api.feed.machines, request.path_params["name"], api.services.lanes, api.services.machines)
+    services = api.services
+    status, body = machine_record(request.path_params["name"], services.documents, services.policies, services.machines)
     return answer(request, encode("machine", body), status)
 
 
 def routes(api: Api) -> list[ApiRoute]:
-    store = api.services.machines
+    store, documents = api.services.machines, api.services.documents
     return [
         ReadRoute("/machines/{name}", record),
         WriteRoute(
             "/machines",
             ("POST",),
-            guarded("machines", whole_body(lambda client, raw: machines_list(client, raw, api.feed.machines, api.feed.roles.wire()))),
+            guarded("machines", whole_body(lambda client, raw: machines_list(client, raw, documents, store))),
         ),
-        WriteRoute("/machines", ("PUT",), guarded("machine_create", whole_body(lambda who, raw: create_machine(who, raw, store)))),
+        WriteRoute("/machines", ("PUT",), guarded("machine_create", whole_body(lambda who, raw: create_machine(who, raw, documents, store)))),
         WriteRoute(
             "/machines/{name}",
             ("PUT",),
-            guarded("machine_put", lambda request: put_machine(client(request), whole(request), request.path_params["name"], store)),
+            guarded("machine_put", lambda request: put_machine(client(request), whole(request), request.path_params["name"], documents, store)),
         ),
         WriteRoute(
             "/machines/{name}",

@@ -28,7 +28,7 @@ from starpulse.board.adapters.display_settings import DisplaySettings, board_kee
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
-from starpulse.board.adapters.lane_policy import lane_surfaces
+from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge.metrics import metrics_of as bridge_metrics_of
 from starpulse.bridge.subjects import CHECKPOINT, STREAMS
@@ -93,7 +93,8 @@ lazy from starpulse.views.model.encoding import encode_snapshot
 class Host:
     """What the page needs from `starpulse.runtime`, the composition root that builds it: no context imports `runtime`,
     so `runtime` passes these in. `probes` is the live health probes, `contract` the doctor's reading of them, `readiness`
-    the reader of `/api/health` over the log, the feed and the config."""
+    the reader of `/api/health` over the log, the feed and the config, `documents` each declared machine document by
+    name."""
 
     config: Callable[..., ApiConfig]
     resolve_listen: Callable[..., None]
@@ -103,6 +104,7 @@ class Host:
     announce: Callable[..., None]
     announce_ready: Callable[[Any], None]
     assemble: Callable[..., tuple[Any, Any]]
+    documents: Callable[..., dict[str, dict[str, Any]]]
     history_store: Callable[..., Any]
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
@@ -222,7 +224,8 @@ def serve_page(
         webhook=notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
         if config.webhook_producer and cloudevents
         else None,
-        lanes=lambda: lane_surfaces(log.engine, config.board, base),
+        policies=lambda: policy_rows(log.engine, config.board, base),
+        documents=lambda: host.documents(config, base),
         scrape_cache_s=SCRAPE_CACHE_S,
         actor_metrics=actor_metrics,
         # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep

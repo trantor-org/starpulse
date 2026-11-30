@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.board.adapters import native, policy_store
+from starpulse.board.adapters import native, policy_store, project_machines
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
@@ -35,11 +35,11 @@ from starpulse.github.adapters.outbound.reconciled import Reconciled
 from starpulse.github.adapters.outbound.rest import Client, connect_client
 from starpulse.github.adapters.outbound.verdicts import Backlogs
 from starpulse.github.model.github_config import GitHub
-from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT, SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
-from starpulse.pulls.model.ci import CiError, attach
+from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
 from starpulse.runtime.config import Config, ConfigError, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
@@ -142,6 +142,15 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
     if config.level:
         config.level.check(machines)
     return board, machines, domains, rows
+
+
+def documents(config: Config, base: Path) -> dict[str, dict[str, Any]]:
+    """Each machine document `declared` draws by name: the Board's under `board`, the project's files, the session table
+    unless the board declares a machine of its name, and the CI machine when `[ci]` attaches it."""
+    board = base / str(config.board["machine"]) if "machine" in config.board else None
+    held = project_machines.documents(base, board)
+    held = {SESSION_DOCUMENT["name"]: SESSION_DOCUMENT} | held
+    return attach_document(held, config.ci) if config.ci and "board" in held else held
 
 
 def assemble(

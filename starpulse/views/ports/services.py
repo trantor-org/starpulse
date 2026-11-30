@@ -51,8 +51,11 @@ class Services:
     analytics: Analytics | None = None
     #: Sends the take-over Update to a task's workflow: False when the task has none.
     take_over: Callable[[str], bool] | None = None
-    #: Each lane's tools, typed exit tools and bound skill by lane name, from the board policy.
-    lanes: Callable[[], dict[str, Any]] | None = None
+    #: The board policy's table rows, which the Board machine's detail serves as its `policies`.
+    policies: Callable[[], dict[str, Any]] | None = None
+    #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's
+    #: active definitions overlay.
+    documents: Callable[[], dict[str, dict[str, Any]]] | None = None
     #: The machines the store holds, which the machine write routes change; None refuses them.
     machines: MachineStore | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.

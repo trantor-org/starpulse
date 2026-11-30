@@ -13,20 +13,28 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.machine_definition import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
+lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
 lazy from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
 
-__all__ = ["DIRECTORY", "draw", "load"]
+__all__ = ["DIRECTORY", "documents", "draw", "load"]
 
 DIRECTORY = Path(".starpulse") / "machines"
 
 
 def load(base: Path, board_file: Path | None) -> dict[str, Compiled]:
     """Each machine file under `base`'s machines directory except the Board's, compiled, by file stem."""
+    return {path.stem: load_machine(path) for path in _files(base, board_file)}
 
+
+def documents(base: Path, board_file: Path | None) -> dict[str, dict[str, Any]]:
+    """The Board's document under `board`, then each other machine file's under its file stem, as `load` reads them."""
+    board = {"board": read_document(board_file)} if board_file else {}
+    return board | {path.stem: read_document(path) for path in _files(base, board_file)}
+
+
+def _files(base: Path, board_file: Path | None) -> list[Path]:
     board = board_file.resolve() if board_file else None
-    files = [path for path in sorted((base / DIRECTORY).glob("*.yaml")) if path.resolve() != board]
-    return {path.stem: load_machine(path) for path in files}
+    return [path for path in sorted((base / DIRECTORY).glob("*.yaml")) if path.resolve() != board]
 
 
 def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[str]) -> dict[str, dict]:

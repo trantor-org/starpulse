@@ -3,6 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
+from pydantic.json_schema import SkipJsonSchema
 from pydantic import (
     AfterValidator,
     Field,
@@ -18,7 +19,6 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.admin import Clock, Density, KeepHours, KeepMode, OpensOn, Scale, Theme
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
-from starpulse.contracts.api.dto.machine_definition import MachineDefinition, PolicyRows
 from starpulse.contracts.api.dto.scheduler import QuietHours
 from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
 from starpulse.contracts.classification import Kind, Mode, Size
@@ -271,8 +271,18 @@ class MilestoneListRequest(_Request):
     """`POST /api/milestones`: list the open milestones. It takes no field."""
 
 
+class MachineFilter(_Request):
+    """The `filter` of `POST /api/machines`: `name` keeps the one machine of that name."""
+
+    name: str | SkipJsonSchema[None] = None
+
+
 class MachineListRequest(_Request):
-    """`POST /api/machines`: list the machines the board draws. It takes no field."""
+    """`POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them."""
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] = 50
+    filter: Annotated[MachineFilter, Field(default_factory=MachineFilter)]
 
 
 class DailyReportFilter(_Request):
@@ -298,22 +308,6 @@ class DailyReportListRequest(_Request):
 
 class JobListRequest(_Request):
     """`POST /api/jobs`: list the workflows the runs adapters report. It takes no field."""
-
-
-class MachineCreateRequest(_Request):
-    """`PUT /api/machines`: create a machine from `definition`, a machine document, when no active machine has its name."""
-
-    definition: MachineDefinition
-
-
-class MachinePutRequest(_Request):
-    """`PUT /api/machines/{name}`: activate `definition`, a machine document named `name`, over the version `base` (the
-    `hash` of the machine detail the caller read). `policy`, the table rows of the whole board policy, is written and
-    activated with it."""
-
-    definition: MachineDefinition
-    base: NonBlank
-    policy: PolicyRows | None = None
 
 
 class MilestonePutRequest(_Request):

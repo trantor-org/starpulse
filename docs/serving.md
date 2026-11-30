@@ -360,8 +360,10 @@ GET /api/health     {ready, components}: 200 when the event log opened at the sc
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
                    `starpulse rehearse` read it
 POST /api/machines
-                   {machines}: every machine the board draws, each `{name, type, parents}`; the body takes no field.
-                   `type` is `machine`, `phase machine` or `sub-machine`, `parents` the machines whose submachines name it
+                   {items, total}: a page of the declared machines by name, each `{name, type, parents}`. The body is
+                   `{offset, limit, filter}` (`limit` default 50; `filter.name` keeps one name). `type` is `machine`,
+                   `phase machine` or `sub-machine`; `parents` the links that run it, each `{machine, state, exits, routes,
+                   when, skill}`
 POST /api/daily-reports
                    {items}: one machine's counts and summed durations of its moves, read from the stored daily rows
                    (`starpulse_daily_report`, one per machine, local day and transition, days cut at America/Phoenix
@@ -372,10 +374,18 @@ POST /api/daily-reports
                    buckets from `offset`. A range with no move is an empty `items`; a missing field or `since` after `until`
                    is 422
 GET /api/machines/{name}
-                   One machine's declared config: `{name, type, parents, skill, submachines, launches}`. `skill` is the one
-                   its first parent link runs it with (empty when none names one). The Board's carries `lanes` too: each
-                   lane's `tools`, `exits` and `skill`, read from the policy on each request (empty with no policy). An
-                   unknown name is 404
+                   One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
+                   transitions, writers, launches, policies, parents, children, layout, next, hash}`, each state, event
+                   row, writer and launch a row with its `id`, `event` or `name`, and `parents` and `children` the links
+                   both ways. `skill` is the one its first parent link runs it with (empty when none names one). The
+                   Board's `policies` are the governing policy's table rows, read on each request; `hash` is the store's
+                   active version, the `base` of a write (null when the store holds none). An unknown name is 404
+PUT /api/machines, PUT /api/machines/{name}
+                   Write a machine in that same shape: `PUT /api/machines` creates it (201; 409 when the name is taken),
+                   `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base` or a stranded
+                   live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
+                   schema refuses, a parent link its parent does not hold, or `policies` on a machine other than the
+                   Board is 422
 GET /api/done[?before=T][&limit=N][&milestone=M]
                    {tasks, more}: the next `limit` done tasks (default 20, at most 100) past their hot day,
                    newest done first, each {id, title, state, model, labels, milestone, type, follows, entered} read from the

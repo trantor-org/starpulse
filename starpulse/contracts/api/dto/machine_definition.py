@@ -4,6 +4,7 @@ field, and the policy tables' columns."""
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 
@@ -127,6 +128,45 @@ class MachineDefinition(_Request):
     def document(self) -> dict[str, JsonValue]:
         """The document as written: the keys the caller named, under their names in the file."""
         return self.model_dump(by_alias=True, exclude_unset=True)
+
+
+class MachineLink(_Request):
+    """One parent-state-to-child link: the `machine` at the other end, the parent's `state` the child runs in, the
+    child final state to parent event `exits`, the non-final ones a sequence leaves from as `routes`, and the `when` and
+    `skill` the parent's link names."""
+
+    machine: str
+    state: str
+    exits: dict[str, str] = {}
+    routes: dict[str, str] = {}
+    when: str = ""
+    skill: str = ""
+
+
+#: The types a machine declares: the Board, a phase linked from an in-progress state, or any other linked machine.
+MachineType = Literal["machine", "phase machine", "sub-machine"]
+
+
+class MachineRecord(_Request):
+    """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
+    its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
+    Board's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only."""
+
+    name: Annotated[str, Field(pattern=_NAME)]
+    type: MachineType
+    skill: str = ""
+    source: str = ""
+    states: list[dict[str, JsonValue]]
+    transitions: list[dict[str, JsonValue]]
+    writers: list[dict[str, JsonValue]] = []
+    launches: list[dict[str, JsonValue]] = []
+    policies: dict[str, JsonValue] = {}
+    parents: list[MachineLink]
+    children: list[MachineLink]
+    layout: dict[str, JsonValue] = {}
+    next: MachineNext | SkipJsonSchema[None] = None
+    hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
+    base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
 
 
 class PolicyLane(_Request):

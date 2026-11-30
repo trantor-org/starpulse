@@ -1,72 +1,64 @@
-"""The machines the board draws: list them, read one's declared config, and write the store's."""
+"""The machines: page the declared ones, read one in the structured shape, and write the store's."""
 
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.adapters import policy_store
 from starpulse.board.model.policy_diff import policy_of
-from starpulse.contracts.api.dto.requests import MachineCreateRequest, MachineListRequest, MachinePutRequest
+from starpulse.contracts.api.dto.machine_definition import MachineRecord, PolicyRows
+from starpulse.contracts.api.dto.requests import MachineListRequest
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks
+from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
-from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
+from starpulse.views.model.machine_shape import Documents, document, parents_of, record
 
 _NO_STORE = (503, {"error": "this server keeps no machine store"})
 
 
+def _known(documents: Callable[[], Documents] | None, store: MachineStore | None) -> Documents:
+    """The declared documents by file stem, each overlaid by the store's version of the name its file declares."""
+    files = documents() if documents else {}
+    stem = {doc.get("name", key): key for key, doc in files.items()}
+    return {**files, **{stem.get(name, name): doc for name, doc in (store.active_definitions() if store else {}).items()}}
+
+
+def _stored(name: str, known: Documents) -> str:
+    """The name the store keys `name` by: the one its document declares, as `review_fix.yaml` declares `ReviewFix`."""
+    return str(known[name].get("name", name)) if name in known else name
+
+
 @with_request(MachineListRequest, "Listing machines")
 def machines_list(
-    request: MachineListRequest, drawn: Mapping[str, dict], board_roles: Mapping[str, Any]
+    request: MachineListRequest, documents: Callable[[], Documents] | None, store: MachineStore | None
 ) -> tuple[int, dict[str, Any]]:
-    """Every machine as the snapshot draws it (states, transitions, drawing) with its `type`, `parents` and `roles`,
-    the Board's being `board_roles` and another's read off its states: the HTTP status and JSON body."""
+    """The page of the machines `request` asks for, by name, each with its `type` and parent links, and how many the
+    filter keeps: the HTTP status and JSON body."""
+    known = _known(documents, store)
+    kept = sorted(name for name in known if request.filter.name in (None, name))
     return 200, {
-        "machines": [
-            {"name": n, **m, "type": m.get("type"), "parents": m.get("parents", []), "roles": _roles(n, m, board_roles)}
-            for n, m in drawn.items()
-        ]
+        "items": [
+            {"name": name, "type": known[name].get("type", "machine"), "parents": parents_of(name, known)}
+            for name in kept[request.offset : request.offset + request.limit]
+        ],
+        "total": len(kept),
     }
-
-
-def _roles(name: str, machine: Mapping[str, Any], board_roles: Mapping[str, Any]) -> Mapping[str, Any]:
-    return board_roles if name == "board" else StateRoles.of_drawn(machine).wire()
 
 
 def machine_record(
-    drawn: Mapping[str, dict],
     name: str,
-    lanes: Callable[[], dict[str, Any]] | None,
-    store: MachineStore | None = None,
+    documents: Callable[[], Documents] | None,
+    policies: Callable[[], Mapping[str, Any]] | None,
+    store: MachineStore | None,
 ) -> tuple[int, dict[str, Any]]:
-    """One machine's declared config: its `type`, `parents`, `skill` (the first parent link naming one), links and
-    launches, and on the Board machine each lane's surface, with the `hash` of the version the store runs it under: the
-    HTTP status and JSON body. A machine only the store holds is read from its stored definition."""
-    digest = store.active_hash(name) if store else None
-    stored = store.definition(digest) if digest else {}
-    if not (machine := drawn.get(name) or stored):
+    """`name`'s definition in the structured shape, the Board's with the governing `policies` rows, and the `hash` of
+    the version the store runs it under: the HTTP status and JSON body."""
+    known = _known(documents, store)
+    if name not in known:
         return 404, {"error": f"{name} is not a machine here"}
-    parents = machine.get("parents", [])
-    skill = next(
-        (
-            link["skill"]
-            for parent in parents
-            for link in drawn.get(parent, {}).get("submachines", ())
-            if link["machine"] == name and link["skill"]
-        ),
-        "",
-    )
-    body = {
-        "name": name,
-        "type": machine.get("type"),
-        "parents": parents,
-        "skill": skill,
-        "submachines": machine.get("submachines", []),
-        "launches": machine.get("launches", {}) if name in drawn else {},
-        "hash": digest,
-    }
-    return 200, body | {"lanes": lanes() if lanes else {}} if name == "board" else body
+    rows = policies() if policies and _stored(name, known) == TASK_MACHINE else {}
+    return 200, record(name, known, rows) | {"hash": store.active_hash(_stored(name, known)) if store else None}
 
 
 def _refusal(error: Exception) -> tuple[int, dict[str, str]]:
@@ -78,34 +70,48 @@ def _refusal(error: Exception) -> tuple[int, dict[str, str]]:
     return 422, {"error": str(error)}
 
 
-@with_request(MachineCreateRequest, "Creating a machine")
-def create_machine(request: MachineCreateRequest, store: MachineStore | None) -> tuple[int, dict[str, Any]]:
-    """Add the machine `request` defines to the store: 201 with its `machine` and `hash`, 409 when the store has an
-    active machine of the name, 422 for a definition that does not compile."""
+def _written(request: MachineRecord, known: Documents) -> tuple[dict[str, Any], Callable[[Any], None] | None]:
+    if request.policies and request.name != TASK_MACHINE:
+        raise ValueError(f"only the {TASK_MACHINE} machine holds policy rows")
+    doc = document(request, known)
+    if not request.policies:
+        return doc, None
+    policy = policy_of(PolicyRows.model_validate(request.policies).model_dump())
+    return doc, lambda db: policy_store.write(db, policy)
+
+
+@with_request(MachineRecord, "Creating a machine")
+def create_machine(
+    request: MachineRecord, documents: Callable[[], Documents] | None, store: MachineStore | None
+) -> tuple[int, dict[str, Any]]:
+    """Add the machine `request` holds to the store, with its policy rows: 201 with its `hash`, 409 when the store has
+    an active machine of the name, 422 for a definition or rows that do not validate."""
     if store is None:
         return _NO_STORE
     try:
-        digest = store.create(request.definition.document())
-    except (MachineDefinitionError, StaleVersion) as error:
+        doc, within = _written(request, _known(documents, store))
+        digest = store.create(doc, within)
+    except (MachineDefinitionError, StaleVersion, ValueError) as error:
         return _refusal(error)
-    return 201, {"machine": request.definition.name, "hash": digest}
+    return 201, {"accepted": True, "hash": digest}
 
 
-@with_request(MachinePutRequest, "Changing a machine")
-def put_machine(request: MachinePutRequest, name: str, store: MachineStore | None) -> tuple[int, dict[str, Any]]:
-    """Make the definition `request` carries the version of `name` that follows `base`, with its `policy` rows written in
-    the same transaction: 200 with `machine` and `hash`, 404 for a machine the store lacks, 409 for a stale `base` or a
-    change that strands a live task, 422 for a definition that does not compile. A document or policy rows the request
-    models refuse never reach here: 400."""
+@with_request(MachineRecord, "Changing a machine")
+def put_machine(
+    request: MachineRecord, name: str, documents: Callable[[], Documents] | None, store: MachineStore | None
+) -> tuple[int, dict[str, Any]]:
+    """Make the machine `request` holds the version of `name` that follows `base`, with its policy rows written in the
+    same transaction: 200 with the new `hash`, 404 for a machine the store lacks, 409 for a stale `base` or a change
+    that strands a live task, 422 for a definition or rows that do not validate."""
     if store is None:
         return _NO_STORE
-    policy = None if request.policy is None else policy_of(request.policy.model_dump())
-    within = None if policy is None else lambda db: policy_store.write(db, policy)
     try:
-        digest = store.put(name, request.definition.document(), request.base, within)
-    except (MachineDefinitionError, MissingMachine, StaleVersion) as error:
+        known = _known(documents, store)
+        doc, within = _written(request, known)
+        digest = store.put(_stored(name, known), doc | {"name": _stored(request.name, known)}, request.base, within)
+    except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         return _refusal(error)
-    return 200, {"machine": name, "hash": digest}
+    return 200, {"accepted": True, "hash": digest}
 
 
 def delete_machine(source: str, name: str, store: MachineStore | None) -> tuple[int, dict[str, Any]]:

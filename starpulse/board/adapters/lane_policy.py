@@ -6,8 +6,8 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.board.adapters import policy_store
-from starpulse.board.model.lane_surface import lanes_of
 from starpulse.board.model.policy import Policy, from_files
+from starpulse.board.model.policy_diff import Rows, rows
 from starpulse.machine_engine.adapters.machine_loader import read_document
 
 
@@ -17,6 +17,6 @@ def load_policy(engine: Engine, board: dict[str, Any], base: Path) -> tuple[str,
     return policy_store.load(engine, lambda: from_files(read_document(base / str(machine)) if machine else {}, board))
 
 
-def lane_surfaces(engine: Engine, board: dict[str, Any], base: Path) -> dict[str, dict[str, Any]]:
-    """What `/api/machines` serves under `lanes`: each lane's surface from the governing policy."""
-    return lanes_of(load_policy(engine, board, base)[1])
+def policy_rows(engine: Engine, board: dict[str, Any], base: Path) -> Rows:
+    """What `/api/machines/board` serves under `policies`: the governing policy's table rows."""
+    return rows(load_policy(engine, board, base)[1])

@@ -1918,10 +1918,11 @@ class TaskActor:
             ]
 
     def parked(self) -> list[str]:
-        """The open tasks in the attention lane, which `follow_holder_idle` reads as parked when a move into the working
-        lane is the first it hears of them."""
+        """The tasks the feed holds in the attention or done lane, which `follow_holder_idle` reads as parked when a move
+        into the working lane is the first it hears of them: a reopen from Done after a restart resumes its holder. A
+        release from Waiting resumes through the actor's own `released` hook."""
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
-        return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == roles.attention]
+        return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
 
     def closed(self) -> list[str]:
         """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the Done tasks archived in the last
