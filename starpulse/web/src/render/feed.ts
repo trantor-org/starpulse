@@ -14,26 +14,20 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
 export const heldTasks = (board: FlowSnapshot | undefined) => new Map((board?.agents ?? []).flatMap((a) => (a.assignee ? [[a.assignee, a.id] as const] : [])));
 
 /**
- * The Recent feed's newest 40 lines at `now`: each move but a session's tool and skill uses, each DAG run's line, and a DAG's own line for a run
+ * The Recent feed's newest 40 lines at `now`: each move that changes its item's state but a session's tool and skill uses, each DAG run's line, and a DAG's own line for a run
  * no run line ended. A session's line is named for the task it holds in `held`, else for its id's first block. `moves` comes in time order.
  */
 export function feedOf(moves: Move[], dags: Dag[], runs: RunLine[], now: number, held = new Map<string, string>()): Omit<FeedLine, "time">[] {
-  const ev: Omit<FeedLine, "time">[] = [], last = new Map<string, { state: string; line: Omit<FeedLine, "time"> }>();
+  const ev: Omit<FeedLine, "time">[] = [], state = new Map<string, string>();
   for (const e of moves) {
-    if (e.at > now || CHATTER.has(e.event)) continue;
+    if (e.at > now) continue;
+    const item = `${e.machine}:${e.task ?? ""}`, was = state.get(item);
+    state.set(item, e.to); // a tool use moves a session too, though it writes no line
+    // a self-loop or a move to the state the item is already in changes nothing, so it never reaches the feed
+    if (CHATTER.has(e.event) || e.from === e.to || was === e.to) continue;
     const task = (e.task && held.get(e.task)) ?? e.task ?? undefined;
     const who = task && SESSION_ID.test(task) ? task.slice(0, 8) : task ?? "";
-    const at = e.stamp ?? e.at, item = `${e.machine}:${e.task ?? ""}`, state = `${e.event}:${e.to}`, key = `m${item}:${e.event}:${e.at}`;
-    // an item's moves to the same state again are one line: the latest time and how many, so a repeating alert does not push every other move out
-    const prev = last.get(item);
-    if (prev && prev.state === state) {
-      prev.line.count = (prev.line.count ?? 1) + 1;
-      prev.line.at = Math.max(prev.line.at, at); // the key stays the first move's, so a hover note on the line holds
-      continue;
-    }
-    const line = { key, at, who, what: e.event.toLowerCase(), where: e.machine, task };
-    last.set(item, { state, line });
-    ev.push(line);
+    ev.push({ key: `m${item}:${e.event}:${e.at}`, at: e.stamp ?? e.at, who, what: e.event.toLowerCase(), where: e.machine, task });
   }
   // a run line already says how its run ended, so the DAG's own line for that run is left out
   const told = new Set(runs.filter((l) => l.tone).map((l) => l.runId));
