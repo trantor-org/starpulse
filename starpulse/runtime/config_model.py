@@ -249,7 +249,7 @@ class IncidentReachFile(_Table):
     """The `[bridge.incidents.<type>]` table."""
 
     kinds: list[str] = Field(
-        default_factory=list, description="Reach a held task with any of these `kind-*` labels (`execute`)."
+        default_factory=list, description="Reach a held task whose `kind` field is any of these (`execute`)."
     )
     areas: list[str] = Field(
         default_factory=list, description="Reach a held task with any of these `area-*` labels (`starpulse`)."
@@ -289,7 +289,7 @@ class BridgeFile(_Table):
     subscriptions: dict[str, SubscriptionRulesFile] = Field(
         default_factory=dict,
         description=(
-            "The subjects a session subscribes to, by the `kind-*` label of the task it holds, "
+            "The subjects a session subscribes to, by the `kind` field of the task it holds, "
             "`[bridge.subscriptions.<kind>]`. A kind with no table subscribes to nothing; a session leaving the task "
             "drops the task's subjects."
         ),

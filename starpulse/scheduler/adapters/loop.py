@@ -828,7 +828,7 @@ class Loop:
             self._running[picked.task] = _Run(
                 session,
                 tier_of(agent),
-                points(agent["labels"], self._policy.unsized_points),
+                points(agent, self._policy.unsized_points),
                 now,
                 picked.demand,
                 self._use(),
@@ -868,7 +868,7 @@ class Loop:
         return _Run(
             "",
             tier_of(agent),
-            points(agent["labels"], self._policy.unsized_points),
+            points(agent, self._policy.unsized_points),
             now,
             demand(agent, self._policy, self._ledger),
             self._use(),

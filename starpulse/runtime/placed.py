@@ -17,6 +17,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
 from starpulse.contracts.adapters import BoardTask
+from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
@@ -47,6 +48,8 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
         "labels": list(task.labels),
         "dependencies": list(task.dependencies),
         "references": list(task.references),
+        # A `BoardTask` carries the shape as labels, as a tracker files it: the readers take the fields they name.
+        **dict.fromkeys(ALLOWED) | from_labels(task.labels),
     }
     meta = {key: value for key in _META if (value := getattr(task, key))}
     if held is None:

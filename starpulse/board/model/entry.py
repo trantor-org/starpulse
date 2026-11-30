@@ -2,7 +2,7 @@
 
 `[[board.entry]]` lists them. Each is `{lane, set}`: `lane` is the state whose entry fires it and `set` a table of front
 matter fields to fill when the task holds none. `profile` is its one field, `{matrix = true}` the profile the board's
-`default_profiles` give the task's `kind-*` and `size-*` labels (nothing when it lacks either, and the lane's rules then
+`default_profiles` give the task's `kind` and `size` fields (nothing when it lacks either, and the lane's rules then
 judge the task as it is).
 """
 
@@ -19,11 +19,11 @@ _ENTRY_KEYS = {"lane", "set"}
 _PROFILE = "profile"
 
 
-def default_profile(labels: Sequence[str], defaults: Mapping[str, Mapping[str, str]]) -> str | None:
-    """The board's default profile for the `kind-*` and `size-*` labels, None when the labels or the defaults lack them."""
-    kinds = [label.removeprefix("kind-") for label in labels if label.startswith("kind-")]
-    sizes = [label.removeprefix("size-") for label in labels if label.startswith("size-")]
-    return defaults.get(kinds[0], {}).get(sizes[0]) if len(kinds) == 1 and len(sizes) == 1 else None
+def default_profile(task: Mapping[str, Any], defaults: Mapping[str, Mapping[str, str]]) -> str | None:
+    """The board's default profile for the task's `kind` and `size` fields, None when the task or the defaults lack
+    them."""
+    kind, size = task.get("kind"), task.get("size")
+    return defaults.get(str(kind), {}).get(str(size)) if kind and size else None
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ class Effect:
 
 def _matrix(defaults: Mapping[str, Mapping[str, str]]) -> Callable[[Mapping[str, Any]], object | None]:
     def fill(front: Mapping[str, Any]) -> object | None:
-        profile = default_profile([str(label) for label in front.get("labels") or ()], defaults)
+        profile = default_profile(front, defaults)
         return [profile] if profile else None
 
     return fill

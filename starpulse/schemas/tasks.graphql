@@ -665,7 +665,7 @@ type SchedulerCapacityLimits {
   memory: SchedulerCapacityLimit!
 }
 
-"""A `kind-decide` task in the eligible lane, which waits on the operator."""
+"""A task of the `decide` kind in the eligible lane, which waits on the operator."""
 type SchedulerOperatorTask {
   task: String!
   title: String!

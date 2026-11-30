@@ -13,12 +13,11 @@ DEFAULT_TIER: Tier = "standard"
 LEFTOVER_TIERS: frozenset[str] = frozenset({"decide"})
 
 
-def implied_tier(task_type: str, labels: Iterable[str]) -> Tier:
-    """The tier a task that names none takes from its type and labels: a `regression` label, then `kind-decide`, then
-    `type: bug`, else `DEFAULT_TIER` (ADR "The Autopilot Admits Ready Tasks by Their Tier Field")."""
-    labels = set(labels)
-    if "regression" in labels:
+def implied_tier(task_type: str, labels: Iterable[str], kind: object) -> Tier:
+    """The tier a task that names none takes from its type, labels and kind: a `regression` label, then the `decide`
+    kind, then `type: bug`, else `DEFAULT_TIER` (ADR "The Autopilot Admits Ready Tasks by Their Tier Field")."""
+    if "regression" in set(labels):
         return "regression"
-    if "kind-decide" in labels:
+    if kind == "decide":
         return "decide"
     return "bug" if task_type.strip().lower() == "bug" else DEFAULT_TIER

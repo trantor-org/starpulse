@@ -554,7 +554,7 @@ def _matrix_profile(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "matrix_profile")
 
     def holds(record: Record) -> bool:
-        cell = entry.default_profile(_values(record.front.get("labels")), record.matrix)
+        cell = entry.default_profile(record.front, record.matrix)
         return cell is None or _values(record.front.get("profile")) == [cell]
 
     return holds

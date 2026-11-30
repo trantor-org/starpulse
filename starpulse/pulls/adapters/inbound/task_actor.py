@@ -17,7 +17,7 @@ A lifecycle machine whose phase state links a skill machine with `exits` (`subma
 too: when the skill machine reaches an exit state the actor calls `advance(machine, task, event)` with the exit's event,
 once per visit to the phase, and only for the skill machine the task's current phase links. A link that lists `routes`
 (phase state to event) sends instead the event for the phase that follows it in the `sequences` entry of the task's
-type (`decide` for a kind-decide task, `default` for a type it does not name), when one is listed; the exit's own event serves every other sequence.
+kind, else its type (`decide` for a decide task, `default` for a type it does not name), when one is listed; the exit's own event serves every other sequence.
 The Board's phase is a task's lane, and its links count only when the actor writes every event they exit on; a skill placement from before the task entered
 the lane is the last visit's and advances nothing.
 
@@ -1314,21 +1314,16 @@ class TaskActor:
         return None
 
     def _sequence(self, agent: Mapping[str, Any]) -> Sequence[str]:
-        """The phases of `agent`: the row its `kind-<name>` label names (`decide`, `one-off`), else its type's row, else
+        """The phases of `agent`: the row its `kind` field names (`decide`, `one-off`), else its type's row, else
         `default`; the same lookup as `temporal_runner.sequences.phases`, which this package cannot import."""
-        kinds = (
-            self._sequences.get(label.removeprefix("kind-"))
-            for label in agent.get("labels", ())
-            if label.startswith("kind-")
-        )
         return (
-            next(filter(None, kinds), None)
+            self._sequences.get(agent.get("kind") or "")
             or self._sequences.get(agent.get("type", "").lower())
             or self._sequences.get("default", ())
         )
 
     def _route(self, link: Mapping[str, Any], task: str) -> str | None:
-        """The event of the link's route to the phase after it in the sequence of `task` (its `decide` row when kind-decide, else its type), when the link draws one."""
+        """The event of the link's route to the phase after it in the sequence of `task` (its kind's row, else its type's), when the link draws one."""
         sequence = self._sequence(self._feed.task(task, lean=True) or {})
         following = sequence[sequence.index(link["state"]) + 1 :][:1] if link["state"] in sequence else ()
         return link.get("routes", {}).get(following[0]) if following else None
@@ -2017,7 +2012,7 @@ class TaskActor:
                 return  # the lane facts moved the task (a ready pull request to Review): there is nothing to resume
             if (self._feed.task(name, lean=True) or {}).get("frozen"):
                 return  # frozen while `touch` ran: its session is halted now, never idle
-            answered = "kind-decide" in agent["labels"] and operator_answered(
+            answered = agent.get("kind") == "decide" and operator_answered(
                 (self._feed.task(name) or {}).get("description", "")
             )
             # a lifecycle rule takes a task whose own pull requests all ended, and a merge GitHub has not timed yet settles
@@ -2850,7 +2845,10 @@ class TaskActor:
         try:
             self._released(name, self._feed.roles.working)
         finally:
-            self._unwant(name)
+            try:
+                self._unwant(name)
+            except Exception as error:  # the holder was told: a want left behind is the admission's, not a failed start
+                logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
 
     def _attend_unstarted(self, name: str) -> None:
         with self._lock:
