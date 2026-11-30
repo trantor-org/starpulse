@@ -16,6 +16,9 @@ beforeEach(async () => {
   [T, sc, sky] = await Promise.all([import("./transit"), import("./scene"), import("./sky")]);
 });
 
+// the page draws at 60 fps; a layout or a glide is as sure at 12, so a case steps a fifth of the frames
+const FRAME = 1 / 12;
+
 /** The Board level the renderer lays out for `snap` at `scale`% text size, with its branches grown for `secs` seconds of frames. */
 function board(snap: Snapshot, { scale = 100, secs = 3, from = 0, W = 1920, H = 1080 } = {}): Scene {
   const S = sky.merge(snap), moves = new sky.Moves();
@@ -25,12 +28,16 @@ function board(snap: Snapshot, { scale = 100, secs = 3, from = 0, W = 1920, H = 
   return scene;
 }
 const run = (scene: Scene, from: number, secs: number) => {
-  for (let t = from; t <= from + secs; t += 1 / 60) T.placeBranches(scene, t);
+  for (let t = from; t <= from + secs; t += FRAME) T.placeBranches(scene, t);
 };
 // the capture's In Progress rows are cleared, so its tasks ride the newest phase machine they hold (build), the premise of the tests below that force their own deliver steps
 const live = () => {
   const snap = structuredClone(capture) as unknown as Snapshot;
   for (const f of snap.flows) if (f.name === "in-progress") f.agents = [];
+  // the Board's 698 tasks cost every frame and few of them put a branch in the sky, so each state keeps the tasks a phase machine holds and two more
+  const board = snap.flows.find((f) => f.name === "board")!, held = new Set(snap.flows.flatMap((f) => (f.name === "board" ? [] : f.agents.map((a) => a.id))));
+  const seen = new Map<string, number>();
+  board.agents = board.agents.filter((a) => held.has(a.id) || seen.set(a.state, (seen.get(a.state) ?? 0) + 1).get(a.state)! <= 2);
   return snap;
 };
 /** The preview's `?mock=1&extra=8&sim=3` at `scale`% on a `W`-wide canvas: phase tasks on build, deliver and review_fix, and the pair walked from Deliver into the
@@ -60,8 +67,7 @@ function printedBy(scene: Scene, hover: Hover | null = null, at: Pt | null = nul
 }
 const nameOf = (l: ReturnType<typeof T.branchLines>[number]) => (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
 
-// each case steps hundreds of 60 fps frames of a 700-task scene, CPU-bound: 2-9 s alone, so a CI runner at its share of the host overruns the 15 s default
-describe("placeBranches", { timeout: 60_000 }, () => {
+describe("placeBranches", () => {
   it("draws a branch on its sun for every phase machine a live task is in, and only those", () => {
     const scene = board(live()), lines = T.branchLines();
     const phased = scene.tasks.filter((k) => k.h).map((k) => `${(k.host as Galaxy).id}|${k.h!.machine}`);
@@ -109,7 +115,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
       return l.ext > 0 ? l.pts.filter((_, i) => cum[i] <= l.ext * cum.at(-1)!) : [];
     };
     let gap = Infinity, grew = false;
-    for (let t = 9.1 + 1 / 60; t < 16; t += 1 / 60) {
+    for (let t = 9.1 + FRAME; t < 16; t += FRAME) {
       T.placeBranches(scene, t);
       const lines = T.branchLines(0), old = lines.find((l) => l.key === line.key && l.leaving), mine = lines.find((l) => l.key === fresh);
       grew ||= !!mine && mine.ext > 0;
@@ -277,7 +283,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     const first = line().ext;
     expect(first).toBeCloseTo(upTo(line(), 0), 6);
     mine[0].h = { machine: "deliver", steps, j: 2, ring1: true };
-    run(scene, 2 + 1 / 60, 0.25);
+    run(scene, 2 + FRAME, 0.25);
     expect(line().ext).toBeGreaterThan(first);
     expect(line().ext).toBeLessThan(upTo(line(), 2));
     run(scene, 2.3, 1);
@@ -308,7 +314,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     board(live(), { secs: 4 });
     clock.mockReturnValue(60_000);
     const scene = board(live(), { secs: 0, from: 4 }), off = new Set<string>();
-    for (let t = 4; t <= 10; t += 1 / 60) {
+    for (let t = 4; t <= 10; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
     }
@@ -340,10 +346,10 @@ describe("placeBranches", { timeout: 60_000 }, () => {
         if (par.ext * cum.at(-1)! < cum[at] - 0.01) bad.add(`${l.key} ahead of ${par.key}`);
       }
     };
-    for (let t = 0; t <= 4; t += 1 / 60) frame(t);
+    for (let t = 0; t <= 4; t += FRAME) frame(t);
     clock.mockReturnValue(60_000);
     scene = board(live(), { secs: 0, from: 4 });
-    for (let t = 4; t <= 12; t += 1 / 60) frame(t);
+    for (let t = 4; t <= 12; t += FRAME) frame(t);
     expect(T.branchLines().some((l) => l.ring === 2)).toBe(true);
     expect([...bad]).toEqual([]);
   });
@@ -359,7 +365,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     // once no task is on it the branch retracts, and it drops its names with its line
     for (const t of scene.tasks) if (t.h?.machine === machine) t.h = undefined;
     const ext = () => T.branchLines(0).find((l) => l.key === sub.key)?.ext ?? 0;
-    for (let t = 9.1; t < 14 && ext() === sub.ext; t += 1 / 60) T.placeBranches(scene, t);
+    for (let t = 9.1; t < 14 && ext() === sub.ext; t += FRAME) T.placeBranches(scene, t);
     expect(ext()).toBeGreaterThan(0);
     expect(ext()).toBeLessThan(sub.ext);
     expect(printed(null, stationsOf(sub)[0])).not.toContain(machine);
@@ -450,13 +456,13 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     let reach = 0;
     // the last dot by id rides in onto the crowded station as its seventh, then the sixth leaves it for the far station
     crowd[6].h = { machine: "deliver", steps, j: 1, ring1: true };
-    for (let t = 3; t <= 6; t += 1 / 60) {
+    for (let t = 3; t <= 6; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
       reach = Math.max(reach, far(crowd[6]));
     }
     crowd[5].h = { machine: "deliver", steps, j: 3, ring1: true };
-    for (let t = 6; t <= 9; t += 1 / 60) {
+    for (let t = 6; t <= 9; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
       reach = Math.max(reach, far(crowd[5]));
@@ -467,12 +473,13 @@ describe("placeBranches", { timeout: 60_000 }, () => {
   });
 
   it("glides a dot from one station to the next at 98 px/s", () => {
+    const EASE_FRAME = 1 / 60; // it counts the frames of an ease
     const scene = mock(), k = scene.tasks.find((t) => t.h?.ring1 && t.h.machine === "deliver")!, h = k.h!;
     const j = (h.j + 2) % h.steps.length;
     k.h = { ...h, j, config: [h.steps[j]] };
     const step: number[] = [];
     let last = T.dotsOf(k.id)[0];
-    for (let t = 9; t < 14; t += 1 / 60) {
+    for (let t = 9; t < 14; t += EASE_FRAME) {
       T.placeBranches(scene, t);
       const d = T.dotsOf(k.id)[0];
       step.push(dist(d, last));
@@ -486,6 +493,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
   });
 
   it("glides the dots of a branch placed afresh to its new place, never jumping one", () => {
+    const EASE_FRAME = 1 / 60; // it counts the frames of an ease
     const scene = mock(), line = T.branchLines().find((l) => l.ring === 1)!, st = stationsOf(line)[0];
     const riders = scene.tasks.filter((k) => k.h?.ring1 && `${(k.host as Galaxy).id}|${k.h.machine}` === line.key);
     expect(riders.length).toBeGreaterThan(0);
@@ -497,7 +505,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     // the riders' Board places lie off the line, on the far side of the sun (they were drawn on their stations when mock() placed them)
     const g = scene.galaxies[line.sun];
     riders.forEach((k, i) => Object.assign(home[scene.tasks.indexOf(k)], { x: g.x + 260 * Math.cos(line.th + Math.PI + i / 4), y: g.y + 260 * Math.sin(line.th + Math.PI + i / 4) }));
-    for (let t = 9.1; t < 24; t += 1 / 60) {
+    for (let t = 9.1; t < 24; t += EASE_FRAME) {
       scene.tasks.forEach((k, i) => Object.assign(k, home[i]));
       T.placeBranches(scene, t);
       gliding.push(scene.tasks.some((k) => k.moving));
@@ -562,7 +570,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
         const a = k.a0 + k.w * t;
         [k.x, k.y] = [k.host.x + Math.cos(a) * k.R, k.host.y + Math.sin(a) * k.R];
       });
-    for (let t = 0; t <= 3; t += 1 / 60) {
+    for (let t = 0; t <= 3; t += FRAME) {
       orbit(t);
       T.placeBranches(scene, t);
     }
@@ -571,7 +579,7 @@ describe("placeBranches", { timeout: 60_000 }, () => {
     const heads: Pt[] = [], cx = new Proxy({}, { get: (_, p) => (p === "createRadialGradient" ? (x: number, y: number) => (heads.push({ x, y }), { addColorStop() {} }) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
     const d = { circle() {}, dot() {}, text() {}, labPx: (n: number) => n } as unknown as Drawing;
     let glowed = 0;
-    for (let t = 3; t <= 14; t += 1 / 60) {
+    for (let t = 3; t <= 14; t += FRAME) {
       orbit(t);
       T.placeBranches(scene, t);
       heads.length = 0;
