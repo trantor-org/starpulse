@@ -56,13 +56,16 @@ class PullHistory:
     """What GitHub says of one pull request that dates its CI: opened, heads in push order, conflict, merge, close.
 
     `head` is the pull request's head now, which a push that started no checks makes newer than the last of `heads`;
-    `closed` is a close without a merge; `closed_at` is None when the record predates the read of its date.
+    `passed` is that every check the base requires passed on `head`, which the suites alone cannot say: a fresh head's
+    workflow suites show only once their runs start; `closed` is a close without a merge; `closed_at` is None when the
+    record predates the read of its date.
     """
 
     url: str
     opened: float
     heads: tuple[Head, ...]
     head: str
+    passed: bool
     conflicting: bool
     merged_at: float | None
     closed: bool
@@ -85,8 +88,9 @@ def _ran(suite: dict) -> bool:
     return suite["status"] == "COMPLETED" or bool(suite.get("workflowRun"))
 
 
-def parse(url: str, node: dict, head: str) -> PullHistory:
-    """The history in one GraphQL `pullRequest` node (the `Pull` fragment of `pull_requests`) whose head is `head`.
+def parse(url: str, node: dict, head: str, *, passed: bool) -> PullHistory:
+    """The history in one GraphQL `pullRequest` node (the `Pull` fragment of `pull_requests`) whose head is `head`,
+    whose required checks all `passed` on it.
 
     The node's `mergeable` judges the node's last commit: once `head` is a newer one, a push has since cleared or
     replaced that conflict, and GitHub sends no event, so the stale answer raises none for the new head."""
@@ -115,6 +119,7 @@ def parse(url: str, node: dict, head: str) -> PullHistory:
         opened=epoch_of(node["createdAt"]),
         heads=tuple(sorted(heads.values(), key=lambda pushed: pushed.at)),
         head=head,
+        passed=passed,
         conflicting=node.get("mergeable") == "CONFLICTING"
         and not node.get("merged")
         and not node.get("closed")
@@ -125,8 +130,10 @@ def parse(url: str, node: dict, head: str) -> PullHistory:
     )
 
 
-def _checks(head: Head) -> Iterator[tuple[str, str, float | None]]:
-    """The head's check events as `(id suffix, event, own time)`; a time of None is unknown, and a step never goes back."""
+def _checks(head: Head, passed: bool) -> Iterator[tuple[str, str, float | None]]:
+    """The head's check events as `(id suffix, event, own time)`; a time of None is unknown, and a step never goes back.
+
+    Its finished suites pass it only when its required checks `passed`; until then a pass waits for the next poll."""
     suites = [suite for suite in head.suites if suite.conclusion in _DECIDING or not suite.done]
     attempt = max((suite.attempt for suite in head.suites), default=1)
     finished = bool(suites) and all(suite.done for suite in suites)
@@ -139,8 +146,8 @@ def _checks(head: Head) -> Iterator[tuple[str, str, float | None]]:
             "RERUN",
             max(suite.updated for suite in head.suites) if latest else None,
         )
-    if finished:
-        failed = any(suite.conclusion in _FAILED for suite in suites)
+    failed = any(suite.conclusion in _FAILED for suite in suites)
+    if finished and (failed or passed):
         yield (
             f"checks:{head.oid}:{attempt}:{'fail' if failed else 'pass'}",
             "CHECKS_FAILED" if failed else "CHECKS_PASSED",
@@ -162,7 +169,7 @@ def steps(pull: PullHistory, *, seen_at: float, floor: float = 0.0) -> list[Step
     add("opened", "PR_OPENED", pull.opened)
     for head in pull.heads:
         add(f"{'rebase' if head.forced else 'push'}:{head.oid}", "REBASED" if head.forced else "PUSHED", head.at)
-        for key, event, at in _checks(head):
+        for key, event, at in _checks(head, pull.passed and head.oid == pull.head):
             add(key, event, at)
     last = pull.heads[-1].oid if pull.heads else "none"
     if pull.conflicting:
