@@ -178,6 +178,7 @@ def decide(
     *,
     log: bool = True,
     starting: Mapping[str, float] = MappingProxyType({}),
+    entering: Collection[str] = (),
     refusals_logged: dict[str, str | None] | None = None,
 ) -> list[Decision]:
     """A decision for each workable task of `tasks` in `lane`, the admitted first in enforced order, then the refused.
@@ -199,7 +200,9 @@ def decide(
     A task of `starting` (a resume or a nudge the task actor wants sent, with the time it asked) is decided whatever its
     lane: it holds its session slot already, so it draws no session, and the room it needs is the rest of its demand. A
     dimension a task draws none of never refuses it, so held sessions over the cap never keep an idle holder from being
-    woken to free its slot. It ranks ahead of Ready work, first come first served by that time.
+    woken to free its slot. It ranks ahead of Ready work, first come first served by that time. A task of `entering` is
+    a `starting` one outside In Progress that an automatic move would put there: it holds no slot yet, so it draws its
+    session.
     """
     depths, dependents = _depths(tasks), _dependents(tasks)
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
@@ -213,7 +216,7 @@ def decide(
     for task in sorted(workable, key=lambda task: (not _blocker(task), _leftover(task))):
         need = demand(task, policy, ledger)
         first = _blocker(task) and task["id"] not in starting
-        if task["id"] in starting:
+        if task["id"] in starting and task["id"] not in entering:
             need = {**need, "sessions": 0}
         room = {
             name: headroom[name]

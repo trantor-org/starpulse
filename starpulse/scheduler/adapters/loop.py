@@ -352,19 +352,20 @@ class Loop:
             return
         open_tasks = self._feed.open_tasks()
         working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._feed.roles.working}
-        asked = {task: row for task, row in start_requests.wanted(self._log).items() if task in working}
+        wants = start_requests.wanted(self._log)
+        entering = {agent["id"] for agent in open_tasks if agent["id"] not in working and wants.get(agent["id"], {}).get("verb") == "enter"}
+        asked = {task: row for task, row in wants.items() if task in working or task in entering}
         grants = {task: at for task, at in start_requests.admitted(self._log).items() if asked.get(task, {}).get("at") == at}
         pending = set(asked) - set(grants)
-        rows = [{**agent, "workable": True} if task in pending else agent for task, agent in working.items()]
-        others = [agent for agent in open_tasks if agent["id"] not in working]
+        rows = [{**agent, "workable": True} if agent["id"] in pending else agent for agent in open_tasks]
         self._granted = {
             task: grant
             for task, grant in self._granted.items()
-            if task in working and not self._counted(task) and asked.get(task, {}).get("at") in (None, grant[0])
+            if task in asked | working.keys() and not self._counted(task) and asked.get(task, {}).get("at") in (None, grant[0])
         }
         readings = self.readings() if pending else []
         while pending:
-            decisions = decide([*others, *rows], self._lane, readings, self._policy, self._ledger, log=False, starting={task: asked[task]["at"] for task in pending})
+            decisions = decide(rows, self._lane, readings, self._policy, self._ledger, log=False, starting={task: asked[task]["at"] for task in pending}, entering=entering)
             if (picked := next((d for d in decisions if d.admitted and d.task in pending), None)) is None:
                 break
             pending.discard(picked.task)

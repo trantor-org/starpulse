@@ -241,6 +241,11 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
+#: The facts whose move into In Progress is the operator's own word, so the session cap does not hold it; every other move in waits for admission.
+_OPERATOR_ENTRIES = frozenset({"operator_pushback", "move_requested"})
+#: The line `backlog-task answer --text` records for an agent's answer, which waits for admission; an operator's answer names its session.
+_AGENT_ANSWER = "Operator answer (agent:message#answer)"
+_ENTER = "enter"
 #: The clock a freeze's `at` is written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
 
@@ -1206,6 +1211,7 @@ class TaskActor:
                 self._unsettle(self._held - {name})
             if before is None or before[0] != now[0]:
                 self._tried.pop(name, None)
+                self._unwant(name)  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 working = self._feed.roles.working
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
                 if before and before[0] == self._review and now[0] == working:
@@ -1820,6 +1826,10 @@ class TaskActor:
                 target = self._moves.get((agent["state"], f"{event}:{derivation.requested_lane(evidence)}"))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
+            entering = target == self._feed.roles.working and fact not in _OPERATOR_ENTRIES
+            if entering and not self._admitted(name, _ENTER):
+                self._unsettled = True  # its facts digest only once admitted: the admission derives it again
+                continue
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
                 continue
@@ -2232,6 +2242,12 @@ class TaskActor:
                 (self._feed.task(name) or {}).get("description", "")
             ):
                 return  # the replay of the dispatch the task is parked for, which never started
+            if (
+                agent["state"] == roles.attention
+                and _AGENT_ANSWER in needs_attention_text((self._feed.task(name) or {}).get("description", ""))
+                and not self._admitted(name, _ENTER, session)
+            ):
+                return  # an agent's answer resumes the task once the gate admits its session slot
             self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
             moving = agent["state"] != roles.working
             if holder and not moving:
@@ -2305,12 +2321,12 @@ class TaskActor:
                     continue  # the failure stays until the retry parks the task
             start_requests.forgive(self._log, name)
 
-    def _admitted(self, name: str, verb: str) -> bool:
+    def _admitted(self, name: str, verb: str, session: str = "") -> bool:
         """Whether the scheduler's admission gate lets `name`'s `verb` start now. A start it has not yet admitted is kept as
         a want, and the gate's admit wakes `admitted`, so a refused start waits for room and no clock retries it."""
         if self._log is None or start_requests.is_admitted(self._log, name, verb):
             return True
-        start_requests.want(self._log, name, verb)
+        start_requests.want(self._log, name, verb, session)
         return False
 
     def _unwant(self, name: str) -> None:
@@ -2320,7 +2336,7 @@ class TaskActor:
     def admitted(self) -> None:
         """The gate admitted a start: send each wanted one it has admitted, the resume from `holder_ended` and the nudge
         from `holder_settled`, which derive again whether it is still needed. An admission that sends nothing (the work
-        is gone) is spent, so its want goes."""
+        is gone) is spent, so its want goes; an automatic move in keeps its want until the task changes lane."""
         if self._log is None:
             return
         for name, row in start_requests.wanted(self._log).items():
@@ -2332,6 +2348,12 @@ class TaskActor:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
         if row["verb"] == "restart":
             self._send_restart(name)
+        elif row["verb"] == _ENTER:
+            if session := row.get("session"):
+                self.dispatched(name, session)
+            else:  # its move may wait on a hold read off the lock, so the move in spends the want, not this derivation
+                self.touch(self._dependency_touched([name], "admitted"))
+                return
         elif row["verb"] == "resume":
             self.holder_ended(name)
         else:
