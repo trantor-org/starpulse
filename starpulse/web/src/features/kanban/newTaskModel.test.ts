@@ -10,7 +10,7 @@ const FULL: NewTaskDraft = {
 
 describe("the field a refusal names", () => {
   it.each([
-    ["invalid request: brief.outcome: String should have at most 200 characters", "outcome"],
+    ["invalid request: brief.outcome: String should have at least 1 character", "outcome"],
     ["invalid request: brief.blast_radius: Field required", null],
     ["invalid request: brief.current_state: Field required", "currentState"],
     ["invalid request: brief.blast_radius.undo: Field required", "undo"],

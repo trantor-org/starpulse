@@ -25,10 +25,7 @@ def _question(value: str) -> str:
     return value
 
 
-def _text(cap: int | None = None) -> type[str]:
-    return Annotated[  # type: ignore[return-value]
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=cap), AfterValidator(_one_line)
-    ]
+_Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_one_line)]
 
 
 Axis = Annotated[int, Field(ge=0, le=3)]
@@ -41,29 +38,29 @@ class BlastRadius(_Request):
     data: Axis
     undo: Axis
     detect: Axis
-    note: _text()
+    note: _Text
 
 
 class Term(_Request):
-    term: _text()
-    meaning: _text()
+    term: _Text
+    meaning: _Text
 
 
 class Brief(_Request):
     """A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more."""
 
-    outcome: _text(200)
-    why: _text(400)
-    current_state: _text(400)
-    scope: Annotated[list[_text(300)], Field(min_length=1)]
-    out_of_scope: Annotated[list[_text(300)], Field(min_length=1)]
+    outcome: _Text
+    why: _Text
+    current_state: _Text
+    scope: Annotated[list[_Text], Field(min_length=1)]
+    out_of_scope: Annotated[list[_Text], Field(min_length=1)]
     blast_radius: BlastRadius
-    stop_conditions: Annotated[list[_text()], Field(min_length=1)]
-    rollback: _text() | None = None
+    stop_conditions: Annotated[list[_Text], Field(min_length=1)]
+    rollback: _Text | None = None
     terms: list[Term] | None = None
     example: str | None = None
-    open_questions: list[Annotated[_text(), AfterValidator(_question)]] | None = None
-    cited: list[_text()] | None = None
+    open_questions: list[Annotated[_Text, AfterValidator(_question)]] | None = None
+    cited: list[_Text] | None = None
 
     @model_validator(mode="after")
     def _rollback_for_a_hard_undo(self) -> Brief:
