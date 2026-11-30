@@ -243,9 +243,9 @@ def settled_done(done: str, since: float, only: str | None = None) -> Select[Any
 
 
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
-    """Each Task's id, title, milestone, labels and meta, archived ones included, without the bodies a card draws; `ids`
-    limits them to those Tasks, each one a primary-key seek."""
-    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.meta)
+    """Each Task's id, title, milestone, labels, kind, size and meta, archived ones included, without the bodies a card
+    draws; `ids` limits them to those Tasks, each one a primary-key seek."""
+    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.meta)
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 
