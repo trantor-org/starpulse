@@ -1700,7 +1700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MilestoneShown"
+                  "$ref": "#/components/schemas/MilestoneRecord"
                 }
               }
             }
@@ -1749,7 +1749,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MilestoneEdited"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -1839,7 +1839,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MilestoneArchived"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -1970,7 +1970,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MilestoneCreated"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -2062,7 +2062,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocShown"
+                  "$ref": "#/components/schemas/DocRecord"
                 }
               }
             }
@@ -2111,7 +2111,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocEdited"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -2201,7 +2201,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocArchived"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -2373,7 +2373,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocCreated"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -2948,6 +2948,30 @@
         "properties": {
           "accepted": {
             "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The UUID of the item a doc or milestone write took; the key until one is stamped."
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key that item is filed under."
           },
           "deprecated": {
             "anyOf": [
@@ -5464,28 +5488,6 @@
         "title": "DisplayPatch",
         "type": "object"
       },
-      "DocArchived": {
-        "properties": {
-          "doc": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "doc"
-        ],
-        "title": "DocArchived",
-        "type": "object"
-      },
       "DocCreateRequest": {
         "additionalProperties": false,
         "description": "`PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
@@ -5542,57 +5544,6 @@
           "title"
         ],
         "title": "DocCreateRequest",
-        "type": "object"
-      },
-      "DocCreated": {
-        "properties": {
-          "doc": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "doc"
-        ],
-        "title": "DocCreated",
-        "type": "object"
-      },
-      "DocEdited": {
-        "properties": {
-          "doc": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          },
-          "changed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "doc",
-          "changed"
-        ],
-        "title": "DocEdited",
         "type": "object"
       },
       "DocFilter": {
@@ -5764,19 +5715,6 @@
           "revision"
         ],
         "title": "DocRecord",
-        "type": "object"
-      },
-      "DocShown": {
-        "description": "`GET /api/docs/<id>`: one doc, archived or open.",
-        "properties": {
-          "doc": {
-            "$ref": "#/components/schemas/DocRecord"
-          }
-        },
-        "required": [
-          "doc"
-        ],
-        "title": "DocShown",
         "type": "object"
       },
       "DocSummary": {
@@ -7866,28 +7804,6 @@
         "title": "MergeStrip",
         "type": "object"
       },
-      "MilestoneArchived": {
-        "properties": {
-          "milestone": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "milestone"
-        ],
-        "title": "MilestoneArchived",
-        "type": "object"
-      },
       "MilestoneCreateRequest": {
         "additionalProperties": false,
         "description": "`PUT /api/milestones`: open a milestone; only the title is required.",
@@ -7950,57 +7866,6 @@
           "title"
         ],
         "title": "MilestoneCreateRequest",
-        "type": "object"
-      },
-      "MilestoneCreated": {
-        "properties": {
-          "milestone": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "milestone"
-        ],
-        "title": "MilestoneCreated",
-        "type": "object"
-      },
-      "MilestoneEdited": {
-        "properties": {
-          "milestone": {
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
-            "type": "string"
-          },
-          "key": {
-            "default": "",
-            "description": "The key it is filed under.",
-            "type": "string"
-          },
-          "changed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "milestone",
-          "changed"
-        ],
-        "title": "MilestoneEdited",
         "type": "object"
       },
       "MilestoneListRequest": {
@@ -8175,19 +8040,6 @@
           "revision"
         ],
         "title": "MilestoneRecord",
-        "type": "object"
-      },
-      "MilestoneShown": {
-        "description": "`GET /api/milestones/<id>`: one milestone, archived or open.",
-        "properties": {
-          "milestone": {
-            "$ref": "#/components/schemas/MilestoneRecord"
-          }
-        },
-        "required": [
-          "milestone"
-        ],
-        "title": "MilestoneShown",
         "type": "object"
       },
       "Milestones": {

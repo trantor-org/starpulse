@@ -5,7 +5,7 @@ from typing import Any
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest, MilestoneListRequest, MilestonePutRequest
 from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
-from starpulse.views.application.commands.identity import named, served
+from starpulse.views.application.commands.identity import accepted, served
 from starpulse.views.application.commands.revisions import lock, revised
 
 
@@ -24,7 +24,7 @@ def milestone_record(board: Board, milestone: str) -> tuple[int, dict[str, Any]]
     """The record of one milestone with its `revision`, an archived milestone's included: the HTTP status and JSON body."""
     if (record := board.read_milestone(milestone)) is None:
         return 404, {"error": f"{milestone} is not a milestone"}
-    return 200, {"milestone": served(revised(record))}
+    return 200, served(revised(record))
 
 
 @with_request(MilestoneCreateRequest, "Adding a milestone")
@@ -37,7 +37,7 @@ def create_milestone(request: MilestoneCreateRequest, board: Board) -> tuple[int
     written = board.create_milestone(title, request.model_dump(exclude_unset=True, exclude={"title"}))
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         return 400, {"error": written.output, "skill": written.skill}
-    return 201, named(board.read_milestone(written.output) or {"id": written.output, "uuid": ""}, "milestone")
+    return 201, accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""})
 
 
 @with_request(MilestonePutRequest, "Writing a milestone")
@@ -45,8 +45,7 @@ def put_milestone(request: MilestonePutRequest, milestone: str, board: Board) ->
     """Upsert the fields `request` names into a milestone, if it still reads `base`: the HTTP status and JSON body.
 
     A stale `base`, or a write to an archived milestone that does not restore it, is 409. `archived: false` returns an
-    archived milestone to the open ones first, and an edit refused after it says the restore stands. `changed` names what the write changed; one that changes nothing writes
-    nothing.
+    archived milestone to the open ones first, and an edit refused after it says the restore stands. A write that changes nothing writes nothing.
     """
     with lock:
         if (current := board.read_milestone(milestone)) is None:
@@ -61,14 +60,12 @@ def put_milestone(request: MilestonePutRequest, milestone: str, board: Board) ->
             return 409, {"error": f"{ident} is archived: PUT it with archived false to restore it"}
         if restoring and not (written := board.restore_milestone(ident)).ok:
             return 409, {"error": written.output, "skill": written.skill}
-        changed = ["archived"] if restoring else []
         fields = request.model_dump(exclude_unset=True, exclude={"base", "archived"})
         if todo := {field: value for field, value in fields.items() if value != current.get(field)}:
             if not (written := board.edit_milestone(ident, todo)).ok:
                 kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
                 return 409, {"error": kept + written.output, "skill": written.skill}
-            changed += list(todo)
-    return 200, named(current, "milestone", changed=changed)
+    return 200, accepted(current)
 
 
 def delete_milestone(source: str, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:
@@ -81,4 +78,4 @@ def delete_milestone(source: str, milestone: str, board: Board) -> tuple[int, di
         written = board.archive_milestone(current["id"])
     if not written.ok:
         return 409, {"error": written.output, "skill": written.skill}
-    return 200, named(current, "milestone")
+    return 200, accepted(current)

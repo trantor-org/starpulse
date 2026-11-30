@@ -13,10 +13,10 @@ const bodies: Record<string, string> = {
   "doc-12": "## Notes\n\nPlain notes.",
 };
 const served: Record<string, unknown> = {
-  "/api/milestones/m-89": { milestone: { id: "m-89", title: "Task dialog", description: "## Goal\n\nOne dialog.", specs: ["doc-993 — Task dialog redesign"] } },
+  "/api/milestones/m-89": { id: "m-89", title: "Task dialog", description: "## Goal\n\nOne dialog.", specs: ["doc-993 — Task dialog redesign"] },
   "POST /api/docs": { total: 2, items: [{ id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification" }, { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other" }] },
-  "/api/docs/doc-993": { doc: { id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification", body: bodies["doc-993"] } },
-  "/api/docs/doc-12": { doc: { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] } },
+  "/api/docs/doc-993": { id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification", body: bodies["doc-993"] },
+  "/api/docs/doc-12": { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] },
 };
 
 describe("the task view's Docs", () => {
