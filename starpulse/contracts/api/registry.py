@@ -273,7 +273,7 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Write or restore a milestone over the revision named", "milestone_put", MilestonePutRequest
     ),
     ("DELETE", "/api/milestones/{id}"): _write("Archive a milestone", "milestone_archive"),
-    ("POST", "/api/milestones"): _write("The open milestones", "milestones", MilestoneListRequest),
+    ("POST", "/api/milestones"): _write("A page of the open milestones", "milestones", MilestoneListRequest),
     ("PUT", "/api/milestones"): _write("Create a milestone", "milestone_create", MilestoneCreateRequest, "201"),
     ("GET", "/api/docs/{id}"): _read("One doc, archived or open", "doc"),
     ("PUT", "/api/docs/{id}"): _write("Write or restore a doc over the revision named", "doc_put", DocPutRequest),
@@ -281,9 +281,9 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/daily-reports"): _write(
         "One machine's daily report of counts and durations", "daily_reports", DailyReportListRequest
     ),
-    ("POST", "/api/docs"): _write("The docs named, without bodies", "docs", DocListRequest),
+    ("POST", "/api/docs"): _write("A page of the docs named, without bodies", "docs", DocListRequest),
     ("PUT", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
-    ("POST", "/api/jobs"): _write("The jobs, at a stream position", "jobs", JobListRequest),
+    ("POST", "/api/jobs"): _write("A page of the jobs, at a stream position", "jobs", JobListRequest),
     ("GET", "/api/admin"): _read("Admin's settings: the scheduler's state, the display and the theme", "admin"),
     ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those", "admin", AdminRequest),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),

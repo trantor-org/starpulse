@@ -44,9 +44,10 @@ class MilestoneRecord(_Api):
 
 
 class Milestones(_Api):
-    """`POST /api/milestones`: every open milestone, by ascending number."""
+    """`POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open."""
 
-    milestones: list[MilestoneRecord]
+    items: list[MilestoneRecord]
+    total: int
 
 
 class MilestoneShown(_Api):
@@ -77,9 +78,11 @@ class DocRecord(DocSummary):
 
 
 class Docs(_Api):
-    """`POST /api/docs`: the named docs, without bodies, in the order asked."""
+    """`POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
+    of the named ids it holds."""
 
-    docs: list[DocSummary]
+    items: list[DocSummary]
+    total: int
 
 
 class DocShown(_Api):

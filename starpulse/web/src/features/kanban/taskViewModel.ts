@@ -327,7 +327,7 @@ export const fetchMilestone = (id: string, fetcher: typeof apiFetch = apiFetch) 
   getJson<MilestoneDoc>(`/api/milestones/${encodeURIComponent(id)}`, "milestone", fetcher);
 /** The docs among `ids`, read in one request; no request when none is named, since the route never lists every doc. */
 export const fetchDocs = async (ids: string[], fetcher: typeof apiFetch = apiFetch): Promise<DocSummary[]> =>
-  ids.length ? (await getJson<DocSummary[]>("/api/docs", "docs", fetcher, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) })) ?? [] : [];
+  ids.length ? (await getJson<DocSummary[]>("/api/docs", "items", fetcher, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filter: { ids }, limit: ids.length }) })) ?? [] : [];
 export const fetchDoc = (id: string, fetcher: typeof apiFetch = apiFetch) =>
   getJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, "doc", fetcher);
 

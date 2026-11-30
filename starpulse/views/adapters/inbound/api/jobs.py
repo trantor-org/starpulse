@@ -1,7 +1,7 @@
 """Jobs.
 
-- `POST /api/jobs`: every workflow the runs adapters report, each with its runner's start page, and the stream position
-  a `jobChanges` subscription follows from.
+- `POST /api/jobs`: a page of the workflows the runs adapters report, each with its runner's start page, how many
+  they report, and the stream position a `jobChanges` subscription follows from.
 - `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
 """
 

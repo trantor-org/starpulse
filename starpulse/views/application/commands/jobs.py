@@ -11,13 +11,14 @@ from starpulse.views.application.commands.guard import with_request
 def jobs_list(
     request: JobListRequest, read: Callable[[], dict[str, Any]], position: Callable[[], int]
 ) -> tuple[int, dict[str, Any]]:
-    """Every job and the error a runs instance reported, with the stream position read before them, so a subscription
-    from it misses no change: the HTTP status and JSON body."""
+    """The page of the jobs `request` asks for, how many there are and the error a runs instance reported, with the
+    stream position read before them, so a subscription from it misses no change: the HTTP status and JSON body."""
     at = position()
     listed = read()
     return 200, {
         "position": at,
-        "items": listed["dags"],
+        "items": listed["dags"][request.offset : request.offset + request.limit],
+        "total": len(listed["dags"]),
         "error": listed["error"],
         **{key: listed[key] for key in ("domains", "cues", "pools")},
     }

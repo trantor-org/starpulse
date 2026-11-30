@@ -14,7 +14,7 @@ const bodies: Record<string, string> = {
 };
 const served: Record<string, unknown> = {
   "/api/milestones/m-89": { milestone: { id: "m-89", title: "Task dialog", description: "## Goal\n\nOne dialog.", specs: ["doc-993 — Task dialog redesign"] } },
-  "POST /api/docs": { docs: [{ id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification" }, { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other" }] },
+  "POST /api/docs": { total: 2, items: [{ id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification" }, { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other" }] },
   "/api/docs/doc-993": { doc: { id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification", body: bodies["doc-993"] } },
   "/api/docs/doc-12": { doc: { id: "0196b2f0-0000-7000-8000-00000000000c", key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] } },
 };
@@ -51,7 +51,7 @@ describe("the task view's Docs", () => {
   it("lists the milestone, its spec and the linked doc in the rail, asking only for those docs", async () => {
     const host = await mount();
     const posts = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => init?.method === "POST");
-    expect(posts.map(([url, init]) => [String(url), JSON.parse(init.body)])).toEqual([["/api/docs", { ids: ["doc-993", "doc-12"] }]]);
+    expect(posts.map(([url, init]) => [String(url), JSON.parse(init.body)])).toEqual([["/api/docs", { filter: { ids: ["doc-993", "doc-12"] }, limit: 2 }]]);
     expect(rows(host).map((r) => [r.querySelector(".kd")?.textContent, r.querySelector(".tt")?.textContent])).toEqual([
       ["Milestone", "m-89Task dialog"],
       ["Spec", "doc-993Task dialog redesign"],

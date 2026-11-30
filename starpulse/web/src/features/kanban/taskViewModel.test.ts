@@ -436,7 +436,7 @@ describe("linkedDocIds", () => {
 describe("the doc reads", () => {
   it("unwrap the board's milestone, list and doc, and give nothing when the board refuses", async () => {
     expect(await fetchMilestone("m-89", reply(200, { milestone: { id: "m-89" } }) as never)).toEqual({ id: "m-89" });
-    expect(await fetchDocs(["doc-1"], reply(200, { docs: [{ id: "doc-1" }] }) as never)).toEqual([{ id: "doc-1" }]);
+    expect(await fetchDocs(["doc-1"], reply(200, { items: [{ id: "doc-1" }], total: 1 }) as never)).toEqual([{ id: "doc-1" }]);
     expect(await fetchDoc("doc-1", reply(200, { doc: { id: "doc-1", body: "b" } }) as never)).toEqual({ id: "doc-1", body: "b" });
     expect(await fetchMilestone("m-1", reply(404, { error: "no" }) as never)).toBeNull();
     expect(await fetchDocs(["doc-1"], (async () => { throw new Error("offline"); }) as never)).toEqual([]);

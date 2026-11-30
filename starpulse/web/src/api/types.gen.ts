@@ -773,10 +773,12 @@ export interface DocRecord {
   [k: string]: unknown;
 }
 /**
- * `POST /api/docs`: the named docs, without bodies, in the order asked.
+ * `POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
+ * of the named ids it holds.
  */
 export interface Docs {
-  docs: DocSummary[];
+  items: DocSummary[];
+  total: number;
   [k: string]: unknown;
 }
 /**
@@ -1518,9 +1520,9 @@ export interface Step {
   status: "not_started" | "queued" | "running" | "succeeded" | "failed" | "aborted" | "skipped";
 }
 /**
- * `POST /api/jobs`: every runs workflow as the snapshot lists it, with the domains, cues, pools and the error a runs
- * instance reported, and the stream position the list was read at: a `jobChanges` subscription from it carries every
- * change after.
+ * `POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
+ * domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
+ * `jobChanges` subscription from it carries every change after.
  */
 export interface Jobs {
   /**
@@ -1538,6 +1540,7 @@ export interface Jobs {
    */
   pools: Pool[];
   position: number;
+  total: number;
   [k: string]: unknown;
 }
 /**
@@ -1712,10 +1715,11 @@ export interface MilestoneRecord {
   [k: string]: unknown;
 }
 /**
- * `POST /api/milestones`: every open milestone, by ascending number.
+ * `POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open.
  */
 export interface Milestones {
-  milestones: MilestoneRecord[];
+  items: MilestoneRecord[];
+  total: number;
   [k: string]: unknown;
 }
 /**
@@ -2104,9 +2108,17 @@ export interface MilestoneCreateRequest {
   title: string;
 }
 /**
- * `POST /api/jobs`: list the workflows the runs adapters report. It takes no field.
+ * `POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.
  */
-export interface JobListRequest {}
+export interface JobListRequest {
+  filter?: NoFilter;
+  limit?: number;
+  offset?: number;
+}
+/**
+ * The `filter` of a list that keeps every record: it takes no field.
+ */
+export interface NoFilter {}
 /**
  * `POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.
  */
@@ -2122,9 +2134,13 @@ export interface MachineFilter {
   name?: string;
 }
 /**
- * `POST /api/milestones`: list the open milestones. It takes no field.
+ * `POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.
  */
-export interface MilestoneListRequest {}
+export interface MilestoneListRequest {
+  filter?: NoFilter;
+  limit?: number;
+  offset?: number;
+}
 /**
  * `PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
  * still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
@@ -2150,9 +2166,18 @@ export interface DocCreateRequest {
   type?: string | null;
 }
 /**
- * `POST /api/docs`: list the docs `ids` names, bodies left out.
+ * `POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left
+ * out.
  */
 export interface DocListRequest {
+  filter: DocFilter;
+  limit?: number;
+  offset?: number;
+}
+/**
+ * The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted.
+ */
+export interface DocFilter {
   ids: string[];
 }
 /**
