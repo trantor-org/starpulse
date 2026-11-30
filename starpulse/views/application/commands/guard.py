@@ -160,7 +160,7 @@ def write_refusal(origin: str | None, host: str | None, content_type: str | None
     is the `Host` header it was sent to) is 403, and `null` with it. A write must also say it is JSON: a form or a
     `text/plain` post, the cross-site requests a browser sends without asking first, is 415. The CLI sends no origin.
     """
-    if origin is not None and urlsplit(origin).netloc != host:
+    if origin is not None and (not (netloc := urlsplit(origin).netloc) or netloc != host):
         return 403, {"error": "A write answers only a page this server served: its origin is not this server's"}
     if (content_type or "").partition(";")[0].strip().lower() != "application/json":
         return 415, {"error": "A write must be sent as Content-Type: application/json"}

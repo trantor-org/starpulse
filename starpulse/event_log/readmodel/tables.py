@@ -33,6 +33,16 @@ tasks = Table(
     Column("kind", String, nullable=True),
     Column("size", Integer, nullable=True),
     Column("mode", String, nullable=True),
+    #: The Task's routing data (`starpulse.contracts.routing`), beside the same keys of `meta`; null until a create, an edit or
+    #: a migration step sets it. `frozen` is set by the freeze Events alone.
+    Column("profile", String, nullable=True),
+    Column("impact", String, nullable=True),
+    Column("urgency", String, nullable=True),
+    Column("tier", String, nullable=True),
+    Column("source", String, nullable=True),
+    Column("follows", String, nullable=True),
+    Column("created_by", String, nullable=True),
+    Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
     Column("archived", Boolean, nullable=False),
     Column("description", Text, nullable=False),

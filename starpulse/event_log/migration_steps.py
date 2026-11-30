@@ -5,9 +5,11 @@ task's folded row that returns the Events to append, none when the row already h
 leaves a `Migrated` Event naming it, so a run twice appends nothing the second time, and a task that cannot be migrated
 stays legacy and is reported by id."""
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from starpulse.contracts import routing
 from starpulse.contracts.classification import from_labels
 from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
@@ -38,6 +40,11 @@ class Report:
     """The Events appended, the `Migrated` markers included."""
     legacy: list[str] = field(default_factory=list)
     """The tasks still legacy after the run, by id."""
+    before: Counter[str] = field(default_factory=Counter)
+    """Per routing field, the open tasks whose `meta` named it before the run."""
+    after: Counter[str] = field(default_factory=Counter)
+    """Per routing field, the open tasks whose row held it after the run; a field short of its `before` count is a value its
+    field refuses."""
 
 
 def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | None = None) -> Report:
@@ -46,8 +53,10 @@ def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
     from a write racing the run propagates, and a rerun resumes, since a step that ran is recorded in the stream."""
     report = Report()
     for task in tasks:
+        report.before.update(_named(store, task))
         for name, run in (STEPS if steps is None else steps).items():
             report.appended += _run(store, task, name, run)
+        report.after.update(_held(store, task))
         if store.legacy("task", task):
             report.legacy.append(task)
     return report
@@ -65,6 +74,24 @@ def _run(store: EventStore, task: str, name: str, run: Step) -> int:
     return len(batch)
 
 
+def _named(store: EventStore, task: str) -> list[str]:
+    """The routing fields a task's `meta` names, none for a legacy task, which no step gives a field."""
+    row = _open(store, task)
+    return [name for key, name in (*routing.ROUTED.items(), ("frozen", "frozen")) if row and row["meta"].get(key)]
+
+
+def _held(store: EventStore, task: str) -> list[str]:
+    """The routing fields a task's row holds, none for a legacy task."""
+    row = _open(store, task)
+    return [name for name in routing.FIELDS if row and row.get(name)]
+
+
+def _open(store: EventStore, task: str) -> Row | None:
+    stored = store.read("task", task)
+    row = replay(stored) if stored else None
+    return None if row is None or row["legacy"] else row
+
+
 @step("kind-size-mode-fields")
 def classified(row: Row) -> list[NewEvent]:
     """The edit that gives a Task each of kind, size and mode its labels name and it does not hold yet; a legacy Task
@@ -77,3 +104,13 @@ def classified(row: Row) -> list[NewEvent]:
 
 # A shape label an edit added after the first step ran, and before an edit set its field too, takes the field the same way.
 step("shape-fields-from-edited-labels")(classified)
+
+
+@step("routing-fields")
+def routed(row: Row) -> list[NewEvent]:
+    """The edit that gives a Task each routing field its `meta` holds and it does not hold yet; a legacy Task stays
+    legacy. A value its field refuses stays in `meta` alone, and the report's counts show the gap."""
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    changes = {name: value for name, value in routing.held(row["meta"]).items() if value is not None and row.get(name) is None}
+    return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []

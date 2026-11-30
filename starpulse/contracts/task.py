@@ -56,6 +56,7 @@ class Task(BaseModel):
     duplicate_search: str
     duplicate_resolution: str
     follows: str
+    created_by: str
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
@@ -150,7 +151,7 @@ META: dict[str, str | None] = {
     "frozen": "frozen",
     "uuid": "uuid",
     "start_criteria": None,
-    "createdBy": None,
+    "createdBy": "created_by",
     "aliases": "aliases",
     "uuids": None,
 }

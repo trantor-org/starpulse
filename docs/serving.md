@@ -450,7 +450,11 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   so a migration never reads as the Task entering its lane. `starpulse migrate` runs every step over the unarchived
   Tasks after its fold and folds what they append. `kind-size-mode-fields` edits each open Task to hold the `kind`, `size` and `mode`
   (`starpulse/contracts/classification.py`) its `kind-*`, `size-*` and `mode-*` labels name, when exactly one label
-  names an allowed value and the field is unset. A retired task reads legacy in `/api/retired` (`legacy` is
+  names an allowed value and the field is unset. `routing-fields` edits each open Task to hold the `profile`, `impact`,
+  `urgency`, `tier`, `source`, `follows`, `created_by` and `frozen` its `meta` names (`starpulse/contracts/routing.py`),
+  when the value is in the field's vocabulary and the field is unset; `meta` keeps every key until its removal slice. The
+  `Report` counts each field's open Tasks before (named in `meta`) and after (held by the row), and `starpulse migrate`
+  logs both, so a value a field refuses shows as counts that differ. A retired task reads legacy in `/api/retired` (`legacy` is
   `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events

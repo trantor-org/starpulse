@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
+from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
@@ -122,6 +123,7 @@ def seed(record: Record, at: float) -> dict[str, Any]:
     for key, name in _OWN.items():
         seed[name] = _column(record, key)
     seed["meta"] = {key: record[key] for key in _META if record.get(key)}
+    seed |= routing.held(record)
     seed["assignee"] = record.get("assignee") or ""
     seed["criteria"] = _fold_criteria(record)
     seed["comments"] = [
@@ -155,6 +157,11 @@ def _field_changes(before: Record, after: Record) -> dict[str, Any]:
         for key, name in _OWN.items()
         if key != "status" and _column(before, key) != _column(after, key)
     }
+
+
+def _routed_changes(before: Record, after: Record) -> dict[str, Any]:
+    was, now = routing.held(before), routing.held(after)
+    return {name: now[name] for name in routing.ROUTED.values() if now[name] != was[name]}
 
 
 def _meta_value(record: Record, key: str) -> Any:
@@ -227,7 +234,7 @@ def _events(before: Record, after: Record | None, note: str) -> list[Event]:
         return ([("CommentAdded", {"text": f"Archived: {note}"})] if note else []) + [("Archived", {})]
     events: list[Event] = []
     edited: dict[str, Any] = {}
-    changes, meta = _field_changes(before, after), _meta_changes(before, after)
+    changes, meta = _field_changes(before, after) | _routed_changes(before, after), _meta_changes(before, after)
     if changes:
         edited["changes"] = changes
     if meta:

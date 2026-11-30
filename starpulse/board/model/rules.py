@@ -4,7 +4,7 @@
 which writes it judges, `require` is one primitive the task as it will be after the write must satisfy, and `reason`
 is the refusal every writer, the CLI's and the page's, answers with. A primitive is a one-key table naming its kind:
 `{field: {...}}`, `{label: {...}}`, `{section: {...}}`, `{body: {...}}`, `{block: {...}}`,
-`{post_merge_checks: {}}`, `{dependencies: {...}}`, `{checklist: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
+`{dependencies: {...}}`, `{checklist: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
 `{matrix_profile: {}}`, `{pulls_ready: {}}`, `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
 `references` cite, never GitHub), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
@@ -23,7 +23,7 @@ from fnmatch import fnmatchcase
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-from starpulse.board.model import entry, post_merge_checks, readable
+from starpulse.board.model import entry, readable
 from starpulse.board.model.sections import fenced_list, under
 from starpulse.github.model.pulls import pull_page
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -281,19 +281,6 @@ def _block(spec: Mapping[str, Any], where: str) -> Primitive:
             return bool(fenced_list(record.body, heading.strip(), key))
         except ValueError:
             return False
-
-    return holds
-
-
-def _post_merge_checks(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, set(), where, "post_merge_checks")
-
-    def holds(record: Record) -> bool:
-        try:
-            post_merge_checks.parse(record.body)
-        except ValueError:
-            return False
-        return True
 
     return holds
 
@@ -776,7 +763,6 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "section": _section,
     "body": _body,
     "block": _block,
-    "post_merge_checks": _post_merge_checks,
     "dependencies": _dependencies,
     "checklist": _checklist,
     "unique": _unique,

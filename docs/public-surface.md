@@ -203,7 +203,6 @@ the value under that key:
 | `body` | `{ region = "description", matches = "AGENTS\\.md\\b" }` | the regular expression is found in the body, or in one region of it (`description`, `plan`, `acceptance_criteria`, `definition_of_done`, `final_summary`, each between its `<!-- ...:BEGIN -->` and `:END -->` markers); an absent region holds nothing |
 | `block` | `{ heading = "Start Criteria", key = "start_criteria" }` | the section under the `## ` heading holds a fenced `yaml` block that parses to a mapping whose `key` is a non-empty list; an absent section, fence or list fails |
 | `readable` | `{ headings = [{ name = "Outcome", max_sentences = 1 }, { name = "Terms", optional = true }, { name = "Scope", no_paths = true }], commands = ["uv run", "git"], max_paths_per_sentence = 2, blast_radius = { heading = "Blast Radius", stops = "Stop Conditions", rollback = "Rollback" } }` | the description (the `DESCRIPTION` region, else the body) opens with its first `## ` heading and holds the `headings` in order, each required unless `optional`; in a section, a line starting with a `commands` prefix sits in a fenced block, the sentences number at most `max_sentences`, a `no_paths` section names no path, a path in prose sits in backticks, and no sentence names more than `max_paths_per_sentence` paths; the `blast_radius` section opens with `reach N · data N · undo N · detect N. <sentence>`, N 0 to 3, an axis at `stop_at` (default 3) or more is named in a `stops` section line, and `undo` at `rollback_at` (default 2) or more needs the `rollback` section. `board_written` lists `## ` headings the board writes (`Needs attention`, `Start Criteria`), which are stripped before the older-description comparison and the judging, in any position. The refusal is the rule's `reason`, a colon and the first broken rule with its line in the description |
-| `post_merge_checks` | `{}` | the body's `## Post-merge Checks` section is absent, or holds a fenced `yaml` block whose `post_merge_checks` list is valid (see Post-merge checks); a malformed check fails |
 | `qa_verdict` | `{ lens = "ui" }` | the task's latest qa round recorded a `LENS_PASSED`, `LENS_UPHELD` or `LENS_DISPUTED` verdict at that lens; a skip, a timeout, no round, or a board with no history store does not hold. The store keeps a qa event by task and name alone, so the lens is the state the qa machine (`.starpulse/machines/qa.yaml`) held the task in when the event arrived, replayed as the ingest places it; a round opens at `ROUND_STARTED` or at an event after a final state. It reads the history store, so the standing verdict leaves it out |
 | `pulls_ready` | `{}` | every pull request URL in `references` is in the PR store and is either merged, whatever its `checks`, or open and not a draft with `checks` `pass` (a pull request closed without merging is skipped while another cited one is not closed, and fails only when every cited one is closed); a task citing none holds. A pull request the store lacks, or a board not yet started, fails the rule; `starpulse pull show OWNER/NAME#N` tells which cause refused it. Only a URL of the form `https://github.com/OWNER/NAME/pull/N` counts as a citation: one with a suffix such as `/files` or `#fragment` is not read. It reads the store, never GitHub, so the standing verdict leaves it out |
 | `pulls_failing` | `{}` | some pull request URL in `references` is in the PR store, `OPEN`, and has `checks` `failing`; a task citing none, or only pending, passing or merged ones, fails |
@@ -239,23 +238,6 @@ and `url`, which the configured forge turns into a `ref`. Only the session that 
 naming the holder. A `delivers` pull request another task already delivers is 409 `DeliveredElsewhere`, a `url` no forge recognises
 is 400 `UnrecognisedUrl`, and a link already stored is a 200 that writes nothing (201 when written). A `DELETE` of a link the task
 lacks is 404.
-
-## Post-merge checks
-
-A task declares what must hold after its merge in a `## Post-merge Checks` section: a fenced `yaml` block whose
-`post_merge_checks` key is a list of checks. A check is `{id, text, within, pass}` with optional `when` and `fail`:
-`id` names it (unique in the task), `text` states the claim, `within` is the deadline after the merge as a positive
-duration (`90m`, `12h` or `1d`), and `when`, `fail` and `pass` are criteria. A criterion is a table with a `kind` the
-client names, the keys that kind reads and an optional `id`. StarPulse evaluates no criterion, so it accepts any kind,
-and sets no ceiling on `within`; the client decides both.
-
-```yaml
-post_merge_checks:
-  - {id: live, text: The service answers, within: 1d, pass: {kind: prom, expr: up}}
-```
-
-A check's verdict is a comment on its task, `[post-merge-check] <id> PASS` or `MISS`, then `Fix: <task>` for a miss and the
-evidence; a `PASS` is written as the `comment` of `PUT /api/tasks/{id}`.
 
 ## Versioning
 
