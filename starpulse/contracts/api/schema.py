@@ -23,9 +23,9 @@ from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse,
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
     Docs,
-    DocShown,
+    DocRecord,
     Milestones,
-    MilestoneShown,
+    MilestoneRecord,
     RetiredTasks,
     TaskRecords,
 )
@@ -58,16 +58,10 @@ from starpulse.contracts.api.dto.results import (
     CreatedEach,
     DuplicatesChecked,
     Dispatched,
-    DocArchived,
-    DocCreated,
-    DocEdited,
     Edited,
     FreezeRequested,
     MachineRetired,
     MachineAccepted,
-    MilestoneArchived,
-    MilestoneCreated,
-    MilestoneEdited,
     Parked,
     Reopened,
     Restored,
@@ -104,9 +98,9 @@ class ApiContract(_Api):
     job: DagBody
     taskRecords: TaskRecords
     milestones: Milestones
-    milestoneShown: MilestoneShown
+    milestoneRecord: MilestoneRecord
     docs: Docs
-    docShown: DocShown
+    docRecord: DocRecord
     retiredTasks: RetiredTasks
     requests: list[
         StartRequest
@@ -143,12 +137,6 @@ class ApiContract(_Api):
         | DuplicatesChecked
         | MachineAccepted
         | MachineRetired
-        | MilestoneCreated
-        | MilestoneEdited
-        | MilestoneArchived
-        | DocCreated
-        | DocEdited
-        | DocArchived
         | Started
         | Accepted
         | ApiError

@@ -88,25 +88,6 @@ class CreatedEach(_Api):
     results: list[Created | DuplicatesChecked | SkillRefusal | ApiError]
 
 
-class MilestoneCreated(_Api):
-    milestone: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-
-
-class MilestoneEdited(_Api):
-    milestone: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-    changed: list[str]
-
-
-class MilestoneArchived(_Api):
-    milestone: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-
-
 class MachineAccepted(_Api):
     """`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active."""
 
@@ -118,25 +99,6 @@ class MachineRetired(_Api):
     machine: str
 
 
-class DocCreated(_Api):
-    doc: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-
-
-class DocEdited(_Api):
-    doc: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-    changed: list[str]
-
-
-class DocArchived(_Api):
-    doc: str
-    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field("", description="The key it is filed under.")
-
-
 class Started(_Api):
     task: str
     url: str
@@ -145,4 +107,6 @@ class Started(_Api):
 
 class Accepted(_Api):
     accepted: bool
+    id: str | None = Field(None, description="The UUID of the item a doc or milestone write took; the key until one is stamped.")
+    key: str | None = Field(None, description="The key that item is filed under.")
     deprecated: str | None = None

@@ -9,7 +9,7 @@ def served(record: Mapping[str, Any]) -> dict[str, Any]:
     return {**{field: value for field, value in record.items() if field != "uuid"}, "id": record["uuid"] or record["id"], "key": record["id"]}
 
 
-def named(record: Mapping[str, Any], noun: str, **more: Any) -> dict[str, Any]:
-    """A write's reply: the item's key under `noun`, with its served `id` and `key` beside what the write adds."""
+def accepted(record: Mapping[str, Any]) -> dict[str, Any]:
+    """A write's reply: it was taken, with the item's served `id` and `key`."""
     item = served(record)
-    return {noun: item["key"], "id": item["id"], "key": item["key"], **more}
+    return {"accepted": True, "id": item["id"], "key": item["key"]}

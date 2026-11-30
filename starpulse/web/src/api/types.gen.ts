@@ -23,12 +23,6 @@ export interface ApiContract {
     | DuplicatesChecked
     | MachineAccepted
     | MachineRetired
-    | MilestoneCreated
-    | MilestoneEdited
-    | MilestoneArchived
-    | DocCreated
-    | DocEdited
-    | DocArchived
     | Started
     | Accepted
     | ApiError
@@ -43,7 +37,7 @@ export interface ApiContract {
   )[];
   contractReport: ContractReport;
   dailyReports: DailyReports;
-  docShown: DocShown;
+  docRecord: DocRecord;
   docs: Docs;
   donePage: DonePage;
   graphqlResponse: GraphqlResponse;
@@ -52,7 +46,7 @@ export interface ApiContract {
   jobs: Jobs;
   machineDetail: MachineRecord;
   machines: MachinePage;
-  milestoneShown: MilestoneShown;
+  milestoneRecord: MilestoneRecord;
   milestones: Milestones;
   readyReport: ReadyReport;
   requests: (
@@ -517,80 +511,6 @@ export interface MachineRetired {
   machine: string;
   [k: string]: unknown;
 }
-export interface MilestoneCreated {
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  milestone: string;
-  [k: string]: unknown;
-}
-export interface MilestoneEdited {
-  changed: string[];
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  milestone: string;
-  [k: string]: unknown;
-}
-export interface MilestoneArchived {
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  milestone: string;
-  [k: string]: unknown;
-}
-export interface DocCreated {
-  doc: string;
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  [k: string]: unknown;
-}
-export interface DocEdited {
-  changed: string[];
-  doc: string;
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  [k: string]: unknown;
-}
-export interface DocArchived {
-  doc: string;
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id?: string;
-  /**
-   * The key it is filed under.
-   */
-  key?: string;
-  [k: string]: unknown;
-}
 export interface Started {
   at: number;
   task: string;
@@ -600,6 +520,14 @@ export interface Started {
 export interface Accepted {
   accepted: boolean;
   deprecated?: string | null;
+  /**
+   * The UUID of the item a doc or milestone write took; the key until one is stamped.
+   */
+  id?: string | null;
+  /**
+   * The key that item is filed under.
+   */
+  key?: string | null;
   [k: string]: unknown;
 }
 /**
@@ -731,13 +659,6 @@ export interface DailyReportItem {
   bucket: string;
   count: number;
   seconds: number;
-  [k: string]: unknown;
-}
-/**
- * `GET /api/docs/<id>`: one doc, archived or open.
- */
-export interface DocShown {
-  doc: DocRecord;
   [k: string]: unknown;
 }
 /**
@@ -1673,13 +1594,6 @@ export interface MachineRow {
   name: string;
   parents?: MachineLink[];
   type: "machine" | "phase machine" | "sub-machine";
-  [k: string]: unknown;
-}
-/**
- * `GET /api/milestones/<id>`: one milestone, archived or open.
- */
-export interface MilestoneShown {
-  milestone: MilestoneRecord;
   [k: string]: unknown;
 }
 /**

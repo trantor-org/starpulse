@@ -313,23 +313,23 @@ export interface DocSummary { id: string; key: string; title: string; type: stri
 /** One row of the rail's Docs: `id` is empty for a linked file the board does not serve, and such a row does not open. */
 export interface DocLink { kind: "Milestone" | "Spec" | "Doc"; id: string; title: string; openable: boolean }
 
-async function getJson<T>(url: string, key: string, fetcher: typeof apiFetch, init?: RequestInit): Promise<T | null> {
+async function getJson<T>(url: string, key: string | null, fetcher: typeof apiFetch, init?: RequestInit): Promise<T | null> {
   try {
     const response = await fetcher(url, init);
-    const body = response.ok ? (await response.json().catch(() => null)) as Record<string, T> | null : null;
-    return body?.[key] ?? null;
+    const body = response.ok ? (await response.json().catch(() => null)) as unknown : null;
+    return key === null ? (body as T | null) : ((body as Record<string, T> | null)?.[key] ?? null);
   } catch {
     return null;
   }
 }
 
 export const fetchMilestone = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  getJson<MilestoneDoc>(`/api/milestones/${encodeURIComponent(id)}`, "milestone", fetcher);
+  getJson<MilestoneDoc>(`/api/milestones/${encodeURIComponent(id)}`, null, fetcher);
 /** The docs among `ids`, read in one request; no request when none is named, since the route never lists every doc. */
 export const fetchDocs = async (ids: string[], fetcher: typeof apiFetch = apiFetch): Promise<DocSummary[]> =>
   ids.length ? (await getJson<DocSummary[]>("/api/docs", "items", fetcher, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filter: { ids }, limit: ids.length }) })) ?? [] : [];
 export const fetchDoc = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  getJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, "doc", fetcher);
+  getJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, null, fetcher);
 
 /** The doc a board file name or a milestone's Spec bullet starts with (`doc-993 - Title.md`, `doc-993 — path`), else empty. */
 const docId = (text: string): string => /^(doc-\d+)\b/.exec(text)?.[1] ?? "";

@@ -50,12 +50,6 @@ class Milestones(_Api):
     total: int
 
 
-class MilestoneShown(_Api):
-    """`GET /api/milestones/<id>`: one milestone, archived or open."""
-
-    milestone: MilestoneRecord
-
-
 class DocSummary(_Api):
     """A doc as the board's lister gives it: its front matter and where it is filed, without its body."""
 
@@ -83,12 +77,6 @@ class Docs(_Api):
 
     items: list[DocSummary]
     total: int
-
-
-class DocShown(_Api):
-    """`GET /api/docs/<id>`: one doc, archived or open."""
-
-    doc: DocRecord
 
 
 class RetiredTask(_Api):
