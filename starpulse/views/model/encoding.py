@@ -7,7 +7,7 @@ from itertools import batched
 from operator import is_
 from typing import Any, NamedTuple
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from starpulse.board.model.feed.shared import LIVE_WINDOW_S
 from starpulse.contracts.api.dto.cue import Pull
@@ -26,7 +26,11 @@ def encode(kind: str, data: Any) -> bytes:
     """The JSON bytes of `data` as the route `kind` may send it, raising `ValidationError` for a body no model of
     `BODIES[kind]` accepts; the page reads only fields a model names."""
     adapter = _adapter(BODIES[kind])  # built once: building one costs more than a small body
-    return adapter.dump_json(adapter.validate_python(data), by_alias=True, exclude_unset=True)
+    body = adapter.validate_python(data)
+    # a model dumps through its own serializer: the union's tries each member in turn, 4x slower on a 200 KB body
+    if isinstance(body, BaseModel):
+        return body.__pydantic_serializer__.to_json(body, by_alias=True, exclude_unset=True)
+    return adapter.dump_json(body, by_alias=True, exclude_unset=True)
 
 
 def encode_stream(kind: str, data: dict[str, Any], field: str, item: Any, rows: Iterable[Any]) -> Iterator[bytes]:

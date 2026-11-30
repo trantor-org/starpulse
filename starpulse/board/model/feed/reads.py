@@ -7,7 +7,7 @@ from typing import Any
 
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.shared import DELIVERS
-from starpulse.board.model.feed.views import done_dot, read_model_detail, summary_agent
+from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -191,9 +191,7 @@ class ReadMethods:
             self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
 
     def relinked(self, task_id: str) -> None:
-        """Tell the feed a link of the task was written or removed, which moves no task row: the next `open_tasks` is rebuilt and the page gets the task again."""
-        with self._build_lock:
-            self._built = None
+        """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (agent := self.held(task_id)) is not None and agent["state"] != self._roles.done:
             self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
         for listener in self._relink_listeners:
@@ -203,29 +201,17 @@ class ReadMethods:
         """Call `listener` with the task's id after each `relinked`: the pull request projection and the task actor read a task's pull requests from its links."""
         self._relink_listeners.append(listener)
 
-    def open_tasks(self) -> list[dict]:
-        """Every open Board task as the page draws it. Within this thread's `one_read` it is the list that read built.
-
-        Outside one it is rebuilt only when the read model's position or the local day moved since the last build; a
-        working task's `session_activity` is read again on each call, since a session's turn moves no task."""
+    def open_tasks(self, reads: Collection[str] = CARD_READS) -> list[dict]:
+        """Every open Board task as the page draws it, drawn from only what `reads` names (`listed`), read from the read
+        model on each call; within this thread's `one_read` it is the whole list that read built."""
         if (held := getattr(self._pinned, "tasks", None)) is not None:
             return list(held)
-        key = (
-            self._read_model.position(),
-            self._read_model.machine_position(),
-            local_midnight(self._clock()),
-        )  # before the build: a change in it rebuilds next
-        keeps = self.keeps()
-        with self._build_lock:  # threads woken by one change build once; the rest read that build
-            if (built := self._built) is None or built[0] < key or built[1] != keeps:
-                self._built = (key, keeps, self._hot())
-                return list(self._built[2])
-        return [self._active(agent) for agent in built[2]]
+        return self.listed(reads)
 
     @contextmanager
     def one_read(self) -> Iterator[None]:
         """Within the block this thread's `open_tasks` builds the list once, for a caller that asks for it a dozen times
-        to compose one answer. The pinned list ends with the block; `open_tasks` keeps only its last build."""
+        to compose one answer. The pinned list ends with the block."""
         if getattr(self._pinned, "tasks", None) is not None:
             yield
             return

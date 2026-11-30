@@ -51,7 +51,7 @@ from starpulse.scheduler.model.inputs import STALE_S, points
 from starpulse.scheduler.model.ledger import Ledger, RunRecord
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
-from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full, transient
+from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
 from starpulse.scheduler.model.state import START_COOLDOWN, SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
 from starpulse.scheduler.model.usage_limit import until as usage_until
@@ -237,7 +237,7 @@ class Loop:
         working = self._feed.roles.working
         return {
             agent["id"]
-            for agent in self._feed.open_tasks()
+            for agent in self._feed.open_tasks({"labels"})
             if agent["state"] == working
             and agent["id"] not in self._running
             and (agent["id"] in live or REGRESSION not in agent["labels"])
@@ -669,7 +669,7 @@ class Loop:
         """The eligible-lane tasks a live session still holds: a park wake returns a Waiting task to Ready while the
         session that was parked runs on, and a second session would work the same branch beside it. Only `active` counts:
         a `stopped` session on a Ready task is one that ended its turn, which the start cooldown already covers."""
-        eligible = {agent["id"] for agent in self._feed.open_tasks() if agent["state"] == self._lane}
+        eligible = {agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == self._lane}
         recent = self._feed.machine_tasks(HARNESS.name, since=self._clock() - STALE_S)  # one indexed read, not one per task
         return {seen["id"] for seen in recent if seen["id"] in eligible and seen["state"] == "active"}
 
@@ -820,7 +820,7 @@ class Loop:
                 if self._selected_paused(now):
                     break
                 skipped.add(picked.task)
-                if self._log is not None and not transient(str(exc)):
+                if self._log is not None and not start_requests.transient(str(exc)):
                     start_requests.fail(self._log, picked.task, str(exc))
                 continue
             self._full = (0, 0.0)

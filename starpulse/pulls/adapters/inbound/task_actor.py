@@ -147,6 +147,8 @@ _GRACE_S = 190.0
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
 _STARTED = "started:"
+#: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
+_RETRY = "retry:"
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
@@ -437,6 +439,8 @@ class TaskActor:
         #: board refused as locked, whose next try waits off the lock.
         self._reading_pulls: set[tuple[str, tuple[str, str]]] = set()
         self._lock_tries: dict[str, int] = {}
+        #: The resume or restart each task's `retry:` deadline runs again (`_resume`).
+        self._retrying: dict[str, Callable[[], None]] = {}
         #: The session whose dispatch to a task is mid-write, so its retry runs only while that session still holds it.
         self._dispatching: dict[str, str] = {}
         #: Whether a session was ever dispatched to a task, given its id, which the start event answers.
@@ -859,6 +863,13 @@ class TaskActor:
         if name.startswith(_STARTED):
             self._resume_unstarted(name.removeprefix(_STARTED))
             return
+        if name.startswith(_RETRY):
+            task = name.removeprefix(_RETRY)
+            with self._lock:
+                again = self._retrying.pop(task, None)
+            if again is not None:
+                self._queue(task, again)
+            return
         if name.startswith(_GRACE):
             self._settle_graced(name.removeprefix(_GRACE))
             return
@@ -1029,7 +1040,7 @@ class TaskActor:
         per task and stopping at the first task a stopped actor reaches. A phase machine keeps every placement it made (tens of thousands, nearly all of closed tasks), and
         `_exit_phase` reads every parent for the task it takes, so each open task is swept once and a closed task's
         placement not at all."""
-        open_ids = {agent["id"] for agent in self._feed.open_tasks()}
+        open_ids = {agent["id"] for agent in self._feed.open_tasks(())}
         names = {agent["id"] for agent in tasks} if BOARD in self._links else set()
         for parent in self._links.keys() - {BOARD}:
             names.update(
@@ -1403,6 +1414,8 @@ class TaskActor:
         self._unready_logged.pop(name, None)
         self._deadlines.cancel(name)
         self._deadlines.cancel(_STARTED + name)
+        self._deadlines.cancel(_RETRY + name)
+        self._retrying.pop(name, None)
         self._dates.pop(name, None)
         self._unwatch(name)
 
@@ -1901,14 +1914,14 @@ class TaskActor:
         roles = self._feed.roles
         with self._lock:
             return [
-                agent["id"] for agent in self._feed.open_tasks() if agent["state"] in (roles.working, roles.attention)
+                agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.working, roles.attention)
             ]
 
     def parked(self) -> list[str]:
         """The open tasks in the attention lane, which `follow_holder_idle` reads as parked when a move into the working
         lane is the first it hears of them."""
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
-        return [agent["id"] for agent in self._feed.open_tasks() if agent["state"] == roles.attention]
+        return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == roles.attention]
 
     def closed(self) -> list[str]:
         """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the Done tasks archived in the last
@@ -1918,7 +1931,7 @@ class TaskActor:
         with self._lock:
             open_ = [
                 agent["id"]
-                for agent in self._feed.open_tasks()
+                for agent in self._feed.open_tasks(())
                 if agent["state"] in self._end_lanes and agent["state"] != ready
             ]
             return open_ + (list(self._feed.settled()) if "archived" in self._end_lanes else [])
@@ -1927,7 +1940,7 @@ class TaskActor:
         """The open tasks in the ready lane, whose dispatch `follow_holder_idle` replays when the actor was down for it."""
         roles = self._feed.roles
         with self._lock:
-            return [agent["id"] for agent in self._feed.open_tasks() if agent["state"] == roles.ready]
+            return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == roles.ready]
 
     def nudged_since(self, name: str, at: float) -> bool:
         """Whether the holder was nudged at or after `at`: a settle then (the Stop hook's second turn, which ends before the
@@ -1942,6 +1955,8 @@ class TaskActor:
             (self._awake.add if event in WOKE else self._awake.discard)(name)
             if event == _SESSION_STARTED:
                 self._memory.keep(name, resumed=None)
+                self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
+                self._retrying.pop(name, None)
 
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
         """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by
@@ -2125,17 +2140,26 @@ class TaskActor:
             return
         with self._lock:
             self._memory.keep(name, resumed=True)  # before the start, so a start heard during the hook's wait clears it
-        if self._resume(name):
+        if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable)):
             with self._lock:
                 self._memory.count(name, key, count + 1)
 
-    def _resume(self, name: str, before: str = "") -> bool:
+    def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
         """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume
-        that fails moves a task still In Progress to Needs attention naming why after `before`; False then."""
+        the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
+        bound has passed, unless a session started meanwhile; None then. Any other failure moves a task still In Progress
+        to Needs attention naming why after `before`; False then."""
         try:
             self._idle(name, "resume")
         except Exception as error:
             self._unwant(name)
+            if start_requests.transient(str(error)):
+                logger.warning("task actor: %s has no live session and its resume is tried again: %s", name, error)
+                with self._lock:
+                    self._memory.keep(name, resumed=None)
+                    self._retrying[name] = again
+                self._deadlines.arm(_RETRY + name, self._wall() + _START_BOUND_S)
+                return None
             logger.warning("task actor: %s has no live session and could not be resumed: %s", name, error)
             with self._lock:
                 now = self._feed.task(name, lean=True)
@@ -2177,9 +2201,15 @@ class TaskActor:
         if before is None or now is None or now["state"] != self._feed.roles.working:
             self._unwant(name)  # sent already, or the task left In Progress while the admission waited
             return
-        if not self._resume(name, before):  # parked: a return to In Progress starts its nudges and restart afresh
+        if self._resume(name, lambda: self._restart_again(name, before), before) is False:
+            # parked: a return to In Progress starts its nudges and restart afresh
             with self._lock:
                 self._memory.keep(name, resumes=None, restarted=None)
+
+    def _restart_again(self, name: str, before: str) -> None:
+        with self._lock:
+            self._memory.keep(name, restart=before)
+        self._send_restart(name)
 
     def dispatched(self, name: str, session: str) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one

@@ -18,10 +18,12 @@ announcement and clock, and each later one follows a change of the components, t
 import asyncio
 import json
 import time
-from collections.abc import Callable
-from functools import partial
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import suppress
+from functools import lru_cache, partial
 from inspect import isawaitable
 from typing import Any
+from uuid import uuid4
 
 from anyio import from_thread, to_thread
 from ariadne import ObjectType, QueryType, graphql, make_executable_schema
@@ -31,9 +33,12 @@ from graphql import (
     FragmentDefinitionNode,
     FragmentSpreadNode,
     GraphQLError,
+    GraphQLOutputType,
     GraphQLResolveInfo,
+    InlineFragmentNode,
     OperationDefinitionNode,
     OperationType,
+    SelectionNode,
     execute,
     get_named_type,
     get_operation_ast,
@@ -41,12 +46,15 @@ from graphql import (
     validate,
 )
 from graphql.execution import get_argument_values, get_variable_values
+from graphql.execution.incremental.incremental_executor import IncrementalExecutor
 from starlette.requests import Request
 from starlette.responses import Response
 
+from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
+from starpulse.event_log.readmodel.queries import Shape
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
@@ -79,6 +87,28 @@ def _reads_record(name: str) -> Callable[[Any], Any]:
     return task.field(name)
 
 
+#: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
+#: id and lane; a list selecting a field this does not name reads every card whole.
+_CARD_READS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("__typename", "id", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
+    **dict.fromkeys(("moves", "spend", "interactive", "runs"), ()),
+    **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
+    **dict.fromkeys(("created", "entered"), ("updated_at",)),
+    "prs": ("prs",),
+    **dict.fromkeys(("description", "pauseReason"), ("description",)),
+    **{name: (name,) for name in ("title", "assignee", "labels", "milestone", "type", "dependencies")},
+    **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
+    "model": ("meta", "labels"),
+    "previousLane": ("previous",),
+    "skill": ("skill", "substate"),
+    "openDependencies": ("open_dependencies",),
+    "sessionActivity": ("assignee", "active"),
+    "awaiting": ("meta", "assignee", "active"),
+}
+#: What each `tasks` argument filters the cards on, beyond their id and lane.
+_FILTER_READS = {"filter": ("title", "labels"), "source": ("meta",), "milestone": ("milestone",)}
+
+
 async def _worker(info: GraphQLResolveInfo, call: Any, *args: Any) -> Any:
     return await to_thread.run_sync(call, *args, limiter=info.context["workers"])
 
@@ -104,7 +134,17 @@ async def _tasks(
     position = info.context[
         "api"
     ].snapshots.position()  # before the read: a change after it is replayed, none is missed
-    agents = await _worker(info, info.context["feed"].open_tasks)
+    spliced = info.context.get("spliced")
+    whole = (filter, source, lane, milestone, limit) == (None,) * 5 and offset == 0
+    if spliced is not None and whole and (shape := _card_shape(info)) is not None:
+        array, total = await _worker(info, info.context["feed"].cards, shape)
+        token = f"spliced-{uuid4().hex}"
+        spliced[token] = array
+        return {"position": position, "items": _Spliced([token]), "total": total}
+    filters = [
+        name for name, value in (("filter", filter), ("source", source), ("milestone", milestone)) if value is not None
+    ]
+    agents = await _worker(info, info.context["feed"].listed, *_card_reads(info, filters))
     found = [
         agent
         for agent in agents
@@ -117,6 +157,68 @@ async def _tasks(
     listed = {agent["id"]: agent for agent in items}
     info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
     return {"position": position, "items": items, "total": len(found)}
+
+
+class _Spliced(list):
+    """A `tasks` items list the feed wrote as JSON: its one token, which `_run` replaces in the encoded body by the array."""
+
+
+def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
+    """The `tasks` field's one plain `items` selection as `ViewMethods.cards` takes it, else None: a fragment, alias
+    clash, argument, directive or field the feed does not write takes the executor's path."""
+    if len(info.field_nodes) != 1:
+        return None
+    selections = info.field_nodes[0].selection_set.selections
+    if not all(isinstance(node, FieldNode) and not node.directives for node in selections):
+        return None
+    items = [node for node in selections if node.name.value == "items"]
+    if len(items) != 1 or items[0].alias is not None or items[0].selection_set is None:
+        return None
+    return _plain(SCHEMA.type_map["Task"], items[0].selection_set.selections, CARD_FIELDS)
+
+
+def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str] | None = None) -> Shape | None:
+    """`selections` on `kind` as a shape: each field's response key, name and subselection; None when one is not a
+    plain field of `names` (a nested one: of no resolver), or two share a key."""
+    shape = []
+    for node in selections:
+        if not isinstance(node, FieldNode) or node.arguments or node.directives:
+            return None
+        name = node.name.value
+        field = kind.fields.get(name)
+        if field is None or (name not in names if names is not None else field.resolve is not None):
+            return None
+        sub = None
+        if node.selection_set is not None:
+            sub = _plain(get_named_type(field.type), node.selection_set.selections)
+            if sub is None:
+                return None
+        shape.append(((node.alias or node.name).value, name, sub))
+    return tuple(shape) if len({key for key, _, _ in shape}) == len(shape) else None
+
+
+def _fields(info: GraphQLResolveInfo, selections: Iterable[SelectionNode]) -> Iterator[FieldNode]:
+    """The fields `selections` names, behind any fragment spreads and inline fragments around them."""
+    for node in selections:
+        if isinstance(node, FieldNode):
+            yield node
+        elif isinstance(node, FragmentSpreadNode | InlineFragmentNode):
+            fragment = info.fragments[node.name.value] if isinstance(node, FragmentSpreadNode) else node
+            yield from _fields(info, fragment.selection_set.selections)
+
+
+def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[str]]:
+    """The `BoardFeed.listed` reads the `tasks` field's `items` and `filters` need, as its arguments: none, so every
+    read, when it selects a field `_CARD_READS` does not name."""
+    tasks_fields = _fields(info, (node for field in info.field_nodes for node in field.selection_set.selections))
+    items = [node for node in tasks_fields if node.name.value == "items" and node.selection_set]
+    names = {field.name.value for item in items for field in _fields(info, item.selection_set.selections)}
+    if not names <= _CARD_READS.keys():
+        return []
+    return [
+        {read for name in names for read in _CARD_READS[name]}
+        | {read for name in filters for read in _FILTER_READS[name]}
+    ]
 
 
 def _read(parent: dict, info: GraphQLResolveInfo, name: str) -> asyncio.Future:
@@ -407,31 +509,37 @@ def _session_activity(agent: dict, _: GraphQLResolveInfo) -> dict | None:
     return agent.get("session_activity")
 
 
-@_reads_record("criteria")
-async def _criteria(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
-    record = await _record(agent, info, lean=True)
-    return [] if record is None else record["criteria"]
+def _drawn(agent: dict, info: GraphQLResolveInfo, key: str, empty: Any, *, lean: bool = False) -> Any:
+    """The card's `key`, else, awaitable, its record's, for a card drawn without it (a Done task's dot); `empty` when
+    neither holds it. A card holding it answers without a coroutine, which a list of hundreds would pay for each."""
+    if key in agent:
+        return agent[key] if agent[key] is not None else empty
+    return _recorded(agent, info, key, empty, lean)
 
 
-@_reads_record("pauseReason")
-async def _pause_reason(agent: dict, info: GraphQLResolveInfo) -> str:
-    record = await _record(agent, info, lean=True)
-    return "" if record is None else record["pause_reason"] or ""
+async def _recorded(agent: dict, info: GraphQLResolveInfo, key: str, empty: Any, lean: bool) -> Any:
+    record = await _record(agent, info, lean=lean)
+    return empty if record is None or record[key] is None else record[key]
 
 
-@_reads_record("readable")
-async def _readable(agent: dict, info: GraphQLResolveInfo) -> str:
-    record = await _record(agent, info)
-    return "" if record is None else record["readable"]
+@task.field("criteria")
+def _criteria(agent: dict, info: GraphQLResolveInfo) -> Any:
+    return _drawn(agent, info, "criteria", [], lean=True)
 
 
-@_reads_record("description")
-async def _description(agent: dict, info: GraphQLResolveInfo) -> str:
-    """A list's cards carry none: the record holds it."""
-    if agent["description"]:
-        return agent["description"]
-    record = await _record(agent, info)
-    return "" if record is None else record["description"]
+@task.field("pauseReason")
+def _pause_reason(agent: dict, info: GraphQLResolveInfo) -> Any:
+    return _drawn(agent, info, "pause_reason", "", lean=True)
+
+
+@task.field("readable")
+def _readable(agent: dict, info: GraphQLResolveInfo) -> Any:
+    return _drawn(agent, info, "readable", "")
+
+
+@task.field("description")
+def _description(agent: dict, info: GraphQLResolveInfo) -> Any:
+    return _drawn(agent, info, "description", "", lean=True)
 
 
 @_reads_record("moves")
@@ -462,10 +570,13 @@ async def _spend(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
 
 
 @task.field("prs")
-async def _prs(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
-    """The pull requests the task's row holds, the scalar fields a card draws: one read of every card's row, no pull store read."""
+def _prs(agent: dict, info: GraphQLResolveInfo) -> Any:
+    """The pull requests the task's row holds, the scalar fields a card draws: the list read's own, else one read of
+    every card's row, no pull store read."""
+    if (stored := agent["stored"]["prs"]) is not None:
+        return stored
     feed = info.context["feed"]
-    return await _listed(agent, info, "prs", lambda cards: feed.stored_prs([card["id"] for card in cards]))
+    return _listed(agent, info, "prs", lambda cards: feed.stored_prs([card["id"] for card in cards]))
 
 
 def _whole(record: dict, info: GraphQLResolveInfo) -> asyncio.Future[list[dict]]:
@@ -556,22 +667,31 @@ async def _events(agent: dict, info: GraphQLResolveInfo, since: float) -> list[d
 SCHEMA = make_executable_schema(task_graphql.type_defs(), query, task, task_list, occurrence, pull_request, board)
 
 
+class _Leaves(IncrementalExecutor):
+    """graphql-core's executor, passing a `_Spliced` list through as its encoded cards."""
+
+    def complete_iterable_value(  # type: ignore[override]
+        self,
+        item_type: GraphQLOutputType,
+        field_details_list: Any,
+        info: Any,
+        path: Any,
+        items: Any,
+        position_context: Any,
+    ) -> Any:
+        if type(items) is _Spliced:
+            return list(items)
+        return super().complete_iterable_value(item_type, field_details_list, info, path, items, position_context)
+
+
 def _failed(request: Request, status: int, message: str) -> Response:
     return answer(request, encode("graphql", {"errors": [{"message": message}]}), status)
 
 
-def _subscription(payload: Any) -> tuple[DocumentNode, OperationDefinitionNode] | None:
-    """The document and the subscription it runs, when the request names one; anything else is the query path's."""
-    if not (isinstance(payload, dict) and isinstance(payload.get("query"), str)):
-        return None
-    try:
-        document = parse(payload["query"])
-    except GraphQLError:
-        return None
+def _subscription(payload: dict, document: DocumentNode) -> OperationDefinitionNode | None:
+    """The subscription the request's document runs, when it names one; anything else is the query path's."""
     operation = get_operation_ast(document, payload.get("operationName"))
-    if operation is None or operation.operation is not OperationType.SUBSCRIPTION:
-        return None
-    return document, operation
+    return operation if operation is not None and operation.operation is OperationType.SUBSCRIPTION else None
 
 
 def _root_field(document: DocumentNode, selection: Any) -> FieldNode:
@@ -601,9 +721,8 @@ async def _render(document: DocumentNode, payload: dict, context: dict, name: st
 
 
 async def _follow(
-    request: Request, payload: dict, found: tuple[DocumentNode, OperationDefinitionNode], context: dict
+    request: Request, payload: dict, document: DocumentNode, operation: OperationDefinitionNode, context: dict
 ) -> Response:
-    document, operation = found
     errors = validate(SCHEMA, document)
     variables = get_variable_values(SCHEMA, operation.variable_definitions or (), payload.get("variables") or {})
     if isinstance(variables, list):
@@ -628,17 +747,14 @@ async def _follow(
     return await on_worker(request, lambda: follow(request, args["from"], render))
 
 
-def _label(payload: dict, declared: set[str]) -> str:
+def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str]) -> str:
     """The metric's `operation`: the name a view declares, else the schema's `root.child` fields the operation selects
     (`task.spend`), never a client-chosen name; more than `_LABEL_FIELDS` of them name only the root fields, and an
     operation that selects none is `other`."""
     name = payload.get("operationName")
-    if isinstance(name, str) and name in declared:
+    if isinstance(name, str) and any(name in task_graphql.operations(view) for view in views.values()):
         return name
-    try:
-        operation = get_operation_ast(parse(payload["query"]), name if isinstance(name, str) else None)
-    except GraphQLError:
-        return "other"
+    operation = get_operation_ast(document, name if isinstance(name, str) else None) if document else None
     if operation is None:
         return "other"
     roots = {**SCHEMA.query_type.fields, **SCHEMA.subscription_type.fields}
@@ -654,6 +770,13 @@ def _label(payload: dict, declared: set[str]) -> str:
     return "+".join(sorted(set(parts))) or "other"
 
 
+@lru_cache(maxsize=64)  # a client picks the query, so the memo is bounded
+def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
+    """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms."""
+    document = parse(text)
+    return document, validate(SCHEMA, document)
+
+
 async def _run(request: Request, operation: list[str]) -> Response:
     api = seams(request)
     refusal = refused(request)
@@ -666,14 +789,27 @@ async def _run(request: Request, operation: list[str]) -> Response:
         payload = json.loads(raw)
     except ValueError:
         return _failed(request, 400, "the body is not JSON")
+    document, errors = None, []
     if isinstance(payload, dict) and isinstance(payload.get("query"), str):
-        declared = {op for document in api.services.views.values() for op in task_graphql.operations(document)}
-        operation[:] = [_label(payload, declared)]
+        with suppress(GraphQLError):  # ariadne answers the parse error
+            document, errors = _checked(payload["query"])
+        operation[:] = [_label(payload, document, api.services.views)]
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.workers}
-    if (found := _subscription(payload)) is not None:
-        return await _follow(request, payload, found, context)
-    succeeded, result = await graphql(SCHEMA, payload, context_value=context)
-    return answer(request, encode("graphql", result), 200 if succeeded else 400)
+    if document is not None and (subscribed := _subscription(payload, document)) is not None:
+        return await _follow(request, payload, document, subscribed, context)
+    spliced: dict[str, str] = {}
+    succeeded, result = await graphql(
+        SCHEMA,
+        payload,
+        context_value={**context, "spliced": spliced},
+        query_document=document,
+        query_validator=lambda *_, **__: list(errors),
+        execution_context_class=_Leaves,
+    )
+    body = encode("graphql", result)
+    for token, array in spliced.items():
+        body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
+    return answer(request, body, 200 if succeeded else 400)
 
 
 async def serve(request: Request) -> Response:

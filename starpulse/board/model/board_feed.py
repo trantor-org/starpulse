@@ -116,10 +116,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._pinned = threading.local()
         #: The `(read model position, rows by key)` this thread's `pinned_rows` holds, None outside one.
         self._rows = threading.local()
-        #: The list `open_tasks` last built, with the read model position and local day it was built at: a call that finds
-        #: both unchanged answers from it, since no task row differs.
-        self._built: tuple[tuple[int, float], tuple[Keep, ...], list[dict]] | None = None
-        self._build_lock = threading.Lock()
         #: The read model's position the page's deltas have been published up to; the snapshot carries what came before.
         self._followed = read_model.position()
         #: The Tasks the page has been told are gone or never held: an edit of one draws nothing, so it sends no frame.

@@ -4,7 +4,8 @@ The row's keys are the read model's columns: StarPulse's own Task fields, the `f
 `meta` map, the claim, the archive marker and time, and the Criteria. `version` is the stream version folded last."""
 
 import copy
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
@@ -18,6 +19,9 @@ LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modifie
 #: The fields held as the value they name, or None while unset (`starpulse.contracts.classification`).
 VALUE_FIELDS = tuple(ALLOWED)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
+#: The columns a create or an edit sets whole, beside the Task fields.
+_COPIED = ("assignee", "archived", "fields", "meta", "criteria", "comments")
+_HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED))
 
 
 class UnknownEvent(ValueError):
@@ -49,14 +53,28 @@ def _blank(event: StoredEvent) -> Row:
 
 def _set(row: Row, values: dict[str, Any]) -> None:
     for name, value in values.items():
+        if name not in _HELD:
+            raise BrokenHistory(f"{row['id']}: {name!r} is not a Task field")
         if name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
         elif name in VALUE_FIELDS:
             row[name] = value
-        elif name in ("assignee", "archived", "fields", "meta", "criteria", "comments"):
-            row[name] = copy.deepcopy(value)
         else:
-            raise BrokenHistory(f"{row['id']}: {name!r} is not a Task field")
+            row[name] = copy.deepcopy(value)
+
+
+def _held(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in values.items() if name in _HELD}
+
+
+def _known(event: StoredEvent) -> StoredEvent:
+    """`event` without the Task fields this release does not hold: a newer release's, written while this one still serves."""
+    rule, payload = _RULES[event.type], event.payload
+    if rule is _created:
+        return replace(event, payload=_held(payload))
+    if rule is _edited:
+        return replace(event, payload={**payload, "changes": _held(payload.get("changes", {}))})
+    return event
 
 
 def _merge(target: dict[str, Any], changes: dict[str, Any]) -> None:
@@ -161,15 +179,19 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
 }
 
 
-def apply(row: Row | None, event: StoredEvent) -> Row:
-    """`row` after `event`, changed in place; `row` is None before a Task's first Event."""
+def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
+    """`row` after `event`, changed in place; `row` is None before a Task's first Event.
+
+    Not `strict`, a Task field this release does not hold is passed over rather than refused, so a worker a reload is
+    replacing serves the History its replacement's release writes. A fold whose row the read model persists stays strict:
+    a row persisted without the field would never fold it again."""
     rule = _RULES.get(event.type)
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
-        rule(row, event)
+        rule(row, event if strict else _known(event))
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at
@@ -188,9 +210,9 @@ def fold(row: Row | None, event: StoredEvent) -> Row:
     return apply(copy.deepcopy(row), event)
 
 
-def replay(events: Iterable[StoredEvent]) -> Row:
-    """The row a Task's whole History folds into; empty for no Events."""
+def replay(events: Iterable[StoredEvent], *, strict: bool = True) -> Row:
+    """The row a Task's whole History folds into; empty for no Events. `strict` as `apply` takes it."""
     row: Row | None = None
     for event in events:
-        row = apply(row, event)
+        row = apply(row, event, strict=strict)
     return row or {}

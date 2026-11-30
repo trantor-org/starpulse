@@ -364,7 +364,7 @@ class TaskHistory:
         head = store.head(KIND, task) if store else 0
         if store is None or not head:
             return False
-        held = replay(store.read(KIND, task))["meta"]
+        held = replay(store.read(KIND, task), strict=False)["meta"]
         if not (meta := {key: record[key] for key in ANSWERS if record.get(key) and not held.get(key)}):
             return False
         store.append(KIND, task, head, [self._new("FieldsEdited", {"meta": meta}, OPERATOR)])
@@ -374,7 +374,7 @@ class TaskHistory:
         """Append an `Archived`, or a `Rehydrated`, to `task`'s History when it replays the other way; whether it did."""
         store = self._store
         head = store.head(KIND, task) if store else 0
-        if store is None or not head or replay(store.read(KIND, task))["archived"] == archived:
+        if store is None or not head or replay(store.read(KIND, task), strict=False)["archived"] == archived:
             return False
         store.append(KIND, task, head, [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
         return True
@@ -406,7 +406,7 @@ class TaskHistory:
             raise Refused(f"{task} has no History, so it takes no write")
         else:
             stored = store.read(KIND, task)
-            batch = events(replay(stored), sum(1 for event in stored if event.type == "PlanRevised"))
+            batch = events(replay(stored, strict=False), sum(1 for event in stored if event.type == "PlanRevised"))
         if not batch:
             return
         new = [self._new(kind, payload, actor) for kind, payload in batch]

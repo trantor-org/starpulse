@@ -46,7 +46,9 @@ class GitHubReader:
     def required(self, repository: str, base: str) -> frozenset[str]:
         return required_of(self._pages(f"/repos/{repository}/rules/branches/{base}"))
 
-    def results(self, repository: str, sha: str) -> dict[str, str]:
+    def results(self, repository: str, sha: str, required: frozenset[str] = frozenset()) -> dict[str, str]:
         runs = self._pages(f"/repos/{repository}/commits/{sha}/check-runs", "check_runs")
+        if required and required <= {run.get("name") for run in runs}:
+            return results_of(runs, ())  # a required context's status is only read when no check run posted it
         statuses = self._pages(f"/repos/{repository}/commits/{sha}/status", "statuses")
         return results_of(runs, statuses)

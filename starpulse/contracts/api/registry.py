@@ -221,7 +221,11 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("GET", "/api/snapshot"): _read("The board snapshot", "snapshot", "view"),
     ("GET", "/api/flows"): Op("The flows of the board", Snapshot),
     ("GET", "/api/doctor"): _read("The contract report", "doctor"),
-    ("GET", "/api/health"): _read("Whether the server is ready", "ready"),
+    ("GET", "/api/health"): Op(
+        "Whether the server is ready",
+        BODIES["ready"],
+        extra=(("503", "application/json", "A component is not ready yet"),),
+    ),
     ("GET", "/api/jobs/{name}"): _read("One job, with its runner's start page", "job"),
     ("GET", "/api/machines/{name}"): _read("One machine's declared config", "machine"),
     ("POST", "/api/machines"): _write("The machines the board draws", "machines", MachineListRequest),

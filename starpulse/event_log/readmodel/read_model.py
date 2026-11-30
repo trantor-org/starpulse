@@ -5,6 +5,7 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from pydantic_core import from_json
 from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 
 from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
@@ -69,6 +70,20 @@ class ReadModel:
         for item in self._summaries(queries.live_criteria(done, since, only)):
             by_task.get(item.pop("task_id"), []).append(item)
         return [summary | {"criteria": by_task[summary["id"]]} for summary in summaries]
+
+    def listed(
+        self, done: str, since: float, columns: Collection[str], *, workable: bool = False, criteria: bool = False
+    ) -> list[dict[str, Any]]:
+        """The live Tasks as `snapshot` has them, each holding only `columns` of its row (its stored `prs` among them),
+        whether it is `ready` when `workable`, and its `criteria` when asked."""
+        with self._reading() as db:
+            return from_json(db.execute(queries.listed(done, frozenset(columns), workable, criteria), {"since": since}).scalar_one())
+
+    def cards(self, done: str, since: float, shape: queries.Shape) -> list[Any]:
+        """The live Tasks as `queries.cards` has them: each card's JSON text of `shape`, and the row parts the feed
+        draws the rest of its fields from."""
+        with self._reading() as db:
+            return db.execute(queries.cards(done, shape), {"since": since}).all()
 
     def archived(self, before: float | None, limit: int, milestone: str | None = None) -> list[dict[str, Any]]:
         """Up to `limit` archived Tasks changed before `before` (None: any time), newest first, of `milestone` when given."""

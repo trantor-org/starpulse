@@ -80,7 +80,7 @@ def monitor(
         feed.machines,
         entered=(feed.roles.done, ARCHIVED, feed.roles.working),
         working=feed.roles.working,
-        open_tasks=feed.open_tasks,
+        open_tasks=lambda: feed.open_tasks(()),
         review=feed.roles.review,
         work=work,
         sessions=sessions,

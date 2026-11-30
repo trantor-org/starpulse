@@ -41,6 +41,6 @@ class MainGreen:
         now = time.monotonic()
         if self._read is None or self._read[0] != sha or not (self._read[1] or now - self._read[2] < _PENDING_TTL_S):
             required = self._reader.required(self._repository, self._branch)
-            passed = bool(required) and rollup(required, self._reader.results(self._repository, sha)) == "passed"
+            passed = bool(required) and rollup(required, self._reader.results(self._repository, sha, required)) == "passed"
             self._read = (sha, passed, now)
         return sha if self._read[1] else None

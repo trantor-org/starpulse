@@ -105,6 +105,7 @@ class Reader(Protocol):
         """The contexts the rules of branch `base` require."""
         ...
 
-    def results(self, repository: str, sha: str) -> dict[str, str]:
-        """The state of each check posted on `sha`, by name."""
+    def results(self, repository: str, sha: str, required: frozenset[str] = frozenset()) -> dict[str, str]:
+        """The state of each check posted on `sha`, by name; once check runs post every `required` context, no
+        commit status is read."""
         ...

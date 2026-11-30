@@ -14,7 +14,7 @@ from typing import Any
 
 from starpulse.github.adapters.outbound.cursors import Cursor, SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
-from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply
+from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply, Transport
 from starpulse.github.model.checks import required_of, rollup
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
@@ -22,7 +22,7 @@ from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_d
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["PULL_READS", "READ_EVENTS", "PullReads", "refresh", "settle_checks"]
+__all__ = ["PULL_READS", "READ_EVENTS", "KeptReader", "PullReads", "refresh", "settle_checks"]
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
@@ -114,6 +114,18 @@ class PullReads:
         contexts = required_of(items)
         self._etags.put(name, Cursor(json.dumps(sorted(contexts)), first.etag))
         return contexts
+
+
+class KeptReader(GitHubReader):
+    """A head reader over `transport` whose required set is the one `reads` keeps for a base: read once, then again only
+    on a `repository_ruleset` delivery (`refresh`), so a head's rollup spends no rules read."""
+
+    def __init__(self, transport: Transport, reads: PullReads) -> None:
+        super().__init__(transport)
+        self._reads = reads
+
+    def required(self, repository: str, base: str) -> frozenset[str]:
+        return self._reads.required(repository, base, force=False)
 
 
 def _detailed(store: PullStore, repository: str, number: int, now: float) -> dict[str, Any]:
@@ -229,7 +241,8 @@ def refresh(
             _judged(store, reads, record, tip)
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
-        for base in sorted({pull["baseRefName"] for pull in opened}):
+        default = (body.get("repository") or {}).get("default_branch")  # MainGreen reads it, open pull requests or none
+        for base in sorted({pull["baseRefName"] for pull in opened} | ({default} if default else set())):
             contexts = reads.required(repository, base, force=True)
             for open_pull in opened:
                 if open_pull["baseRefName"] == base:
@@ -240,7 +253,7 @@ def settle_checks(store: PullStore, reader: GitHubReader, record: dict[str, Any]
     """Store the checks of `record`'s head, read from GitHub when the record has no rollup, as GitHub reads them now: each required check's result and the rollup."""
     head = record["headRefOid"] or reader.head(record["repo"], record["number"])
     required = reader.required(record["repo"], record["baseRefName"])
-    results = reader.results(record["repo"], head)
+    results = reader.results(record["repo"], head, required)
     posted = [{"name": name, "result": REPORT_RESULTS[results[name]]} for name in sorted(required) if name in results]
     checks = sorted(with_missing(posted, (check["name"] for check in posted), required), key=lambda check: check["name"])
     state = rollup(required, results)

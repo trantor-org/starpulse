@@ -468,7 +468,10 @@ included), and one active hash per machine in `starpulse_machine_active`. Nothin
 `PUT` and `DELETE /api/machines` (over the `hash` that `GET /api/machines/{name}` reports). The files are an optional
 copy. `starpulse machines import [PATH ...]` (`starpulse/runtime/machine_files.py`) activates the Board's `[board]
 machine` file and each file in `.starpulse/machines/` (or the `PATH`s named) as each machine's active version, the way a
-first install fills an empty store, and makes an imported file the active version over one the store holds. A file the
+first install fills an empty store, and makes an imported file the active version over one the store holds. The store
+keys each machine by its declared `name`, never its file stem, so the Board's definition is named `Board`: that is the
+machine whose activation checks live Tasks and whose version each lane change records, and `import` refuses a `[board]
+machine` file named otherwise. A file the
 registry refuses exits 3 with the reason and leaves the others as they were; a Board machine that strands live Tasks
 (`StrandedTasks`) exits 4 after the other files are in, and the active Board version stays. `starpulse machines export
 [--out DIR]` writes each active machine as `<name>.yaml` (default `.starpulse/machines/`), and an export imported into
@@ -1293,7 +1296,9 @@ check that waits on time after the merge. A command that exits nonzero is logged
 A task the board itself strands, rather than one waiting on an operator's choice, parks in Waiting on the task that owns
 the fault when the board sets a `faulted` command. The stranding cases are a start the scheduler could not make, a session that no
 session can resume, a session that keeps ending after its one resume, a holder's nudge that fails, and a task that left
-Waiting with no session started. The actor runs `faulted` off its lock with `{id}` and `{verdict}` replaced by the task's id
+Waiting with no session started. A resume or restart the board or the session-start service did not answer (`did not
+answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
+meanwhile. The actor runs `faulted` off its lock with `{id}` and `{verdict}` replaced by the task's id
 and the fault as `<what>: <why>`, and reads the owner task's id from its output. It then adds that task to the stranded
 task's dependencies and comments `Blocked: <task> <what>: <why>. Parked on <owner>, which owns the fault.`, so the derive moves
 it to Waiting and the owner's Done releases it. With no `faulted` command, or one that fails or names no task, the task goes

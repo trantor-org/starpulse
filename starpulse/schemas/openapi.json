@@ -139,6 +139,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A component is not ready yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyReport"
+                }
+              }
+            }
           }
         }
       }
