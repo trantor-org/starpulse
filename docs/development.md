@@ -43,7 +43,7 @@ and `ci/coverage_map.py build` writes `<sha>.json` and `latest.json` (`{sha, col
 `ci-sp-python` select step also runs as. A parametrized case with no context of its own takes its function's files; a
 collected test with no files is left out. `uv run python ci/coverage_map.py latest` prints the newest map's sha and how
 many collected tests it names; it exits 1 before the first nightly published one. `build` publishes nothing and exits 1
-when the map names under 90% of the collected tests (a run that crashed outright uploaded no data). The select step
+when the map names under 90% of the collected tests (a run that crashed outright uploaded no data). `ci/coverage_map.py check MODULE...` then fails the job when a source module (each `starpulse` package, and `ci`) has no file any test in the newest map ran, a test file or conftest not counting, so every module's misses trace to a test. The select step
 prints `COVERAGE_MAP_SHA`, `COVERAGE_MAP_AGE_HOURS`, `COVERAGE_MAP_FILES` and `COVERAGE_MAP_MISSING` (the named source
 files the checkout no longer has, which a moved module causes); sp-ci records them in the run's `ci-run-facts` as
 `coverage_map`.
