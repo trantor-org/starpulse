@@ -3,6 +3,7 @@
 A write route times its write with `timed`; the board code it runs marks the end of each step with `step`, a no-op
 outside a timed write. A write that took `SLOW_WRITE_S` or more logs one `slow_write` line with the seconds of each
 step, from its arrival: `queue` (waiting for a worker thread), then each step marked, then `answer` (encoding it).
+`timed` hands its caller the steps, so the web layer observes every write in a metric.
 """
 
 import logging
@@ -36,17 +37,23 @@ def timing() -> Iterator[list[tuple[str, float]]]:
         _STEPS.reset(token)
 
 
+def spans(arrived: float, steps: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Each of `steps` as its name and the seconds it took, from the end of the one before or from `arrived`."""
+    starts = [arrived, *(at for _, at in steps)]
+    return [(name, at - start) for (name, at), start in zip(steps, starts, strict=False)]
+
+
 @contextmanager
-def timed(route: str, arrived: float) -> Iterator[None]:
-    """Time the write to `route` that arrived at the monotonic time `arrived`, logging it when it is slow."""
+def timed(route: str, arrived: float) -> Iterator[list[tuple[str, float]]]:
+    """Time the write to `route` that arrived at the monotonic time `arrived`, logging it when it is slow; the block gets
+    its steps, whole once it exits."""
     with timing() as steps:
         step("queue")
         try:
-            yield
+            yield steps
         finally:
             step("answer")
             total = steps[-1][1] - arrived
             if total >= SLOW_WRITE_S:
-                starts = [arrived, *(at for _, at in steps)]
-                spent = " ".join(f"{name}_s={at - start:.3f}" for (name, at), start in zip(steps, starts, strict=False))
+                spent = " ".join(f"{name}_s={seconds:.3f}" for name, seconds in spans(arrived, steps))
                 logger.warning("slow_write route=%s total_s=%.3f %s", route, total, spent)
