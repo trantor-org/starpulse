@@ -25,6 +25,10 @@ class Inbox(Protocol):
         """The `delivery_ids` that already have a row."""
         ...
 
+    def newest_webhook(self) -> float | None:
+        """When the newest delivery GitHub sent was received, `None` when the inbox holds none."""
+        ...
+
     def bodies(self, delivery: Delivery, start: float, end: float) -> list[bytes]:
         """The bodies of the rows sharing `delivery`'s event, action and repository, received from `start` to `end`."""
         ...

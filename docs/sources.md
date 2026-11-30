@@ -185,7 +185,7 @@ absent or fails to start, and the inbox keeps every delivery.
    attempts spent anew, `dismiss` skips it and keeps its last error. A row that is not dead exits 1.
 7. `starpulse github retire --before <epoch seconds> [--consumer] [--config]` skips the consumer's pending rows never
    tried and saved before then, but a `pulls` merge (`pull_request` `closed`), 5,000 rows a transaction, so the listener saves between them: a backlog the consumer
-   would only claim to re-read pull requests the reconcile reads anyway. A merge webhook does not wait on such a
+   would only claim to re-read pull requests GitHub lists anyway. A merge webhook does not wait on such a
    backlog: the `pulls` consumer claims a `pull_request` `closed` delivery ahead of every older one.
    The `pull-reads` consumer claims only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
    thread of its own, so a push's compare per open pull request never holds up a `pulls` write.
@@ -202,48 +202,25 @@ delivery whose last attempt did not end `no-task` (0 with none), which the `star
    more than 7 days ago: the purge dropped that consumer's row once done, and a dead row pinning its floor would
    otherwise bring a week of old deliveries back as `pending` ahead of the fresh ones after a restart.
 
-### Reconcile the inbox against GitHub
+### Redeliver failed deliveries when the listener starts
 
-With `reconcile_token_env` in `[github]` (the environment variable that holds a token able to read the accepted
-repositories' pull requests and checks), the sweeper's `github` kind runs
-a reconcile pass on each sweeper pass (`[sweeper] interval_s`); no thread or timer of the `github-events` context
-runs it. A pass samples each list it reads and counts each redelivery asked and each row inserted as a correction
-(`starpulse_sweeper_samples_total` and `starpulse_sweeper_corrections_total` with `kind="github"`). GitHub accepts only
-the App's own JWT on `/app/...`, so the delivery reads and redeliveries sign each request with a nine-minute RS256 JWT
-minted from `GH_APP_ID` and the key file at `GH_APP_PRIVATE_KEY_PATH`, never with `reconcile_token_env`'s token. With
-either unset the delivery half fails each pass, logged and naming the variable; the pull request half still runs.
+GitHub never retries a delivery the listener refused or missed, so the `github` context asks for it: at each start it
+reads the App's deliveries, newest first, back to the newest `webhook` row in `github_inbox` (never past GitHub's 3 days,
+and 3 days back when the inbox is empty), and asks GitHub, with `POST /app/hook/deliveries/{id}/attempts`, to redeliver
+the newest attempt of each GUID with no `github_inbox` row, unless one of its attempts was answered 2xx (the listener
+saved it, or chose to ignore it as another event or repository). The newest row is read before the listener takes a
+delivery, so one it takes after the start does not hide what it missed; the listener's dedup makes a repeat harmless. The
+read runs on its own thread, so a slow GitHub does not delay the listener.
 
-1. It pages the App's deliveries back from a stored cursor (the newest `delivered_at` it has handled; the first pass
-   reaches back 7 days) and asks GitHub, with `POST /app/hook/deliveries/{id}/attempts`, to redeliver the newest attempt
-   of each GUID with no `github_inbox` row, unless one of its attempts was answered 2xx (the listener saved it, or chose
-   to ignore it as another event or repository). A redelivery that fails too is a new attempt past the cursor, so the
-   GUID is asked again each pass until one attempt is answered. The listener's dedup makes a repeat harmless.
-2. For each accepted repository (the listed ones, and the organisation's unarchived ones) it lists pull requests newest
-   updated first until it reaches its `pull-rows:<repository>` cursor. Each closed pull request becomes a `pull_request`
-   row with `delivery_id` `reconcile:<repository>:<number>:<sha>:closed` (the merge SHA when merged, else the head SHA), and
-   each check suite on the head of a pull request in the list that finished while it was open a `check_suite` row (a
-   `check_suite` webhook names no closed pull request, so a suite finishing after the close is no missed push) with `delivery_id`
-   `reconcile:<repository>:<number>:<head sha>:<suite id>`. Both have `source = 'reconcile'`, are shaped like the webhook body
-   that would have reported them, and travel the consumer path above. A `pull_request` row carries the listed pull request
-   whole, with `merged` and a top-level `number` added, so the relay reads its closed time and refs as from a webhook.
-   A suite a `check_suite` webhook for the same suite id already reported counts as reported even when the webhook named no
-   pull request (the checks path finds a suite's pull requests by its head). A row for a fact younger than a minute
-   (`SETTLE_S`) is inserted but not counted, as its webhook may still be in flight. A row for a fact a delivery already reported
-   collapses on the event id. A pull request in the list the PR store lacks, or holds with an older `updatedAt`, also
-   gets a `pull_request` row with action `reconciled` and `delivery_id` `reconcile:<repository>:<number>:<updated_at>:updated`
-   that carries the listed pull request whole; it names no fact, so the `events` consumer skips it, and the `pulls`
-   consumer writes the record from it whether or not a task cites the pull request.
-3. Every list is read with the ETag it last returned (`If-None-Match`): a 304 spends no rate limit and leaves the
-   cursor and the inbox as they were. No call is GraphQL. Pull requests are handled oldest first and the
-   `pull-rows:<repository>` cursor is saved after each one a newer one follows (a tie is never split), so a pass that failed resumes after the last pull request it
-   handled; a cursor's ETag is saved only after everything its list covers was handled. The inbox is SQLite in WAL mode
-   with a 30-second busy timeout, so the pass, the listener and the inbox's readers wait on each other's locks rather
-   than failing.
+It runs with `reconcile_token_env` in `[github]` set; without it the start logs a warning and asks for nothing. GitHub
+accepts only the App's own JWT on `/app/...`, so each request is signed with a nine-minute RS256 JWT minted from
+`GH_APP_ID` and the key file at `GH_APP_PRIVATE_KEY_PATH`. With either unset, or when GitHub answers an error, the start
+logs `github start: redelivery failed` with the cause; a redelivery GitHub refuses logs its path. Each start that read the
+list logs one line, `github start: requested N redeliveries`, and `N` is 0 when nothing was lost.
 
-The pass keeps `starpulse_github_redeliveries_total`, `starpulse_github_reconcile_rows_total{kind}` and
-`starpulse_github_reconcile_cursor_lag_seconds{cursor}` (`deliveries`, `pull-rows:<repository>`) in its process, as
-`Reconciled.exposition()`; the sweeper worker keeps them beside its own counts for `/metrics`. The sweeper counts inserted rows only as the kind's
-corrections, since a redelivery is GitHub pushing the delivery again, the recovery path working.
+A fact GitHub never sent, and an outage longer than 3 days, are not recovered. A `source = 'reconcile'` row or a
+`reconciled` pull request row saved before this pass was retired is still read by the `events` and `pulls` consumers like a
+delivery.
 
 ## Report runs from any scheduler
 
@@ -527,9 +504,9 @@ What does not map cleanly:
 ## Show pull requests and their checks
 
 Pull request events reach the event log through the App webhook: point the App's webhook at the listener described in
-[Save GitHub webhook deliveries](#save-github-webhook-deliveries). The webhook is the normal delivery path. With
-`reconcile_token_env` set, the sweeper also reads GitHub and creates an inbox row for a closed pull request that no
-delivery reported ([Reconcile the inbox against GitHub](#reconcile-the-inbox-against-github)).
+[Save GitHub webhook deliveries](#save-github-webhook-deliveries). The webhook is the only delivery path; a
+failed delivery is redelivered when the listener starts ([Redeliver failed deliveries when the listener
+starts](#redeliver-failed-deliveries-when-the-listener-starts)).
 
 - **`github-pull-request` machine.** `PR_OPENED`, then `CHECKS_PASSED` or `CHECKS_FAILED` once every check run on the
   head commit has completed, then `PR_MERGED` or `PR_CLOSED`.

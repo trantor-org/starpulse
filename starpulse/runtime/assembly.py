@@ -24,17 +24,12 @@ from starpulse.event_log.readmodel.declared import declared_fields
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-from starpulse.github.adapters.inbound import reconcile
 from starpulse.runtime.divergence import Divergence
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
-from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
-from starpulse.github.adapters.outbound.inbox import SqlInbox
 from starpulse.github.adapters.outbound.queue import backlogs
-from starpulse.github.adapters.outbound.reconciled import Reconciled
-from starpulse.github.adapters.outbound.rest import Client, connect_client
+from starpulse.github.adapters.outbound.rest import connect_client
 from starpulse.github.adapters.outbound.verdicts import Backlogs
-from starpulse.github.model.github_config import GitHub
 from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT, SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR
@@ -253,56 +248,19 @@ def prune_steps(log: EventLog, config: Config, base: Path) -> list[Step]:
     return [Step("event-log-prune", events)]
 
 
-class GithubKind:
-    """The sweeper's `github` kind: one reconcile pass of the inbox against GitHub. A list read is a sample, an
-    inbox row inserted a correction; a redelivery asked is the webhook pushed again, so it is none."""
-
-    name = "github"
-
-    def __init__(
-        self,
-        client: Client,
-        inbox: SqlInbox,
-        cursors: SqlCursors,
-        settings: GitHub,
-        clock: Callable[[], float],
-        stored: Callable[[str, int], str | None],
-    ) -> None:
-        self._arguments = (client, inbox, cursors, settings)
-        self._clock = clock
-        self._stored = stored
-        self._counted = Reconciled()
-
-    def run(self) -> Outcome:
-        reconcile.reconcile(*self._arguments, self._counted, self._clock, self._stored)
-        sampled, corrected = self._counted.take()
-        return Outcome(corrected=corrected, sampled=sampled)
-
-    def exposition(self) -> str:
-        return self._counted.exposition().decode()
-
-
-def github_kinds(config: Any, log: EventLog) -> list[GithubKind | Divergence]:
-    """The `github` kind over the inbox in `log`'s store, as the list the sweeper's `contexts` joins; empty without the
-    table or its `reconcile_token_env`."""
+def github_kinds(config: Any, log: EventLog) -> list[Divergence]:
+    """The `pull-divergence` kind over the store in `log`, as the list the sweeper's `contexts` joins; empty without the
+    `[github]` table or its `reconcile_token_env`."""
     settings = config.github
     if settings is None or not settings.reconcile_token_env:
         return []
-    from starpulse.pulls.adapters.outbound.pulls import stored_updated_at  # only the sweeper's github kind reads it
-
-    inbox = SqlInbox(log.engine)
     client = connect_client(lambda: os.environ.get(settings.reconcile_token_env or ""), app_jwt, caller="reconcile")
 
     def transport(method: str, path: str, _body: dict | None) -> tuple[int, dict]:
         reply = client(method, path, None)
         return reply.status, reply.body
 
-    return [
-        GithubKind(
-            client, inbox, SqlCursors(inbox.engine), settings, time.time, functools.partial(stored_updated_at, log.engine)
-        ),
-        Divergence(GitHubReader(transport), lambda: _open_pulls(log.engine), time.time),
-    ]
+    return [Divergence(GitHubReader(transport), lambda: _open_pulls(log.engine), time.time)]
 
 
 class _BoardKind:

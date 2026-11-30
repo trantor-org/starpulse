@@ -778,7 +778,7 @@ applied_by = "pin-bump"
 # max_body_bytes = 5242880               # a larger body is answered 413 (default 5 MiB)
 # host = "127.0.0.1"                     # the address to bind (default 127.0.0.1)
 # port = 8767                            # the port to bind (default 8767)
-# reconcile_token_env = "GITHUB_APP_TOKEN"  # the environment variable that holds the token the sweeper's github kind reads GitHub with (unset: no kind)
+# reconcile_token_env = "GITHUB_APP_TOKEN"  # the environment variable that holds the token the listener redelivers failed deliveries with at start and the divergence kind reads GitHub with (unset: neither)
 ```
 
 ### Runs adapters
