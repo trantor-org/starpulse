@@ -23,7 +23,8 @@ _TRANSIENT = re.compile(r"did not answer|timed out|is still starting", re.I)
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge` or `restart`) and the `at` it was wanted."""
+    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge`, `restart`, or `enter` for a task outside In
+    Progress an automatic move would put there) and the `at` it was wanted."""
     _, kept = log.state(WANTED)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 
@@ -34,10 +35,11 @@ def admitted(log: EventLog) -> dict[str, float]:
     return {str(task): float(at) for task, at in kept.items()} if isinstance(kept, dict) else {}
 
 
-def want(log: EventLog, task: str, verb: str) -> None:
-    """Ask the gate for `task`'s `verb` start; a want already kept is left as it is, so the loop is not woken again."""
+def want(log: EventLog, task: str, verb: str, session: str = "") -> None:
+    """Ask the gate for `task`'s `verb` start; a want already kept is left as it is, so the loop is not woken again. An
+    `enter` of a dispatched session keeps its `session`, which the dispatch is sent again to once admitted."""
     if (kept := wanted(log).get(task)) is None or kept["verb"] != verb:
-        log.put_state_entry(WANTED, task, {"verb": verb, "at": time.time()})
+        log.put_state_entry(WANTED, task, {"verb": verb, "at": time.time(), **({"session": session} if session else {})})
 
 
 def is_admitted(log: EventLog, task: str, verb: str) -> bool:
