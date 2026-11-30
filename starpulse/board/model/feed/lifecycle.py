@@ -1,4 +1,4 @@
-"""Feed lifecycle: the Board's ties, window, readiness and replay.
+"""Feed lifecycle: the Board's ties, readiness and replay.
 
 What every feed runs as it is built or publishes (`_tied_to_events`, `roles`, `machines`, `_replaying`) lives with
 `BoardFeed` and the views, so an edit here selects the tests that exercise these methods, not every test that builds
@@ -15,18 +15,6 @@ class LifecycleMixin:
         return frozenset(
             dag.removeprefix(prefix) for dags in self._ties.values() for dag in dags if dag.startswith(prefix)
         )
-
-    def set_window(self, window_s: float | None) -> None:
-        """Draw with a new window from now on, and hand every connected page a snapshot that applies it."""
-        with self._lock:
-            self._window_s = window_s
-            self._publish("snapshot", self.snapshot())
-
-    def cap_lanes(self, cap_s: float | None) -> None:
-        """Read the snapshot's machine lanes no further back than `cap_s` seconds when no window narrows them, except
-        a lane whose Task is still open; the machine reads (`machine_tasks`) stay as the window leaves them."""
-        with self._lock:
-            self._lane_cap_s = cap_s
 
     def expect(self, last_id: str) -> None:
         """Mark the feed ready once the entry `last_id` has been read; `0` is an empty stream."""

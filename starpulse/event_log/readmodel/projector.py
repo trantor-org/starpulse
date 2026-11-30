@@ -8,10 +8,10 @@ from sqlalchemy import Connection, Engine, bindparam, delete, insert, select
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
-from starpulse.event_log.readmodel import card_fields, rows
+from starpulse.event_log.readmodel import card_fields, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row, apply, lists_comments
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of
-from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore, StoredEvent
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -203,35 +203,20 @@ class Projector:
         """Save each placed task's row once."""
         if not placed:
             return
-        names = sorted({task for _, task in placed})
-        uuids: dict[str, str] = {}
-        for start in range(0, len(names), 500):
-            chunk = names[start : start + 500]
-            stamped = select(board_keys.c.task_id, board_keys.c.token).where(board_keys.c.task_id.in_(chunk), board_keys.c.kind == "uuid")
-            uuids |= dict(db.execute(stamped).all())
-            uuids |= dict(db.execute(select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(chunk))).all())
         values = [
-            {
-                "machine": flow,
-                "task": task,
-                "state": agent["state"],
-                "agent": agent,
-                "active_at": agent["active"],
-                "seq": seq,
-                "task_uuid": uuids.get(task, task),
-            }
+            {"machine": flow, "state": agent["state"], "agent": agent, "active_at": agent["active"], "seq": seq, "task": task}
             for (flow, task), (agent, seq) in placed.items()
         ]
-        gone = delete(machine_tasks).where(machine_tasks.c.machine == bindparam("flow"), machine_tasks.c.task == bindparam("name"))
-        db.execute(gone, [{"flow": flow, "name": task} for flow, task in placed])
-        db.execute(insert(machine_tasks), values)
+        named = task_uuid.of(bindparam("task"))
+        db.execute(delete(machine_tasks).where(machine_tasks.c.machine == bindparam("machine"), machine_tasks.c.task_uuid == named), values)
+        db.execute(insert(machine_tasks).values(task_uuid=named), values)
 
     @staticmethod
     def _load_machine(db: Connection, machine: str, task: str) -> tuple[dict | None, int]:
         """The agent a machine last placed the task as and the entry that placed it, or (None, 0) when it has no row."""
         row = db.execute(
             select(machine_tasks.c.agent, machine_tasks.c.seq).where(
-                machine_tasks.c.machine == machine, machine_tasks.c.task == task
+                machine_tasks.c.machine == machine, machine_tasks.c.task_uuid == task_uuid.of(task)
             )
         ).first()
         return (row.agent, row.seq) if row else (None, 0)

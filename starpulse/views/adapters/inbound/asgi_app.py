@@ -31,7 +31,6 @@ from starlette.responses import Response as Reply
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from starpulse.board.adapters.history_window import HistoryWindow
 from starpulse.board.model.seam import Board
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.harness_telemetry.model.harnesses import Harnesses
@@ -514,7 +513,6 @@ def page_app(
     snapshots: Snapshots,
     static: Path,
     history: HistoryStore,
-    window: HistoryWindow,
     board: Board,
     services: Services = Services(),
     clock: Callable[[], float] = time.time,
@@ -527,7 +525,6 @@ def page_app(
         feed,
         history,
         snapshots,
-        window,
         board,
         services,
         clock=clock,

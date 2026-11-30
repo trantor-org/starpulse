@@ -8,7 +8,7 @@ from sqlalchemy.dialects import sqlite
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.tables import board_keys, comments, criteria, machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import board_keys, comments, criteria, tasks
 from starpulse.event_log.store.event_store import UUID
 
 
@@ -50,7 +50,7 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     items = db.execute(_CRITERIA, {"uuid": found["uuid"]}).mappings()
     notes = db.execute(_COMMENTS, {"uuid": found["uuid"]}).mappings() if with_comments else []
     row = {key: value for key, value in found.items() if key not in _UNSAVED} | {
-        "criteria": [{key: value for key, value in item.items() if key not in ("task_id", "task_uuid")} for item in items],
+        "criteria": [{key: value for key, value in item.items() if key != "task_uuid"} for item in items],
         "comments": [{key: value for key, value in note.items() if value is not None} for note in notes],
     }
     return row, found["seq"]
@@ -85,7 +85,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         [value | {"comments": []} for value in values],
     )
     db.execute(delete(criteria).where(criteria.c.task_uuid == bindparam("task")), [{"task": uuid} for _, _, uuid in items])
-    if numbered := [{"task_uuid": uuid, "task_id": row["id"]} | item for row, _, uuid in items for item in row["criteria"]]:
+    if numbered := [{"task_uuid": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
         db.execute(insert(criteria), numbered)
     if replacing:
         db.execute(delete(comments).where(comments.c.task_uuid == bindparam("task")), [{"task": uuid} for uuid in replacing])
@@ -102,12 +102,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     if names:
         keys = sqlite.insert(board_keys)
         db.execute(keys.on_conflict_do_update(index_elements=["token"], set_={"task_id": keys.excluded.task_id, "kind": keys.excluded.kind}), names)
-    task_uuid.fill(db, [row["id"] for row, _, _ in items])
-    if moved:
-        db.execute(  # a machine row placed before its Task folded holds the key until the Task gives its UUID
-            update(machine_tasks).where(machine_tasks.c.task == bindparam("key"), machine_tasks.c.task_uuid == bindparam("key")).values(task_uuid=bindparam("uuid")),
-            moved,
-        )
+    task_uuid.move(db, moved)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:

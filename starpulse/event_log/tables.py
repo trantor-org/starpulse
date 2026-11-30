@@ -64,7 +64,7 @@ checkpoints = Table(
 )
 
 #: An operator setting the instance keeps across restarts: the scheduler switch and the Admin
-#: history-window override. One row per key, with the epoch second it was last written; a missing row means the
+#: display, theme and Board choices. One row per key, with the epoch second it was last written; a missing row means the
 #: setting's default.
 settings = Table(
     "starpulse_settings",
@@ -103,16 +103,14 @@ scheduler_runs = Table(
     "starpulse_scheduler_runs",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("task", String, nullable=False),
     Column("tier", String, nullable=False),
     Column("points", Integer, nullable=False),
     Column("outcome", String, nullable=False),
     Column("duration_s", Float, nullable=False),
     Column("peak", JSON, nullable=False),
     Column("recorded_at", Float, nullable=False),
-    Column("task_uuid", String),
+    Column("task_uuid", String, nullable=False),
     Index("ix_starpulse_scheduler_runs_tier_points", "tier", "points"),
-    Index("ix_starpulse_scheduler_runs_unnamed", "task", sqlite_where=text("task_uuid IS NULL")),
     Index("ix_starpulse_scheduler_runs_task_uuid", "task_uuid"),
     sqlite_autoincrement=True,
 )
@@ -173,7 +171,6 @@ machine_events = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("event_id", String, nullable=False, unique=True),
-    Column("task", String),
     Column("run", String),
     Column("machine", String, nullable=False),
     Column("event", String, nullable=False),
@@ -185,9 +182,7 @@ machine_events = Table(
     #: row recorded before they were kept, and `machine_version` null where the machine had no active version.
     Column("state", String),
     Column("machine_version", String),
-    Index("ix_starpulse_machine_events_task", "task", "machine", "occurred_at"),
     Index("ix_starpulse_machine_events_task_uuid", "task_uuid", "machine", "occurred_at"),
-    Index("ix_starpulse_machine_events_unnamed", "task", sqlite_where=text("task_uuid IS NULL")),  # `task_uuid.fill` finds a key's unnamed rows
     Index("ix_starpulse_machine_events_run", "run", "machine", "occurred_at"),
 )
 
@@ -232,14 +227,13 @@ task_verdicts = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("event_id", String, nullable=False, unique=True),
-    Column("task", String, nullable=False),
     Column("lens", String, nullable=False),
     Column("round", Integer, nullable=False),
     Column("outcome", String, nullable=False),
     Column("reason", String, nullable=False),
     Column("occurred_at", Float, nullable=False),
-    Column("task_uuid", String),
-    Index("ix_starpulse_task_verdicts_task", "task", "occurred_at"),
+    Column("task_uuid", String, nullable=False),
+    Index("ix_starpulse_task_verdicts_task_uuid", "task_uuid", "occurred_at"),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
@@ -301,15 +295,14 @@ traces = Table(
     metadata,
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
-    Column("task", String, nullable=False),
-    Column("task_uuid", String),
+    Column("task_uuid", String, nullable=False),
     Column("skill", String, nullable=False),
     Column("started_at", Float, nullable=False),
     Column("ended_at", Float, nullable=False),
     Column("activities", JSON, nullable=False),
     Column("cluster_key", String, nullable=False),
     Column("unfinished", Boolean, nullable=False),
-    PrimaryKeyConstraint("harness", "session", "task", "skill", "started_at"),
+    PrimaryKeyConstraint("harness", "session", "task_uuid", "skill", "started_at"),
     Index("ix_starpulse_traces_cluster_key", "cluster_key"),
     Index("ix_starpulse_traces_task_uuid", "task_uuid", "started_at"),
 )
@@ -321,16 +314,14 @@ traces = Table(
 stays = Table(
     "starpulse_stays",
     metadata,
-    Column("task", String, nullable=False),
-    Column("task_uuid", String),
+    Column("task_uuid", String, nullable=False),
     Column("machine", String, nullable=False),
     Column("state", String, nullable=False),
     Column("entered_at", Float, nullable=False),
     Column("seconds", Float),
     Column("reconstructed", Boolean, nullable=False, server_default="0"),
     Column("spend", JSON(none_as_null=True)),
-    PrimaryKeyConstraint("task", "machine", "entered_at"),
-    Index("ix_starpulse_stays_task_uuid", "task_uuid", "machine", "entered_at"),
+    PrimaryKeyConstraint("task_uuid", "machine", "entered_at"),
 )
 
 #: Each session whose `spend` fold names a task (`spend.named`): one task's spend reads its own sessions' folds by it.

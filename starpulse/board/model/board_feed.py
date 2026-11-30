@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow, retained
 from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
+from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
 from starpulse.board.model.feed.records import LaneRow, RecordsMixin
@@ -75,8 +76,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
 
     Entries arrive on the consumers' threads and pages read from request threads; one lock holds
     them apart, and a subscriber takes its snapshot and its queue under that lock so no change
-    falls between the two. A machine's task whose latest move is older than `window_s` seconds
-    (None: never) is left out of a snapshot. `machines` are the machines the page draws, the Board's as `board` (None: a Board of
+    falls between the two. `keeps` reads how long each view keeps a Done card (the snapshot holds the longest; an open Task
+    is never left out, however old). `machines` are the machines the page draws, the Board's as `board` (None: a Board of
     Backlog.md's default statuses alone), and `cues` the board adapter's workflow cues. `domains`
     is the config's, each workflow as `<instance>/<workflow>`. `source` names what the Board is read from, for the
     page to show until the board adapter has read it. `commit` is each runs instance's `[runs.commit]` keys, by instance
@@ -86,7 +87,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     def __init__(
         self,
         read_model: ReadModel,
-        window_s: float | None = None,
+        keeps: Callable[[], Sequence[Keep]] | None = None,
         keys: TaskKeys | None = None,
         machines: Mapping[str, dict] | None = None,
         domains: Mapping[str, Sequence[str]] | None = None,
@@ -117,7 +118,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._rows = threading.local()
         #: The list `open_tasks` last built, with the read model position and local day it was built at: a call that finds
         #: both unchanged answers from it, since no task row differs.
-        self._built: tuple[tuple[int, float], list[dict]] | None = None
+        self._built: tuple[tuple[int, float], tuple[Keep, ...], list[dict]] | None = None
         self._build_lock = threading.Lock()
         #: The read model's position the page's deltas have been published up to; the snapshot carries what came before.
         self._followed = read_model.position()
@@ -176,9 +177,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: Where a Ledger rebuild runs when not on the thread that applied the update (`build_ledgers_on`), and whether one waits there.
         self._ledger_worker: Executor | None = None
         self._ledger_queued = threading.Event()
-        self._window_s = window_s
-        #: How far back the snapshot's machine lanes read when no `window_s` narrows them (an open Task's lane stays); None: no cap.
-        self._lane_cap_s: float | None = None
+        self._keeps = keeps or (lambda: (Keep(),))
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
         self._dags: dict[str, list] = {}

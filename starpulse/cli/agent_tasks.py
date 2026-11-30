@@ -488,8 +488,16 @@ def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], sour
     return agent_wire.graphql(base, _BY_SOURCE, {"source": source})["tasks"]["items"]
 
 
+_DONE_BY_SOURCE = "query DoneBySource($source: String!) { doneWithSource(source: $source) }"
+
+
 def task_find(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The open tasks filed under `--source`, each with its id, title and state; none is no error."""
+    """The open tasks filed under `--source`, each with its id, title and state, or with `--done` the Done ones, each
+    with its id and state, archived or not; none is no error."""
+    if args.done:
+        base = agent_wire.server_url(args.server, environ)
+        done = agent_wire.graphql(base, _DONE_BY_SOURCE, {"source": args.source})["doneWithSource"]
+        return {"source": args.source, "tasks": [{"id": task_id, "state": "done"} for task_id in done]}
     found = _open_with_source(args, environ, args.source)
     return {"source": args.source, "tasks": [{"id": a["id"], "title": a["title"], "state": a["state"]} for a in found]}
 

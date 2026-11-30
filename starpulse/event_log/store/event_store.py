@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Connection, Engine, bindparam, exists, func, insert, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, ScalarSelect, bindparam, exists, func, insert, literal_column, select, text
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store.tables import stream_events
@@ -21,10 +21,18 @@ _OF_STREAM = (
 _STREAM = select(stream_events).where(*_OF_STREAM, stream_events.c.version > bindparam("after")).order_by(stream_events.c.version)
 _HEAD = select(func.coalesce(func.max(stream_events.c.version), 0)).where(*_OF_STREAM)
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_KEYED = text(
-    "SELECT subject_id FROM starpulse_stream_events WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
-    "ORDER BY id DESC LIMIT 1"
-)
+#: The key a `TaskKeyed` Event carries, spelled as `ix_starpulse_stream_events_task_key` indexes it.
+_KEY = literal_column("json_extract(payload, '$.key')")
+
+
+def stream_keyed(key: str | ColumnElement) -> ScalarSelect[str]:
+    """The task stream whose `TaskKeyed` Event carries `key`, the newest when several do, as a scalar subquery: null for
+    a key no stream carries."""
+    keyed = select(stream_events.c.subject_id).where(stream_events.c.type == "TaskKeyed", _KEY == key)
+    return keyed.order_by(stream_events.c.id.desc()).limit(1).scalar_subquery()
+
+
+_KEYED = select(stream_keyed(bindparam("key")))
 _KEYS = text(
     "SELECT subject_id, json_extract(payload, '$.key') FROM starpulse_stream_events WHERE subject_kind = 'task' AND type = 'TaskKeyed' AND subject_id IN :subjects"
 ).bindparams(bindparam("subjects", expanding=True))

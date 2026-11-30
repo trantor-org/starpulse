@@ -68,6 +68,7 @@ tasks = Table(
     Index("ix_starpulse_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
     #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
     Index("ix_starpulse_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
+    Index("ix_starpulse_tasks_source", text("json_extract(meta, '$.source')")),
 )
 
 #: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
@@ -86,14 +87,12 @@ machine_tasks = Table(
     "starpulse_machine_tasks",
     metadata,
     Column("machine", String, primary_key=True),
-    Column("task", String, nullable=False),
     Column("state", String, nullable=False),
     Column("agent", JSON, nullable=False),
     Column("active_at", Float, nullable=False),
     Column("seq", Integer, nullable=False),
-    #: The task's UUID, or `task` itself for a subject with none, a run of a machine that places runs.
+    #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
     Column("task_uuid", String, primary_key=True),
-    Index("ux_starpulse_machine_tasks_task", "machine", "task", unique=True),
     Index("ix_starpulse_machine_tasks_machine_active", "machine", "active_at"),
     Index("ix_starpulse_machine_tasks_seq", "seq"),
     Index("ix_starpulse_machine_tasks_active", "active_at"),
@@ -110,7 +109,6 @@ criteria = Table(
     Column("text", Text, nullable=False),
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
-    Column("task_id", String, nullable=False),
 )
 
 #: One row per comment, numbered from 1 in the order the Task's History added them, so a new comment writes one row.

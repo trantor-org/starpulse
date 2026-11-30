@@ -9,7 +9,7 @@ machine's Stay alike, since spend sums within one machine.
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Engine, or_, select, update
+from sqlalchemy import Connection, Engine, or_, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.readmodel import task_uuid
@@ -25,9 +25,9 @@ def enter(db: Connection, task: str, machine: str, state: str, at: float, last: 
     when the task entered it before Stays were kept."""
     c = stays.c
     uuid = task_uuid.of(task)
-    held = (_of(task), c.machine == machine, c.seconds.is_(None), c.entered_at <= at)
+    held = (c.task_uuid == uuid, c.machine == machine, c.seconds.is_(None), c.entered_at <= at)
     closed = db.execute(update(stays).where(*held).values(seconds=at - c.entered_at)).rowcount
-    keyed = {"task": task, "task_uuid": uuid, "machine": machine}
+    keyed = {"task_uuid": uuid, "machine": machine}
     if not closed and last is not None and last[1] and last[0] <= at:
         before = keyed | {"state": last[1], "entered_at": last[0], "seconds": at - last[0], "reconstructed": True, "spend": None}
         db.execute(sqlite.insert(stays).values(before).on_conflict_do_nothing())
@@ -41,19 +41,19 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
     changed: dict[tuple[str, str, float], list[dict[str, Any]]] = {}
     for step in steps:
         held = db.execute(
-            select(c.task, c.machine, c.entered_at, c.spend).where(
-                _of(step["task"]),
+            select(c.task_uuid, c.machine, c.entered_at, c.spend).where(
+                c.task_uuid == task_uuid.of(step["task"]),
                 c.entered_at <= step["at"],
                 or_(c.seconds.is_(None), c.entered_at + c.seconds > step["at"]),
                 c.spend.is_not(None),
             )
         )
-        for task, machine, entered_at, pairs in held:
-            key = task, machine, entered_at
+        for uuid, machine, entered_at, pairs in held:
+            key = uuid, machine, entered_at
             changed[key] = _added(changed.get(key, pairs), step)
-    for (task, machine, entered_at), pairs in changed.items():
+    for (uuid, machine, entered_at), pairs in changed.items():
         db.execute(
-            update(stays).where(c.task == task, c.machine == machine, c.entered_at == entered_at).values(spend=pairs)
+            update(stays).where(c.task_uuid == uuid, c.machine == machine, c.entered_at == entered_at).values(spend=pairs)
         )
 
 
@@ -77,10 +77,6 @@ def _camel(pair: dict[str, Any]) -> dict[str, Any]:
 
 
 _CAMEL = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
-
-
-def _of(task: str) -> ColumnElement[bool]:
-    return or_(stays.c.task_uuid == task_uuid.of(task), stays.c.task == task)  # a task the board gives no UUID yet
 
 
 def _added(pairs: list[dict[str, Any]], step: Mapping[str, Any]) -> list[dict[str, Any]]:

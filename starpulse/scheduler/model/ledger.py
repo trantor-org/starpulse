@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import bindparam, func, insert, select
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
@@ -46,11 +46,11 @@ class Ledger:
     def record(self, run: RunRecord) -> None:
         """Keep `run`, stamped now. Raises when the store cannot be written."""
         with self.log.engine.begin() as db:
-            db.execute(insert(scheduler_runs).values(**asdict(run), task_uuid=task_uuid.of(run.task), recorded_at=time.time()))
+            db.execute(insert(scheduler_runs).values(task_uuid=task_uuid.of(bindparam("task")), recorded_at=time.time()), asdict(run))
 
     def runs(self, task: str | None = None) -> list[RunRecord]:
         """Every recorded run, oldest first, or only `task`'s. Raises when the store cannot be read."""
-        query = select(scheduler_runs).order_by(scheduler_runs.c.id)
+        query = select(scheduler_runs, task_uuid.key_of(scheduler_runs.c.task_uuid).label("task")).order_by(scheduler_runs.c.id)
         if task is not None:
             query = query.where(scheduler_runs.c.task_uuid == task_uuid.of(task))
         with self.log.engine.connect() as db:

@@ -1,6 +1,6 @@
 """Serve StarPulse: every lifecycle machine, the tasks in each, and the workflows of each runs adapter instance.
 
-    .venv/bin/python -m starpulse.runtime.server [--host 127.0.0.1] [--port 8766] [--hours 6] [--config starpulse.toml]
+    .venv/bin/python -m starpulse.runtime.server [--host 127.0.0.1] [--port 8766] [--config starpulse.toml]
 
 Every endpoint, its payload and its refusals are in `docs/serving.md`, "Endpoint reference".
 """
@@ -17,7 +17,14 @@ from pathlib import Path
 from starpulse.runtime import wiring
 from starpulse.runtime.config import Config, rehearsing
 from starpulse.runtime.control import control_file
-from starpulse.runtime.hold import BOOT_ENV, CLAUDE_CODE_FD_ENV, GITHUB_FD_ENV, LISTEN_FD_ENV, adopted_from_env, boot_token
+from starpulse.runtime.hold import (
+    BOOT_ENV,
+    CLAUDE_CODE_FD_ENV,
+    GITHUB_FD_ENV,
+    LISTEN_FD_ENV,
+    adopted_from_env,
+    boot_token,
+)
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
 from starpulse.runtime.nats_server import bridge_commands
 from starpulse.runtime.supervisor import Supervisor, worker_commands
@@ -89,7 +96,6 @@ def main(argv: list[str] | None = None) -> None:
     commands = {**worker_commands(args.config), **bridge_commands(config, args.config)}
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
-        commands["api"] += ["--hours", str(args.hours)]
     # the contexts child is handed the github webhook and Claude Code OTLP sockets, which outlive it: a delivery or
     # export posted while it is replaced waits in the backlog
     held: dict[str, dict[str, socket.socket]] = {}

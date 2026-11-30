@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.adapters import native, policy_store
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.policy import Policy, profile_matrix
 from starpulse.board.model.seam import Board
 from starpulse.event_log.event_log import EventLog
@@ -146,18 +147,18 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
 def assemble(
     config: Config,
     base: Path,
-    window_s: float | None,
+    keeps: Callable[[], Sequence[Keep]] | None,
     read_model: ReadModel,
 ) -> tuple[Board, BoardFeed]:
     """The board the config's `[board]` adapter builds, and the feed that draws it from `read_model`; `base` is the config's directory.
 
-    A task whose latest move on a machine is older than `window_s` seconds (None: never) is not drawn there.
+    `keeps` reads how long each view keeps a Done card (None: a day); an open task is always drawn.
     """
     board, machines, domains, rows = declared(config, base)
     qualify = qualifier(domains)
     feed = BoardFeed(
         read_model,
-        window_s,
+        keeps,
         board.keys,
         machines=machines,
         roles=board.roles,

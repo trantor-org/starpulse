@@ -23,6 +23,7 @@ from hypercorn.asyncio.tcp_server import TCPServer
 from hypercorn.config import Config, Sockets
 from hypercorn.utils import wrap_app
 lazy from aioquic.h3.connection import FrameUnexpected
+lazy from aioquic.h3.exceptions import InvalidStreamStateError
 lazy from hypercorn.protocol.h3 import H3Protocol
 
 from starpulse.contracts.reads import BACKLOG
@@ -54,7 +55,7 @@ def _survive_cancelled_streams() -> None:
     """Make Hypercorn's HTTP/3 `stream_send` drop an event for a stream the client cancelled, once per process.
 
     A browser closing a tab sends RESET_STREAM and STOP_SENDING, after which aioquic refuses every write to the stream
-    (`ValueError`, `RuntimeError`, `FrameUnexpected`). The refusal reaches the app's `send`, and `_handle`'s `finally`
+    (`ValueError`, `RuntimeError`, `FrameUnexpected`, `InvalidStreamStateError`). The refusal reaches the app's `send`, and `_handle`'s `finally`
     then runs `send(None)`, which answers a stream still in its request state with a 500 through the same `stream_send`
     and raises again outside the `try`. That second error leaves Hypercorn's `TaskGroup`, which cancels
     `UDPServer.run`; `worker_serve` never awaits that task, so the QUIC socket stays bound and answers nothing."""
@@ -66,7 +67,7 @@ def _survive_cancelled_streams() -> None:
     async def stream_send(self: H3Protocol, event: Any) -> None:
         try:
             await send(self, event)
-        except (FrameUnexpected, RuntimeError, ValueError) as refused:
+        except (FrameUnexpected, InvalidStreamStateError, RuntimeError, ValueError) as refused:
             logger.info("dropped %s for a cancelled HTTP/3 stream: %s", type(event).__name__, refused)
 
     stream_send.drops_cancelled_streams = True  # type: ignore[attr-defined]

@@ -47,6 +47,7 @@ import { fanTip, stepStatus } from "../features/fanout/fanoutModel";
 import { esc, fanList, queueCell, runner, taskLink, taskPanel } from "./panels";
 import { emptyFan, fanRows, queueRow, stepRuns, track, type Fan } from "../features/fanout/fan";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
+import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { clockHm, stamp } from "../shared/clock";
 import { frozenNote } from "../shared/frozen";
 import { sizes as ledgerSizes } from "../features/level/machineLedger";
@@ -77,10 +78,10 @@ const STARS = Array.from({ length: 160 }, () => ({ x: rnd(), y: rnd(), r: rnd() 
 
 
 /** `onDrawn` runs once, in the frame whose canvas first shows the level (the page's first paint). */
-export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLElement; panel: HTMLElement }, prefs: () => AdminPrefs = () => ADMIN_DEFAULTS, onDrawn?: () => void): Renderer {
+export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLElement; panel: HTMLElement }, prefs: () => AdminPrefs = () => ADMIN_DEFAULTS, onDrawn?: () => void, keeps: () => BoardKeeps = () => KEEPS_DEFAULT): Renderer {
   const cx = cv.getContext("2d")!, { tip, panel } = els;
   const hhmm = (sec: number) => clockHm(sec, prefs().clock);
-  let S: Sky | null = null, snap: Snapshot | null = null, scene: Scene | null = null;
+  let S: Sky | null = null, snap: Snapshot | null = null, scene: Scene | null = null, kept: BoardKeeps = KEEPS_DEFAULT;
   /** Each DAG's runs as the panel last saw them, so a run that ends keeps its row for a moment. */
   const fans: Record<string, Fan> = {};
   const moves = new Moves();
@@ -489,7 +490,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const first = !S;
     snap = next;
     T = Date.now() / 1000;
-    S = { ...merge(next), ledgers: ledgerRows };
+    kept = keeps();
+    S = { ...merge(next), keeps: kept, ledgers: ledgerRows };
     for (const d of S.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
     moves.observe(S, T, skew);
     if (resynced) [resynced, replace] = [false, true];
@@ -1386,6 +1388,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     },
     refresh() {
       if (!S) return;
+      if (snap && keeps() !== kept) apply(snap); // a new keep draws the Done cards it names from this snapshot, not the next
       publishLater.cancel();
       write(compose());
       heartbeat();

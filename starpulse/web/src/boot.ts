@@ -2,6 +2,7 @@
 // asides, the crumb, the tip and the panel), so this starts the renderer against them from the entry chunk; the React page, a chunk
 // of its own, mounts after that frame and adopts what is held here.
 import { AdminStore } from "./features/admin/adminPrefs";
+import { BoardKeepStore } from "./features/admin/boardKeep";
 import { readSettings } from "./features/admin/adminSettings";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
@@ -19,6 +20,7 @@ import { onPhone, renamedView, retired, shownView, viewOf, type ViewName } from 
 export interface Booted {
   store: HudStore;
   admin: AdminStore;
+  board: BoardKeepStore;
   theme: ThemeStore;
   /** The records read ahead, among them the one the address names, which the boot asks for before anything else. */
   records: RecordCache;
@@ -40,10 +42,11 @@ const frameOf = <T extends HTMLElement>(id: string) => document.getElementById(i
 export function boot(mount: () => void, preload?: (view: ViewName) => void): Booted {
   const canvas = frameOf<HTMLCanvasElement>("c"), tip = frameOf<HTMLDivElement>("tip"), panel = frameOf<HTMLDivElement>("panel");
   // the built-in theme goes on :root here, before the first paint; the server's choices follow as soon as it answers
-  const admin = new AdminStore(), store = new HudStore(), theme = new ThemeStore(applyTheme);
+  const admin = new AdminStore(), board = new BoardKeepStore(), store = new HudStore(), theme = new ThemeStore(applyTheme);
   void readSettings().then((held) => {
     if (!held) return;
     admin.adopt(held);
+    board.adopt(held);
     theme.adopt(held);
   });
   // a task the address names has its record read already, by index.html's head; failing that it is read now, not when its modal mounts
@@ -80,8 +83,8 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     preload?.(shown);
     void loadHudViews();
   }
-  const r = renderer(canvas, store, { tip, panel }, admin.get, star ? drawn : undefined);
-  held = { store, admin, theme, records, renderer: r, canvas, tip, panel };
+  const r = renderer(canvas, store, { tip, panel }, admin.get, star ? drawn : undefined, board.keeps);
+  held = { store, admin, board, theme, records, renderer: r, canvas, tip, panel };
   r.start();
   if (!star) {
     for (const el of [canvas, tip, panel, frameOf("crumb")]) el.classList.add("off");

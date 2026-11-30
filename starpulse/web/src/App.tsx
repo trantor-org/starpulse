@@ -7,7 +7,7 @@ import { NO_STARMAP_FILTERS, STARMAP_PREFS_KEY, useFilters } from "./shared/view
 import { AdminStore } from "./features/admin/adminPrefs";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
-import { HistoryWindowStore } from "./features/admin/historyWindow";
+import { BoardKeepStore } from "./features/admin/boardKeep";
 import { HudStore, type FeedLine, type HudState } from "./render/hud";
 import { BOARD, pathKey, type Path } from "./render/levels";
 import { Crumb } from "./features/level/Crumb";
@@ -52,7 +52,7 @@ export function App() {
   // once it is, the views not yet opened also mount hidden in the background, so a first switch to one only unhides it
   const [admin] = useState(() => held?.admin ?? new AdminStore());
   const [theme] = useState(() => held?.theme ?? new ThemeStore(applyTheme));
-  const [historyWindow] = useState(() => new HistoryWindowStore());
+  const [board] = useState(() => held?.board ?? new BoardKeepStore());
   // a move outlives the view that made it: the card stays where it landed while the writer answers
   const [moves] = useState(() => new MoveStore(postMove, undefined, fetchStanding));
   // so does a started session: the card waits in In progress for its agent's claim whichever view is showing
@@ -152,19 +152,19 @@ export function App() {
 
   useEffect(() => {
     // a booted renderer outlives the page's tree: it was started before this mounted and is never stopped by it
-    const r = held?.renderer ?? makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get);
+    const r = held?.renderer ?? makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, undefined, board.keeps);
     renderer.current = r;
     // the In Progress sun is the Suns lenses drill-in of its first task, never the machine ledger: the renderer refuses that level and asks here
     r.onDrill(openDrill);
     if (!held) r.start();
     // times are written at the source, so a new clock is a new subtitle and feed
-    const unsubscribe = admin.subscribe(() => r.refresh());
+    const unsubscribe = [admin.subscribe(() => r.refresh()), board.subscribe(() => r.refresh())];
     return () => {
-      unsubscribe();
+      unsubscribe.forEach((off) => off());
       r.onDrill(null);
       if (!held) r.stop();
     };
-  }, [held, store, admin, openDrill]);
+  }, [held, store, admin, board, openDrill]);
   // declared after the renderer's effect, so the first run already reaches it
   useEffect(() => {
     reveal(view, true);
@@ -202,7 +202,7 @@ export function App() {
         </Suspense>
       </Kept>
       <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} openPath={open} spot={spottedDag} opening={openingDag} filterSlot={dgSlot} /></Suspense></Kept>
-      <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} window={historyWindow} /></Suspense></Kept>
+      <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
       <Rail shown={shell} hud={hud} note={view === "kanban" && line && why ? { key: line, text: why } : null}
         can={(l) => (view === "kanban" ? !!l.task : view === "jobs" ? !!l.dag : view === "constellation" && !!l.task)}
         spot={(l) => {

@@ -68,14 +68,12 @@ _lane_changes = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("event_id", String, nullable=False, unique=True),
-    Column("task", String, nullable=False),
     Column("old_status", String),
     Column("new_status", String, nullable=False),
     Column("observed_at", Float, nullable=False),
     Column("actor", String),
-    Column("task_uuid", String),
+    Column("task_uuid", String, nullable=False),
     Column("machine_version", String),
-    Index("ix_starpulse_lane_changes_task", "task", "observed_at"),
     Index("ix_starpulse_lane_changes_task_uuid", "task_uuid", "observed_at"),
 )
 _learned_steps = Table(
@@ -96,7 +94,7 @@ _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.id)
 def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str, float] | None:
     """The status and time of the task's latest lane change; with a `source_name`, of the change that source sent."""
     c = _lane_changes.c
-    query = select(c.new_status, c.observed_at).where(c.task == task).order_by(c.observed_at.desc(), c.id.desc()).limit(1)
+    query = select(c.new_status, c.observed_at).where(c.task_uuid == task_uuid.of(task)).order_by(c.observed_at.desc(), c.id.desc()).limit(1)
     if source_name is not None:
         query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
     row = db.execute(query).first()
@@ -106,7 +104,7 @@ def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str,
 def _holds_move(db: Connection, task: str, source_name: str | None, status: str, at: float) -> bool:
     """Whether the history holds the task's move into `status` at `at`: a second writer of the move adds nothing."""
     c = _lane_changes.c
-    query = select(c.id).where(c.task == task, c.new_status == status, c.observed_at == at).limit(1)
+    query = select(c.id).where(c.task_uuid == task_uuid.of(task), c.new_status == status, c.observed_at == at).limit(1)
     if source_name is not None:
         query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
     return db.execute(query).first() is not None
@@ -115,11 +113,11 @@ def _holds_move(db: Connection, task: str, source_name: str | None, status: str,
 def _rechain(db: Connection, tasks: Iterable[str]) -> None:
     """Chain each task's rows, per source, off the row before them: imported rows older than live ones sit in front."""
     c = _lane_changes.c
-    held = select(c.id, c.task, c.event_id, c.old_status, c.new_status).where(c.task.in_(list(tasks)))
-    rows = db.execute(held.order_by(c.task, *_LANE_ORDER))
+    held = select(c.id, c.task_uuid, c.event_id, c.old_status, c.new_status).where(c.task_uuid.in_([task_uuid.of(task) for task in tasks]))
+    rows = db.execute(held.order_by(c.task_uuid, *_LANE_ORDER))
     before: dict[tuple[str, str], str | None] = {}
-    for id_, task, event_id, old, new in rows.all():
-        key = task, event_id.partition("/")[0] if "/" in event_id else ""
+    for id_, uuid, event_id, old, new in rows.all():
+        key = uuid, event_id.partition("/")[0] if "/" in event_id else ""
         if old != before.get(key):
             db.execute(update(_lane_changes).where(c.id == id_).values(old_status=before.get(key)))
         before[key] = new
@@ -210,9 +208,9 @@ class HistoryStore:
         its cursor has not passed or a cursor past an event it lacks. An event timed before `EARLIEST_TIME` is a
         fixture's, not a run: it is not written, and its cursor still passes.
         """
+        task = fields.get("task")
         row = {
             "event_id": fields.get("event_id") or entry_id,
-            "task": fields.get("task"),
             "run": fields.get("run"),
             "machine": fields["machine"],
             "event": fields["event"],
@@ -229,9 +227,9 @@ class HistoryStore:
                     machine_events.EARLIEST_TIME,
                 )
             else:
-                state, before = self._entered(db, row)
+                state, before = self._entered(db, task, row)
                 stamp = {
-                    "task_uuid": task_uuid.of(row["task"]),
+                    "task_uuid": task_uuid.of(task),
                     "state": state,
                     "machine_version": active_version(db, row["machine"]),
                 }
@@ -240,17 +238,17 @@ class HistoryStore:
                     at = row["occurred_at"]
                     seconds = 0.0 if before is None else at - before[0]
                     daily_report.add(db, row["machine"], at, "" if before is None else before[1], state or "", seconds)
-                    if row["task"] and state is not None:
-                        stays.enter(db, row["task"], row["machine"], state, at, before)
+                    if task and state is not None:
+                        stays.enter(db, task, row["machine"], state, at, before)
             if cursor is not None:
                 self.checkpoints.save(machine_events.STREAM, cursor, conn=db)
 
-    def _entered(self, db: Connection, row: dict) -> tuple[str | None, tuple[float, str] | None]:
+    def _entered(self, db: Connection, task: str | None, row: dict) -> tuple[str | None, tuple[float, str] | None]:
         """The state the event leaves its task or run in on the machine the recorder draws, placed from the state
         its last stored row left it in (a row recorded before states were kept is placed on the machine), None for a
         machine the recorder does not draw; and that last row's time and state, None when it has none."""
         machine = self._machines.get(row["machine"])
-        key = row["task"] or row["run"]
+        key = task or row["run"]
         if key is None:
             return None, None
         c = _machine_events.c
@@ -307,7 +305,6 @@ class HistoryStore:
             return False
         change = self._insert(_lane_changes).values(
             event_id=event_id,
-            task=task,
             task_uuid=task_uuid.of(task),
             old_status=last,
             new_status=status,
@@ -343,10 +340,8 @@ class HistoryStore:
                 last[source, task] = status
                 if _holds_move(db, task, name if slash and name else None, status, at):
                     continue
-                row = {"event_id": event_id, "task": task, "old_status": None, "new_status": status, "observed_at": at}
-                db.execute(
-                    self._insert(_lane_changes).values(row | {"task_uuid": task_uuid.of(task)}).on_conflict_do_nothing()
-                )
+                row = {"event_id": event_id, "task_uuid": task_uuid.of(task), "old_status": None, "new_status": status, "observed_at": at}
+                db.execute(self._insert(_lane_changes).values(row).on_conflict_do_nothing())
             _rechain(db, {task for _, task in last})
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
@@ -391,7 +386,7 @@ class HistoryStore:
         """`(task, at, from, to)` for every lane change of every task at or after epoch `since` (None: all), oldest
         first."""
         c = _lane_changes.c
-        query = select(c.task, c.observed_at, c.old_status, c.new_status).order_by(*_LANE_ORDER)
+        query = select(task_uuid.key_of(c.task_uuid), c.observed_at, c.old_status, c.new_status).order_by(*_LANE_ORDER)
         if since is not None:
             query = query.where(c.observed_at >= since)
         with self.engine.connect() as db:
@@ -402,7 +397,7 @@ class HistoryStore:
         """`(machine, key, at, event)` for every machine event at or after epoch `since` (None: all), oldest first; the key is
         the task, or the run when the event moved one."""
         c = _machine_events.c
-        query = select(c.machine, func.coalesce(c.task, c.run), c.occurred_at, c.event).order_by(*_STEP_ORDER)
+        query = select(c.machine, func.coalesce(task_uuid.key_of(c.task_uuid), c.run), c.occurred_at, c.event).order_by(*_STEP_ORDER)
         if since is not None:
             query = query.where(c.occurred_at >= since)
         return self._read(query)
@@ -410,7 +405,7 @@ class HistoryStore:
     def lane_changes(self) -> list[tuple[str, str, str, float]]:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
         c = _lane_changes.c
-        return self._read(select(c.event_id, c.task, c.new_status, c.observed_at).order_by(*_LANE_ORDER))
+        return self._read(select(c.event_id, task_uuid.key_of(c.task_uuid), c.new_status, c.observed_at).order_by(*_LANE_ORDER))
 
     def _read(self, query):
         with self.engine.connect() as db:

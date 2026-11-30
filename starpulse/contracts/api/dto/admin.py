@@ -1,8 +1,8 @@
-"""`/api/admin`: the scheduler's status with the display and theme choices every device shares."""
+"""`/api/admin`: the scheduler's status with the display, theme and Board choices every device shares."""
 
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, StrictInt
+from pydantic import Field, JsonValue, StrictFloat, StrictInt
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.scheduler import SchedulerStatus
@@ -65,11 +65,32 @@ class Theme(_Request):
     bgs: list[SavedBg] = Field(default_factory=list)
 
 
+KeepMode = Literal["midnight", "hours", "off"]
+KeepHours = Annotated[
+    StrictInt | StrictFloat, Field(ge=1, le=720, description="How many hours a Done card stays, from 1 to 720.")
+]
+
+
+class ViewKeep(_Api):
+    """How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays."""
+
+    keep: KeepMode = "hours"
+    hours: KeepHours = 24
+
+
+class Board(_Api):
+    """How long each view keeps a Done card; a field left out of a write keeps its value."""
+
+    starmap: ViewKeep = Field(default_factory=ViewKeep, description="The Star Map's Done tasks.")
+    kanban: ViewKeep = Field(default_factory=ViewKeep, description="The Kanban's Done column.")
+
+
 class AdminState(SchedulerStatus):
-    """Admin's settings in one answer: the scheduler's status, then the display and theme choices."""
+    """Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices."""
 
     display: Display
     theme: Theme
+    board: Board
     position: int = Field(
         description="The stream position the state was read at: a `schedulerChanges` subscription from it misses no status change."
     )

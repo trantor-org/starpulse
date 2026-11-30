@@ -381,7 +381,7 @@ class TaskActor:
         unpublished: Callable[[str], str | None] = lambda _subject: None,
         holds: Callable[[str], Sequence[str]] = _no_holds,
         parked: Callable[[str], None] = _ignore,
-        released: Callable[[str], None] = _ignore,
+        released: Callable[[str, str], None] = lambda _task, _lane: None,
         closed: Callable[[str], None] = _ignore,
         archived: Callable[[str], None] = _ignore,
         frozen: Callable[[str], None] = _ignore,
@@ -2655,8 +2655,8 @@ class TaskActor:
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
                 if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
                     start_requests.want(self._log, name, "resume")  # admission sends it when a stop drops the notice
-                self._notice(
-                    self._release if target == roles.working else self._released,
+                self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
+                    self._release if target == roles.working else lambda task: self._released(task, target),
                     name,
                     "was released but its holder was not told",
                     on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
@@ -2793,7 +2793,7 @@ class TaskActor:
 
     def _release(self, name: str) -> None:
         try:
-            self._released(name)
+            self._released(name, self._feed.roles.working)
         finally:
             self._unwant(name)
 

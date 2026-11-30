@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.board.adapters.history_window import HistoryWindow
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board, Written
 from starpulse.event_log.event_log import EventLog
@@ -111,7 +110,6 @@ def serve(
     board: Board | None = None,
     *,
     history: HistoryStore | None = None,
-    window: HistoryWindow | None = None,
     clock: Callable[[], float] = time.time,
     port: int = 0,
     tls: tuple[Path, Path] | None = None,
@@ -137,15 +135,12 @@ def serve(
     stop = StopEvent()
     snapshots = server = None
     try:
-        # it publishes a snapshot change: before the writer starts, it builds with it
-        window = window or HistoryWindow(served, 6, log)
         snapshots = stored_snapshots(served, log, stop)
         app = page_app(
             served,
             snapshots,
             static,
             history or HistoryStore(kept, machines),
-            window,
             board,
             Services(display=DisplaySettings(log), **services),
             clock,

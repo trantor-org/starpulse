@@ -71,7 +71,6 @@ export interface ApiContract {
     | DocListRequest
     | DailyReportListRequest
     | DocPutRequest
-    | WindowRequest
     | GraphqlRequest
     | AdminRequest
     | HarnessesRequest
@@ -83,17 +82,17 @@ export interface ApiContract {
   taskRecords: TaskRecords;
   trajectories: Trajectories;
   viewShown: ViewShown;
-  windowState: WindowState;
   [k: string]: unknown;
 }
 /**
- * Admin's settings in one answer: the scheduler's status, then the display and theme choices.
+ * Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices.
  */
 export interface AdminState {
   /**
    * Every gate holding admission back now, each with its use and limit; empty when none does.
    */
   blockedBy?: SchedulerBlock[];
+  board: Board;
   /**
    * Absent before the scheduler worker has reported them.
    */
@@ -159,6 +158,36 @@ export interface SchedulerBlock {
   limit: number;
   name: "cpu" | "memory" | "sessions" | "review" | "start-limit";
   use: number;
+  [k: string]: unknown;
+}
+/**
+ * How long each view keeps a Done card; a field left out of a write keeps its value.
+ */
+export interface Board {
+  kanban?: ViewKeep;
+  starmap?: ViewKeep1;
+  [k: string]: unknown;
+}
+/**
+ * The Kanban's Done column.
+ */
+export interface ViewKeep {
+  /**
+   * How many hours a Done card stays, from 1 to 720.
+   */
+  hours?: number;
+  keep?: "midnight" | "hours" | "off";
+  [k: string]: unknown;
+}
+/**
+ * The Star Map's Done tasks.
+ */
+export interface ViewKeep1 {
+  /**
+   * How many hours a Done card stays, from 1 to 720.
+   */
+  hours?: number;
+  keep?: "midnight" | "hours" | "off";
   [k: string]: unknown;
 }
 /**
@@ -2418,12 +2447,6 @@ export interface DocPutRequest {
   type?: string | null;
 }
 /**
- * `PUT /api/history-window`: set the shared history window.
- */
-export interface WindowRequest {
-  hours: number;
-}
-/**
  * `POST /graphql`: one GraphQL document and the operation of it to run.
  */
 export interface GraphqlRequest {
@@ -2443,10 +2466,11 @@ export interface GraphqlRequest {
   } | null;
 }
 /**
- * `PUT /api/admin`: any of the scheduler's settings, a patch of the display choices and/or a whole theme; a field
- * left out keeps its value.
+ * `PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;
+ * a field left out keeps its value.
  */
 export interface AdminRequest {
+  board?: BoardPatch | null;
   /**
    * The cpu limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it.
    */
@@ -2464,6 +2488,20 @@ export interface AdminRequest {
    */
   sessionCap?: number | null;
   theme?: Theme | null;
+}
+/**
+ * The Board choices a write changes; a view left out keeps its keep.
+ */
+export interface BoardPatch {
+  kanban?: KeepPatch | null;
+  starmap?: KeepPatch | null;
+}
+/**
+ * The keep choices of one view a write changes; a field left out keeps its value.
+ */
+export interface KeepPatch {
+  hours?: number | null;
+  keep?: ("midnight" | "hours" | "off") | null;
 }
 /**
  * The display choices a write changes; a field left out keeps its value.
@@ -3156,14 +3194,5 @@ export interface Variant {
 export interface ViewShown {
   name: string;
   query: string;
-  [k: string]: unknown;
-}
-/**
- * `/api/history-window`: the effective window, the declared default, and whether Admin's override is in effect.
- */
-export interface WindowState {
-  default: number;
-  hours: number;
-  overridden: boolean;
   [k: string]: unknown;
 }

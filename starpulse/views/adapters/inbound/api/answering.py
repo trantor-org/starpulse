@@ -110,13 +110,6 @@ async def on_worker(request: Request, work: Callable[[], Response]) -> Response:
     )
 
 
-def on_loop(request: Request, work: Callable[[], Response | None]) -> Response | None:
-    """Run `work` for `request` on the event loop, which `work` must not block: a read that needs only what is in
-    memory. Each hop to a worker thread and back is two wakeups, and on a busy host each waits its turn to run; `work`
-    answers None for a request that needs a worker."""
-    return _built(request, work)
-
-
 def reading(work: Callable[[Request], Response]) -> Callable[[Request], Awaitable[Response]]:
     """`work`, which blocks, as a Starlette endpoint that runs it on a worker thread."""
 

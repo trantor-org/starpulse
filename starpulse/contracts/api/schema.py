@@ -20,7 +20,7 @@ from starpulse.contracts.api.dto.errors import (
     WindowTooLong,
 )
 from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse, ViewShown
-from starpulse.contracts.api.dto.harnesses import Harnesses, WindowState
+from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
     Docs,
     DocShown,
@@ -50,7 +50,6 @@ from starpulse.contracts.api.dto.requests import (
     StartRequest,
     StepsRequest,
     TaskPutRequest,
-    WindowRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
@@ -64,12 +63,12 @@ from starpulse.contracts.api.dto.results import (
     DocCreated,
     DocEdited,
     Edited,
+    FreezeRequested,
     MachineRetired,
     MachineWritten,
     MilestoneArchived,
     MilestoneCreated,
     MilestoneEdited,
-    FreezeRequested,
     Parked,
     Reopened,
     Restored,
@@ -99,7 +98,6 @@ class ApiContract(_Api):
     spend: Spend
     trajectories: Trajectories
     harnesses: Harnesses
-    windowState: WindowState
     adminState: AdminState
     contractReport: ContractReport
     readyReport: ReadyReport
@@ -127,7 +125,6 @@ class ApiContract(_Api):
         | DocListRequest
         | DailyReportListRequest
         | DocPutRequest
-        | WindowRequest
         | GraphqlRequest
         | AdminRequest
         | HarnessesRequest

@@ -53,17 +53,11 @@ def listen_options(parser: argparse.ArgumentParser) -> None:
         "0.0.0.0 answers the network",
     )
     parser.add_argument("--port", type=int, help="the port to listen on; default the config's `port`, else 8766")
-    parser.add_argument(
-        "--hours",
-        type=float,
-        help="how far back a task's latest move on a machine counts, Admin's override replaces it; "
-        "default the config's `hours`, else 6",
-    )
 
 
 def resolve_listen(args: argparse.Namespace, config: Config) -> None:
     """Fill each listen option no flag gave from `config`, whose own defaults are today's."""
-    for option in ("host", "port", "hours"):
+    for option in ("host", "port"):
         if getattr(args, option) is None:
             setattr(args, option, getattr(config, option))
 

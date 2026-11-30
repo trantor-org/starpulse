@@ -15,7 +15,6 @@ _SERVE_KEYS = frozenset(
     {
         "host",
         "port",
-        "hours",
         "tls_cert",
         "tls_key",
         "mode",

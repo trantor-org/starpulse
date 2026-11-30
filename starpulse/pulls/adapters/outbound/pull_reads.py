@@ -45,16 +45,17 @@ class PullReads:
         self._client, self._etags = client, etags
 
     def _read(self, path: str, etag: str | None, pages: int = 1) -> tuple[Reply, list[dict[str, Any]]] | None:
-        """Every page of `path`, the first sent with `etag`; None when GitHub answers 304."""
+        """Up to `pages` pages of `path`, the first sent with `etag`; None when GitHub answers 304. No page past the
+        last asked for is requested, since a compare always links a next page of commits."""
         first = reply = self._client("GET", path, etag)
         if first.status == 304:
             return None
         items: list[dict[str, Any]] = []
-        for _ in range(pages):
+        for page in range(1, pages + 1):
             if reply.status != 200:
                 raise GitHubError(reply.status, path)
             items += reply.body.get("items", [])
-            if reply.next is None:
+            if reply.next is None or page == pages:
                 break
             reply = self._client("GET", reply.next, None)
         return first, items

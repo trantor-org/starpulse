@@ -829,6 +829,8 @@ type Query {
   read. An id the board does not hold still waits.
   """
   finished(ids: [ID!]!): [ID!]!
+  """The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones."""
+  doneWithSource(source: String!): [ID!]!
   """The board's columns, state roles, machines and jobs: what the CLI's board, task show and snapshot verbs read beside the tasks."""
   board: Board!
 }

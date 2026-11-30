@@ -1,6 +1,6 @@
 """Admin's settings.
 
-- `GET /api/admin`: the scheduler's state, the display and the theme, and the stream position a `schedulerChanges`
+- `GET /api/admin`: the scheduler's state, the display, the Board and the theme, and the stream position a `schedulerChanges`
   subscription follows from.
 - `PUT /api/admin`: change any of them, naming only the fields that change; it answers the same state.
 """

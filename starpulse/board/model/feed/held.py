@@ -22,8 +22,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.feed.shared import LIVE_WINDOW_S
-from starpulse.board.model.feed.views import local_midnight
+from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.machine_ties import derive
@@ -70,7 +69,7 @@ RULES: dict[str, tuple[str, ...]] = {
 
 class HeldSnapshot:
     def __init__(
-        self, feed: "BoardFeed", clock: Callable[[], float] = time.time, store: SnapshotStore | None = None
+        self, feed: BoardFeed, clock: Callable[[], float] = time.time, store: SnapshotStore | None = None
     ) -> None:
         self._feed, self._clock, self._store = feed, clock, store
         self._stored: dict[str, Any] | None = None  # the snapshot the store holds
@@ -87,6 +86,7 @@ class HeldSnapshot:
         self._folding = False  # whether `run` takes the queue
         self._storing = threading.Lock()  # the one store at a time: `retire` runs on the thread that stops the writer
         self._retired = False
+        self._kept: tuple[Keep, ...] = ()
         self.snapshot: dict[str, Any] = {}
         #: Set once the first build is stored (or failed): `run` then folds changes.
         self.started = threading.Event()
@@ -99,6 +99,7 @@ class HeldSnapshot:
         self._lanes = {flow["name"]: {agent["id"]: agent for agent in flow["agents"]} for flow in snapshot["flows"]}
         self._settled = dict(snapshot["settled"])
         self._day = local_midnight(self._clock())
+        self._kept = self._feed.keeps()
         self.snapshot = snapshot
         self._stale = False
 
@@ -244,7 +245,7 @@ class HeldSnapshot:
         for kind, data in changes:
             if kind not in FOLDS:
                 continue
-            if kind == "snapshot" or local_midnight(self._clock()) != self._day:
+            if kind == "snapshot" or local_midnight(self._clock()) != self._day or self._feed.keeps() != self._kept:
                 self.build()
                 fields, archived_today, folded = {}, None, False
                 continue
@@ -273,25 +274,21 @@ class HeldSnapshot:
             fields.update(self._feed.ledger_marks())
 
     def _age(self) -> None:
-        """Drop what the window has moved past, as a whole build reads only what is inside it: a Done task whose finish
-        is older than the live window (a cold count keeps its milestone), and a machine instance placed before the
-        window whose task is not on the board, so an instance leaves with its task."""
+        """Drop what the views' keeps have moved past, as a whole build reads only what is inside them: a Done task whose finish
+        is older than the longest keep (a cold count keeps its milestone), and a machine instance placed before it
+        whose task is not on the board, so an instance leaves with its task."""
         now = self._clock()
-        window = self._feed.window_s
-        board, since = self._lanes["board"], now - LIVE_WINDOW_S
+        board, since = self._lanes["board"], self._feed.done_since(now)
         done = self._feed.roles.done
         for key, agent in list(board.items()):
             if agent["state"] == done and agent["entered"] < since:
                 del board[key]
                 if agent["milestone"]:
                     self._cold[key] = agent["milestone"]
-        kept = since if window is None else now - window
         for name, _ in self._heads:
             if name != "board":
                 self._lanes[name] = {
-                    key: agent
-                    for key, agent in self._lanes[name].items()
-                    if agent["active"] >= kept or (window is None and key in board)
+                    key: agent for key, agent in self._lanes[name].items() if agent["active"] >= since or key in board
                 }
 
     def _task(self, task_id: str) -> None:
