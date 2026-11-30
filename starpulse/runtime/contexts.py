@@ -358,7 +358,6 @@ def default_starters(
                 log,
                 {**declared(config, base)[1], **GITHUB_MACHINES},
             )
-        forgotten: set[str] = set()
         return worker.start(
             config.bridge.port,
             config.bridge.board,
@@ -375,11 +374,10 @@ def default_starters(
                 lane_of,
                 lambda: shared()[1].roles.working,
                 closed,
-                forgotten,
-                frozen,
-                owned,
+                frozen=frozen,
+                owned=owned,
             ),
-            forget_ended(registry, harness, forgotten),
+            forget_ended(registry, harness),
             config.bridge.incidents,
             exit_watcher(log, registry, harness, held_by),
             events,

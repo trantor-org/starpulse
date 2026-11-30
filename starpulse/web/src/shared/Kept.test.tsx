@@ -157,5 +157,42 @@ describe("Kept", () => {
     expect(button()!.textContent).toBe(drawn);
   });
 
+  const surface = (name: string) => host.querySelector<HTMLElement>(`.kept[data-view=${name}]`)!.firstElementChild as HTMLElement;
+  /** The page the views sit in, counting its own renders: `shown` is the view it last chose. */
+  let pageRenders = 0;
+  function Page({ shown }: { shown: "a" | "b" }) {
+    pageRenders++;
+    return <><Kept name="a" on={shown === "a"}><Counter label="a" /></Kept><Kept name="b" on={shown === "b"}><span>b</span></Kept></>;
+  }
+
+  it("opens a named view not yet shown in its own render, before its page renders it as chosen", async () => {
+    await act(async () => root.render(<Page shown="b" />));
+    await frames();
+    const before = pageRenders;
+
+    await act(async () => void expect(revealKept("a")).toBe(true));
+    expect(pageRenders).toBe(before);
+    expect(button()!.closest("[inert]")).toBeNull();
+    expect(button()!.dataset.active).toBe("true");
+    expect(surface("a").style.opacity).toBe("1");
+    expect(surface("b").style.opacity).toBe("0");
+
+    await act(async () => root.render(<Page shown="a" />));
+    await frames();
+    expect(button()!.closest("[inert]")).toBeNull();
+    expect(mounts).toBe(1);
+  });
+
+  it("leaves a view it opened when another is revealed before the page chose it", async () => {
+    await act(async () => root.render(<Page shown="b" />));
+    await frames();
+    await act(async () => void revealKept("a"));
+    await act(async () => void revealKept("b"));
+    await frames();
+    expect(button()!.closest("[inert]")).not.toBeNull();
+    expect(button()!.dataset.active).toBe("false");
+    expect(surface("b").style.opacity).toBe("1");
+  });
+
   const wrapper = (text: string) => [...host.querySelectorAll<HTMLElement>(".kept")].find((k) => k.textContent?.startsWith(text))!;
 });

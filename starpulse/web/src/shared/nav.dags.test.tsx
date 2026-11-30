@@ -33,6 +33,10 @@ let host: HTMLDivElement, root: Root;
 const q = (sel: string) => host.querySelector<HTMLElement>(sel);
 const views = () => [...host.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")];
 const dagsNode = () => views().find((n) => n.title === "Jobs")!;
+/** Passes the reveal frames after a switch, when the page's own render catches up with the view already shown. */
+const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+/** Clicks a view's entry and lets the page catch up. */
+const open = async (node: HTMLElement) => { await act(async () => node.click()); await settle(); };
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,22 +69,25 @@ describe("the navigator's DAGs entry", () => {
     expect(dagsNode().querySelector(".n")!.textContent).toBe("2");
   });
 
-  it("opens the DAGs view when selected, and puts it in the address", async () => {
+  it("shows the DAGs view at its click, then marks it in the navigator and the address once the page catches up", async () => {
     await act(async () => dagsNode().click());
 
     expect(q("#dg")).not.toBeNull();
     expect(q("#dg header .title")!.textContent).toBe("Jobs");
-    expect(dagsNode().className).toContain("on here");
     const surface = q('.kept[data-view="jobs"]')!;
     expect(surface.hasAttribute("inert")).toBe(false);
     expect((surface.firstElementChild as HTMLElement).style.opacity).not.toBe("0");
     expect(q("#c")!.classList.contains("off")).toBe(true);
+    expect(location.search).toBe("?view=constellation");
+
+    await settle();
+    expect(dagsNode().className).toContain("on here");
     expect(location.search).toBe("?view=jobs");
   });
 });
 
 describe("the DAGs view's navigator", () => {
-  beforeEach(() => act(() => dagsNode().click()));
+  beforeEach(() => open(dagsNode()));
 
   it("shows the DAG filter and the Queues and Run-hours cards, and not the Star Map's layers, DAG domains or search", () => {
     expect(q("#queues")!.textContent).toContain("main");
@@ -110,7 +117,7 @@ describe("the DAGs view's navigator", () => {
     type("sweep");
     expect(rowNames()).toEqual(["sweep"]);
     const kanban = views().find((n) => n.title === "Kanban")!;
-    await act(async () => kanban.click());
+    await open(kanban);
     expect(q("#dgq")).toBeNull();
   });
 
@@ -146,7 +153,7 @@ describe("a DAG's line in the Recent rail", () => {
   });
 
   it("lights the DAG's row in the DAGs view while hovered, and its click opens the DAG's modal", async () => {
-    await act(async () => dagsNode().click());
+    await open(dagsNode());
     const [task, dag] = lines();
 
     expect([task.classList.contains("go"), dag.classList.contains("go")]).toEqual([false, true]);

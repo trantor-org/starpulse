@@ -49,7 +49,6 @@ export function App() {
   // the other views load once the Board is up, so the first switch to one finds it loaded
   const drawn = hud.tree !== null;
   useEffect(() => (drawn ? prefetchViews() : undefined), [drawn]);
-  // once it is, the views not yet opened also mount hidden in the background, so a first switch to one only unhides it
   const [admin] = useState(() => held?.admin ?? new AdminStore());
   const [theme] = useState(() => held?.theme ?? new ThemeStore(applyTheme));
   const [board] = useState(() => held?.board ?? new BoardKeepStore());
@@ -83,19 +82,6 @@ export function App() {
   const { jobs } = useJobs(jobsSeen);
   const jobsData = useMemo(() => (jobs && hud.dagData && withJobs ? withJobs(hud.dagData, jobs) : null), [jobs, hud.dagData]);
   const pendingView = useRef(0), moved = useRef(false);
-  const commitView = useCallback((next: ViewName, url: string) => {
-    cancelAnimationFrame(pendingView.current);
-    let frames = REVEAL_SETTLE_FRAMES;
-    const frame = () => {
-      if (frames-- > 1) return void (pendingView.current = requestAnimationFrame(frame));
-      // the address was built before this frame; a drill-in opened since (a lane click lands here) keeps its `?drill`
-      const drill = new URLSearchParams(location.search).get("drill"), [path, query = ""] = url.split("?"), q = new URLSearchParams(query);
-      if (drill) q.set("drill", drill);
-      history.replaceState(null, "", q.size ? `${path}?${q}` : path);
-      setView(next);
-    };
-    pendingView.current = requestAnimationFrame(frame);
-  }, []);
   const reveal = useCallback((next: ViewName, settled = false) => {
     const mounted = revealKept(next === "constellation" ? null : next);
     if (!mounted) return false;
@@ -111,6 +97,22 @@ export function App() {
     if (off) renderer.current?.show(false);
     return true;
   }, []);
+  const commitView = useCallback((next: ViewName, url: string) => {
+    cancelAnimationFrame(pendingView.current);
+    let frames = REVEAL_SETTLE_FRAMES;
+    const frame = () => {
+      if (frames-- > 1) return void (pendingView.current = requestAnimationFrame(frame));
+      // the address was built before this frame; a drill-in opened since (a lane click lands here) keeps its `?drill`
+      const drill = new URLSearchParams(location.search).get("drill"), [path, query = ""] = url.split("?"), q = new URLSearchParams(query);
+      if (drill) q.set("drill", drill);
+      history.replaceState(null, "", q.size ? `${path}?${q}` : path);
+      // a view opened and left inside the window leaves the page's view as it was, so its effects do not run: restore the settled chrome and the Star Map's frames here
+      reveal(next, true);
+      renderer.current?.show(next === "constellation" && !drill);
+      setView(next);
+    };
+    pendingView.current = requestAnimationFrame(frame);
+  }, [reveal]);
   // the view lives in the address, so a reload or a shared link opens the same one
   const choose = useCallback((target: ViewName) => {
     moved.current = true;
@@ -121,7 +123,7 @@ export function App() {
       history.replaceState(null, "", url);
       return void setView(v);
     }
-    // The mounted surface changes now; page-wide React bookkeeping follows after the measured reveal frames.
+    // The view shows now, opened in its own render the first time; page-wide React bookkeeping follows after the measured reveal frames.
     commitView(v, url);
   }, [admin, commitView, reveal]);
   useEffect(() => () => cancelAnimationFrame(pendingView.current), []);
