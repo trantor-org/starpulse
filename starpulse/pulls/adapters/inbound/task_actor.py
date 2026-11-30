@@ -2327,8 +2327,12 @@ class TaskActor:
         return False
 
     def _unwant(self, name: str) -> None:
-        if self._log is not None:
+        if self._log is None:
+            return
+        try:
             start_requests.withdraw(self._log, name)
+        except Exception as error:  # a want left behind is the admission's to spend, never a reason to stop handling
+            logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
 
     def admitted(self) -> None:
         """The gate admitted a start: send each wanted one it has admitted, the resume from `holder_ended` and the nudge
@@ -2845,10 +2849,7 @@ class TaskActor:
         try:
             self._released(name, self._feed.roles.working)
         finally:
-            try:
-                self._unwant(name)
-            except Exception as error:  # the holder was told: a want left behind is the admission's, not a failed start
-                logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
+            self._unwant(name)
 
     def _attend_unstarted(self, name: str) -> None:
         with self._lock:
