@@ -128,6 +128,8 @@ def summary_agent(
     profile = meta.get("profile") or (default_profile(summary.get("labels") or [], defaults) if defaults else None)
     return {
         "id": summary["id"],
+        "uuid": meta.get("uuid", ""),
+        "aliases": list(meta.get("aliases") or []),
         "title": summary["title"],
         "state": lane_id(summary["state"]),
         "model": profile or "",

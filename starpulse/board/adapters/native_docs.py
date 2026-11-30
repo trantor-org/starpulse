@@ -28,7 +28,7 @@ except ImportError:
     from yaml import SafeLoader as _FrontmatterLoader
 
 from starpulse.board.adapters import item_uuid
-from starpulse.board.adapters.native_doc_index import DocIndex, Entry
+from starpulse.board.adapters.native_doc_index import ARCHIVE, DocIndex, Entry
 from starpulse.board.model.seam import (
     DocArchiver,
     DocCreator,
@@ -94,13 +94,29 @@ def _stamp_of(mtime: float) -> str:
     return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d %H:%M")
 
 
+def _aliased(root: Path, index: DocIndex, name: str, archived: bool) -> Entry | None:
+    """The open (or archived) Markdown doc whose UUID or rename alias is `name`, read from its file: the index holds ids alone."""
+    folder = ARCHIVE if archived else "docs/"
+    for entry in index.entries():
+        if entry.path.startswith(folder) and entry.path.endswith(".md"):
+            path = root / entry.path
+            try:
+                stat = path.stat()
+                parsed = _parsed(path, stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                continue  # moved or removed while looking
+            if parsed is not None and name in item_uuid.names(parsed[1]):
+                return entry
+    return None
+
+
 def _load(root: Path, index: DocIndex, doc: str, archived: bool = False) -> _Doc | None:
     """The doc `doc` names, its row found by the index and its file read alone; None when the index has no such row or its file is gone.
 
     A Markdown file's front matter is the record's; any other file has the row's id, title and type, its modification time
     for both dates, and its text as the body (empty for a file that is not text).
     """
-    if (entry := index.find(doc, archived)) is None:
+    if (entry := index.find(doc, archived) or _aliased(root, index, doc, archived)) is None:
         return None
     path = root / entry.path
     try:
@@ -135,6 +151,8 @@ def counts(index: DocIndex) -> Counter[str]:
 def _record(prefix: str, path: Path, frontmatter: dict, archived: bool = False) -> dict[str, Any]:
     return {
         "id": str(frontmatter["id"]).strip(),
+        "uuid": str(frontmatter.get("uuid") or ""),
+        "aliases": [str(alias) for alias in frontmatter.get("aliases") or []],
         "title": str(frontmatter.get("title") or ""),
         "type": str(frontmatter.get("type") or ""),
         "created_date": str(frontmatter.get("created_date") or ""),

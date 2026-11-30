@@ -2646,6 +2646,16 @@
       "properties": {
         "doc": {
           "type": "string"
+        },
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
+          "type": "string"
         }
       },
       "required": [
@@ -2716,6 +2726,16 @@
       "properties": {
         "doc": {
           "type": "string"
+        },
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
+          "type": "string"
         }
       },
       "required": [
@@ -2733,6 +2753,16 @@
           "type": "array"
         },
         "doc": {
+          "type": "string"
+        },
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
           "type": "string"
         }
       },
@@ -2833,6 +2863,13 @@
     "DocRecord": {
       "description": "A doc as the board's reader gives it: the summary and the text after its front matter.",
       "properties": {
+        "aliases": {
+          "description": "The keys it answered to before a rename: each still resolves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "archived": {
           "default": false,
           "description": "The doc was archived: read from the archive, off the open ones.",
@@ -2845,6 +2882,11 @@
           "type": "string"
         },
         "id": {
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.",
           "type": "string"
         },
         "path": {
@@ -2866,6 +2908,7 @@
       },
       "required": [
         "id",
+        "key",
         "title",
         "type",
         "created_date",
@@ -2893,6 +2936,13 @@
     "DocSummary": {
       "description": "A doc as the board's lister gives it: its front matter and where it is filed, without its body.",
       "properties": {
+        "aliases": {
+          "description": "The keys it answered to before a rename: each still resolves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "archived": {
           "default": false,
           "description": "The doc was archived: read from the archive, off the open ones.",
@@ -2902,6 +2952,11 @@
           "type": "string"
         },
         "id": {
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.",
           "type": "string"
         },
         "path": {
@@ -2919,6 +2974,7 @@
       },
       "required": [
         "id",
+        "key",
         "title",
         "type",
         "created_date",
@@ -5028,6 +5084,16 @@
     },
     "MilestoneArchived": {
       "properties": {
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
+          "type": "string"
+        },
         "milestone": {
           "type": "string"
         }
@@ -5104,6 +5170,16 @@
     },
     "MilestoneCreated": {
       "properties": {
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
+          "type": "string"
+        },
         "milestone": {
           "type": "string"
         }
@@ -5121,6 +5197,16 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "id": {
+          "default": "",
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "description": "The key it is filed under.",
+          "type": "string"
         },
         "milestone": {
           "type": "string"
@@ -5236,6 +5322,13 @@
           },
           "type": "array"
         },
+        "aliases": {
+          "description": "The keys it answered to before a rename: each still resolves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "archived": {
           "default": false,
           "description": "The milestone was archived: read from the archive, off the open ones.",
@@ -5245,6 +5338,11 @@
           "type": "string"
         },
         "id": {
+          "description": "The UUID, which never changes with its key; the key itself until one is stamped.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key it is filed under, such as `m-12`: what a rename changes and an alias remembers.",
           "type": "string"
         },
         "outcome": {
@@ -5269,6 +5367,7 @@
       },
       "required": [
         "id",
+        "key",
         "title",
         "outcome",
         "specs",
@@ -5814,6 +5913,13 @@
           "default": null,
           "description": "Why a Board task needs an ADR; empty or absent when it needs none."
         },
+        "aliases": {
+          "description": "The keys the task answered to before a rename: each still resolves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "assignee": {
           "anyOf": [
             {
@@ -5983,6 +6089,7 @@
           "description": "The freeze the task actor holds the task in; no move of it lands until it is lifted."
         },
         "id": {
+          "description": "The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.",
           "type": "string"
         },
         "impact": {
@@ -6362,6 +6469,11 @@
           ],
           "default": null,
           "description": "A Board task's Urgency (low, medium or high); empty or absent when it has none."
+        },
+        "uuid": {
+          "default": "",
+          "description": "The task's stored UUID; empty for a task with none yet.",
+          "type": "string"
         },
         "workable": {
           "anyOf": [
@@ -8575,6 +8687,13 @@
     "TaskRecord": {
       "description": "The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the\ntask query's `record`.",
       "properties": {
+        "aliases": {
+          "description": "The keys the task answered to before a rename: each still resolves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "archived": {
           "default": false,
           "description": "The task was archived: read from the archive, off the board's lanes.",

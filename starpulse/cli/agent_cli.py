@@ -284,7 +284,7 @@ def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
 
 
 _TASK_CHANGES = """subscription ($from: Int!) { taskChanges(from: $from) {
-  id machine task { id title state } settled { id state at title labels } machineTask { machine id title task }
+  id machine task { id: key title state } settled { id state at title labels } machineTask { machine id title task }
 } }"""
 
 
@@ -1090,12 +1090,12 @@ def _parser() -> argparse.ArgumentParser:
     milestone_show = leaf(
         milestone_verbs,
         "show",
-        "one milestone: its title, outcome, specs, ADRs, retro, whole description, whether it is archived and its revision",
+        "one milestone: its UUID id, key, aliases, title, outcome, specs, ADRs, retro, whole description, whether it is archived and its revision",
         _in_tasks("milestone_show"),
         MILESTONE_KEYS,
         (0, 2, 3, 4),
     )
-    milestone_show.add_argument("milestone", help="the milestone's id (`m-106`), as `milestone list` shows it")
+    milestone_show.add_argument("milestone", help="the milestone's key (`m-106`), alias or UUID")
     milestone_add = leaf(
         milestone_verbs,
         "add",
@@ -1147,12 +1147,12 @@ def _parser() -> argparse.ArgumentParser:
     doc_show = leaf(
         doc_verbs,
         "show",
-        "one doc: its title, type, dates, path, whole body, whether it is archived and its revision",
+        "one doc: its UUID id, key, aliases, title, type, dates, path, whole body, whether it is archived and its revision",
         _in_tasks("doc_show"),
         DOC_KEYS,
         (0, 2, 3, 4),
     )
-    doc_show.add_argument("doc", help="the doc's id (`doc-116`)")
+    doc_show.add_argument("doc", help="the doc's key (`doc-116`), alias or UUID")
     doc_show.add_argument("--json", action="store_true", help="accepted for clarity: every verb prints JSON")
     doc_create = leaf(
         doc_verbs, "create", "file a doc and return its new id", _in_tasks("doc_create"), ("doc",), (0, 1, 2, 3)
@@ -1169,7 +1169,7 @@ def _parser() -> argparse.ArgumentParser:
         ("doc", "changed"),
         (0, 1, 2, 3, 4),
     )
-    doc_update.add_argument("doc", help="the doc's id (`doc-116`)")
+    doc_update.add_argument("doc", help="the doc's key (`doc-116`), alias or UUID")
     doc_update.add_argument("--title", help="the new title; the file is renamed to match")
     for command in (doc_create, doc_update):
         command.add_argument("--type", help="specification, guide, readme, postmortem or other (the default on create)")
@@ -1182,7 +1182,7 @@ def _parser() -> argparse.ArgumentParser:
         ("doc",),
         (0, 1, 2, 3, 4),
     )
-    doc_archive.add_argument("doc", help="the doc's id (`doc-116`)")
+    doc_archive.add_argument("doc", help="the doc's key (`doc-116`), alias or UUID")
     doc_restore = leaf(
         doc_verbs,
         "restore",

@@ -518,29 +518,77 @@ export interface MachineRetired {
   [k: string]: unknown;
 }
 export interface MilestoneCreated {
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   milestone: string;
   [k: string]: unknown;
 }
 export interface MilestoneEdited {
   changed: string[];
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   milestone: string;
   [k: string]: unknown;
 }
 export interface MilestoneArchived {
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   milestone: string;
   [k: string]: unknown;
 }
 export interface DocCreated {
   doc: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   [k: string]: unknown;
 }
 export interface DocEdited {
   changed: string[];
   doc: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   [k: string]: unknown;
 }
 export interface DocArchived {
   doc: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id?: string;
+  /**
+   * The key it is filed under.
+   */
+  key?: string;
   [k: string]: unknown;
 }
 export interface Started {
@@ -697,12 +745,23 @@ export interface DocShown {
  */
 export interface DocRecord {
   /**
+   * The keys it answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
    * The doc was archived: read from the archive, off the open ones.
    */
   archived?: boolean;
   body: string;
   created_date: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
   id: string;
+  /**
+   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
+   */
+  key: string;
   path: string;
   /**
    * What a `PUT /api/docs/{id}` names as its `base` to write only over this record.
@@ -725,11 +784,22 @@ export interface Docs {
  */
 export interface DocSummary {
   /**
+   * The keys it answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
    * The doc was archived: read from the archive, off the open ones.
    */
   archived?: boolean;
   created_date: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
   id: string;
+  /**
+   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
+   */
+  key: string;
   path: string;
   title: string;
   type: string;
@@ -753,6 +823,10 @@ export interface RawTask {
    * Why a Board task needs an ADR; empty or absent when it needs none.
    */
   adr_needed?: string | null;
+  /**
+   * The keys the task answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
   /**
    * The session that last claimed a Board task; empty when none has, absent off the Board.
    */
@@ -805,6 +879,9 @@ export interface RawTask {
    * The freeze the task actor holds the task in; no move of it lands until it is lifted.
    */
   frozen?: Frozen | null;
+  /**
+   * The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.
+   */
   id: string;
   /**
    * A Board task's Impact (low, medium or high); empty or absent when it has none.
@@ -907,6 +984,10 @@ export interface RawTask {
    * A Board task's Urgency (low, medium or high); empty or absent when it has none.
    */
   urgency?: string | null;
+  /**
+   * The task's stored UUID; empty for a task with none yet.
+   */
+  uuid?: string;
   /**
    * Whether a Board task can be worked now.
    */
@@ -1600,11 +1681,22 @@ export interface MilestoneShown {
 export interface MilestoneRecord {
   adrs: string[];
   /**
+   * The keys it answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
    * The milestone was archived: read from the archive, off the open ones.
    */
   archived?: boolean;
   description: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
   id: string;
+  /**
+   * The key it is filed under, such as `m-12`: what a rename changes and an alias remembers.
+   */
+  key: string;
   outcome: string;
   retro: string;
   /**
@@ -2783,6 +2875,10 @@ export interface TaskRecords {
  * task query's `record`.
  */
 export interface TaskRecord {
+  /**
+   * The keys the task answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
   /**
    * The task was archived: read from the archive, off the board's lanes.
    */

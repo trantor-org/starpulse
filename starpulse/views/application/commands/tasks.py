@@ -99,18 +99,17 @@ def task_record(
     archived task is read through `read_archived`, its body `archived`, so a closed task stays readable. An alias
     answers with the task that carries it, never an archived ghost bearing the alias as its id.
     """
-    task = feed.current_id(task)
-    held, archived, entered = feed.placement(task)
+    task, held, archived, entered = feed.locate(task)
     if not (held or archived) and not feed.wait_replayed(0) and feed.wait_replayed(REPLAY_WAIT_S):
         feed.repin()
-        held, archived, entered = feed.placement(task)
+        task, held, archived, entered = feed.locate(task)
     archived = not held and archived
     if not held and not archived:
         return not_held(feed, task)
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
         return 404, {"error": f"{task} has no record to read"}
-    return 200, {"id": record.get("uuid") or "", "key": task, "task": task, "record": record, "archived": archived, "entered": entered, "done": feed.roles.done}
+    return 200, {"id": record.get("uuid") or "", "key": task, "aliases": record.get("aliases", []), "task": task, "record": record, "archived": archived, "entered": entered, "done": feed.roles.done}
 
 
 _REPLAYS = Replays()

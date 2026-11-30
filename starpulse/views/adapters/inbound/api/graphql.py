@@ -88,9 +88,10 @@ def _reads_record(name: str) -> Callable[[Any], Any]:
 
 
 #: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
-#: id and lane; a list selecting a field this does not name reads every card whole.
+#: key and lane; a list selecting a field this does not name reads every card whole.
 _CARD_READS: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(("__typename", "id", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
+    **dict.fromkeys(("__typename", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
+    **dict.fromkeys(("id", "aliases"), ("meta",)),
     **dict.fromkeys(("moves", "spend", "interactive", "runs"), ()),
     **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
     **dict.fromkeys(("created", "entered"), ("updated_at",)),
@@ -262,8 +263,8 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
 _HISTORY_ONLY = frozenset(
     {"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
 )
-#: The fields a task's stored file answers alone.
-_FILE_ONLY = frozenset({"id", "record", "archived", "entered", "__typename"})
+#: The fields the task's stored file answers alone, an archived task's too.
+_FILE_ONLY = frozenset({"id", "key", "record", "archived", "entered", "__typename"})
 
 
 def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
@@ -279,7 +280,7 @@ async def _task(_: Any, info: GraphQLResolveInfo, id: str) -> dict | None:
     of, and spares a held one its card."""
     if _selects_only(info, _FILE_ONLY):
         file = await _file(id, info)
-        return None if file is None else {"id": file["key"], "entered": file["entered"]}
+        return None if file is None else {"id": file["key"], "uuid": file["id"], "entered": file["entered"]}
     return await _worker(info, partial(info.context["feed"].held, lean=_selects_only(info, _HISTORY_ONLY)), id)
 
 
@@ -396,6 +397,16 @@ async def _pull(_: Any, info: GraphQLResolveInfo, repo: str, number: int) -> dic
 @task.field("model")
 def _model(agent: dict, _: GraphQLResolveInfo) -> str | None:
     return agent.get("profile")
+
+
+@task.field("id")
+def _uuid(agent: dict, _: GraphQLResolveInfo) -> str:
+    return agent["uuid"] or agent["id"]
+
+
+@task.field("key")
+def _key(agent: dict, _: GraphQLResolveInfo) -> str:
+    return agent["id"]
 
 
 @task.field("previousLane")

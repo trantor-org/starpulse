@@ -231,13 +231,17 @@ class ReadMethods:
         row = self._found(task_id)[1]
         return row is not None and bool(row["archived"])
 
+    def locate(self, token: str) -> tuple[str, bool, bool, float | None]:
+        """The key the task a key, UUID or alias names answers to now, then what `placement` gives, from one lookup of its row."""
+        key, row = self._found(token)
+        if row is None:
+            return key, False, False, None
+        return key, not row["archived"], bool(row["archived"]), row["updated_at"]
+
     def placement(self, task_id: str) -> tuple[bool, bool, float | None]:
         """Whether the task is open, whether it is archived, and when the read model last changed its row (for a
         settled Done task, when it entered Done), from one lookup of its row. The last is None without a row."""
-        row = self._found(task_id)[1]
-        if row is None:
-            return False, False, None
-        return not row["archived"], bool(row["archived"]), row["updated_at"]
+        return self.locate(task_id)[1:]
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict]:
         """Every Board task's `title`, `labels`, `milestone` and `profile`, open, cold or settled, by id; a settled task

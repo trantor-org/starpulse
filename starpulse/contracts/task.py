@@ -32,6 +32,7 @@ class Task(BaseModel):
 
     id: str
     uuid: str
+    aliases: list[str]
     title: Title
     description: str
     plan: str
@@ -147,6 +148,6 @@ META: dict[str, str | None] = {
     "uuid": "uuid",
     "start_criteria": None,
     "createdBy": None,
-    "aliases": None,
+    "aliases": "aliases",
     "uuids": None,
 }

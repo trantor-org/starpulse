@@ -83,7 +83,9 @@ class Frozen(_Api):
 class RawTask(_Api):
     """A Backlog task. On the board its state is its lane; on every other machine, the state its latest machine event left it in."""
 
-    id: str
+    id: str = Field(description="The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.")
+    uuid: str = Field(default="", description="The task's stored UUID; empty for a task with none yet.")
+    aliases: list[str] = Field(default_factory=list, description="The keys the task answered to before a rename: each still resolves.")
     title: str
     state: str
     model: str

@@ -9,6 +9,11 @@ from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
 
 
+def names(frontmatter: dict) -> set[str]:
+    """What names a doc or milestone: its id, its UUID and the ids a rename left in `aliases`."""
+    return {str(frontmatter["id"]).strip(), str(frontmatter.get("uuid") or ""), *map(str, frontmatter.get("aliases") or [])} - {""}
+
+
 def mint() -> str:
     return str(uuid.uuid7())
 

@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy import Connection, Engine, insert, or_, select, update
 
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_doc_index import index_of
@@ -35,7 +35,7 @@ KIND = "milestone"
 WRITER = "board-api"
 _TEXTS = ("outcome", "retro")
 _LISTS = ("specs", "adrs")
-_FIELDS = ("id", "title", "outcome", "description", "retro", "specs", "adrs")
+_FIELDS = ("id", "uuid", "title", "outcome", "description", "retro", "specs", "adrs")
 _SECTIONS = (("Outcome", "outcome"), ("Spec", "specs"), ("ADRs", "adrs"), ("Retro", "retro"))
 
 Engines = Callable[[], Engine | None]
@@ -52,11 +52,12 @@ def _description(record: Mapping[str, Any]) -> str:
 def _record(row: Any) -> dict[str, Any]:
     """The row's fields, a spec or ADR link stored as a doc's file path before links were ids read as its id."""
     fields = {field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS}
-    return {**fields, "description": _description(fields), "archived": bool(row.archived)}
+    # a row is never renamed: it carries no keys a rename left
+    return {**fields, "aliases": [], "description": _description(fields), "archived": bool(row.archived)}
 
 
 def _row(db: Connection, milestone: str) -> Any:
-    return db.execute(select(milestones).where(milestones.c.id == milestone)).first()
+    return db.execute(select(milestones).where(or_(milestones.c.id == milestone, milestones.c.uuid == milestone))).first()
 
 
 def _number(milestone: str) -> int:

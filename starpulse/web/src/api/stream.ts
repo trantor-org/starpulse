@@ -36,7 +36,7 @@ export interface StreamHandlers {
 }
 
 const TASK =
-  "id title state model impact urgency tier source assignee labels milestone type dependencies workable created entered description " +
+  "id: key title state model impact urgency tier source assignee labels milestone type dependencies workable created entered description " +
   "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } " +
   "sessionActivity { state last_turn_at } awaiting { event pr } frozen { by at reason } skill { name states current next { kind name } } phase substate";
 const SETTLED = "id state at created title model milestone labels";

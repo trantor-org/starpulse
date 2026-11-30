@@ -6,6 +6,7 @@ from typing import Any
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.requests import DocCreateRequest, DocListRequest, DocPutRequest
 from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
+from starpulse.views.application.commands.identity import named, served
 from starpulse.views.application.commands.revisions import lock, revised
 
 
@@ -16,14 +17,14 @@ def docs_list(request: DocListRequest, board: Board) -> tuple[int, dict[str, Any
     if not request.ids:
         return 400, {"error": 'name the docs: {"ids": ["doc-1", "doc-2"]}'}
     found = (board.read_doc(doc) for doc in request.ids)
-    return 200, {"docs": [{key: value for key, value in record.items() if key != "body"} for record in found if record]}
+    return 200, {"docs": [served({key: value for key, value in record.items() if key != "body"}) for record in found if record]}
 
 
 def doc_record(board: Board, doc: str) -> tuple[int, dict[str, Any]]:
     """The record of one doc with its body and `revision`, an archived doc's included: the HTTP status and JSON body."""
     if (record := board.read_doc(doc)) is None:
         return 404, {"error": f"{doc} is not a doc"}
-    return 200, {"doc": revised(record)}
+    return 200, {"doc": served(revised(record))}
 
 
 @with_request(DocCreateRequest, "Adding a doc")
@@ -36,7 +37,7 @@ def create_doc(request: DocCreateRequest, board: Board) -> tuple[int, dict[str, 
     written = board.create_doc(title, request.model_dump(exclude_unset=True, exclude={"title"}))
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         return 400, {"error": written.output, "skill": written.skill}
-    return 201, {"doc": written.output}
+    return 201, named(board.read_doc(written.output) or {"id": written.output, "uuid": ""}, "doc")
 
 
 @with_request(DocPutRequest, "Writing a doc")
@@ -71,7 +72,7 @@ def put_doc(request: DocPutRequest, doc: str, board: Board) -> tuple[int, dict[s
             if not (written := board.edit_doc(ident, todo)).ok:
                 return 409, {"error": written.output, "skill": written.skill}
             changed += list(todo)
-    return 200, {"doc": ident, "changed": changed}
+    return 200, named(current, "doc", changed=changed)
 
 
 def delete_doc(source: str, doc: str, board: Board) -> tuple[int, dict[str, Any]]:
@@ -84,4 +85,4 @@ def delete_doc(source: str, doc: str, board: Board) -> tuple[int, dict[str, Any]
         written = board.archive_doc(current["id"])
     if not written.ok:
         return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"doc": current["id"]}
+    return 200, named(current, "doc")
