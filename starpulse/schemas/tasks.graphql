@@ -77,6 +77,10 @@ type Task {
   labels: [String!]!
   milestone: String!
   type: String!
+  """The task's kind field (`execute`, `decide`), null when it has none."""
+  kind: String
+  """The task's size field in points, null when it has none."""
+  size: Int
   dependencies: [String!]!
   workable: Boolean!
   """Seconds since the epoch the task was made."""
