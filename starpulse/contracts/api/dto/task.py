@@ -193,7 +193,12 @@ class RawTask(_Api):
     created: float | None = Field(
         default=None, description="When a Board task was created, in epoch seconds; null or absent when unknown."
     )
+    updated_at: float | None = Field(
+        default=None,
+        description="When an open Board task was last written in any way, epoch seconds; absent on a Done task's card.",
+    )
     workable: bool | None = Field(default=None, description="Whether a Board task can be worked now.")
     workable_since: float | None = Field(
-        default=None, description="Since when a workable Board task has been, epoch seconds."
+        default=None,
+        description="When a workable Board task entered its lane, epoch seconds: it has been workable since then.",
     )

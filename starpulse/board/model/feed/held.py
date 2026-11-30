@@ -276,12 +276,13 @@ class HeldSnapshot:
     def _age(self) -> None:
         """Drop what the views' keeps have moved past, as a whole build reads only what is inside them: a Done task whose finish
         is older than the longest keep (a cold count keeps its milestone), and a machine instance placed before it
-        whose task is not on the board, so an instance leaves with its task."""
+        whose task is not on the board, so an instance leaves with its task. A Done task's finish is its last write,
+        the date the whole build's done query keeps it by."""
         now = self._clock()
         board, since = self._lanes["board"], self._feed.done_since(now)
         done = self._feed.roles.done
         for key, agent in list(board.items()):
-            if agent["state"] == done and agent["entered"] < since:
+            if agent["state"] == done and agent["updated_at"] < since:
                 del board[key]
                 if agent["milestone"]:
                     self._cold[key] = agent["milestone"]

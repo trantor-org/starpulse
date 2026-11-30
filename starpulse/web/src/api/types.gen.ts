@@ -981,6 +981,10 @@ export interface RawTask {
    */
   type?: string | null;
   /**
+   * When an open Board task was last written in any way, epoch seconds; absent on a Done task's card.
+   */
+  updated_at?: number | null;
+  /**
    * A Board task's Urgency (low, medium or high); empty or absent when it has none.
    */
   urgency?: string | null;
@@ -993,7 +997,7 @@ export interface RawTask {
    */
   workable?: boolean | null;
   /**
-   * Since when a workable Board task has been, epoch seconds.
+   * When a workable Board task entered its lane, epoch seconds: it has been workable since then.
    */
   workable_since?: number | null;
   [k: string]: unknown;

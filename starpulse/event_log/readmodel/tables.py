@@ -16,6 +16,8 @@ tasks = Table(
     Column("version", Integer, nullable=False),
     Column("created_at", Float, nullable=False),
     Column("updated_at", Float, nullable=False),
+    #: When the Task entered the lane it holds: its creation, or its last lane change. A write that keeps the lane keeps it.
+    Column("entered_at", Float, nullable=False, server_default="0"),
     #: When the Task was last archived; None while it is not. `updated_at` moves with every write, this only with `Archived`.
     Column("archived_at", Float, nullable=True),
     Column("title", Text, nullable=False),

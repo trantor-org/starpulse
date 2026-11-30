@@ -53,6 +53,8 @@ SUMMARY = (
     tasks.c.kind,
     tasks.c.size,
     tasks.c.mode,
+    tasks.c.created_at,
+    tasks.c.entered_at,
     tasks.c.updated_at,
 )
 
@@ -310,8 +312,8 @@ _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
     "milestone": lambda _: tasks.c.milestone,
     "type": lambda _: tasks.c.type,
     "workable": lambda done: func.json(case((unblocked(done), "true"), else_="false")),
-    "created": lambda _: _json_value(tasks.c.updated_at),
-    "entered": lambda _: _json_value(tasks.c.updated_at),
+    "created": lambda _: _json_value(tasks.c.created_at),
+    "entered": lambda _: _json_value(tasks.c.entered_at),
     "description": lambda _: func.coalesce(tasks.c.description, ""),
     "previousLane": lambda _: case((func.coalesce(tasks.c.previous, "") == "", None), else_=_lane(tasks.c.previous)),
     "phase": lambda _: tasks.c.phase,

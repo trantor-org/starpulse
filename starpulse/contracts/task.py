@@ -113,7 +113,10 @@ EXTRA: dict[str, frozenset[str]] = {
         }
     ),
     "column": frozenset(
-        {"seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy", "previous"}
+        {
+            "seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy", "previous",
+            "entered_at",
+        }
     ),
     "event": frozenset({"fields", "meta"}),
 }

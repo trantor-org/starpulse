@@ -160,11 +160,9 @@ def dead(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
     return tuple(reasons)
 
 
-def entered(facts: TaskFacts, agent: Agent) -> float:
-    """When `agent` entered the Board lane it holds, as read at the move: the feed's `entered` is its newest event of
-    any kind, which a comment after a verdict moves past the verdict's time."""
-    lane, at = facts.memory(agent["id"]).get("lane_entered") or ("", 0.0)
-    return at if lane == agent["state"] else agent.get("entered") or 0.0
+def entered(agent: Agent) -> float:
+    """When `agent` entered the Board lane it holds, as the feed's `entered` serves it."""
+    return agent.get("entered") or 0.0
 
 
 def proof_prs(facts: TaskFacts, agent: Agent) -> list[str]:
@@ -585,7 +583,7 @@ def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
     entered its lane: the session going back to work is the event that sends the task back."""
     if review_unchanged(facts, agent):
         return None
-    since = entered(facts, agent)
+    since = entered(agent)
     steps = [
         (at, phase)
         for phase in facts.phases()
@@ -738,7 +736,7 @@ def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     """When the task's service level expectation ends, in epoch seconds, and what it is counted from; None while the
     task is exempt (gated only on dependencies, each still In Progress or Review) or has no entry time.
     The SLE is the latest `expect_by` plus two days, else seven days from entering the lane."""
-    if not (since := entered(facts, agent)):
+    if not (since := entered(agent)):
         return None
     if dead(facts, agent):
         return since, "its wait can never end"
@@ -774,7 +772,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
             "Re-park it on the right tasks or events, or close it?",
         )
     gate = [*unmet(facts, agent), *(each["id"] for each in criteria.authored(agent["description"]))]
-    days = int((now - entered(facts, agent)) // DAY_S)
+    days = int((now - entered(agent)) // DAY_S)
     return due[0], attention_reason(
         f"Waiting {days} days, past its service level expectation ({due[1]})",
         f"it is still gated on {', '.join(gate) or 'its wait'}",
