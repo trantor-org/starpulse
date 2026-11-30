@@ -1402,19 +1402,30 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
-    """Run one verb and print its JSON document; the exit code is the document's, as `EXIT_CODES` lists."""
+def execute(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> tuple[int, Any]:
+    """Run one verb: its exit status, as `EXIT_CODES` lists, and its JSON document (an iterator of lines for a stream)."""
     try:
         args = _parser().parse_args(argv)
         result = args.run(args, environ)
         if not isinstance(result, dict):  # a stream: each line is written as it arrives, until an error or an interrupt
-            for line in result:
-                print(json.dumps(line), flush=True)
-            return 0
+            return 0, result
         # only `doctor` and `command run` report `ok`; a pending child is not a failure
-        document, status = result, 0 if result.get("ok", True) else 5 if result.get("pending") else 1
+        return (0 if result.get("ok", True) else 5 if result.get("pending") else 1), result
     except agent_wire.CliError as exc:
-        document, status = {"error": str(exc), "code": exc.code, **exc.extra}, _ERROR_EXIT[exc.code]
+        return _ERROR_EXIT[exc.code], {"error": str(exc), "code": exc.code, **exc.extra}
+
+
+def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
+    """Run one verb and print its JSON document; the exit code is the document's, as `EXIT_CODES` lists."""
+    try:
+        status, document = execute(argv, environ)
+        try:
+            if not isinstance(document, dict):
+                for line in document:
+                    print(json.dumps(line), flush=True)
+                return 0
+        except agent_wire.CliError as exc:  # a stream reads lazily, so its error arrives here
+            status, document = _ERROR_EXIT[exc.code], {"error": str(exc), "code": exc.code, **exc.extra}
     except KeyboardInterrupt:  # the one way a `watch` ends well
         return 0
     print(json.dumps(document))

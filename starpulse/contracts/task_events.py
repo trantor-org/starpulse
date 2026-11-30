@@ -5,6 +5,8 @@ from typing import Literal, NotRequired, TypedDict
 from pydantic import ConfigDict, JsonValue, StrictBool, with_config
 
 from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.routing import Level
+from starpulse.contracts.tiers import Tier
 
 __all__ = ["PAYLOADS", "FrozenEdit", "MemberKindSize", "TaskFields"]
 
@@ -97,6 +99,14 @@ class TaskFields(TypedDict, total=False):
     kind: Kind | None
     size: Size | None
     mode: Mode | None
+    profile: str | None
+    impact: Level | None
+    urgency: Level | None
+    tier: Tier | None
+    source: str | None
+    follows: str | None
+    created_by: str | None
+    frozen: FrozenEdit | None
     fields: dict[str, JsonValue]
     meta: Meta
     criteria: list[Criterion]

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 lazy from sqlalchemy import bindparam, insert, select
 lazy from sqlalchemy.engine import make_url
 
+lazy from starpulse.contracts.routing import FIELDS as ROUTING
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import migrate, settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
@@ -134,6 +135,8 @@ def maintain(
             projector.catch_up()
             report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
             logger.info("migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy))
+            for name in ROUTING:
+                logger.info("migrate: routing field %s held by %d open tasks before and %d after", name, report.before[name], report.after[name])
             projector.catch_up()
             projector.restate_all()
             build_snapshots(engine)

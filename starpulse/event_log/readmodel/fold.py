@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.routing import FIELDS as ROUTING
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 
@@ -16,8 +17,9 @@ Row = dict[str, Any]
 
 TEXT_FIELDS = ("title", "type", "state", "priority", "milestone", "description", "plan", "notes", "final_summary")
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
-#: The fields held as the value they name, or None while unset (`starpulse.contracts.classification`).
-VALUE_FIELDS = tuple(ALLOWED)
+#: The fields held as the value they name, or None while unset: the classification and the routing data, `frozen` among
+#: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
+VALUE_FIELDS = (*ALLOWED, *ROUTING)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 #: The columns a create or an edit sets whole, beside the Task fields.
 _COPIED = ("assignee", "archived", "fields", "meta", "criteria", "comments")
@@ -57,8 +59,6 @@ def _set(row: Row, values: dict[str, Any]) -> None:
             raise BrokenHistory(f"{row['id']}: {name!r} is not a Task field")
         if name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
-        elif name in VALUE_FIELDS:
-            row[name] = value
         else:
             row[name] = copy.deepcopy(value)
 
@@ -155,6 +155,19 @@ def _moved(row: Row, event: StoredEvent) -> None:
         row.update(previous=row["state"], state=lane, entered_at=event.at)
 
 
+def _freeze(row: Row, frozen: dict[str, Any] | None) -> None:
+    """Hold the freeze `frozen` names, or none, as the `frozen` field and as the `meta` key it is also kept under."""
+    row["frozen"] = frozen
+    if frozen is None:
+        row["meta"].pop("frozen", None)
+    else:
+        row["meta"]["frozen"] = dict(frozen)
+
+
+def _frozen(row: Row, event: StoredEvent) -> None:
+    _freeze(row, dict(event.payload))
+
+
 def _nothing(row: Row, event: StoredEvent) -> None:
     """An Event that records an attempt and changes no column."""
 
@@ -171,8 +184,8 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "Released": _released,
     "ClaimRefused": _nothing,
     "PlanRevised": _nothing,
-    "TaskFrozen": lambda row, event: row["meta"].__setitem__("frozen", dict(event.payload)),
-    "TaskUnfrozen": lambda row, event: row["meta"].pop("frozen", None),
+    "TaskFrozen": _frozen,
+    "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
     "Remapped": _remapped,
     "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
