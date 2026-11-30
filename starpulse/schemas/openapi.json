@@ -3572,23 +3572,19 @@
         "description": "A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more.",
         "properties": {
           "outcome": {
-            "maxLength": 200,
             "minLength": 1,
             "type": "string"
           },
           "why": {
-            "maxLength": 400,
             "minLength": 1,
             "type": "string"
           },
           "current_state": {
-            "maxLength": 400,
             "minLength": 1,
             "type": "string"
           },
           "scope": {
             "items": {
-              "maxLength": 300,
               "minLength": 1,
               "type": "string"
             },
@@ -3597,7 +3593,6 @@
           },
           "out_of_scope": {
             "items": {
-              "maxLength": 300,
               "minLength": 1,
               "type": "string"
             },

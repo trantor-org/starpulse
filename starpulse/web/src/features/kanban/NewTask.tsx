@@ -8,9 +8,9 @@ type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;
 
 type Text = "outcome" | "why" | "currentState" | "scope" | "outOfScope" | "stopConditions" | "rollback";
 const BRIEF_TEXT: [Text, string, number, string][] = [
-  ["outcome", "Outcome", 2, "One line, at most 200 characters"],
-  ["why", "Why", 3, "One line, at most 400 characters"],
-  ["currentState", "Current state", 3, "One line, at most 400 characters"],
+  ["outcome", "Outcome", 2, "One line"],
+  ["why", "Why", 3, "One line"],
+  ["currentState", "Current state", 3, "One line"],
   ["scope", "Scope", 3, "One item per line"],
   ["outOfScope", "Out of scope", 3, "One item per line"],
   ["stopConditions", "Stop conditions", 3, "One item per line"],
