@@ -206,6 +206,7 @@ class PullRequests:
                             url,
                             stored[url]["detail"]["ci"] | {"closed": stored[url]["state"] == "CLOSED"},  # the state outranks a stale flag
                             stored[url]["headRefOid"],
+                            passed=self._passed(stored[url]),
                         )
                         for url in prs
                         if url in stored
@@ -213,6 +214,14 @@ class PullRequests:
                     for task, prs in wanted.items()
                 }
             )
+
+    @staticmethod
+    def _passed(record: Mapping[str, Any]) -> bool:
+        """Whether every check the base requires passed on the record's head: its rollup says so while open, and a merge
+        could not have happened otherwise."""
+        return record["state"] == "MERGED" or checks_verdict(
+            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
+        ) == "pass"
 
     def answers(self) -> dict:
         """The records and pin answers read so far, for the feed to save with the Board."""

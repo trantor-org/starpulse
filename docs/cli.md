@@ -416,7 +416,7 @@ sees no change.
 one-time imports. The chain starts at one baseline revision (`0058`) that creates every table: a store at the last pre-squash
 revision (`0057`) is stamped at it with no DDL and the tables nothing declares are dropped, and a store below `0057` is
 refused naming the bridge release (`migrate.BRIDGE_RELEASE`), the release that carries it to `0057` first. Migrations are expand/contract for durable tables: one that only adds keeps the store readable by the release before it, and
-a test fails a migration that both adds and drops. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
+a test fails a migration that both adds and drops, or drops a column the release before it still declares. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
 the rollback steps refuse such a target before the install. `migrate` drops the floor table an older release left.
 
 ## Backing up the store
