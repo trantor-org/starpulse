@@ -2,7 +2,8 @@
 or not a task cites it.
 
 A `pull_request` delivery carries the whole pull request, but each action writes only the fields the spec's Field Sources table
-names for it, so an `edited` delivery never takes back a head a `synchronize` moved. An action with no row (`labeled`,
+names for it. Each row ends in the head, so a `synchronize` delivery lost or late leaves the record at the head the next
+delivery carries, and the lost one's redelivery, older than it, writes nothing. An action with no row (`labeled`,
 `assigned`) leaves the record alone. A pull request the store lacks is made from the whole payload first, as the machine
 events make one. The other events (`pull_facts`) write the checks, threads and CI trail.
 """
@@ -110,15 +111,16 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
 
 
 _OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, _head)
-#: The fields each action writes, by the Field Sources rows of its `pull_request` event.
+#: The fields each action writes, by the Field Sources rows of its `pull_request` event. Each carries `_head`: the delivery
+#: the stale guard in `apply` lets through is the newest one, so its head is GitHub's even when its action is not a push.
 _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "opened": _OPENED,
     "reopened": (reopened, _head),
-    "edited": (_text, _base),
+    "edited": (_text, _base, _head),
     "synchronize": (_head,),
-    "ready_for_review": (_draft,),
-    "converted_to_draft": (_draft,),
-    "closed": (_state, _merge, _stamped),
+    "ready_for_review": (_draft, _head),
+    "converted_to_draft": (_draft, _head),
+    "closed": (_state, _merge, _stamped, _head),
     "reconciled": (_state, _draft, _text, _base, _head_ref, _head, _merge),  # a reconcile row: the whole listing, not one action
 }
 

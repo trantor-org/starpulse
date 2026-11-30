@@ -217,7 +217,6 @@ def route(
     lane_of: Callable[[str], str | None] | None = None,
     working: Callable[[], str] = lambda: "in_progress",
     closed: Callable[[str], bool] | None = None,
-    forgotten: set[str] | None = None,
     frozen: Callable[[str], bool] | None = None,
     owned: Callable[[str], bool] | None = None,
 ) -> Route:
@@ -230,36 +229,35 @@ def route(
     the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
-    line; `forgotten` is the keys `forget_ended` removed, so a routed registration gone for any other cause is logged once,
-    and put back from the last one read while the harness still reports its session on the same socket.
-    `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
+    line. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
+    other cause, across a restart too, is put back from that copy while the harness still reports its session on the
+    same socket, else logged once. `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. `owned` is whether an open task owns a task's red required check, having parked the
     task on it: its failing-checks event is acked with no line."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
-    routed: dict[str, tuple[str, Registration]] = {}
-    gone = forgotten if forgotten is not None else set()
+    kept = registry.routed()
 
-    def registered(name: str) -> tuple[str, Registration | None]:
-        if found := registry.get(name):
+    def registered(store: Registry, name: str) -> tuple[str, Registration | None]:
+        if found := store.get(name):
             return name, found
         local = harness.consumer_id(name)
-        return local, registry.get(local) if local else None
+        return local, store.get(local) if local else None
 
     def find(name: str):
-        key, registration = registered(name)
-        last = routed.pop(name, None)
-        if registration is None and last and last[0] not in gone and harness.socket(last[1].session) == last[1].socket:
-            key, registration = last
+        key, registration = registered(registry, name)
+        if registration is None:
+            key, registration = registered(kept, name)
+            if registration is None:
+                return None
+            if harness.socket(registration.session) != registration.socket:
+                logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
+                kept.delete(key)
+                return None
             registry.put(key, registration)
             logger.warning("registration %s was removed while its session runs: put back", key)
-        if registration is None:
-            if last and last[0] not in gone:
-                logger.warning("registration %s was routed before and is gone: nothing in this process removed it", last[0])
-            gone.discard(last[0] if last else None)
-            return None
-        routed[name] = (key, registration)
-        gone.discard(key)
+        elif kept.get(key) != registration:
+            kept.put(key, registration)
 
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(registration.session)
@@ -302,14 +300,18 @@ def route(
     return find
 
 
-def forget_ended(
-    registry: Registry, harness: SessionHarness, forgotten: set[str] | None = None
-) -> Callable[[Collection[str]], None]:
+def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], None]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
-    registers again at its next prompt, by the `session_register` hook."""
+    registers again at its next prompt, by the `session_register` hook. A routed copy whose session no longer runs on
+    its socket is removed too, so nothing puts it back."""
+    kept = registry.routed()
 
     def forget(names: Collection[str]) -> None:
+        for key in kept.keys():
+            copy = kept.get(key)
+            if not (copy and harness.socket(copy.session) == copy.socket):
+                kept.delete(key)
         wanted = set(names)
         wanted |= harness.consumer_ids(names)
         for key in registry.keys():
@@ -320,8 +322,6 @@ def forget_ended(
             ):
                 logger.info("registration %s removed: its session is not running and cannot be resumed for a consumer", key)
                 registry.delete(key)
-                if forgotten is not None:
-                    forgotten.add(key)
 
     return forget
 

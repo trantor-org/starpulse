@@ -9,7 +9,7 @@ import { BOARD_DRAWN } from "./shared/boardDrawn";
 const calls: string[] = [];
 vi.mock("./render/renderer", async (original) => ({
   ...(await original<typeof import("./render/renderer")>()),
-  renderer: () => new Proxy({}, { get: (_t, name) => () => void calls.push(String(name)) }),
+  renderer: () => new Proxy({}, { get: (_t, name) => (...args: unknown[]) => void calls.push(name === "show" ? `show(${args[0]})` : String(name)) }),
 }));
 vi.mock("./lazyViews", () => ({
   Kanban: () => <div id="kb" />,
@@ -23,6 +23,8 @@ let host: HTMLDivElement, root: Root;
 const node = (title: string) => [...host.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")].find((n) => n.title === title)!;
 const adminNode = () => host.querySelector<HTMLElement>("#nav section.admin-sec .node")!;
 const resizes = () => calls.filter((c) => c === "resize").length;
+/** Whether the Star Map draws, as the page last told the renderer. */
+const drawing = () => calls.filter((c) => c.startsWith("show(")).at(-1) !== "show(false)";
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +73,7 @@ describe("the page sizing the canvas", () => {
     await act(async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => requestAnimationFrame(resolve)); });
     expect(host.querySelector("#tip")?.classList).not.toContain("off");
     expect(host.querySelector("#panel")?.classList).not.toContain("off");
+    expect(drawing()).toBe(true);
   });
 
   it("hides Star Map-only chrome immediately and restores it after the reveal", async () => {
