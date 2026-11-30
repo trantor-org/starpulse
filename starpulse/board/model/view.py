@@ -119,7 +119,7 @@ _OPENED = ("pr_opened", "ci_green", "pr_ready")
 def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) -> str:
     """What a task read says of an In Progress task whose holder ran deliver and that has no `delivers` link: its pull request is on no task read."""
     ran = phase == "review_fix" or (phase == "deliver" and substate in _OPENED)
-    return "" if not ran or agent.get("delivered") else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until a link is written."
+    return "" if not ran or agent.get("delivered") else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder writes the link: PUT /api/tasks/{agent['id']}/links with {{\"role\": \"delivers\", \"url\": <pull request url>, \"session\": <holder session>, \"harness\": <holder harness>}}."
 
 
 def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
