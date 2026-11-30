@@ -48,6 +48,8 @@ _UNREAD: dict[str, Any] = {
     "archived": False,
     "labels": [],
     **dict.fromkeys(ALLOWED),
+    "created_at": 0.0,
+    "entered_at": 0.0,
     "updated_at": 0.0,
     "description": "",
     "final_summary": "",
@@ -121,8 +123,10 @@ def summary_agent(
 ) -> dict:
     """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
 
-    A workable Task is workable since it last changed: the read model keeps no finer date. Its profile is the one the
-    fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its kind and size.
+    `entered` is when the Task entered its lane, which a write that keeps the lane leaves, and a workable Task is workable
+    since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its profile is the one
+    the fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its kind
+    and size.
     """
     meta = summary.get("meta") or {}
     profile = meta.get("profile") or (default_profile(summary, defaults) if defaults else None)
@@ -156,14 +160,27 @@ def summary_agent(
         "pause_reason": None,
         "awaiting": awaited if isinstance(awaited := (meta.get("actorMemory") or {}).get("awaited"), dict) else None,
         "moves": dict(moves),
-        "created": summary["updated_at"],
-        "entered": summary["updated_at"],
+        "created": summary["created_at"],
+        "entered": summary["entered_at"],
+        "updated_at": summary["updated_at"],
         "workable": workable,
-        "workable_since": summary["updated_at"] if workable else None,
+        "workable_since": summary["entered_at"] if workable else None,
     }
 
 
-_DONE_DOT = ("id", "title", "state", "model", "labels", "milestone", "type", "follows", "created", "entered")
+_DONE_DOT = (
+    "id",
+    "title",
+    "state",
+    "model",
+    "labels",
+    "milestone",
+    "type",
+    "follows",
+    "created",
+    "entered",
+    "updated_at",
+)
 
 
 def done_dot(agent: dict) -> dict:

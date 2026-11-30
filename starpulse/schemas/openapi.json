@@ -9167,6 +9167,18 @@
             "default": null,
             "description": "When a Board task was created, in epoch seconds; null or absent when unknown."
           },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When an open Board task was last written in any way, epoch seconds; absent on a Done task's card."
+          },
           "workable": {
             "anyOf": [
               {
@@ -9189,7 +9201,7 @@
               }
             ],
             "default": null,
-            "description": "Since when a workable Board task has been, epoch seconds."
+            "description": "When a workable Board task entered its lane, epoch seconds: it has been workable since then."
           }
         },
         "required": [

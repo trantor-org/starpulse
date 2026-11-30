@@ -740,7 +740,7 @@ class TaskActor:
         roles = self._feed.roles
         floors = {
             roles.working: derivation.work_floor(self._port, agent),
-            roles.attention: self._memory.of(agent["id"]).get("lane_entered", ["", 0.0])[1],
+            roles.attention: derivation.entered(agent),
         }
         return merged is not None and merged >= floors.get(agent["state"], 0.0)
 
@@ -1076,7 +1076,7 @@ class TaskActor:
             and accepted == self._accepts.get(name, frozenset())
         ):
             return False
-        entered = derivation.entered(self._port, agent)
+        entered = derivation.entered(agent)
         heard = {
             subject
             for subject in gate
@@ -1303,7 +1303,7 @@ class TaskActor:
         if parent != BOARD:
             return self._feed.machine_task(parent, task)
         agent = self._feed.task(task, lean=True)
-        entered = derivation.entered(self._port, agent) if agent else 0.0
+        entered = derivation.entered(agent) if agent else 0.0
         return {"state": agent["state"], "steps": entered, "since": entered} if agent else None
 
     def _exit_event(self, links: Sequence[Mapping[str, Any]], phase: Mapping[str, Any], task: str) -> str | None:
@@ -1798,7 +1798,7 @@ class TaskActor:
         waits = self._waits.get(agent["state"], {})
         if frozen:  # a frozen task keeps its lane: only a request to freeze it again or to lift the freeze is read
             waits = {fact: event for fact, event in waits.items() if fact in _FREEZES}
-        if "overdue" in waits and derivation.entered(self._port, agent) and derivation.dead(self._port, agent):
+        if "overdue" in waits and derivation.entered(agent) and derivation.dead(self._port, agent):
             # a dead wait with a known entry (so a deadline) pre-empts a release it would block
             waits = {"overdue": waits["overdue"]}
         for fact, event in waits.items():

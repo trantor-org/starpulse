@@ -33,7 +33,7 @@ class BrokenHistory(ValueError):
 
 
 def _blank(event: StoredEvent) -> Row:
-    row: Row = {"id": event.subject_id, "version": 0, "created_at": event.at, "updated_at": event.at}
+    row: Row = {"id": event.subject_id, "version": 0, "created_at": event.at, "entered_at": event.at, "updated_at": event.at}
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
     row |= dict.fromkeys(VALUE_FIELDS)
@@ -147,10 +147,12 @@ def _released(row: Row, event: StoredEvent) -> None:
         row["released"] = {"at": event.at, "session": "", "last_renewal": event.at, "ttl": 0, "idle": True}
 
 
-def _moved(row: Row, lane: str) -> None:
-    """Enter `lane`; a move into the lane the Task holds leaves `previous`, the lane before the last change, as it was."""
+def _moved(row: Row, event: StoredEvent) -> None:
+    """Enter the lane `event` names at its time; a move into the lane the Task holds leaves `previous`, the lane before
+    the last change, and `entered_at`, when the Task entered its lane, as they were."""
+    lane = event.payload["to"]
     if lane != row["state"]:
-        row.update(previous=row["state"], state=lane)
+        row.update(previous=row["state"], state=lane, entered_at=event.at)
 
 
 def _nothing(row: Row, event: StoredEvent) -> None:
@@ -171,7 +173,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "PlanRevised": _nothing,
     "TaskFrozen": lambda row, event: row["meta"].__setitem__("frozen", dict(event.payload)),
     "TaskUnfrozen": lambda row, event: row["meta"].pop("frozen", None),
-    "Transitioned": lambda row, event: _moved(row, event.payload["to"]),
+    "Transitioned": _moved,
     "Remapped": _remapped,
     "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
     "Rehydrated": lambda row, event: row.update(archived=False, archived_at=None),

@@ -6458,6 +6458,18 @@
           "default": null,
           "description": "A Board task's type; empty or absent when it has none."
         },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When an open Board task was last written in any way, epoch seconds; absent on a Done task's card."
+        },
         "urgency": {
           "anyOf": [
             {
@@ -6497,7 +6509,7 @@
             }
           ],
           "default": null,
-          "description": "Since when a workable Board task has been, epoch seconds."
+          "description": "When a workable Board task entered its lane, epoch seconds: it has been workable since then."
         }
       },
       "required": [

@@ -160,7 +160,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "moves": _review_held(_agent_moves(agent), pulls.values(), roles_of(snapshot).review),
         "released": agent.get("released"),
         "frozen": agent.get("frozen"),
-        "updated_at": entered,  # the read model keeps one change time, so a card enters its lane when it was last written
+        "updated_at": agent.get("updated_at", entered),  # a Done task's slim dot keeps only when it entered Done
     }
 
 
