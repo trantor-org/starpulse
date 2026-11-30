@@ -7,7 +7,7 @@ engine an inbox is built on is the one that opens that store.
 import time
 from collections.abc import Callable, Collection
 
-from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, String, Table, select
+from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, String, Table, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -75,6 +75,11 @@ class SqlInbox:
                 rows = db.execute(select(github_inbox.c.delivery_id).where(github_inbox.c.delivery_id.in_(chunk)))
                 found.update(rows.scalars())
         return found
+
+    def newest_webhook(self) -> float | None:
+        """When the newest delivery GitHub sent was received, `None` when the inbox holds none."""
+        with self.engine.connect() as db:
+            return db.execute(select(func.max(github_inbox.c.received_at)).where(github_inbox.c.source == "webhook")).scalar()
 
     def bodies(self, delivery: Delivery, start: float, end: float) -> list[bytes]:
         c = github_inbox.c

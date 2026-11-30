@@ -1,7 +1,8 @@
 """The intake listener: a signed GitHub delivery is saved to the inbox before it is answered 202.
 
 A delivery the store refuses (a migration holding its write lock) is answered 503 and saved again as soon as the store
-takes writes, so its fact reaches the consumers without waiting for the sweeper's reconcile to redeliver it.
+takes writes, so its fact reaches the consumers without waiting for GitHub to redeliver it. At start it also asks
+GitHub to redeliver each failed delivery since the newest webhook received (`redeliver`).
 
 `bind` builds the server; `start` is the `github` context `starpulse serve` supervises. It saves to the inbox tables of
 the main store and reaches nothing else of it.
@@ -20,9 +21,12 @@ from typing import Any
 
 from sqlalchemy.engine import Engine
 
+from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
 from starpulse.github.adapters.outbound import verdicts as metrics
+from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.inbox import SqlInbox
 from starpulse.github.adapters.outbound.queue import Backlog, backlogs
+from starpulse.github.adapters.outbound.rest import Client, connect_client
 from starpulse.github.model.delivery import UNVERIFIED, Delivery, Refusal, admit, declared_length
 from starpulse.github.model.github_config import GitHub
 from starpulse.github.ports.inbox import Inbox, InboxError
@@ -34,10 +38,10 @@ log = logging.getLogger("starpulse.github")
 READ_TIMEOUT = 15
 #: Seconds between two saves of a delivery the store refused; a save waiting on a lock returns as soon as it clears.
 RETRY_S = 5.0
-#: Seconds the oldest refused delivery is saved again before every held one is left to the reconcile redelivery, which
-#: runs every 30 minutes, so a delivery the store never takes stops holding up the ones behind it.
+#: Seconds the oldest refused delivery is saved again before every held one is left to the next start's
+#: redelivery, so a delivery the store never takes stops holding up the ones behind it.
 GIVE_UP_S = 900.0
-#: Refused deliveries held at most; one past it is left to the reconcile redelivery.
+#: Refused deliveries held at most; one past it is left to the next start's redelivery.
 HELD_MAX = 1000
 
 
@@ -56,7 +60,7 @@ class _Refused:
     def add(self, delivery: Delivery) -> None:
         with self._lock:
             if len(self._held) >= HELD_MAX:
-                log.warning("delivery %s left to the reconcile redelivery: %d already held", delivery.delivery_id, HELD_MAX)
+                log.warning("delivery %s left to the next start's redelivery: %d already held", delivery.delivery_id, HELD_MAX)
                 return
             self._held.append(delivery)
             if len(self._held) == 1:
@@ -71,7 +75,7 @@ class _Refused:
         except Exception:
             log.exception("saving refused deliveries again failed")
         with self._lock:
-            log.warning("%d refused deliveries left to the reconcile redelivery", len(self._held))
+            log.warning("%d refused deliveries left to the next start's redelivery", len(self._held))
             self._held.clear()
 
     def _saved_all(self) -> bool:
@@ -192,11 +196,19 @@ def bind(
     return ThreadingHTTPServer((settings.host, settings.port), handler)
 
 
+def _redelivery_client(settings: GitHub) -> Client | None:
+    env = settings.reconcile_token_env
+    return connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="redeliver") if env else None
+
+
 def start(
-    config: Any, stop: threading.Event, engine: Engine, listening: socket.socket | None = None
+    config: Any, stop: threading.Event, engine: Engine, listening: socket.socket | None = None, client: Client | None = None
 ) -> Callable[[], None]:
     """The `github` context: serve `[github]` on threads until `stop` is set, which closes the listener. `engine` opens
     the main store, whose inbox tables it saves to; the store's owner disposes it. `listening` is the socket `serve` holds for it, which outlives this context's replacement.
+
+    It then asks GitHub, on a thread, to redeliver each failed delivery since the newest webhook the inbox holds (`client`
+    reads the App's deliveries, `reconcile_token_env`'s by default; without a token none is asked).
 
     Raises `ValueError` without the table or without the secret in the environment, and `OSError` when the address is
     taken, which the `contexts` process retries with a backoff. Returns the context's reload, which has nothing to
@@ -207,13 +219,22 @@ def start(
     secret = os.environ.get(settings.secret_env)
     if not secret:
         raise ValueError(f"github: the environment variable {settings.secret_env} holds no webhook secret")
-    server = bind(settings, secret.encode(), SqlInbox(engine), functools.partial(backlogs, engine), listening, stop=stop)
+    inbox = SqlInbox(engine)
+    server = bind(settings, secret.encode(), inbox, functools.partial(backlogs, engine), listening, stop=stop)
+    redelivery = client or _redelivery_client(settings)
 
     def close() -> None:
         stop.wait()
         server.shutdown()
         server.server_close()
 
+    # `newest` is read before the listener takes a delivery: a delivery it takes after must not hide the ones it missed
+    newest = inbox.newest_webhook() or 0.0
     threading.Thread(target=server.serve_forever, name="github-intake", daemon=True).start()
+    if redelivery:
+        args = (redelivery, inbox, newest, time.time())
+        threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()
+    else:
+        log.warning("github start: no reconcile_token_env, so no failed delivery is redelivered")
     threading.Thread(target=close, name="github-intake-close", daemon=True).start()
     return lambda: None
