@@ -35,6 +35,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Collection, Mapping
+from pathlib import Path
 
 from starpulse.bridge.delivery import Event, Route
 from starpulse.bridge.subjects import INCIDENT
@@ -304,15 +305,20 @@ def route(
 def forget_ended(
     registry: Registry, harness: SessionHarness, forgotten: set[str] | None = None
 ) -> Callable[[Collection[str]], None]:
-    """Remove the registration of every session that is neither running nor named by a consumer in `names`: nothing
-    is delivered to it, and a session that returns registers again at its next prompt, by the `session_register` hook."""
+    """Remove the registration of every session that is not running and is either named by no consumer in `names` or
+    has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
+    registers again at its next prompt, by the `session_register` hook."""
 
     def forget(names: Collection[str]) -> None:
         wanted = set(names)
         wanted |= harness.consumer_ids(names)
         for key in registry.keys():
-            if key not in wanted and not ((registration := registry.get(key)) and harness.socket(registration.session)):
-                logger.info("registration %s removed: its session is neither named by a consumer nor running", key)
+            registration = registry.get(key)
+            if not (
+                registration
+                and (harness.socket(registration.session) or (key in wanted and Path(registration.cwd).is_dir()))
+            ):
+                logger.info("registration %s removed: its session is not running and cannot be resumed for a consumer", key)
                 registry.delete(key)
                 if forgotten is not None:
                     forgotten.add(key)
