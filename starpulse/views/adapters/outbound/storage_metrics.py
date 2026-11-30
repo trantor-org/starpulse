@@ -34,10 +34,11 @@ def _tree_bytes(root: Path) -> int:
 
 
 def storage_exposition(*, database: Path | None, archive: Path, board: Path) -> str:
-    """`starpulse_storage_bytes` per store: the database file with its WAL and shared memory, the archive and the Board."""
-    files = (Path(f"{database}{suffix}") for suffix in ("", "-wal", "-shm")) if database else ()
+    """`starpulse_storage_bytes` per store: the database file with its WAL and shared memory, the archive and the Board;
+    and `starpulse_history_wal_bytes`, the database's WAL alone, which `event_log.WAL_SIZE_LIMIT` bounds."""
+    sizes_of = {suffix: _size(Path(f"{database}{suffix}"), True) if database else 0 for suffix in ("", "-wal", "-shm")}
     sizes = {
-        "database": sum(_size(path, True) for path in files),
+        "database": sum(sizes_of.values()),
         "archive": _tree_bytes(archive),
         "board": _tree_bytes(board),
     }
@@ -46,6 +47,9 @@ def storage_exposition(*, database: Path | None, archive: Path, board: Path) -> 
             "# HELP starpulse_storage_bytes Bytes on disk under the server's own database, event archive and Board.",
             "# TYPE starpulse_storage_bytes gauge",
             *(f'starpulse_storage_bytes{{store="{store}"}} {size}' for store, size in sizes.items()),
+            "# HELP starpulse_history_wal_bytes Bytes in the history store's write-ahead log.",
+            "# TYPE starpulse_history_wal_bytes gauge",
+            f"starpulse_history_wal_bytes {sizes_of['-wal']}",
             "",
         ]
     )

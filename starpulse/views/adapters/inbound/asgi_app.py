@@ -37,7 +37,7 @@ from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
-from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, WORKERS
+from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
@@ -296,6 +296,7 @@ class _Traced:
         arrived = time.time_ns()
         marks: dict[str, int] = {}
         scope[RAN] = lambda: marks.setdefault("ran", time.time_ns())
+        scope[ROUTE] = self._route
         method = scope["method"]
         attributes = {
             "http.request.method": method,

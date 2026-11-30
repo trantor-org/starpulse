@@ -10,7 +10,8 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
-from starpulse.views.adapters.inbound.api.answering import answer, client, on_worker
+from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker
+from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import RETRY_AFTER_S, write_refusal
 from starpulse.views.model.encoding import encode
 
@@ -41,8 +42,9 @@ class _Body:
 
 def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], Awaitable[Response]]:
     """`work`, which blocks, as a Starlette endpoint that runs it on a worker thread; it answers None where a deployment
-    leaves the route unconfigured. A write is answered once the snapshot read after it holds what it published, and
-    one that takes `write_steps.SLOW_WRITE_S` or more logs its steps' timings."""
+    leaves the route unconfigured. A write is answered once the snapshot read after it holds what it published; every
+    write observes its steps' timings in `starpulse_write_duration_seconds`, and one that takes
+    `write_steps.SLOW_WRITE_S` or more logs them."""
 
     @functools.wraps(work)
     async def endpoint(request: Request) -> Response:
@@ -50,11 +52,14 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
         arrived = time.monotonic()
 
         def run() -> Response:
-            with write_steps.timed(request.url.path, arrived):
-                try:
-                    response = work(request)
-                except ClientDisconnect:
-                    return Response(status_code=400)  # the client left mid-body; nobody reads this
+            try:
+                with write_steps.timed(request.url.path, arrived) as steps:
+                    try:
+                        response = work(request)
+                    except ClientDisconnect:
+                        return Response(status_code=400)  # the client left mid-body; nobody reads this
+            finally:
+                write_durations.observe(request.scope.get(ROUTE, "other"), arrived, steps)
             if response is None:
                 return PlainTextResponse("Not Found", 404)
             return response

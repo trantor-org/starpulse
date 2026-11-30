@@ -1603,6 +1603,8 @@ class TaskActor:
         def settle() -> None:
             self._reading_pulls.discard((url, version))
             self._settled[url] = (version, answer, self._clock() + _MERGEABLE_RETRY_S)
+            if answer not in _JUDGED:  # no PR event may follow to derive again, so the retry derives on its own
+                _later(_MERGEABLE_RETRY_S, self._hand_in, url, "mergeable retry")
 
         self._hand_in(url, "mergeable read", settle)
 
