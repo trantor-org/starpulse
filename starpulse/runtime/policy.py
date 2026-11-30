@@ -8,7 +8,7 @@
 
 `show` prints one JSON document: `source` (`database` when the store's policy tables hold any policy, else `files`, the
 board machine and `[board]` settings the config names) and the policy's `lanes`, `routes`, `exits`, `watches`, `rules`,
-`vocabularies`, `profiles` and `tools`. The exit code is 0 once printed, 1 for a store not at the schema head and 2 for
+`vocabularies`, `profiles` and `tools`. The exit code is 0 once printed, 1 for a store below the schema head and 2 for
 a flag the command does not allow or a config that cannot be read.
 
 `revision` diffs the operator's declared `Policy` (`[board.policy] declared`, a Python file and optionally `:ATTR`, default

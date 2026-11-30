@@ -1,7 +1,7 @@
 """Versions a store's schema by the Alembic chain in `migrations/`, which starts at one baseline.
 
 A migration touches durable tables only and either adds or drops, never both, so the previous release still reads the
-store it leaves. A store at a revision this chain lacks, one a newer release migrated, is refused.
+store it leaves: a running release opens a store a newer release migrated past its head, and only `migrate` refuses one.
 
 A store the last release before the squash left, at `PRE_SQUASH_HEAD`, is stamped at the baseline without DDL, and the
 tables the chain made and nothing declares are dropped; a store below it is refused, naming `BRIDGE_RELEASE`, the
@@ -85,6 +85,11 @@ def _ahead(recorded: str | None) -> bool:
     return recorded is not None and recorded not in _revisions() and not _squashed(recorded)
 
 
+def _newer(recorded: str | None) -> bool:
+    """Whether the store records a numbered revision past the head, one a newer release's chain migrated it to."""
+    return recorded is not None and recorded.isdigit() and int(recorded) > int(_head() or 0)
+
+
 def _settled(db: Connection) -> bool:
     """Whether `migrate` has nothing to do: the store is at the head and holds no reader floor table."""
     return _recorded(db) == _head() and not inspect(db).has_table(_FLOOR_TABLE)
@@ -148,8 +153,10 @@ def migrate_chain(engine: Engine, migrations: Path, version_table: str) -> None:
 
 
 def require_migrated(engine: Engine) -> None:
-    """Raise `StoreNotMigrated` unless the store `engine` opens is at the chain's head; it changes nothing."""
+    """Raise `StoreNotMigrated` unless the store `engine` opens is at the chain's head or past it, at a revision a newer
+    release migrated (one this release reads, since a migration the release before cannot read never ships); it changes
+    nothing."""
     with engine.connect() as db:
         recorded = _recorded(db)
-        if recorded != _head():
+        if recorded != _head() and not _newer(recorded):
             raise _refusal(engine, recorded)
