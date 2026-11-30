@@ -142,9 +142,18 @@ def get_flows(base: str) -> dict[str, Any]:
     return _read_document(base, "/api/flows", {"flows", "roles", "settled", "dags", "error"}, "flows")
 
 
+def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The status and JSON body of the list `path` answers `body` with, every item on one page: a first page that holds
+    fewer than its `total` is asked again for that many."""
+    status, document = post(base, path, body)
+    if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
+        return post(base, path, {**body, "limit": document["total"]})
+    return status, document
+
+
 def get_runs(base: str) -> dict[str, Any]:
     """The jobs the server at `base` answers: every runs workflow with its latest run, and what the adapter reported."""
-    status, document = post(base, "/api/jobs", {})
+    status, document = post_whole(base, "/api/jobs", {})
     if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "error"}:
         raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
     return document

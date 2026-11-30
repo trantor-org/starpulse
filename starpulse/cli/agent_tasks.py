@@ -837,8 +837,8 @@ def _revision(base: str, path: str, key: str) -> str:
 
 def milestone_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/milestones"
-    status, reply = agent_wire.post(base, path, {})
-    return {"milestones": record_call(base, path, status, reply)["milestones"]}
+    status, reply = agent_wire.post_whole(base, path, {})
+    return {"milestones": record_call(base, path, status, reply)["items"]}
 
 
 def milestone_show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

@@ -20,9 +20,14 @@ const SUBSCRIPTION = `subscription ($from: Int!) { jobChanges(from: $from) { job
 /** How long the one read may take, its body included, before it rejects and `useJobs` retries. */
 export const READ_TIMEOUT_MS = 30_000;
 
+/** Every job on one page: a first page holding fewer than its `total` is asked again for that many. */
 export async function readJobs(post: Post = apiFetch): Promise<Jobs | null> {
-  const resp = await post("/api/jobs", { method: "POST", body: "{}", signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
-  return resp.ok ? ((await resp.json()) as Jobs) : null;
+  const read = async (query: object) => {
+    const resp = await post("/api/jobs", { method: "POST", body: JSON.stringify(query), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+    return resp.ok ? ((await resp.json()) as Jobs) : null;
+  };
+  const first = await read({});
+  return first && first.total > first.items.length ? read({ limit: first.total }) : first;
 }
 
 /** What a change hands over beside the job list: the domains, the cues and the pools, whole. */

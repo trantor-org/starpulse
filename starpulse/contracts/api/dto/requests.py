@@ -267,8 +267,16 @@ class MilestoneCreateRequest(_Request):
     retro: str | None = None
 
 
+class NoFilter(_Request):
+    """The `filter` of a list that keeps every record: it takes no field."""
+
+
 class MilestoneListRequest(_Request):
-    """`POST /api/milestones`: list the open milestones. It takes no field."""
+    """`POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them."""
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] = 50
+    filter: Annotated[NoFilter, Field(default_factory=NoFilter)]
 
 
 class MachineFilter(_Request):
@@ -307,7 +315,11 @@ class DailyReportListRequest(_Request):
 
 
 class JobListRequest(_Request):
-    """`POST /api/jobs`: list the workflows the runs adapters report. It takes no field."""
+    """`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them."""
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] = 50
+    filter: Annotated[NoFilter, Field(default_factory=NoFilter)]
 
 
 class MilestonePutRequest(_Request):
@@ -334,10 +346,19 @@ class DocCreateRequest(_Request):
     extension: str | None = None
 
 
-class DocListRequest(_Request):
-    """`POST /api/docs`: list the docs `ids` names, bodies left out."""
+class DocFilter(_Request):
+    """The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted."""
 
     ids: list[str]
+
+
+class DocListRequest(_Request):
+    """`POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left
+    out."""
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] = 50
+    filter: DocFilter
 
 
 class DocPutRequest(_Request):

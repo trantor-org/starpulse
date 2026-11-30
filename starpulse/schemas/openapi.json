@@ -1910,7 +1910,7 @@
     },
     "/api/milestones": {
       "post": {
-        "summary": "The open milestones",
+        "summary": "A page of the open milestones",
         "tags": [
           "milestones"
         ],
@@ -2313,7 +2313,7 @@
     },
     "/api/docs": {
       "post": {
-        "summary": "The docs named, without bodies",
+        "summary": "A page of the docs named, without bodies",
         "tags": [
           "docs"
         ],
@@ -2444,7 +2444,7 @@
     },
     "/api/jobs": {
       "post": {
-        "summary": "The jobs, at a stream position",
+        "summary": "A page of the jobs, at a stream position",
         "tags": [
           "jobs"
         ],
@@ -5595,9 +5595,9 @@
         "title": "DocEdited",
         "type": "object"
       },
-      "DocListRequest": {
+      "DocFilter": {
         "additionalProperties": false,
-        "description": "`POST /api/docs`: list the docs `ids` names, bodies left out.",
+        "description": "The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted.",
         "properties": {
           "ids": {
             "items": {
@@ -5608,6 +5608,30 @@
         },
         "required": [
           "ids"
+        ],
+        "title": "DocFilter",
+        "type": "object"
+      },
+      "DocListRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left\nout.",
+        "properties": {
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/DocFilter"
+          }
+        },
+        "required": [
+          "filter"
         ],
         "title": "DocListRequest",
         "type": "object"
@@ -5807,17 +5831,21 @@
         "type": "object"
       },
       "Docs": {
-        "description": "`POST /api/docs`: the named docs, without bodies, in the order asked.",
+        "description": "`POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many\nof the named ids it holds.",
         "properties": {
-          "docs": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/DocSummary"
             },
             "type": "array"
+          },
+          "total": {
+            "type": "integer"
           }
         },
         "required": [
-          "docs"
+          "items",
+          "total"
         ],
         "title": "Docs",
         "type": "object"
@@ -6785,13 +6813,27 @@
       },
       "JobListRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/jobs`: list the workflows the runs adapters report. It takes no field.",
-        "properties": {},
+        "description": "`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.",
+        "properties": {
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/NoFilter"
+          }
+        },
         "title": "JobListRequest",
         "type": "object"
       },
       "Jobs": {
-        "description": "`POST /api/jobs`: every runs workflow as the snapshot lists it, with the domains, cues, pools and the error a runs\ninstance reported, and the stream position the list was read at: a `jobChanges` subscription from it carries every\nchange after.",
+        "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobChanges` subscription from it carries every change after.",
         "properties": {
           "position": {
             "type": "integer"
@@ -6801,6 +6843,9 @@
               "$ref": "#/components/schemas/DagBody"
             },
             "type": "array"
+          },
+          "total": {
+            "type": "integer"
           },
           "error": {
             "anyOf": [
@@ -6837,6 +6882,7 @@
         "required": [
           "position",
           "items",
+          "total",
           "error",
           "domains",
           "cues",
@@ -7959,8 +8005,22 @@
       },
       "MilestoneListRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/milestones`: list the open milestones. It takes no field.",
-        "properties": {},
+        "description": "`POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.",
+        "properties": {
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/NoFilter"
+          }
+        },
         "title": "MilestoneListRequest",
         "type": "object"
       },
@@ -8131,17 +8191,21 @@
         "type": "object"
       },
       "Milestones": {
-        "description": "`POST /api/milestones`: every open milestone, by ascending number.",
+        "description": "`POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open.",
         "properties": {
-          "milestones": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/MilestoneRecord"
             },
             "type": "array"
+          },
+          "total": {
+            "type": "integer"
           }
         },
         "required": [
-          "milestones"
+          "items",
+          "total"
         ],
         "title": "Milestones",
         "type": "object"
@@ -8192,6 +8256,13 @@
           "allowed"
         ],
         "title": "Move",
+        "type": "object"
+      },
+      "NoFilter": {
+        "additionalProperties": false,
+        "description": "The `filter` of a list that keeps every record: it takes no field.",
+        "properties": {},
+        "title": "NoFilter",
         "type": "object"
       },
       "NotHolder": {

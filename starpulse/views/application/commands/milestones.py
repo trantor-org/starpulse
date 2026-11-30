@@ -11,8 +11,13 @@ from starpulse.views.application.commands.revisions import lock, revised
 
 @with_request(MilestoneListRequest, "Listing milestones")
 def milestones_list(request: MilestoneListRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """The open milestones the board keeps, each with its `revision`: the HTTP status and JSON body."""
-    return 200, {"milestones": [served(revised(record)) for record in board.milestones()]}
+    """The page of the open milestones the board keeps, each with its `revision`, and how many are open: the HTTP
+    status and JSON body."""
+    kept = board.milestones()
+    return 200, {
+        "items": [served(revised(record)) for record in kept[request.offset : request.offset + request.limit]],
+        "total": len(kept),
+    }
 
 
 def milestone_record(board: Board, milestone: str) -> tuple[int, dict[str, Any]]:

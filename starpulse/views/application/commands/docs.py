@@ -12,12 +12,19 @@ from starpulse.views.application.commands.revisions import lock, revised
 
 @with_request(DocListRequest, "Listing docs")
 def docs_list(request: DocListRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """The docs among the ids `request` names, in that order and bodies left out, an archived doc included: the HTTP
-    status and JSON body. A doc the board has none of is skipped, and no ids is refused, since nothing needs every doc."""
-    if not request.ids:
-        return 400, {"error": 'name the docs: {"ids": ["doc-1", "doc-2"]}'}
-    found = (board.read_doc(doc) for doc in request.ids)
-    return 200, {"docs": [served({key: value for key, value in record.items() if key != "body"}) for record in found if record]}
+    """The page of the docs among the ids `request` names, in that order and bodies left out, an archived doc
+    included, and how many of those ids the board holds: the HTTP status and JSON body. A doc the board has none of is skipped, and
+    no ids is refused, since nothing needs every doc."""
+    if not request.filter.ids:
+        return 400, {"error": 'name the docs: {"filter": {"ids": ["doc-1", "doc-2"]}}'}
+    found = [record for record in (board.read_doc(doc) for doc in request.filter.ids) if record]
+    return 200, {
+        "items": [
+            served({key: value for key, value in record.items() if key != "body"})
+            for record in found[request.offset : request.offset + request.limit]
+        ],
+        "total": len(found),
+    }
 
 
 def doc_record(board: Board, doc: str) -> tuple[int, dict[str, Any]]:

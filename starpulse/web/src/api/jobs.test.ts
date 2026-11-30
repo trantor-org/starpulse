@@ -9,11 +9,19 @@ const sse = (...frames: [string, unknown][]) =>
 
 describe("the jobs read", () => {
   it("is one POST /api/jobs: the position, then each job with its runner's start page", async () => {
-    const post = vi.fn(async () => Response.json({ position: 7, items: [job("temporal/nightly", "http://runner.test/")], error: null }));
+    const post = vi.fn(async () => Response.json({ position: 7, items: [job("temporal/nightly", "http://runner.test/")], total: 1, error: null }));
     const jobs = await readJobs(post);
     expect(post).toHaveBeenCalledOnce();
     expect(post.mock.calls[0]).toEqual(["/api/jobs", { method: "POST", body: "{}", signal: expect.any(AbortSignal) }]);
     expect(jobs).toMatchObject({ position: 7, error: null, items: [{ name: "temporal/nightly", startUrl: "http://runner.test/" }] });
+  });
+
+  it("asks again for every job when the first page holds fewer than the total", async () => {
+    const all = [job("a"), job("b"), job("c")];
+    const post = vi.fn(async (_: string, init?: RequestInit) => Response.json({ position: 7, items: all.slice(0, JSON.parse(String(init?.body)).limit ?? 2), total: 3, error: null }));
+    const jobs = await readJobs(post);
+    expect(post.mock.calls.map(([, init]) => init?.body)).toEqual(["{}", '{"limit":3}']);
+    expect(jobs?.items.map((j) => j.name)).toEqual(["a", "b", "c"]);
   });
 
   it("is null when the server refuses the read", async () => {

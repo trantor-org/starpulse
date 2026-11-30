@@ -24,11 +24,11 @@ The `starpulse.board.Board` the server holds says:
   (`PUT /api/tasks`),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new
   id), `edit_milestone(id, changes)`, `archive_milestone(id)`, which refuses a milestone holding an open task, and
-  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (`POST /api/milestones` lists, `GET /api/milestones/<id>` reads, `PUT /api/milestones` creates,
+  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (`POST /api/milestones` lists a page as `{items, total}`, `GET /api/milestones/<id>` reads, `PUT /api/milestones` creates,
   `PUT /api/milestones/<id>` upserts over the `revision` a read named as `base`, restoring first with `archived: false`, which an open milestone refuses, and `DELETE /api/milestones/<id>`
   archives; the writes answer only the `writers` networks),
 - and doc records the same way: `docs()` (without bodies), `read_doc(id)`, `create_doc(title, details)`,
-  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`POST /api/docs` lists the `ids` it names,
+  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`POST /api/docs` answers `{items, total}` for the `filter.ids` it names, paged by `offset` and `limit`,
   `GET /api/docs/<id>`, `PUT /api/docs`, `PUT /api/docs/<id>` and `DELETE /api/docs/<id>`; `archived: false` in the
   upsert restores).
 
