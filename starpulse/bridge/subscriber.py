@@ -106,10 +106,9 @@ class Subscriber:
         matching a type's kinds and areas."""
         if not agent or agent.get("state") in FINISHED:
             return "", Rules(), []
-        kinds = [label.removeprefix("kind-") for label in agent.get("labels", ()) if label.startswith("kind-")]
         working = self._feed().roles.working if self._reach else ""
         incidents = [f"{INCIDENT}{kind}.>" for kind, reach in self._reach.items() if reach.covers(agent, working)]
-        return token(agent.get("assignee") or ""), self._rules.get(next(iter(kinds), ""), Rules()), incidents
+        return token(agent.get("assignee") or ""), self._rules.get(agent.get("kind") or "", Rules()), incidents
 
     def reconcile(self) -> None:
         """Drop each task's subjects from every session that does not hold the task now (an open task showing no holder is left, as the claim may not be folded), and give each holder the

@@ -842,7 +842,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 
 #### IncidentReachFile
 
-- `kinds` (list of text): Reach a held task with any of these `kind-*` labels (`execute`).
+- `kinds` (list of text): Reach a held task whose `kind` field is any of these (`execute`).
 - `areas` (list of text): Reach a held task with any of these `area-*` labels (`starpulse`).
 
 #### SubscriptionRulesFile
@@ -857,7 +857,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `store_dir` (text): Where JetStream keeps its streams. Default: `starpulse-nats` beside the config.
 - `sessions_dir` (text): Where `starpulse subscribe` and `starpulse register` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
 - `board` (text, default `"trantor"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
-- `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind-*` label of the task it holds, `[bridge.subscriptions.<kind>]`. A kind with no table subscribes to nothing; a session leaving the task drops the task's subjects.
+- `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A kind with no table subscribes to nothing; a session leaving the task drops the task's subjects.
 - `incidents` (table of `IncidentReachFile` table): The sessions `starpulse incident open <type> <key>` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory.

@@ -122,10 +122,10 @@ def summary_agent(
     """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
 
     A workable Task is workable since it last changed: the read model keeps no finer date. Its profile is the one the
-    fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its labels.
+    fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its kind and size.
     """
     meta = summary.get("meta") or {}
-    profile = meta.get("profile") or (default_profile(summary.get("labels") or [], defaults) if defaults else None)
+    profile = meta.get("profile") or (default_profile(summary, defaults) if defaults else None)
     return {
         "id": summary["id"],
         "uuid": meta.get("uuid", ""),

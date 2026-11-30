@@ -126,7 +126,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: Which of the Board's States play which part (`Board.roles`); the default is Backlog.md's default statuses.
         self._roles = roles or StateRoles.of_statuses(DEFAULT_STATUSES)
         self._clock = clock
-        #: The profile a Task with none of its own draws, by its `kind-*` then `size-*` label (`[board.default_profiles]`).
+        #: The profile a Task with none of its own draws, by its `kind` then `size` field (`[board.default_profiles]`).
         self._default_profiles = default_profiles or {}
         #: Where a lane change the feed applies is kept (`HistoryStore`); None records nothing.
         self._lanes: LaneRecorder | None = None

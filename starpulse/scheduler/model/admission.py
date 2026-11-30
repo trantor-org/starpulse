@@ -54,7 +54,7 @@ def demand(task: Mapping[str, Any], policy: Scheduler, ledger: Ledger) -> dict[s
 
     A tier with no weight prices at the dearest, so a task of an unknown profile never fits where a known one would not.
     """
-    tier, size = tier_of(task), points(task["labels"], policy.unsized_points)
+    tier, size = tier_of(task), points(task, policy.unsized_points)
     if (measured := ledger.measured(tier, size, MIN_RUNS)) is not None:
         return measured
     percent = size * policy.tier_weights.get(tier, max(policy.tier_weights.values())) * PERCENT_PER_UNIT
@@ -103,7 +103,7 @@ def gate_verdicts(decision: Decision) -> list[tuple[str, str]]:
 
 def needs_operator(task: Mapping[str, Any]) -> bool:
     """Whether `task` asks the operator for a decision, which a session can only frame and park."""
-    return "kind-decide" in task["labels"]
+    return task.get("kind") == "decide"
 
 
 def _leftover(task: Mapping[str, Any]) -> bool:

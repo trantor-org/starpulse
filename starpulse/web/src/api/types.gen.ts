@@ -112,7 +112,7 @@ export interface AdminState {
    */
   inFlight?: SchedulerSession[];
   /**
-   * The `kind-decide` tasks in the eligible lane, which the scheduler never starts: the operator decides.
+   * The tasks of the `decide` kind in the eligible lane, which the scheduler never starts: the operator decides.
    */
   needsOperator?: SchedulerOperatorTask[];
   /**

@@ -77,7 +77,7 @@ from starpulse.board.model.seam import (
     TaskRetirer,
     Written,
 )
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
@@ -740,6 +740,13 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str]]) -> str:
     return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
 
 
+# A writer still filing the shape as labels sets the field each label it adds names, which the readers take; a label the
+# task already holds never resets one, and a field the create or edit names wins.
+def _shaped(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
+    held = set(_strings(frontmatter.get("labels")))
+    return from_labels([label for label in changes.get("labels") or () if label not in held]) | changes
+
+
 def _append_notes(body: str, text: str) -> str:
     """`body` with `text` on a new line at the end of its notes, which a body without notes gets as its first."""
     if _NOTES_END.search(body):
@@ -996,7 +1003,7 @@ def _editor(
                 "",
                 guard.waiting,
             }
-            body = _apply(task, frontmatter, body, link(changes), spelled)
+            body = _apply(task, frontmatter, body, link(_shaped(frontmatter, changes)), spelled)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate.
             ungated = not criteria.authored(_description(body)) and not _strings(frontmatter.get("dependencies"))
             if held and "description" in changes and gated and ungated:
@@ -1458,7 +1465,7 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
     frontmatter["tier"] = _tier(str(details.get("tier") or "")) or implied_tier(
-        str(details.get("type") or ""), details.get("labels") or ()
+        str(details.get("type") or ""), details.get("labels") or (), details.get("kind")
     )
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
     text = f"---\n{yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)}---\n"
@@ -1510,6 +1517,7 @@ def _creator(
             return Written(
                 False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec"
             )
+        details = {**from_labels(_strings(details.get("labels"))), **details}  # see `_shaped`
         with lock, _allocating(shelf.root):
             write_steps.step("lock")
             task = _next_id(shelf.view, config.prefix, retired)

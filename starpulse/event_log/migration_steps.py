@@ -73,3 +73,7 @@ def classified(row: Row) -> list[NewEvent]:
         raise CannotUpcast(row["legacy"])
     changes = {field: value for field, value in from_labels(row["labels"]).items() if row.get(field) is None}
     return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
+
+
+# A shape label an edit added after the first step ran, and before an edit set its field too, takes the field the same way.
+step("shape-fields-from-edited-labels")(classified)

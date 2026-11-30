@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
@@ -146,6 +147,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "impact": agent.get("impact", ""),
         "urgency": agent.get("urgency", ""),
         "labels": agent["labels"],
+        **{field: agent.get(field) for field in ALLOWED},
         "dependencies": dependencies,
         "waiting_on": [dependency for dependency in dependencies if dependency not in done],
         "criteria": agent.get("criteria", []),

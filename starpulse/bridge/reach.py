@@ -1,7 +1,7 @@
 """Which held tasks an incident type reaches, from `[bridge.incidents.<type>]`.
 
 A task is in reach when it is in the working lane, the only one a task can wait from, and matches every selector the type
-declares: any one of its `kinds` (`kind-*` labels) and any one of its `areas` (`area-*` labels).
+declares: any one of its `kinds` (the task's `kind` field) and any one of its `areas` (`area-*` labels).
 """
 
 from dataclasses import dataclass
@@ -17,7 +17,7 @@ class Reach:
         labels = set(agent.get("labels", ()))
         return (
             agent["state"] == working
-            and (not self.kinds or any(f"kind-{kind}" in labels for kind in self.kinds))
+            and (not self.kinds or agent.get("kind") in self.kinds)
             and (not self.areas or any(f"area-{area}" in labels for area in self.areas))
         )
 

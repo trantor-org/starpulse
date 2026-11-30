@@ -63,7 +63,7 @@ class Scheduler:
     review_lane: str | None = None
     """The lane whose tasks' points are the review load; none: the board's lane that waits on a pull request."""
     unsized_points: int = 3
-    """The points a task with no `size-N` label counts as."""
+    """The points a task with no `size` field counts as."""
     state_dir: str | None = None
     """Where the files the switch and the run ledger were kept in before the store are imported from, relative to the config's directory; none: beside the config."""
     tier_weights: Mapping[str, float] = field(default_factory=partial(dict, fast=1, standard=2, deep=4))

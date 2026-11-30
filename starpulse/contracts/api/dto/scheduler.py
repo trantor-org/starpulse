@@ -157,5 +157,5 @@ class SchedulerStatus(_Api):
     )
     needsOperator: list[SchedulerOperatorTask] = Field(
         default_factory=list,
-        description="The `kind-decide` tasks in the eligible lane, which the scheduler never starts: the operator decides.",
+        description="The tasks of the `decide` kind in the eligible lane, which the scheduler never starts: the operator decides.",
     )
