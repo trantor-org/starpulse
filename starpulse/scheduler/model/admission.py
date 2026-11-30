@@ -32,6 +32,8 @@ MIN_RUNS = 3
 PERCENT_PER_UNIT = 1.0
 #: Why a task whose profile names no tier the policy weighs is refused: a session needs a profile to run on.
 NO_PROFILE = "no agent profile"
+#: The refusal of a frozen task: no session starts for it until it is unfrozen, whatever room is left.
+FROZEN = "frozen"
 #: The label a post-merge QA miss puts on the task it sends back to In Progress: its fix goes before any other work.
 REGRESSION = "regression"
 #: The label a bug blocking deploys, the board or the scheduler carries: it is admitted before any other Ready task.
@@ -84,13 +86,13 @@ class Decision:
 
 
 #: The gates a task meets in the order `decide` tries them, named as the `gate` label of the admission metric.
-GATES = ("profile", *DIMENSIONS)
+GATES = (FROZEN, "profile", *DIMENSIONS)
 
 
 def gate_verdicts(decision: Decision) -> list[tuple[str, str]]:
     """Each gate `decision` met and what it said: `admitted` for a gate it passed, `refused` for the one that bound.
 
-    The gates are tried in order and the first that overfits refuses, so a refused task never met the gates after it.
+    The gates are tried in order and the first that binds refuses: the freeze, a missing profile or a dimension the task overfits, so a refused task never met the gates after it.
     """
     binding = "profile" if decision.blocked_by == NO_PROFILE else decision.blocked_by
     verdicts = []
@@ -165,8 +167,8 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def _why(blocked_by: str | None) -> str:
-    """The refusal a log line gives: the dimension that is full or the missing profile."""
-    return blocked_by if blocked_by == NO_PROFILE else f"{blocked_by} full"
+    """The refusal a log line gives: the dimension that is full, the missing profile or the freeze."""
+    return blocked_by if blocked_by in (NO_PROFILE, FROZEN) else f"{blocked_by} full"
 
 
 def decide(
@@ -185,8 +187,8 @@ def decide(
 
     The refused follow in that order too, so the first decision is the task that would start first.
 
-    A task whose profile names no tier in the policy's weights is refused `NO_PROFILE`, whatever room is left. A blocker
-    is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
+    A frozen task is refused `FROZEN` and holds no room. A task whose profile names no tier in the policy's weights is
+    refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
     blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
     leftover-tier task is priced against the headroom less the demand of every other task admitted, so it starts only
@@ -225,18 +227,25 @@ def decide(
             for name in DIMENSIONS
         }
         overfit = tuple(name for name in DIMENSIONS if need[name] and need[name] > room[name])
-        if tier_of(task) not in policy.tier_weights:
-            blocked_by: str | None = NO_PROFILE
+        if task.get("frozen"):
+            blocked_by: str | None = FROZEN
+            overfit = ()
+        elif tier_of(task) not in policy.tier_weights:
+            blocked_by = NO_PROFILE
             overfit = ()
         else:
             blocked_by = overfit[0] if overfit else None
-        if first and blocked_by != NO_PROFILE and all(need[name] <= limits[name] for name in DIMENSIONS):
+        if first and blocked_by not in (NO_PROFILE, FROZEN) and all(need[name] <= limits[name] for name in DIMENSIONS):
             held = {name: held[name] + need[name] for name in DIMENSIONS}
         elif blocked_by is None and not _leftover(task):
             reserved = {name: reserved[name] + need[name] for name in DIMENSIONS}
         priority, weight = policy.priority_of(task)
-        decision = Decision(task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit)
-        keys[decision.task] = _enforced_key(task, dependents.get(decision.task, 0), decision, starting.get(decision.task))
+        decision = Decision(
+            task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit
+        )
+        keys[decision.task] = _enforced_key(
+            task, dependents.get(decision.task, 0), decision, starting.get(decision.task)
+        )
         decisions.append(decision)
     admitted = [d for d in decisions if d.admitted]
     enforced = sorted(admitted, key=lambda d: keys[d.task])
