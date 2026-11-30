@@ -102,8 +102,7 @@ DEFAULT_PATH = ".starpulse/board"
 #: `policy` the `[board.policy]` table `starpulse policy revision` reads, `transcripts` the directory of the sessions' transcripts, `complete_done` (boolean) that a task
 #: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the stored policy
 #: (its guards, profiles and watches) that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
-#: create of a batch of two or more tasks refuses a spec with no `milestone`; `attended_label` the label of a task whose
-#: operator drives its session, which the conformance monitor never counts idle. `entered` is the command run
+#: create of a batch of two or more tasks refuses a spec with no `milestone`. `entered` is the command run
 #: (`{id}` the task's id) for each lane change `board:lanes` records, and `entered_labels` (a regex) limits it to a task
 #: with a label fully matching it.
 _SETTINGS = {
@@ -144,7 +143,7 @@ _SETTINGS = {
     "complete_keep_labels",
     "policy_rows",
     "cohort_milestone",
-    "attended_label",
+    "attended_label",  # retired: a task's `mode` field says it is attended, the setting does nothing
 }
 #: How many retired rows a scan reads at a time, so no more than a page of their text is in memory at once.
 _RETIRED_PAGE = 200
