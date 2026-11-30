@@ -387,7 +387,7 @@ describe("setDetailField", () => {
 
 describe("docLinks", () => {
   const milestone = { id: "m-89", title: "Task dialog", description: "d", specs: ["doc-993 — Task dialog redesign"] };
-  const docs = [{ id: "doc-993", title: "Task dialog redesign", type: "specification" }, { id: "doc-12", title: "Working notes", type: "other" }];
+  const docs = [{ id: "doc-993", key: "doc-993", title: "Task dialog redesign", type: "specification" }, { id: "doc-12", key: "doc-12", title: "Working notes", type: "other" }];
 
   it("lists the milestone, its spec, then each linked doc once, titled from the board's list", () => {
     const links = docLinks({ milestone: "m-89", documentation: ["docs/specs/doc-993 - Task dialog redesign.md", "docs/doc-12 - Working notes.md"] }, milestone, docs);
@@ -406,6 +406,14 @@ describe("docLinks", () => {
       { kind: "Spec", id: "doc-993", title: "Task dialog redesign", openable: true },
       { kind: "Doc", id: "doc-404", title: "Gone", openable: false },
       { kind: "Doc", id: "", title: "notes", openable: false },
+    ]);
+  });
+
+  it("finds a listed doc by its key, since the board serves a stamped doc's UUID as its id", () => {
+    const stamped = [{ id: "0196b2f0-0000-7000-8000-0000000003e1", key: "doc-993", title: "Task dialog redesign", type: "specification" }];
+
+    expect(docLinks({ milestone: "", documentation: ["docs/doc-993 - Old name.md"] }, null, stamped)).toEqual([
+      { kind: "Spec", id: "doc-993", title: "Task dialog redesign", openable: true },
     ]);
   });
 

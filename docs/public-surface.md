@@ -228,6 +228,9 @@ operator's. The write's `board:lanes` row carries all three, and a create stamps
 the task (`anonymous` when it names no session). `POST /api/start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named.
 
+A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
+`/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task.id` is the UUID since this change; read `key` for the handle.
+
 `PUT /api/tasks/{id}/links` and `DELETE /api/tasks/{id}/links` store and remove a task's pull request link, keyed by the task's UUID
 (`starpulse_task_links`, events `link-written` and `link-removed` on the `task-link` stream), so a renamed task keeps its links.
 The body names the `session` and `harness` asking, a `role` (`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`)

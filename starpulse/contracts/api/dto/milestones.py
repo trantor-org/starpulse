@@ -13,6 +13,7 @@ class TaskRecord(_Api):
 
     id: str = Field("", description="The task's stored UUID, which never changes with its key; empty for a task with none yet.")
     key: str = Field("", description="The task's key, such as `TASK-45`: the same as `task`.")
+    aliases: list[str] = Field(default_factory=list, description="The keys the task answered to before a rename: each still resolves.")
     task: str
     record: dict[str, Any]
     archived: bool = Field(False, description="The task was archived: read from the archive, off the board's lanes.")
@@ -29,7 +30,9 @@ class TaskRecords(_Api):
 class MilestoneRecord(_Api):
     """A milestone as the board's reader gives it: its sections as text and bullet lists, and its whole description."""
 
-    id: str
+    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field(description="The key it is filed under, such as `m-12`: what a rename changes and an alias remembers.")
+    aliases: list[str] = Field(default_factory=list, description="The keys it answered to before a rename: each still resolves.")
     title: str
     outcome: str
     specs: list[str]
@@ -55,7 +58,9 @@ class MilestoneShown(_Api):
 class DocSummary(_Api):
     """A doc as the board's lister gives it: its front matter and where it is filed, without its body."""
 
-    id: str
+    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field(description="The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.")
+    aliases: list[str] = Field(default_factory=list, description="The keys it answered to before a rename: each still resolves.")
     title: str
     type: str
     created_date: str

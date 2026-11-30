@@ -62,7 +62,12 @@ type Frozen {
 
 """One open task as a card draws it."""
 type Task {
+  """The task's immutable UUID, its key until the task is stamped."""
   id: ID!
+  """The task's current handle, such as `TASK-12`; `id`, this key and any of `aliases` name the task in `task(id:)`."""
+  key: String!
+  """Every key the task held before this one."""
+  aliases: [String!]!
   title: String!
   """The state the task is in, lower-cased, spaces as `_`."""
   state: String!

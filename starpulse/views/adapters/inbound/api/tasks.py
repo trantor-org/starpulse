@@ -184,7 +184,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 lambda request: put_task(
                     client(request),
                     whole(request),
-                    request.path_params["id"],
+                    feed.locate(request.path_params["id"])[0],
                     feed,
                     board,
                     services.take_over,
@@ -203,7 +203,7 @@ def routes(api: Api) -> list[ApiRoute]:
             guarded(
                 "task_delete",
                 lambda request: delete_task(
-                    client(request), whole(request) or b"{}", request.path_params["id"], feed, board
+                    client(request), whole(request) or b"{}", feed.locate(request.path_params["id"])[0], feed, board
                 ),
             ),
         ),

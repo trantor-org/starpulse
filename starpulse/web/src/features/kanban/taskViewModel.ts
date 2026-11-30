@@ -307,8 +307,8 @@ export async function fetchRevisions(id: string, fetcher: typeof apiFetch = apiF
 /** A milestone as `GET /api/milestones/<id>` gives it, less its sections. */
 export interface MilestoneDoc { id: string; title: string; description: string; specs: string[] }
 
-/** A doc as `POST /api/docs` lists it. */
-export interface DocSummary { id: string; title: string; type: string }
+/** A doc as `POST /api/docs` lists it: `id` is its UUID once stamped, `key` the `doc-N` a board file names. */
+export interface DocSummary { id: string; key: string; title: string; type: string }
 
 /** One row of the rail's Docs: `id` is empty for a linked file the board does not serve, and such a row does not open. */
 export interface DocLink { kind: "Milestone" | "Spec" | "Doc"; id: string; title: string; openable: boolean }
@@ -345,7 +345,7 @@ export const linkedDocIds = (record: Pick<TaskRecord, "documentation">, mileston
  * listed doc's, else the file's name; the milestone row opens once the milestone has been read.
  */
 export function docLinks(record: Pick<TaskRecord, "milestone" | "documentation">, milestone: MilestoneDoc | null, docs: DocSummary[]): DocLink[] {
-  const listed = new Map(docs.map((d) => [d.id, d]));
+  const listed = new Map(docs.map((d) => [d.key, d]));
   const specs = new Set((milestone?.specs ?? []).map(docId).filter(Boolean));
   const links: DocLink[] = record.milestone
     ? [{ kind: "Milestone", id: record.milestone, title: milestone?.title ?? record.milestone, openable: milestone !== null }]

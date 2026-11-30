@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import Field
+
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.errors import ApiError, SkillRefusal
 
@@ -88,15 +90,21 @@ class CreatedEach(_Api):
 
 class MilestoneCreated(_Api):
     milestone: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
 
 
 class MilestoneEdited(_Api):
     milestone: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
     changed: list[str]
 
 
 class MilestoneArchived(_Api):
     milestone: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
 
 
 class MachineAccepted(_Api):
@@ -112,15 +120,21 @@ class MachineRetired(_Api):
 
 class DocCreated(_Api):
     doc: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
 
 
 class DocEdited(_Api):
     doc: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
     changed: list[str]
 
 
 class DocArchived(_Api):
     doc: str
+    id: str = Field("", description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field("", description="The key it is filed under.")
 
 
 class Started(_Api):
