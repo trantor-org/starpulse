@@ -1,6 +1,7 @@
 // What the drawing reads: the pushed snapshot merged into one sky, and the
 // moves the page plays. The approved mockup replayed a saved hour; the page
 // plays each move once, when the stream first delivers it.
+import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
@@ -75,6 +76,8 @@ export interface Sky {
   today: Record<string, RawTask[]>;
   /** The server was still reading its board, so this sky's Board is partial. */
   reading: boolean;
+  /** How long each view keeps a Done card; the defaults when the page holds none. */
+  keeps?: BoardKeeps;
 }
 
 const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [] }, agents: [] };
@@ -199,9 +202,9 @@ export function withLedgers(sky: Sky, snap: Snapshot): Sky {
   return { ...sky, mergeStrip: snap.mergeStrip ?? null, mergePins: snap.mergePins ?? [] };
 }
 
-/** Whether `a` has left the page: it entered a terminal Board state before the local midnight of the sky's day. A task the server gave no time for stays. */
-export const stale = (sky: Pick<Sky, "board" | "now">, a: RawTask): boolean =>
-  !!a.entered && a.entered < midnight(new Date(sky.now * 1000)) && !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
+/** Whether `a` has left the Star Map: it entered a terminal Board state before the point the Star Map's keep names. A task the server gave no time for stays. */
+export const stale = (sky: Pick<Sky, "board" | "now" | "keeps">, a: RawTask): boolean =>
+  !!a.entered && a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now) && !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
 
 /** The tasks archived today, counted on the final state when that is not the Done state: an archived task leaves the board, so no dot draws it, and it never counts as Done. */
 const archivedHere = (sky: Sky, sid: string) => (sid === sky.roles.final && sid !== sky.roles.done ? sky.archivedToday : 0);

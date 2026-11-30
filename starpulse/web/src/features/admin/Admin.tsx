@@ -1,11 +1,12 @@
 // The Admin view: the settings every device shares, in a main-area view like the Kanban. Font size, Motion, Opens on, Kanban cards and Clock; the
 // Preview card draws a small Star Map and a Kanban card at the chosen scale, density and motion, with the Theme card under it, so the choice
 // is judged before leaving the view.
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { SCALE, type AdminStore } from "./adminPrefs";
 import { Outcome } from "./Outcome";
 import { clockHm, type ClockMode } from "../../shared/clock";
-import { CHIPS, type HistoryWindowStore } from "./historyWindow";
+import type { KeepMode, KeepView } from "../../shared/boardKeep";
+import type { BoardKeepStore } from "./boardKeep";
 import { Preview } from "./theme/Preview";
 
 /** A row of exclusive choices, one pressed. */
@@ -20,37 +21,39 @@ function Seg<T extends string>({ label, value, options, onPick }: { label: strin
 /** The time of the example beside the Clock choice, written as the choice writes every time on the page. */
 const sample = (clock: "24" | "12") => clockHm(Date.now() / 1000, clock);
 
-/** The Server card: the history window every viewer shares, which the server keeps and validates. */
-function ServerCard({ store, clock }: { store: HistoryWindowStore; clock: "24" | "12" }) {
-  const { current, draft, phase, unavailable } = useSyncExternalStore(store.subscribe, store.get);
-  useEffect(() => void store.load(), [store]);
-  const dirty = store.dirty(), saving = phase.kind === "saving";
+const KEEPS: readonly (readonly [KeepMode, string])[] = [["midnight", "Until midnight"], ["hours", "For"], ["off", "Not kept"]];
+const KEEP_ROWS: readonly (readonly [KeepView, string, string, string])[] = [
+  ["starmap", "Star Map", "How long a Done task stays drawn by the sun", "Star Map keeps a Done task"],
+  ["kanban", "Kanban", "How long a Done card stays in the Done column", "Kanban keeps a Done card"],
+];
+
+/** The Board card: how long each view keeps a Done card, which the server keeps and validates for every device. */
+function BoardCard({ store }: { store: BoardKeepStore }) {
+  const { keeps, drafts, outcome } = useSyncExternalStore(store.subscribe, store.get);
   return (
-    <section className="card">
-      <h2>Server <span className="c">shared by every viewer</span></h2>
-      <div className="row">
-        <div><div className="lb">History window</div><div className="hint">How far back a task's latest move on a machine counts</div></div>
-        <div>
-          {!current ? (
-            unavailable && <div className="refusal"><div className="k">the history window cannot be read</div>{unavailable}</div>
-          ) : (
-            <>
-              <div className="hours">
-                <input inputMode="decimal" value={draft} aria-label="History window in hours" onChange={(e) => store.edit(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && dirty) void store.save();
-                    if (e.key === "Escape") store.edit(String(current.hours));
-                  }} /> hours
-                <div className="chips">{CHIPS.map((h) => <button key={h} type="button" onClick={() => store.edit(String(h))}>{h}h</button>)}</div>
-                <button type="button" className="btn go" disabled={!dirty || saving} onClick={() => void store.save()}>{saving ? "Saving…" : "Save"}</button>
-              </div>
-              <div className="hint">Default {current.default} h, declared by --hours. <button type="button" className="link" onClick={() => void store.reset()}>Reset to default</button></div>
-              {phase.kind === "saved" && <div className="ok">Saved: every viewer counts the last {current.hours} h from the next snapshot · <span className="when">{clockHm(phase.at, clock)}</span></div>}
-              {phase.kind === "refused" && <div className="refusal"><div className="k">the server refused the change</div>{phase.reason}</div>}
-            </>
-          )}
+    <section className="card" id="board">
+      <h2>Board <span className="c">how long a Done card stays · shared by every device</span></h2>
+      {KEEP_ROWS.map(([view, name, hint, label]) => (
+        <div className="row keep" key={view}>
+          <div><div className="lb">{name}</div><div className="hint">{hint}</div></div>
+          <div>
+            <div className="hours keep">
+              <span className="seg" role="radiogroup" aria-label={label}>
+                {KEEPS.map(([mode, text]) => <button key={mode} type="button" role="radio" aria-checked={keeps[view].keep === mode} onClick={() => void store.pick(view, mode)}>{text}</button>)}
+              </span>
+              <span className="for"><input inputMode="decimal" value={drafts[view]} aria-label={`${label} for, in hours`} disabled={keeps[view].keep !== "hours"}
+                onChange={(e) => store.edit(view, e.target.value)} onBlur={() => void store.commit(view)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void store.commit(view);
+                  if (e.key === "Escape") store.edit(view, String(keeps[view].hours));
+                }} /> h</span>
+            </div>
+            <div className="hint">{keeps[view].keep === "midnight" ? "Midnight in America/Phoenix" : "1 to 720 hours"}</div>
+          </div>
         </div>
-      </div>
+      ))}
+      <Outcome saved={outcome} />
+      <div className="foot">{outcome.kind === "idle" && "Changes save for every device as you make them."}</div>
     </section>
   );
 }
@@ -60,7 +63,7 @@ function ServerCard({ store, clock }: { store: HistoryWindowStore; clock: "24" |
  * feature, so App hands them in, `scheduler` with the clock it is to show. The left column holds the settings, the right the Preview
  * and the Theme card under it at the same width.
  */
-export function Admin({ store, window: historyWindow, scheduler, theme }: { store: AdminStore; window: HistoryWindowStore; scheduler: (clock: ClockMode) => ReactNode; theme?: ReactNode }) {
+export function Admin({ store, board, scheduler, theme }: { store: AdminStore; board: BoardKeepStore; scheduler: (clock: ClockMode) => ReactNode; theme?: ReactNode }) {
   const { scale, motion, view, density, clock } = useSyncExternalStore(store.subscribe, store.get);
   const saved = useSyncExternalStore(store.subscribe, store.saved);
   return (
@@ -102,7 +105,7 @@ export function Admin({ store, window: historyWindow, scheduler, theme }: { stor
             <Outcome saved={saved} />
             <div className="foot">{saved.kind === "idle" && "Changes save for every device as you make them."}<button type="button" className="btn" onClick={() => store.reset()}>Reset to defaults</button></div>
           </section>
-          <ServerCard store={historyWindow} clock={clock} />
+          <BoardCard store={board} />
           {scheduler(clock)}
         </div>
         <div className="col">

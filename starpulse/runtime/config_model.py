@@ -46,7 +46,7 @@ def _repeated(names: list[str]) -> str | None:
     return next((name for at, name in enumerate(names) if name in names[:at]), None)
 
 
-def memory_limit(context: str, table: "MemoryFile") -> tuple[int, int]:
+def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
     """The (soft, hard) megabytes `table` sets over the packaged limit of its context."""
     soft, hard = WORKER_MEMORY_MB[context]
     return (soft if table.soft_mb is None else table.soft_mb, hard if table.hard_mb is None else table.hard_mb)
@@ -120,7 +120,7 @@ class RunsInstanceFile(_Table):
     )
 
     @model_validator(mode="after")
-    def _workflows_once(self) -> "RunsInstanceFile":
+    def _workflows_once(self) -> RunsInstanceFile:
         for domain, value in self.domains.items():
             if isinstance(value, dict):
                 workflows = [w for ws in value.values() for w in ws]
@@ -374,7 +374,7 @@ class ReleaseFile(_Table):
     )
 
     @model_validator(mode="after")
-    def _repo_fits_settle(self) -> "ReleaseFile":
+    def _repo_fits_settle(self) -> ReleaseFile:
         if self.settle == "release" and not self.repo:
             raise ValueError('settle = "release" needs repo, the repository the running build comes from')
         if self.repo is not None and self.settle != "release":
@@ -472,14 +472,6 @@ class ConfigFile(_Table):
             "The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a "
             "loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs "
             "code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges."
-        ),
-    )
-    hours: float = Field(
-        default=6.0,
-        gt=0,
-        description=(
-            "How far back a task's latest move on a machine counts; Admin's override replaces it. "
-            "The `--hours` flag overrides it."
         ),
     )
     tls_cert: str | None = Field(
@@ -657,7 +649,7 @@ class ConfigFile(_Table):
         return board
 
     @model_validator(mode="after")
-    def _tables_agree(self) -> "ConfigFile":
+    def _tables_agree(self) -> ConfigFile:
         if self.webhook_producer and not self.webhook_token_env:
             raise ValueError("webhook_producer needs webhook_token_env, the variable holding the bearer token")
         if self.webhook_producer and self.webhook_producer not in {p.name for p in self.producers}:

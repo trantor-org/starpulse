@@ -17,7 +17,7 @@ from starpulse.contracts.api.dto.errors import (
     WindowTooLong,
 )
 from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse, ViewShown
-from starpulse.contracts.api.dto.harnesses import Harnesses, WindowState
+from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
     Docs,
     DocShown,
@@ -49,7 +49,6 @@ from starpulse.contracts.api.dto.requests import (
     StartRequest,
     StepsRequest,
     TaskPutRequest,
-    WindowRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
@@ -63,12 +62,12 @@ from starpulse.contracts.api.dto.results import (
     DocCreated,
     DocEdited,
     Edited,
+    FreezeRequested,
     MachineRetired,
     MachineWritten,
     MilestoneArchived,
     MilestoneCreated,
     MilestoneEdited,
-    FreezeRequested,
     Parked,
     Reopened,
     Restored,
@@ -88,7 +87,6 @@ RESPONSES: dict[str, Any] = {
     "/api/snapshot": Snapshot,
     "/api/machines/": MachineDetail,
     "/api/harnesses": Harnesses,
-    "/api/history-window": WindowState,
     "/api/doctor": ContractReport,
     "/api/health": ReadyReport,
     "/api/flows": Snapshot,
@@ -115,7 +113,6 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/milestones/{id}": MilestonePutRequest,
     "/api/docs": DocCreateRequest,
     "/api/docs/{id}": DocPutRequest,
-    "/api/history-window": WindowRequest,
     "/graphql": GraphqlRequest,
     "/api/admin": AdminRequest,
     "/api/harnesses": HarnessesRequest,
@@ -150,7 +147,6 @@ BODIES: dict[str, Any] = {
     "spend": Spend | ApiError | WindowTooLong,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
-    "window": WindowState | ApiError,
     "admin": AdminState | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
@@ -241,9 +237,6 @@ ROUTES: dict[tuple[str, str], Op] = {
     ),
     ("GET", "/api/harnesses"): _read("The harnesses and their windows", "harnesses"),
     ("PUT", "/api/harnesses"): _write("Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest),
-    ("GET", "/api/history-window"): _read("How many hours of history the store keeps", "window"),
-    ("PUT", "/api/history-window"): _write("Set the history window", "window", WindowRequest),
-    ("DELETE", "/api/history-window"): _write("Reset the history window to its default", "window"),
     ("GET", "/api/task-records"): _read("Task records, the ids named when given", "task_records", "ids"),
     ("GET", "/api/retired"): _read("Retired tasks", "retired", "before", "fields", "limit", "milestone", "task"),
     ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),

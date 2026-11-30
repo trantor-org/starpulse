@@ -165,8 +165,19 @@
     },
     "AdminRequest": {
       "additionalProperties": false,
-      "description": "`PUT /api/admin`: any of the scheduler's settings, a patch of the display choices and/or a whole theme; a field\nleft out keeps its value.",
+      "description": "`PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;\na field left out keeps its value.",
       "properties": {
+        "board": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardPatch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "cpuLimit": {
           "anyOf": [
             {
@@ -283,7 +294,7 @@
       "type": "object"
     },
     "AdminState": {
-      "description": "Admin's settings in one answer: the scheduler's status, then the display and theme choices.",
+      "description": "Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices.",
       "properties": {
         "blockedBy": {
           "description": "Every gate holding admission back now, each with its use and limit; empty when none does.",
@@ -291,6 +302,9 @@
             "$ref": "#/$defs/SchedulerBlock"
           },
           "type": "array"
+        },
+        "board": {
+          "$ref": "#/$defs/Board"
         },
         "capacityLimits": {
           "anyOf": [
@@ -416,6 +430,7 @@
         "dimensions",
         "display",
         "theme",
+        "board",
         "position"
       ],
       "title": "AdminState",
@@ -537,6 +552,51 @@
         "note"
       ],
       "title": "BlastRadius",
+      "type": "object"
+    },
+    "Board": {
+      "description": "How long each view keeps a Done card; a field left out of a write keeps its value.",
+      "properties": {
+        "kanban": {
+          "$ref": "#/$defs/ViewKeep",
+          "description": "The Kanban's Done column."
+        },
+        "starmap": {
+          "$ref": "#/$defs/ViewKeep",
+          "description": "The Star Map's Done tasks."
+        }
+      },
+      "title": "Board",
+      "type": "object"
+    },
+    "BoardPatch": {
+      "additionalProperties": false,
+      "description": "The Board choices a write changes; a view left out keeps its keep.",
+      "properties": {
+        "kanban": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeepPatch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "starmap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeepPatch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "BoardPatch",
       "type": "object"
     },
     "Bottleneck": {
@@ -4136,6 +4196,51 @@
       "type": "object"
     },
     "JsonValue": {},
+    "KeepPatch": {
+      "additionalProperties": false,
+      "description": "The keep choices of one view a write changes; a field left out keeps its value.",
+      "properties": {
+        "hours": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "How many hours a Done card stays, from 1 to 720.",
+              "ge": 1,
+              "le": 720
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "enum": [
+                "midnight",
+                "hours",
+                "off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "KeepPatch",
+      "type": "object"
+    },
     "LaneSurface": {
       "description": "What a session holding the lane may call: its tools, its exit tools and the skill bound on entry.",
       "properties": {
@@ -9910,6 +10015,36 @@
       "title": "Verdict",
       "type": "object"
     },
+    "ViewKeep": {
+      "description": "How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays.",
+      "properties": {
+        "hours": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "default": 24,
+          "description": "How many hours a Done card stays, from 1 to 720.",
+          "ge": 1,
+          "le": 720
+        },
+        "keep": {
+          "default": "hours",
+          "enum": [
+            "midnight",
+            "hours",
+            "off"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "ViewKeep",
+      "type": "object"
+    },
     "ViewShown": {
       "description": "`GET /api/views/<id>`: the one GraphQL document a view stores in `starpulse.toml`.",
       "properties": {
@@ -9925,41 +10060,6 @@
         "query"
       ],
       "title": "ViewShown",
-      "type": "object"
-    },
-    "WindowRequest": {
-      "additionalProperties": false,
-      "description": "`PUT /api/history-window`: set the shared history window.",
-      "properties": {
-        "hours": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "hours"
-      ],
-      "title": "WindowRequest",
-      "type": "object"
-    },
-    "WindowState": {
-      "description": "`/api/history-window`: the effective window, the declared default, and whether Admin's override is in effect.",
-      "properties": {
-        "default": {
-          "type": "number"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "overridden": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "hours",
-        "default",
-        "overridden"
-      ],
-      "title": "WindowState",
       "type": "object"
     },
     "WindowTooLong": {
@@ -10344,9 +10444,6 @@
             "$ref": "#/$defs/DocPutRequest"
           },
           {
-            "$ref": "#/$defs/WindowRequest"
-          },
-          {
             "$ref": "#/$defs/GraphqlRequest"
           },
           {
@@ -10379,9 +10476,6 @@
     },
     "viewShown": {
       "$ref": "#/$defs/ViewShown"
-    },
-    "windowState": {
-      "$ref": "#/$defs/WindowState"
     }
   },
   "required": [
@@ -10396,7 +10490,6 @@
     "spend",
     "trajectories",
     "harnesses",
-    "windowState",
     "adminState",
     "contractReport",
     "readyReport",

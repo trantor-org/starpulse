@@ -15,14 +15,12 @@ every interface so another computer on your network can open it, which you do on
 start, run, history window) is refused unless it is a JSON request (`Content-Type: application/json`) that either names no
 `Origin`, as a script or `curl` does, or names this server's own, so a web page on another site cannot write through your browser.
 
-`starpulse serve --port 8800 --hours 24` changes the port and how far back a task's latest move counts toward
-where it is drawn (6 hours by default). The config's top-level `host`, `port` and `hours` set the same three, so a unit
+`starpulse serve --port 8800` changes the port. The config's top-level `host` and `port` set the same two, so a unit
 runs a bare `starpulse serve --config <path>`; a flag overrides its key, and with neither the defaults hold
-(`127.0.0.1`, `8766`, 6 hours). Serve binds its address once the config is accepted and before it creates the board, opens the history or starts a
+(`127.0.0.1`, `8766`). Serve binds its address once the config is accepted and before it creates the board, opens the history or starts a
 worker: when another process holds the port, it exits 1 with one line naming `--host:--port` and saying to pass `--port`,
 and prints no startup line.
-The Admin page's Server card overrides that window for everyone
-viewing, and the `history.hours` row of the history store's `starpulse_settings` table keeps the override across restarts.
+The Admin page's Board card sets how long each view keeps a Done card, for everyone viewing: the `admin.display` row of the history store's `starpulse_settings` table keeps it across restarts. The server reads the widest of the two views' keeps (up to 720 hours) and machine lanes follow it; a setting write publishes no event, so a widened keep reaches the served board on its next 30 s refresh. A config that still sets `hours`, or a unit that still passes `--hours`, now fails to load: delete it.
 
 ### Serve on a socket the service manager passes in
 
@@ -322,7 +320,7 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `GET /api/openapi` and drawn at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
 ```text
-Every write (POST /api/..., PUT /api/admin, PUT and DELETE /api/history-window) must be `Content-Type: application/json` (else 415) and carry
+Every write (POST /api/..., PUT /api/admin) must be `Content-Type: application/json` (else 415) and carry
 no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
 It listens on --host, 127.0.0.1 by default.
 
@@ -602,7 +600,7 @@ type = "native"
 # holds = "my-holds {id}"    # prints a JSON array of reasons the task actor withholds the task's `deps_done` (see Task actor)
 # unfinished = "my-unfinished {id}"  # prints a JSON array of the work a task whose pull requests merged still has; the task actor routes it to Ready instead of closing it (see Task actor)
 # parked = "my-parked {id}"  # runs after the task actor moves a task from the working lane to Waiting, to tell the session that holds it (see Task actor)
-# released = "my-released {id}"  # runs after the task actor moves a task from Waiting to Ready, so a session parked mid-work is resumed whether or not anything admits Ready tasks (see Task actor)
+# released = "my-released {id} {verdict}"  # runs after the task actor moves a task from Waiting to Ready, Review or the working lane ({verdict}: the lane it entered), so a session parked mid-work is resumed whether or not anything admits Ready tasks (see Task actor)
 # returned = "my-returned {id}"  # runs after the task actor moves a task into the working lane (a Review task whose pull request turned red, draft or conflicting, or a failed post-merge QA), so the session that delivered it is woken to fix it
 # alive = "my-alive {id}"  # exits 0 while the session holding the task is alive; `pr_unfinished_alive` holds on it, `pr_unfinished_dead` on a nonzero exit
 # owned = "my-owned {id}"  # exits 0 when an open task owns the task's red required check and the command parked the task on it; the bridge then acks the task's `checks.failing` event with no line, and a nonzero exit, a fault or a 60 s timeout delivers it
@@ -799,7 +797,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
 - `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it.
 - `writers` (list of text, default `['127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
-- `hours` (number, above 0, default `6.0`): How far back a task's latest move on a machine counts; Admin's override replaces it. The `--hours` flag overrides it.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: nothing can be started.
@@ -1288,8 +1285,8 @@ the board's guards, so the comment lands) and the actor retries when the lint re
 
 A move from the working lane (the first resting State the lifecycle does not end in) to Waiting runs the board's
 `parked` command once, with `{id}` replaced by the task's id, so a board can tell the session that holds the task. A
-move from Waiting to Ready runs the board's `released` command the same way, so a board can resume the session that
-parked the task. A task In Progress whose holder settles idle (the harness machine's `SESSION_SETTLED`, from the session's Stop hook completing) runs the board's `idle` command with `{id}` and `{verdict}` `confirm`, so a board can say whether the holder is busy; a nonzero `confirm` holds the task until the next move of a machine other than the harness settles it again, which the session's own activity cancels. An idle holder is then run with `resume`, so a board can wake it in place with its next step; after two resumes with no progress the next settle runs `escalate` first, and an `escalate` that fails moves the task to Needs attention. A task with an open criterion is nudged instead: its fourth idle settle with no criterion resolved since restarts its session once with `resume`, through the scheduler's admission, and the fifth moves it to Needs attention. A dispatched session that never starts gets the same one restart before its task moves to Needs attention. A `resume` that exits nonzero is sent again at once, as a holder whose resume was lost settles no more, and the third failure in a row moves the task to Needs attention; one that exits 3 means no session can receive the wake, so no later settle comes, and moves the task to Needs attention at once. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks, unless a later harness event for the task shows it started again.
+move from Waiting to Ready, Review or the working lane runs the board's `released` command the same way, with `{verdict}`
+replaced by the lane the task entered, so a board can resume the session that parked the task without reading its lane. A task In Progress whose holder settles idle (the harness machine's `SESSION_SETTLED`, from the session's Stop hook completing) runs the board's `idle` command with `{id}` and `{verdict}` `confirm`, so a board can say whether the holder is busy; a nonzero `confirm` holds the task until the next move of a machine other than the harness settles it again, which the session's own activity cancels. An idle holder is then run with `resume`, so a board can wake it in place with its next step; after two resumes with no progress the next settle runs `escalate` first, and an `escalate` that fails moves the task to Needs attention. A task with an open criterion is nudged instead: its fourth idle settle with no criterion resolved since restarts its session once with `resume`, through the scheduler's admission, and the fifth moves it to Needs attention. A dispatched session that never starts gets the same one restart before its task moves to Needs attention. A `resume` that exits nonzero is sent again at once, as a holder whose resume was lost settles no more, and the third failure in a row moves the task to Needs attention; one that exits 3 means no session can receive the wake, so no later settle comes, and moves the task to Needs attention at once. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks, unless a later harness event for the task shows it started again.
 A move from the working lane to Review that the board refuses (an open review thread, a conflict, an unchecked criterion) publishes the `in-progress` machine event `REVIEW_REFUSED` once (reason in its data, so `task.<id>.review_refused` on the NATS bridge), until the task's facts change, so the holder is told why a ready pull request did not reach Review. A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 

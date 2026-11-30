@@ -1,4 +1,5 @@
 // The Kanban view's model: the Board's open tasks laid out as columns of milestone buckets. Pure, so the view only draws it.
+import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
 import type { TaskRecord } from "./taskViewModel";
@@ -394,7 +395,9 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       sessions.set(m.task, [...(sessions.get(m.task) ?? []), row]);
     }
   }
-  return sky.board.agents.map((a) => {
+  const since = keptSince((sky.keeps ?? KEEPS_DEFAULT).kanban, sky.now);
+  // a Done card the Kanban's keep no longer holds leaves the column; a task the server gave no time for, and every open task, stays
+  return sky.board.agents.filter((a) => a.state !== roles.done || !a.entered || a.entered >= since).map((a) => {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,

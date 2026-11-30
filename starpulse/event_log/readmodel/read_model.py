@@ -159,6 +159,10 @@ class ReadModel:
         """The ids among `ids` of Tasks a dependency no longer waits on: archived, or Done of any age."""
         return set(self._ids(queries.finished(ids, done)))
 
+    def done_with_source(self, source: str, done: str) -> list[str]:
+        """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
+        return self._ids(queries.done_with_source(source, done))
+
     def milestone_done(self, done: str, since: float) -> dict[str, int]:
         """How many Done Tasks last changed before `since` each milestone holds, the ones `snapshot` leaves out."""
         with self._reading() as db:
@@ -208,7 +212,7 @@ class ReadModel:
 
     def machine_task_ids(self, machine: str, since: float | None = None) -> list[str]:
         """The ids `machine` placed at or after `since` (None: every one), read without their records."""
-        statement = select(machine_tasks.c.task).where(machine_tasks.c.machine == machine)
+        statement = select(task_uuid.key_of(machine_tasks.c.task_uuid)).where(machine_tasks.c.machine == machine)
         if since is not None:
             statement = statement.where(machine_tasks.c.active_at >= since)
         return self._ids(statement)
@@ -252,11 +256,12 @@ class ReadModel:
         self, machine: str | None, since: float | None, keep_open: str | None = None, live_since: float | None = None
     ) -> list[tuple[str, dict[str, Any], int]]:
         mt = machine_tasks.c
-        statement = select(mt.machine, mt.task, mt.agent, mt.seq)
+        task = task_uuid.key_of(mt.task_uuid).label("task")
+        statement = select(mt.machine, task, mt.agent, mt.seq)
         if machine is not None:
             statement = statement.where(mt.machine == machine)
         if since is None:
-            statement = statement.order_by(mt.machine, mt.task)
+            statement = statement.order_by(mt.machine, task)
         elif keep_open is None:
             statement = statement.where(mt.active_at >= since)
         elif live_since is None:

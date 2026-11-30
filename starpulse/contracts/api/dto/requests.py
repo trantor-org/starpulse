@@ -15,7 +15,7 @@ from pydantic import (
 )
 
 from starpulse.contracts.api._base import _Request
-from starpulse.contracts.api.dto.admin import Clock, Density, OpensOn, Scale, Theme
+from starpulse.contracts.api.dto.admin import Clock, Density, KeepHours, KeepMode, OpensOn, Scale, Theme
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineDefinition, PolicyRows
@@ -359,12 +359,6 @@ class DocPutRequest(_Request):
     folder: str | None = None
 
 
-class WindowRequest(_Request):
-    """`PUT /api/history-window`: set the shared history window."""
-
-    hours: float
-
-
 class SchedulerRequest(_Request):
     """The scheduler's part of `PUT /api/admin`: whether the scheduler admits tasks, which harness it starts on, its quiet
     hours, the selected harness's session cap and/or the cpu and memory limits."""
@@ -401,11 +395,26 @@ class DisplayPatch(_Request):
     clock: Clock | None = None
 
 
+class KeepPatch(_Request):
+    """The keep choices of one view a write changes; a field left out keeps its value."""
+
+    keep: KeepMode | None = None
+    hours: KeepHours | None = None
+
+
+class BoardPatch(_Request):
+    """The Board choices a write changes; a view left out keeps its keep."""
+
+    starmap: KeepPatch | None = None
+    kanban: KeepPatch | None = None
+
+
 class AdminRequest(SchedulerRequest):
-    """`PUT /api/admin`: any of the scheduler's settings, a patch of the display choices and/or a whole theme; a field
-    left out keeps its value."""
+    """`PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;
+    a field left out keeps its value."""
 
     display: DisplayPatch | None = None
+    board: BoardPatch | None = None
     theme: Theme | None = None
 
 
@@ -448,7 +457,7 @@ class LinkPutRequest(_Request):
     harness: NonBlank
 
     @model_validator(mode="after")
-    def _one_target(self) -> "LinkPutRequest":
+    def _one_target(self) -> LinkPutRequest:
         if (self.ref is None) == (self.url is None):
             raise ValueError("give exactly one of ref and url")
         return self

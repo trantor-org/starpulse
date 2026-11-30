@@ -24,9 +24,8 @@ from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
-from starpulse.board.adapters.display_settings import DisplaySettings
+from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
-from starpulse.board.adapters.history_window import HistoryWindow
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
 from starpulse.board.adapters.lane_policy import lane_surfaces
@@ -36,8 +35,8 @@ from starpulse.bridge.subjects import CHECKPOINT, STREAMS
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
-from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
+from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
 from starpulse.event_log.recorder_lag import metrics_of as history_lag_metrics_of
 from starpulse.event_log.wake import StopEvent
 from starpulse.pulls.adapters.inbound.delivery import (
@@ -67,7 +66,12 @@ from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import skill_cost
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_collections
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
-from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, cached, docs_exposition, storage_exposition
+from starpulse.views.adapters.outbound.storage_metrics import (
+    SCRAPE_CACHE_S,
+    cached,
+    docs_exposition,
+    storage_exposition,
+)
 from starpulse.views.adapters.outbound.take_over import command_take_over
 from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
@@ -138,16 +142,14 @@ def serve_page(
     board_dir = base / str(config.board.get("path", DEFAULT_PATH))
     port = listening.getsockname()[1]
     # Every reader keeps its own cursor over the one event log, so a second copy on another port sees every entry too.
-    # The declared --hours is the default; an override Admin wrote beside the config replaces it from the first snapshot.
     url = database_url(config.database_url, base)
     try:
         log = EventLog(url)
         # the page is drawn from the Task read model the projector folds, so no task file is read here
         model = ReadModel(log.engine, declared_fields(config.board))
-        board, feed = host.assemble(config, base, args.hours * 3600, model)
+        board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
     except (StoreNotMigrated, ValueError) as exc:
         parser.exit(os.EX_CONFIG, f"{exc}\n")  # `serve` stops on this status at the child's first run
-    window = HistoryWindow(feed, args.hours, log)
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
@@ -246,7 +248,7 @@ def serve_page(
     snapshots = Snapshots(SnapshotStore(log.engine, encode_snapshot), log, stop)
     gc.callbacks.append(PAUSES.callback)
     bound_full_collections()
-    app = page_app(feed, snapshots, host.static, store, window, board, services, caught_up=caught_up)
+    app = page_app(feed, snapshots, host.static, store, board, services, caught_up=caught_up)
     try:
         httpd = PageServer(
             app,

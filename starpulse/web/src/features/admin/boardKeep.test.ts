@@ -1,0 +1,72 @@
+import { describe, expect, it, vi } from "vitest";
+import { KEEP_DEFAULT, keptSince, loadKeeps } from "../../shared/boardKeep";
+import { BoardKeepStore } from "./boardKeep";
+
+const NOON_PHOENIX = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix on 2026-11-26
+const MIDNIGHT_PHOENIX = Date.UTC(2026, 10, 26, 7, 0) / 1000;
+
+const answering = (status: number, body: object = {}) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+describe("keptSince", () => {
+  it("is America/Phoenix midnight for Until midnight, and the next day's once the clock passes it", () => {
+    expect(keptSince({ keep: "midnight", hours: 24 }, NOON_PHOENIX)).toBe(MIDNIGHT_PHOENIX);
+    expect(keptSince({ keep: "midnight", hours: 24 }, MIDNIGHT_PHOENIX + 86400 + 1)).toBe(MIDNIGHT_PHOENIX + 86400);
+  });
+  it("counts back the hours for For, and keeps nothing for Not kept", () => {
+    expect(keptSince({ keep: "hours", hours: 6 }, NOON_PHOENIX)).toBe(NOON_PHOENIX - 6 * 3600);
+    expect(keptSince({ keep: "off", hours: 6 }, NOON_PHOENIX)).toBe(Infinity);
+  });
+});
+
+describe("loadKeeps", () => {
+  it("reads each view and falls back to the default for anything unreadable", () => {
+    expect(loadKeeps({ starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "x", hours: 0 } })).toEqual({
+      starmap: { keep: "midnight", hours: 6 },
+      kanban: KEEP_DEFAULT,
+    });
+    expect(loadKeeps(undefined).starmap).toEqual(KEEP_DEFAULT);
+  });
+});
+
+describe("BoardKeepStore", () => {
+  it("sends only the view it changes, and holds what the server kept", async () => {
+    const fetcher = answering(200);
+    const store = new BoardKeepStore(fetcher);
+    await store.pick("kanban", "midnight");
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ board: { kanban: { keep: "midnight" } } }) });
+    expect(store.keeps().kanban).toEqual({ keep: "midnight", hours: 24 });
+    expect(store.keeps().starmap).toEqual(KEEP_DEFAULT);
+    expect(store.get().outcome).toEqual({ kind: "saved" });
+  });
+
+  it("leaves a refused value in the field and the held keep unchanged, then clears the refusal on a valid value", async () => {
+    const refusing = answering(400, { error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" });
+    const store = new BoardKeepStore(refusing);
+    store.edit("kanban", "0");
+    await store.commit("kanban");
+    expect(store.get().outcome).toEqual({ kind: "refused", reason: 'board.kanban.hours must be a number of hours from 1 to 720; got "0".' });
+    expect(store.get().drafts.kanban).toBe("0");
+    expect(store.keeps().kanban.hours).toBe(24);
+
+    const accepting = new BoardKeepStore(answering(200));
+    accepting.edit("kanban", "0");
+    accepting.edit("kanban", "48");
+    await accepting.commit("kanban");
+    expect(accepting.get().outcome).toEqual({ kind: "saved" });
+    expect(accepting.keeps().kanban).toEqual({ keep: "hours", hours: 48 });
+  });
+
+  it("sends text that is no number as typed, so the server's refusal names it", async () => {
+    const fetcher = answering(400, { error: "bad" });
+    const store = new BoardKeepStore(fetcher);
+    store.edit("starmap", "abc");
+    await store.commit("starmap");
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ board: { starmap: { keep: "hours", hours: "abc" } } }) });
+  });
+
+  it("sends nothing for a field left as the server holds it", async () => {
+    const fetcher = answering(200);
+    await new BoardKeepStore(fetcher).commit("kanban");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

@@ -7,7 +7,20 @@ predicate the partial indexes carry, so the cost of a read follows the live boar
 from collections.abc import Collection
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, bindparam, column, exists, false, func, or_, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    bindparam,
+    column,
+    exists,
+    false,
+    func,
+    literal_column,
+    or_,
+    select,
+    true,
+)
 
 from starpulse.event_log.readmodel.tables import criteria, tasks
 from starpulse.event_log.tables import task_links
@@ -84,6 +97,17 @@ def finished(ids: Collection[str], done: str) -> Select[Any]:
     """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek."""
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
     return select(tasks.c.id).where(tasks.c.id.in_(ids), or_(tasks.c.archived == true(), lane.in_(done_lanes(done))))
+
+
+#: The `source` a Task was filed under, as `ix_starpulse_tasks_source` indexes it: the path is a literal, which a bound
+#: parameter would not match.
+SOURCE = func.json_extract(tasks.c.meta, literal_column("'$.source'"))
+
+
+def done_with_source(source: str, done: str) -> Select[Any]:
+    """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
+    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
+    return select(tasks.c.id).where(SOURCE == source, lane.in_(done_lanes(done))).order_by(tasks.c.id)
 
 
 #: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'

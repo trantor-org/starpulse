@@ -1,13 +1,13 @@
 """Feed reads: a task, its moves and the machine tasks the page shows."""
 
 import re
-import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.shared import DELIVERS
-from starpulse.board.model.feed.views import done_dot, local_midnight, read_model_detail, summary_agent
+from starpulse.board.model.feed.views import done_dot, read_model_detail, summary_agent
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -157,6 +157,11 @@ class ReadMethods:
         done = {task_id.upper() for task_id in self._read_model.finished(named, self._roles.done)}
         return [task_id for task_id, key in current.items() if key.upper() in done]
 
+    def done_with_source(self, source: str) -> list[str]:
+        """The ids of the Done tasks filed under `source`, archived or not, in id order: where a failure's owner, done,
+        is found once the board lists no Done task."""
+        return self._read_model.done_with_source(source, self._roles.done)
+
     def cited(self, task_id: str) -> list[str]:
         """The pages of the pull requests the task has a `delivers` or `cites` link to, open or settled; none for a task the Board does not hold."""
         return [url for _, url in self._links(task_id)]
@@ -210,11 +215,12 @@ class ReadMethods:
             self._read_model.machine_position(),
             local_midnight(self._clock()),
         )  # before the build: a change in it rebuilds next
+        keeps = self.keeps()
         with self._build_lock:  # threads woken by one change build once; the rest read that build
-            if (built := self._built) is None or built[0] < key:
-                self._built = (key, self._hot())
-                return list(self._built[1])
-        return [self._active(agent) for agent in built[1]]
+            if (built := self._built) is None or built[0] < key or built[1] != keeps:
+                self._built = (key, keeps, self._hot())
+                return list(self._built[2])
+        return [self._active(agent) for agent in built[2]]
 
     @contextmanager
     def one_read(self) -> Iterator[None]:
@@ -254,25 +260,23 @@ class ReadMethods:
         return self._read_model.titled(ids)
 
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
-        """Every task as `flow`'s machine last placed it within the window, and at or after `since` when given, as the
-        snapshot draws it, read from `starpulse_machine_tasks`; none for a machine the feed does not draw."""
-        bounds = [bound for bound in (self._window_since(), since) if bound is not None]
-        return self._read_model.machine_tasks(flow, max(bounds, default=None))
+        """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,
+        read from `starpulse_machine_tasks`; none for a machine the feed does not draw."""
+        return self._read_model.machine_tasks(flow, since)
 
     def machine_task_ids(self, flow: str) -> list[str]:
         """The ids of the tasks `machine_tasks` holds for `flow`, read without their records."""
-        return self._read_model.machine_task_ids(flow, self._window_since())
+        return self._read_model.machine_task_ids(flow)
 
-    @property
-    def window_s(self) -> float | None:
-        """The seconds back a machine's task counts, or None for no limit."""
-        with self._lock:
-            return self._window_s
+    def keeps(self) -> tuple[Keep, ...]:
+        """How each view keeps a Done card, as Admin sets it now."""
+        return tuple(self._keeps())
 
-    def _window_since(self) -> float | None:
-        """The earliest time a machine's task still counts, or None for no limit."""
-        with self._lock:
-            return time.time() - self._window_s if self._window_s is not None else None
+    def done_since(self, now: float | None = None) -> float:
+        """The earliest finish a Done card counts from at `now`: the longest keep of any view, as the views each draw
+        what they keep from what the snapshot holds. An open task has no such bound."""
+        at = self._clock() if now is None else now
+        return min((keep.since(at) for keep in self._keeps()), default=Keep().since(at))
 
     def machine_task(self, flow: str, task_id: str) -> dict | None:
         """The task as `flow`'s machine last placed it, or None when it has not been placed there."""

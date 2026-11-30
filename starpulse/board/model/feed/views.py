@@ -5,17 +5,16 @@ import queue
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import Executor
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.entry import default_profile
 from starpulse.board.model.feed.follow import _ledger_changes
+from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
     DELIVERS,
     FEED_EVENT_RESEND,
     LEDGER_WINDOW,
     LINKED,
-    LIVE_WINDOW_S,
 )
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.markdown import needs_attention_reason
@@ -55,11 +54,6 @@ def declared(
             for name, dags in (domains or {}).items()
         ],
     }
-
-
-def local_midnight(at: float) -> float:
-    """The start of the local day `at` falls in, in epoch seconds."""
-    return datetime.fromtimestamp(at).astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
 
 #: The card fields the read model stores on a task's row (`card_fields`), which an agent carries under `stored`.
@@ -205,7 +199,7 @@ class ViewMethods:
 
     def _hot(self) -> list[dict]:
         """The live Tasks of the read model as agents, queried on each call; `open_tasks` keeps the last build until a task changes."""
-        summaries = self._read_model.snapshot(self._roles.done, self._clock() - LIVE_WINDOW_S)
+        summaries = self._read_model.snapshot(self._roles.done, self.done_since())
         ready = {
             task_id
             for state in {summary["state"] for summary in summaries}
@@ -240,7 +234,7 @@ class ViewMethods:
     def drawn_task(self, task_id: str) -> tuple[dict | None, str | None]:
         """The agent a whole build draws on the board flow for the Task (a Done one as its dot), None when the Task is
         not live; and the milestone the build counts it in off the board, None when it counts in none."""
-        done, since = self._roles.done, self._clock() - LIVE_WINDOW_S
+        done, since = self._roles.done, self.done_since()
         found = self._read_model.snapshot(done, since, task_id)
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
@@ -250,7 +244,7 @@ class ViewMethods:
 
     def cold_done(self) -> dict[str, str]:
         """The milestone of each Done Task the board flow leaves out and `milestone_done` counts, by id."""
-        return self._read_model.cold_done(self._roles.done, self._clock() - LIVE_WINDOW_S)
+        return self._read_model.cold_done(self._roles.done, self.done_since())
 
     def settled(self, only: str | None = None) -> dict[str, dict]:
         """The Done Tasks archived in the last day as `settled` entries by id; `only` limits them to one Task."""
@@ -259,7 +253,7 @@ class ViewMethods:
 
     def milestone_counts(self) -> dict[str, int]:
         """How many Done Tasks off the board and not settled each milestone holds."""
-        return self._read_model.milestone_done(self._roles.done, self._clock() - LIVE_WINDOW_S)
+        return self._read_model.milestone_done(self._roles.done, self.done_since())
 
     def archived_today(self) -> int:
         """How many Tasks were archived since local midnight."""
@@ -272,10 +266,8 @@ class ViewMethods:
 
     def _machine_lanes(self, now: float) -> dict[str, list[dict]]:
         """The tasks of each drawn machine but the board, as the page draws them."""
-        reach = self._window_s if self._window_s is not None else self._lane_cap_s
-        since = now - reach if reach is not None else None
-        keep_open = self._roles.done if self._window_s is None else None
-        lanes = self._read_model.machine_lanes(since, keep_open, self._clock() - LIVE_WINDOW_S)
+        since = self.done_since(now)
+        lanes = self._read_model.machine_lanes(since, self._roles.done, since)
         return {name: [{**a, "model": a["model"] or ""} for a in agents] for name, agents in lanes.items()}
 
     def machine_agents(self) -> list[tuple[str, dict]]:

@@ -786,165 +786,6 @@
         }
       }
     },
-    "/api/history-window": {
-      "get": {
-        "summary": "How many hours of history the store keeps",
-        "tags": [
-          "board"
-        ],
-        "operationId": "get_api_history_window",
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WindowState"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "summary": "Set the history window",
-        "tags": [
-          "board"
-        ],
-        "operationId": "put_api_history_window",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WindowRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WindowState"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Reset the history window to its default",
-        "tags": [
-          "board"
-        ],
-        "operationId": "delete_api_history_window",
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WindowState"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/task-records": {
       "get": {
         "summary": "Task records, the ids named when given",
@@ -3258,7 +3099,7 @@
       },
       "AdminRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/admin`: any of the scheduler's settings, a patch of the display choices and/or a whole theme; a field\nleft out keeps its value.",
+        "description": "`PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;\na field left out keeps its value.",
         "properties": {
           "enabled": {
             "anyOf": [
@@ -3360,6 +3201,17 @@
             ],
             "default": null
           },
+          "board": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoardPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "theme": {
             "anyOf": [
               {
@@ -3376,7 +3228,7 @@
         "type": "object"
       },
       "AdminState": {
-        "description": "Admin's settings in one answer: the scheduler's status, then the display and theme choices.",
+        "description": "Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices.",
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -3497,6 +3349,9 @@
           "theme": {
             "$ref": "#/components/schemas/Theme"
           },
+          "board": {
+            "$ref": "#/components/schemas/Board"
+          },
           "position": {
             "description": "The stream position the state was read at: a `schedulerChanges` subscription from it misses no status change.",
             "type": "integer"
@@ -3509,6 +3364,7 @@
           "dimensions",
           "display",
           "theme",
+          "board",
           "position"
         ],
         "title": "AdminState",
@@ -3630,6 +3486,51 @@
           "note"
         ],
         "title": "BlastRadius",
+        "type": "object"
+      },
+      "Board": {
+        "description": "How long each view keeps a Done card; a field left out of a write keeps its value.",
+        "properties": {
+          "starmap": {
+            "$ref": "#/components/schemas/ViewKeep",
+            "description": "The Star Map's Done tasks."
+          },
+          "kanban": {
+            "$ref": "#/components/schemas/ViewKeep",
+            "description": "The Kanban's Done column."
+          }
+        },
+        "title": "Board",
+        "type": "object"
+      },
+      "BoardPatch": {
+        "additionalProperties": false,
+        "description": "The Board choices a write changes; a view left out keeps its keep.",
+        "properties": {
+          "starmap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kanban": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "BoardPatch",
         "type": "object"
       },
       "Brief": {
@@ -6972,6 +6873,51 @@
         "type": "object"
       },
       "JsonValue": {},
+      "KeepPatch": {
+        "additionalProperties": false,
+        "description": "The keep choices of one view a write changes; a field left out keeps its value.",
+        "properties": {
+          "keep": {
+            "anyOf": [
+              {
+                "enum": [
+                  "midnight",
+                  "hours",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "description": "How many hours a Done card stays, from 1 to 720.",
+                "minimum": 1,
+                "maximum": 720
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "KeepPatch",
+        "type": "object"
+      },
       "LaneSurface": {
         "description": "What a session holding the lane may call: its tools, its exit tools and the skill bound on entry.",
         "properties": {
@@ -12426,6 +12372,36 @@
         "title": "Verdict",
         "type": "object"
       },
+      "ViewKeep": {
+        "description": "How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays.",
+        "properties": {
+          "keep": {
+            "default": "hours",
+            "enum": [
+              "midnight",
+              "hours",
+              "off"
+            ],
+            "type": "string"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "default": 24,
+            "description": "How many hours a Done card stays, from 1 to 720.",
+            "minimum": 1,
+            "maximum": 720
+          }
+        },
+        "title": "ViewKeep",
+        "type": "object"
+      },
       "ViewShown": {
         "description": "`GET /api/views/<id>`: the one GraphQL document a view stores in `starpulse.toml`.",
         "properties": {
@@ -12441,41 +12417,6 @@
           "query"
         ],
         "title": "ViewShown",
-        "type": "object"
-      },
-      "WindowRequest": {
-        "additionalProperties": false,
-        "description": "`PUT /api/history-window`: set the shared history window.",
-        "properties": {
-          "hours": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "hours"
-        ],
-        "title": "WindowRequest",
-        "type": "object"
-      },
-      "WindowState": {
-        "description": "`/api/history-window`: the effective window, the declared default, and whether Admin's override is in effect.",
-        "properties": {
-          "hours": {
-            "type": "number"
-          },
-          "default": {
-            "type": "number"
-          },
-          "overridden": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "hours",
-          "default",
-          "overridden"
-        ],
-        "title": "WindowState",
         "type": "object"
       },
       "Writer": {

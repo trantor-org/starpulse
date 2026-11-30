@@ -1,4 +1,4 @@
-"""`/api/harnesses` and `/api/history-window`."""
+"""`/api/harnesses`."""
 
 from starpulse.contracts.api._base import _Api, _Request
 
@@ -38,11 +38,3 @@ class Harnesses(_Api):
 
     tiers: list[str]
     harnesses: list[HarnessBody]
-
-
-class WindowState(_Api):
-    """`/api/history-window`: the effective window, the declared default, and whether Admin's override is in effect."""
-
-    hours: float
-    default: float
-    overridden: bool

@@ -708,6 +708,7 @@ def _parser() -> argparse.ArgumentParser:
         (0, 2, 3),
     )
     find.add_argument("--source", required=True, help="the key a producer filed its task under")
+    find.add_argument("--done", action="store_true", help="the Done tasks filed under it, archived or not, instead")
     moves = leaf(
         task_verbs,
         "moves",

@@ -8,12 +8,13 @@ import shutil
 import threading
 import uuid
 import weakref
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.task_keys import TaskKeys
@@ -189,11 +190,13 @@ def _discard(log: EventLog, directory: Path | None) -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def assembled(config: Config, base: Path) -> tuple[Board, BoardFeed, Placed]:
+def assembled(
+    config: Config, base: Path, keeps: Callable[[], Sequence[Keep]] | None = None
+) -> tuple[Board, BoardFeed, Placed]:
     """The board the config's `[board]` adapter builds and the feed that draws it from a temporary read model, as
-    `starpulse serve` assembles them."""
+    `starpulse serve` assembles them, with `keeps` for how long each view keeps a Done card."""
     board, machines, *_ = declared(config, base)
     placed = Placed(machines, board.keys, declared_fields(config.board))
-    board, feed = assemble(config, base, None, placed.read_model)
+    board, feed = assemble(config, base, keeps, placed.read_model)
     placed.feed = feed
     return board, feed, placed

@@ -21,7 +21,6 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
         {
             "harness": harness,
             "session": session,
-            "task": case["task"],
             "task_uuid": task_uuid.of(case["task"]),
             "skill": case["skill"],
             "started_at": case["started_at"],

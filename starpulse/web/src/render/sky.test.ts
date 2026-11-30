@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { countText, hosted, merge, Moves, RING, stateCount, todayCount, TRAVEL, withLedgers } from "./sky";
+import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
+import { countText, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL, withLedgers } from "./sky";
 import type { ActiveRun, Dag, Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -399,5 +400,24 @@ describe("a Ledger delta's sky", () => {
     const after = withLedgers(before, snap(1000, [], []));
 
     expect([after.mergeStrip, after.mergePins]).toEqual([null, []]);
+  });
+});
+
+describe("a Done task on the Star Map under its keep", () => {
+  const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix
+  const sky = (keeps: BoardKeeps, now = NOON) => ({ now, keeps, board: { machine: { states: [{ id: "done", final: true }, { id: "doing" }] }, agents: [] } }) as never;
+  const aged = (state: string, ago: number) => ({ id: "T", title: "", model: "", state, entered: NOON - ago }) as never;
+
+  it("stays for the Star Map's hours and goes after them, whatever the Kanban keeps", () => {
+    const keeps: BoardKeeps = { starmap: { keep: "hours", hours: 6 }, kanban: { keep: "hours", hours: 720 } };
+    expect(stale(sky(keeps), aged("done", 5 * 3600))).toBe(false);
+    expect(stale(sky(keeps), aged("done", 7 * 3600))).toBe(true);
+  });
+
+  it("goes at America/Phoenix midnight, and never for an open task", () => {
+    const keeps: BoardKeeps = { starmap: { keep: "midnight", hours: 24 }, kanban: KEEP_DEFAULT };
+    expect(stale(sky(keeps), aged("done", 11 * 3600))).toBe(false);
+    expect(stale(sky(keeps, NOON + 13 * 3600), aged("done", 11 * 3600))).toBe(true);
+    expect(stale(sky(keeps, NOON + 1000 * 3600), aged("doing", 900 * 3600))).toBe(false);
   });
 });

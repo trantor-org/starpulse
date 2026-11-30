@@ -213,8 +213,6 @@ class Config:
     """The port they listen on when no `--port` is given."""
     writers: tuple[IPv4Network | IPv6Network, ...] = tuple(_DEFAULTS.writers)
     """The networks a write may come from (`writers`); the API worker refuses any other source 403."""
-    hours: float = _DEFAULTS.hours
-    """How far back a task's latest move on a machine counts when no `--hours` is given."""
     harness: str = _DEFAULTS.harness
     """The harness adapter's name (`harness`); `session_harness` builds it."""
     analytics: Analytics = field(default_factory=Analytics)
@@ -538,6 +536,5 @@ def load(path: Path | None) -> Config:
         host=file.host,
         writers=tuple(file.writers),
         port=file.port,
-        hours=float(file.hours),
         harness=file.harness,
     )

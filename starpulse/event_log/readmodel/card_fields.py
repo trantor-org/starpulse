@@ -21,11 +21,13 @@ def restate_phase(db: Connection, touched: Collection[str], drawn: Mapping[str, 
     if not touched or drawn is None or roles is None:
         return
     touched = list(touched)
-    held = {row.id: row.state for row in db.execute(select(tasks.c.id, tasks.c.state).where(tasks.c.id.in_(touched)))}
-    if not held:
+    found = db.execute(select(tasks.c.id, tasks.c.uuid, tasks.c.state).where(tasks.c.id.in_(touched))).all()
+    if not found:
         return
+    held = {row.id: row.state for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
-    for machine, agent in db.execute(select(machine_tasks.c.machine, machine_tasks.c.agent).where(machine_tasks.c.task.in_(list(held)))):
+    placed = select(machine_tasks.c.machine, machine_tasks.c.agent).where(machine_tasks.c.task_uuid.in_([row.uuid for row in found]))
+    for machine, agent in db.execute(placed):
         if machine in agents:
             agents[machine].append(agent)
     snapshot = {"flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]}

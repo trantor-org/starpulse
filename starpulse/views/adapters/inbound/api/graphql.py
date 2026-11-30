@@ -222,6 +222,11 @@ async def _finished(_: Any, info: GraphQLResolveInfo, ids: list[str]) -> list[st
     return await _worker(info, info.context["feed"].finished, ids)
 
 
+@query.field("doneWithSource")
+async def _done_with_source(_: Any, info: GraphQLResolveInfo, source: str) -> list[str]:
+    return await _worker(info, info.context["feed"].done_with_source, source)
+
+
 @query.field("occurrences")
 async def _occurrences(_: Any, info: GraphQLResolveInfo, event: str, offset: int = 0, limit: int = 50) -> dict | None:
     if offset < 0 or not 0 < limit <= PAGE_LIMIT:
