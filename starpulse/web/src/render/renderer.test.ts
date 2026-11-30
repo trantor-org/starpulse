@@ -89,20 +89,20 @@ describe("the Recent feed's lines", () => {
   });
 
   it("keys a task's repeated move apart from its earlier one, so a note lands on the hovered line alone", () => {
-    const red = (at: number) => ({ machine: "delivery", task: "TASK-7", at, event: "CI_RED", to: "ci_red", from: "ci_red" });
+    const red = (at: number, from: string) => ({ machine: "delivery", task: "TASK-7", at, event: "CI_RED", to: "ci_red", from });
 
     const merged = { machine: "delivery", task: "TASK-7", at: 7, event: "MERGED", to: "merged", from: "ci_red" };
 
-    const [late, , early] = feedOf([red(5), merged, red(10)], [], [], 20);
+    const [late, , early] = feedOf([red(5, "ci_green"), merged, red(10, "merged")], [], [], 20);
 
     expect(late.key).not.toBe(early.key);
   });
 
   const SID = "92ead411-c78b-4454-a63e-fcae6a3d6259";
-  const session = (event: string, at = 10) => ({ machine: "harness", task: SID, at, event, to: "active", from: "active" });
+  const session = (event: string, at = 10) => ({ machine: "harness", task: SID, at, event, to: event === "SESSION_STOPPED" ? "stopped" : "active", from: null });
 
   it("leaves out a session's tool and skill uses, keeping its start and stop", () => {
-    const lines = feedOf([session("TOOL_USED", 5), session("SKILL_USED", 6), session("SESSION_STARTED", 4), session("SESSION_STOPPED", 7)], [], [], 20);
+    const lines = feedOf([session("SESSION_STARTED", 4), session("TOOL_USED", 5), session("SKILL_USED", 6), session("SESSION_STOPPED", 7)], [], [], 20);
 
     expect(lines.map((l) => l.what)).toEqual(["session_stopped", "session_started"]);
   });

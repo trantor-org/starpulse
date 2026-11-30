@@ -14,8 +14,6 @@ export interface FeedLine {
   who: string;
   what: string;
   where: string;
-  /** How many consecutive moves of one item to the same state the line stands for, when more than one; `at` is the latest. */
-  count?: number;
   /** A run's outcome: green when it succeeded, red when it failed. */
   tone?: "ok" | "failed";
   /** Born after the page's first read: the feed flashes it once. */
