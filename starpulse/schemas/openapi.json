@@ -7577,6 +7577,7 @@
           },
           "skill": {
             "default": "",
+            "readOnly": true,
             "type": "string"
           },
           "source": {

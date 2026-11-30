@@ -12,6 +12,7 @@ from starpulse.contracts.api.dto.machine_definition import MachineDefinition, Ma
 
 _LINK = ("machine", "state", "exits", "routes", "when", "skill")
 _LAYOUT = ("main_line", "tiers", "rests")
+_UNSHAPED = ("migrations", "bindings", "cues")
 
 Documents = Mapping[str, Mapping[str, Any]]
 
@@ -23,7 +24,13 @@ def _link(link: Mapping[str, Any], machine: str) -> dict[str, Any]:
 def parents_of(name: str, documents: Documents) -> list[dict[str, Any]]:
     """Each link a document of `documents` holds to `name`, naming that parent, then a bare link to each parent `name`
     declares that holds none."""
-    held = [_link(link, parent) for parent, doc in documents.items() for link in doc.get("submachines", ()) if link["machine"] == name]
+    declared_name = documents[name].get("name", name) if name in documents else name
+    held = [
+        _link(link, parent)
+        for parent, doc in documents.items()
+        for link in doc.get("submachines", ())
+        if link["machine"] == declared_name
+    ]
     linked = {link["machine"] for link in held}
     declared = documents[name].get("parents", ()) if name in documents else ()
     return held + [{"machine": parent, "state": ""} for parent in declared if parent not in linked]
@@ -46,7 +53,7 @@ def record(name: str, documents: Documents, policies: Mapping[str, Any]) -> dict
         "parents": parents,
         "children": [_link(link, link["machine"]) for link in doc.get("submachines", ())],
         "layout": {key: doc[key] for key in _LAYOUT if key in doc},
-        **({"next": doc["next"]} if "next" in doc else {}),
+        **({"next": doc["next"]} if doc.get("next") is not None else {}),
     }
 
 
@@ -54,8 +61,9 @@ def _rows(grouped: Mapping[str, Iterable[Mapping[str, Any]]], key: str) -> list[
     return [{key: name, **row} for name, rows in grouped.items() for row in rows]
 
 
-def document(machine: MachineRecord, documents: Documents) -> dict[str, Any]:
-    """The document `machine` writes, validated as a machine file. Raises ValueError for a row that names no key or one
+def document(machine: MachineRecord, documents: Documents, replaces: str | None = None) -> dict[str, Any]:
+    """The document `machine` writes over the one `documents` holds under `replaces`, which it keeps the `migrations`,
+    `bindings` and `cues` of, as the structured shape carries none. It is validated as a machine file. Raises ValueError for a row that names no key or one
     twice, a `layout` key no machine file holds, a parent link the parent's document does not hold, or a document
     the machine file schema refuses."""
     if extra := machine.layout.keys() - set(_LAYOUT):
@@ -80,6 +88,8 @@ def document(machine: MachineRecord, documents: Documents) -> dict[str, Any]:
         doc["next"] = machine.next.model_dump()
     if machine.launches:
         doc["launches"] = {launch: row for launch, (row,) in _grouped(machine.launches, "name", once=True).items()}
+    kept = documents.get(replaces or machine.name, {})
+    doc |= {key: kept[key] for key in _UNSHAPED if key in kept}
     return MachineDefinition.model_validate(doc | machine.layout).document()
 
 

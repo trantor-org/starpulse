@@ -199,14 +199,24 @@ def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str]
     return tuple(shape) if len({key for key, _, _ in shape}) == len(shape) else None
 
 
-def _fields(info: GraphQLResolveInfo, selections: Iterable[SelectionNode]) -> Iterator[FieldNode]:
-    """The fields `selections` names, behind any fragment spreads and inline fragments around them."""
+def _fields(
+    info: GraphQLResolveInfo, selections: Iterable[SelectionNode], spread: set[str] | None = None
+) -> Iterator[FieldNode]:
+    """The fields `selections` names, behind any fragment spreads and inline fragments around them; a fragment
+    spread twice is read once, so a document of doubled spreads is linear, not exponential."""
+    spread = set() if spread is None else spread
     for node in selections:
         if isinstance(node, FieldNode):
             yield node
         elif isinstance(node, FragmentSpreadNode | InlineFragmentNode):
-            fragment = info.fragments[node.name.value] if isinstance(node, FragmentSpreadNode) else node
-            yield from _fields(info, fragment.selection_set.selections)
+            if isinstance(node, FragmentSpreadNode):
+                if node.name.value in spread:
+                    continue
+                spread.add(node.name.value)
+                fragment = info.fragments[node.name.value]
+            else:
+                fragment = node
+            yield from _fields(info, fragment.selection_set.selections, spread)
 
 
 def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[str]]:
@@ -736,7 +746,11 @@ async def _follow(
     request: Request, payload: dict, document: DocumentNode, operation: OperationDefinitionNode, context: dict
 ) -> Response:
     errors = validate(SCHEMA, document)
-    variables = get_variable_values(SCHEMA, operation.variable_definitions or (), payload.get("variables") or {})
+    sent = payload.get("variables")
+    if sent is not None and not isinstance(sent, dict):  # as ariadne rejects it on the request path this one bypasses
+        errors.append(GraphQLError("Query variables must be a null or an object."))
+        sent = {}
+    variables = get_variable_values(SCHEMA, operation.variable_definitions or (), sent or {})
     if isinstance(variables, list):
         errors += variables
     if errors:

@@ -154,7 +154,7 @@ class MachineRecord(_Request):
 
     name: Annotated[str, Field(pattern=_NAME)]
     type: MachineType
-    skill: str = ""
+    skill: Annotated[str, Field(json_schema_extra={"readOnly": True})] = ""
     source: str = ""
     states: list[dict[str, JsonValue]]
     transitions: list[dict[str, JsonValue]]
