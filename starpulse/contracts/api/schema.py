@@ -30,7 +30,8 @@ from starpulse.contracts.api.dto.milestones import (
     TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
-from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachineDetail, Machines
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     AdminRequest,
@@ -41,9 +42,7 @@ from starpulse.contracts.api.dto.requests import (
     DocPutRequest,
     HarnessesRequest,
     JobListRequest,
-    MachineCreateRequest,
     MachineListRequest,
-    MachinePutRequest,
     MilestoneCreateRequest,
     MilestoneListRequest,
     MilestonePutRequest,
@@ -65,7 +64,7 @@ from starpulse.contracts.api.dto.results import (
     Edited,
     FreezeRequested,
     MachineRetired,
-    MachineWritten,
+    MachineAccepted,
     MilestoneArchived,
     MilestoneCreated,
     MilestoneEdited,
@@ -89,9 +88,9 @@ class ApiContract(_Api):
 
     snapshot: Snapshot
     donePage: DonePage
-    machines: Machines
+    machines: MachinePage
     dailyReports: DailyReports
-    machineDetail: MachineDetail
+    machineDetail: MachineRecord
     graphqlResponse: GraphqlResponse
     viewShown: ViewShown
     searchResults: SearchResults
@@ -115,10 +114,9 @@ class ApiContract(_Api):
         | CreateRequest
         | TaskPutRequest
         | MilestoneCreateRequest
-        | MachineCreateRequest
+        | MachineRecord
         | JobListRequest
         | MachineListRequest
-        | MachinePutRequest
         | MilestoneListRequest
         | MilestonePutRequest
         | DocCreateRequest
@@ -143,7 +141,7 @@ class ApiContract(_Api):
         | Created
         | CreatedEach
         | DuplicatesChecked
-        | MachineWritten
+        | MachineAccepted
         | MachineRetired
         | MilestoneCreated
         | MilestoneEdited

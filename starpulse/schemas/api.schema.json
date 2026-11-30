@@ -3260,99 +3260,6 @@
       "title": "Edited",
       "type": "object"
     },
-    "EventMatch": {
-      "additionalProperties": false,
-      "description": "How one event field is matched: exactly one of `equals`, `in` and `exists`.",
-      "properties": {
-        "equals": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "integer"
-            },
-            {
-              "type": "number"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "exists": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "in": {
-          "anyOf": [
-            {
-              "items": {
-                "anyOf": [
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ]
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "title": "EventMatch",
-      "type": "object"
-    },
-    "ExitTool": {
-      "description": "A typed exit tool of a lane: the event it fires and the JSON schema of its arguments.",
-      "properties": {
-        "event": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "schema": {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        "to": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "event",
-        "to",
-        "schema"
-      ],
-      "title": "ExitTool",
-      "type": "object"
-    },
     "FlowSnapshot": {
       "properties": {
         "agents": {
@@ -4241,40 +4148,6 @@
       "title": "KeepPatch",
       "type": "object"
     },
-    "LaneSurface": {
-      "description": "What a session holding the lane may call: its tools, its exit tools and the skill bound on entry.",
-      "properties": {
-        "exits": {
-          "items": {
-            "$ref": "#/$defs/ExitTool"
-          },
-          "type": "array"
-        },
-        "skill": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "tools": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "tools",
-        "exits",
-        "skill"
-      ],
-      "title": "LaneSurface",
-      "type": "object"
-    },
     "Launch": {
       "description": "A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.",
       "properties": {
@@ -4707,7 +4580,7 @@
         },
         "states": {
           "items": {
-            "$ref": "#/$defs/starpulse__contracts__api__dto__machine__MachineState"
+            "$ref": "#/$defs/MachineState"
           },
           "type": "array"
         },
@@ -4776,617 +4649,94 @@
       "title": "Machine",
       "type": "object"
     },
-    "MachineCite": {
-      "additionalProperties": false,
+    "MachineAccepted": {
+      "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active.",
       "properties": {
-        "quote": {
-          "minLength": 1,
-          "type": "string"
+        "accepted": {
+          "type": "boolean"
         },
-        "skill": {
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "skill",
-        "quote"
-      ],
-      "title": "MachineCite",
-      "type": "object"
-    },
-    "MachineCreateRequest": {
-      "additionalProperties": false,
-      "description": "`PUT /api/machines`: create a machine from `definition`, a machine document, when no active machine has its name.",
-      "properties": {
-        "definition": {
-          "$ref": "#/$defs/MachineDefinition"
-        }
-      },
-      "required": [
-        "definition"
-      ],
-      "title": "MachineCreateRequest",
-      "type": "object"
-    },
-    "MachineCue": {
-      "additionalProperties": false,
-      "properties": {
-        "dag": {
-          "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_./-]+$",
-          "type": "string"
-        },
-        "event": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-          "type": "string"
-        },
-        "grace": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "on": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "resolves": {
-          "enum": [
-            "forced",
-            "next"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "event",
-        "dag",
-        "on",
-        "resolves"
-      ],
-      "title": "MachineCue",
-      "type": "object"
-    },
-    "MachineDefinition": {
-      "additionalProperties": false,
-      "description": "A machine document: its states, the events that move a task between them, and what it declares around them.",
-      "properties": {
-        "bindings": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "cues": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/MachineCue"
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "events": {
-          "minProperties": 1,
-          "patternProperties": {
-            "^[A-Za-z][A-Za-z0-9_]*$": {
-              "items": {
-                "$ref": "#/$defs/MachineTransition"
-              },
-              "minItems": 1,
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "launches": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/MachineLaunch"
-              },
-              "minProperties": 1,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "main_line": {
-          "anyOf": [
-            {
-              "items": {
-                "pattern": "^[a-z][a-z0-9_]*$",
-                "type": "string"
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "migrations": {
-          "anyOf": [
-            {
-              "patternProperties": {
-                "^[a-z][a-z0-9_]*$": {
-                  "pattern": "^[a-z][a-z0-9_]*$",
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "name": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-          "type": "string"
-        },
-        "next": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MachineNext"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "parents": {
-          "anyOf": [
-            {
-              "items": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "rests": {
-          "anyOf": [
-            {
-              "items": {
-                "pattern": "^[a-z][a-z0-9_]*$",
-                "type": "string"
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "source": {
-          "anyOf": [
-            {
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "states": {
-          "minProperties": 1,
-          "patternProperties": {
-            "^[a-z][a-z0-9_]*$": {
-              "$ref": "#/$defs/starpulse__contracts__api__dto__machine_definition__MachineState"
-            }
-          },
-          "type": "object"
-        },
-        "submachines": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/MachineSubmachine"
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "tiers": {
-          "anyOf": [
-            {
-              "items": {
-                "items": {
-                  "pattern": "^[a-z][a-z0-9_]*$",
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "type": {
-          "anyOf": [
-            {
-              "enum": [
-                "machine",
-                "phase machine",
-                "sub-machine"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "writers": {
-          "anyOf": [
-            {
-              "patternProperties": {
-                "^[A-Za-z][A-Za-z0-9_]*$": {
-                  "items": {
-                    "$ref": "#/$defs/MachineWriter"
-                  },
-                  "minItems": 1,
-                  "type": "array"
-                }
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "name",
-        "states",
-        "events"
-      ],
-      "title": "MachineDefinition",
-      "type": "object"
-    },
-    "MachineDetail": {
-      "description": "`GET /api/machines/{name}`: one machine's declared config. `skill` is the one its first parent link runs it with\n(empty when none names one); `lanes` is each lane's surface by lane name, on the Board machine only; `hash` is the\nversion the store runs it under, the `base` of a write, and absent when the store holds none.",
-      "properties": {
         "hash": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "lanes": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/LaneSurface"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "launches": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Launch"
-          },
-          "type": "object"
-        },
-        "name": {
           "type": "string"
-        },
-        "parents": {
-          "items": {
+        }
+      },
+      "required": [
+        "accepted",
+        "hash"
+      ],
+      "title": "MachineAccepted",
+      "type": "object"
+    },
+    "MachineFilter": {
+      "additionalProperties": false,
+      "description": "The `filter` of `POST /api/machines`: `name` keeps the one machine of that name.",
+      "properties": {
+        "name": {
+          "default": null,
+          "type": "string"
+        }
+      },
+      "title": "MachineFilter",
+      "type": "object"
+    },
+    "MachineLink": {
+      "additionalProperties": false,
+      "description": "One parent-state-to-child link: the `machine` at the other end, the parent's `state` the child runs in, the\nchild final state to parent event `exits`, the non-final ones a sequence leaves from as `routes`, and the `when` and\n`skill` the parent's link names.",
+      "properties": {
+        "exits": {
+          "additionalProperties": {
             "type": "string"
           },
-          "type": "array"
-        },
-        "skill": {
-          "type": "string"
-        },
-        "submachines": {
-          "items": {
-            "$ref": "#/$defs/Submachine"
-          },
-          "type": "array"
-        },
-        "type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "name",
-        "type",
-        "parents",
-        "skill",
-        "submachines",
-        "launches"
-      ],
-      "title": "MachineDetail",
-      "type": "object"
-    },
-    "MachineGuard": {
-      "additionalProperties": false,
-      "properties": {
-        "when": {
-          "minProperties": 1,
-          "patternProperties": {
-            "^[A-Za-z_][A-Za-z0-9_]*$": {
-              "$ref": "#/$defs/EventMatch"
-            }
-          },
+          "default": {},
           "type": "object"
-        }
-      },
-      "required": [
-        "when"
-      ],
-      "title": "MachineGuard",
-      "type": "object"
-    },
-    "MachineLaunch": {
-      "additionalProperties": false,
-      "properties": {
+        },
         "machine": {
-          "anyOf": [
-            {
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "type": "string"
+        },
+        "routes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
         },
         "skill": {
-          "minLength": 1,
+          "default": "",
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "when": {
+          "default": "",
           "type": "string"
         }
       },
       "required": [
-        "skill"
+        "machine",
+        "state"
       ],
-      "title": "MachineLaunch",
+      "title": "MachineLink",
       "type": "object"
     },
     "MachineListRequest": {
       "additionalProperties": false,
-      "description": "`POST /api/machines`: list the machines the board draws. It takes no field.",
-      "properties": {},
-      "title": "MachineListRequest",
-      "type": "object"
-    },
-    "MachineListed": {
-      "description": "A machine of `POST /api/machines`: the machine as the snapshot draws it, with its name, its `type`, the\nmachines it is a submachine of and the `roles` of its states.",
+      "description": "`POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.",
       "properties": {
-        "dagActors": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only the board machine: the writers that are runs workflows."
+        "filter": {
+          "$ref": "#/$defs/MachineFilter"
         },
-        "launches": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/Launch"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only the board machine: the skill machine each launching DAG starts."
+        "limit": {
+          "default": 50,
+          "minimum": 1,
+          "type": "integer"
         },
-        "mainLine": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only the board machine: the state ids along its axis, in order (New to Done)."
-        },
-        "name": {
-          "type": "string"
-        },
-        "next": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HeldNext"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The edge a finished skill hands to; null when the machine declares none."
-        },
-        "parents": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "roles": {
-          "$ref": "#/$defs/Roles"
-        },
-        "source": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The third party whose events move this machine (\"GitHub\"); absent for a machine StarPulse's own actors move."
-        },
-        "states": {
-          "items": {
-            "$ref": "#/$defs/starpulse__contracts__api__dto__machine__MachineState"
-          },
-          "type": "array"
-        },
-        "submachines": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/Submachine"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The machines that open under this machine's states; the board's first is its In Progress delivery machine."
-        },
-        "tiers": {
-          "anyOf": [
-            {
-              "items": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns."
-        },
-        "transitions": {
-          "items": {
-            "$ref": "#/$defs/Transition"
-          },
-          "type": "array"
-        },
-        "type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "writers": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "items": {
-                  "$ref": "#/$defs/Writer"
-                },
-                "type": "array"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Its YAML-declared writers per event."
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         }
       },
-      "required": [
-        "states",
-        "transitions",
-        "name",
-        "type",
-        "parents",
-        "roles"
-      ],
-      "title": "MachineListed",
+      "title": "MachineListRequest",
       "type": "object"
     },
     "MachineNext": {
@@ -5411,33 +4761,145 @@
       "title": "MachineNext",
       "type": "object"
     },
-    "MachinePutRequest": {
+    "MachinePage": {
+      "description": "`POST /api/machines`: one page of the declared machines by name, and how many the filter keeps.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MachineRow"
+          },
+          "type": "array"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "MachinePage",
+      "type": "object"
+    },
+    "MachineRecord": {
       "additionalProperties": false,
-      "description": "`PUT /api/machines/{name}`: activate `definition`, a machine document named `name`, over the version `base` (the\n`hash` of the machine detail the caller read). `policy`, the table rows of the whole board policy, is written and\nactivated with it.",
+      "description": "A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with\nits `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the\nBoard's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.",
       "properties": {
         "base": {
-          "type": "string"
+          "default": "",
+          "type": "string",
+          "writeOnly": true
         },
-        "definition": {
-          "$ref": "#/$defs/MachineDefinition"
+        "children": {
+          "items": {
+            "$ref": "#/$defs/MachineLink"
+          },
+          "type": "array"
         },
-        "policy": {
+        "hash": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PolicyRows"
+              "type": "string"
             },
             {
               "type": "null"
             }
           ],
+          "default": null,
+          "readOnly": true
+        },
+        "launches": {
+          "default": [],
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "name": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "type": "string"
+        },
+        "next": {
+          "$ref": "#/$defs/MachineNext",
           "default": null
+        },
+        "parents": {
+          "items": {
+            "$ref": "#/$defs/MachineLink"
+          },
+          "type": "array"
+        },
+        "policies": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "skill": {
+          "default": "",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "type": "string"
+        },
+        "states": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "transitions": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": {
+          "enum": [
+            "machine",
+            "phase machine",
+            "sub-machine"
+          ],
+          "type": "string"
+        },
+        "writers": {
+          "default": [],
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "definition",
-        "base"
+        "name",
+        "type",
+        "states",
+        "transitions",
+        "parents",
+        "children"
       ],
-      "title": "MachinePutRequest",
+      "title": "MachineRecord",
       "type": "object"
     },
     "MachineRetired": {
@@ -5452,186 +4914,74 @@
       "title": "MachineRetired",
       "type": "object"
     },
-    "MachineSubmachine": {
-      "additionalProperties": false,
+    "MachineRow": {
+      "description": "A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under.",
       "properties": {
-        "exits": {
-          "patternProperties": {
-            "^[a-z][a-z0-9_]*$": {
-              "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "machine": {
-          "minLength": 1,
+        "name": {
           "type": "string"
         },
-        "routes": {
-          "anyOf": [
-            {
-              "patternProperties": {
-                "^[a-z][a-z0-9_]*$": {
-                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "skill": {
-          "anyOf": [
-            {
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "state": {
-          "pattern": "^[a-z][a-z0-9_]*$",
-          "type": "string"
-        },
-        "when": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "state",
-        "machine",
-        "exits"
-      ],
-      "title": "MachineSubmachine",
-      "type": "object"
-    },
-    "MachineTransition": {
-      "additionalProperties": false,
-      "properties": {
-        "cite": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MachineCite"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "from": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1,
-              "type": "array"
-            }
-          ]
-        },
-        "if": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MachineGuard"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "to": {
-          "type": "string"
-        },
-        "unless": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MachineGuard"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "from",
-        "to"
-      ],
-      "title": "MachineTransition",
-      "type": "object"
-    },
-    "MachineWriter": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_./-]+)?$",
-          "type": "string"
-        },
-        "trigger": {
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "actor",
-        "trigger"
-      ],
-      "title": "MachineWriter",
-      "type": "object"
-    },
-    "MachineWritten": {
-      "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the machine and the `hash` of the version now active.",
-      "properties": {
-        "hash": {
-          "type": "string"
-        },
-        "machine": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "machine",
-        "hash"
-      ],
-      "title": "MachineWritten",
-      "type": "object"
-    },
-    "Machines": {
-      "description": "`POST /api/machines`: every machine the board draws.",
-      "properties": {
-        "machines": {
+        "parents": {
+          "default": [],
           "items": {
-            "$ref": "#/$defs/MachineListed"
+            "$ref": "#/$defs/MachineLink"
           },
           "type": "array"
+        },
+        "type": {
+          "enum": [
+            "machine",
+            "phase machine",
+            "sub-machine"
+          ],
+          "type": "string"
         }
       },
       "required": [
-        "machines"
+        "name",
+        "type"
       ],
-      "title": "Machines",
+      "title": "MachineRow",
+      "type": "object"
+    },
+    "MachineState": {
+      "properties": {
+        "final": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initial": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "priority": {
+          "default": 0,
+          "description": "Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.",
+          "type": "integer"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "initial",
+        "final"
+      ],
+      "title": "MachineState",
       "type": "object"
     },
     "MemberKindSize": {
@@ -6282,302 +5632,6 @@
         "to"
       ],
       "title": "Parked",
-      "type": "object"
-    },
-    "PolicyExit": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "type": "string"
-        },
-        "event": {
-          "type": "string"
-        },
-        "trigger": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "event",
-        "actor",
-        "trigger"
-      ],
-      "title": "PolicyExit",
-      "type": "object"
-    },
-    "PolicyLane": {
-      "additionalProperties": false,
-      "properties": {
-        "label": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "name": {
-          "type": "string"
-        },
-        "position": {
-          "type": "integer"
-        },
-        "role": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "skill": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "name",
-        "role",
-        "position"
-      ],
-      "title": "PolicyLane",
-      "type": "object"
-    },
-    "PolicyProfile": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "type": "string"
-        },
-        "profile": {
-          "type": "string"
-        },
-        "size": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "kind",
-        "size",
-        "profile"
-      ],
-      "title": "PolicyProfile",
-      "type": "object"
-    },
-    "PolicyRoute": {
-      "additionalProperties": false,
-      "properties": {
-        "condition": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/JsonValue"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "event": {
-          "type": "string"
-        },
-        "source": {
-          "type": "string"
-        },
-        "target": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "event",
-        "source",
-        "target"
-      ],
-      "title": "PolicyRoute",
-      "type": "object"
-    },
-    "PolicyRows": {
-      "additionalProperties": false,
-      "description": "The table rows of the whole board policy; a table left out holds no row.",
-      "properties": {
-        "exits": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyExit"
-          },
-          "type": "array"
-        },
-        "lanes": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyLane"
-          },
-          "type": "array"
-        },
-        "profiles": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyProfile"
-          },
-          "type": "array"
-        },
-        "routes": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyRoute"
-          },
-          "type": "array"
-        },
-        "rules": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyRule"
-          },
-          "type": "array"
-        },
-        "tools": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyTool"
-          },
-          "type": "array"
-        },
-        "vocabularies": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyVocabulary"
-          },
-          "type": "array"
-        },
-        "watches": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/PolicyWatch"
-          },
-          "type": "array"
-        }
-      },
-      "title": "PolicyRows",
-      "type": "object"
-    },
-    "PolicyRule": {
-      "additionalProperties": false,
-      "properties": {
-        "on": {
-          "additionalProperties": {
-            "$ref": "#/$defs/JsonValue"
-          },
-          "type": "object"
-        },
-        "position": {
-          "type": "integer"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "require": {
-          "additionalProperties": {
-            "$ref": "#/$defs/JsonValue"
-          },
-          "type": "object"
-        },
-        "skill": {
-          "type": "string"
-        },
-        "unless_actor": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "position",
-        "on",
-        "require",
-        "reason",
-        "skill",
-        "unless_actor"
-      ],
-      "title": "PolicyRule",
-      "type": "object"
-    },
-    "PolicyTool": {
-      "additionalProperties": false,
-      "properties": {
-        "lane": {
-          "type": "string"
-        },
-        "tool": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "lane",
-        "tool"
-      ],
-      "title": "PolicyTool",
-      "type": "object"
-    },
-    "PolicyVocabulary": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "position": {
-          "type": "integer"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "value",
-        "position"
-      ],
-      "title": "PolicyVocabulary",
-      "type": "object"
-    },
-    "PolicyWatch": {
-      "additionalProperties": false,
-      "properties": {
-        "event": {
-          "type": "string"
-        },
-        "fact": {
-          "type": "string"
-        },
-        "lane": {
-          "type": "string"
-        },
-        "position": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "lane",
-        "fact",
-        "event",
-        "position"
-      ],
-      "title": "PolicyWatch",
       "type": "object"
     },
     "Pool": {
@@ -10118,131 +9172,6 @@
       ],
       "title": "Writer",
       "type": "object"
-    },
-    "starpulse__contracts__api__dto__machine__MachineState": {
-      "properties": {
-        "final": {
-          "type": "boolean"
-        },
-        "id": {
-          "type": "string"
-        },
-        "initial": {
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        },
-        "priority": {
-          "default": 0,
-          "description": "Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.",
-          "type": "integer"
-        },
-        "role": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none."
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "initial",
-        "final"
-      ],
-      "title": "MachineState",
-      "type": "object"
-    },
-    "starpulse__contracts__api__dto__machine_definition__MachineState": {
-      "additionalProperties": false,
-      "properties": {
-        "aliases": {
-          "anyOf": [
-            {
-              "items": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "final": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "initial": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "label": {
-          "anyOf": [
-            {
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "priority": {
-          "anyOf": [
-            {
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "role": {
-          "anyOf": [
-            {
-              "enum": [
-                "resting",
-                "waiting_on_fact",
-                "waiting_on_person"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "title": "MachineState",
-      "type": "object"
     }
   },
   "description": "The root of `api.schema.json`: every body as a property, so the generated types name each one.",
@@ -10293,7 +9222,7 @@
             "$ref": "#/$defs/DuplicatesChecked"
           },
           {
-            "$ref": "#/$defs/MachineWritten"
+            "$ref": "#/$defs/MachineAccepted"
           },
           {
             "$ref": "#/$defs/MachineRetired"
@@ -10381,10 +9310,10 @@
       "$ref": "#/$defs/Jobs"
     },
     "machineDetail": {
-      "$ref": "#/$defs/MachineDetail"
+      "$ref": "#/$defs/MachineRecord"
     },
     "machines": {
-      "$ref": "#/$defs/Machines"
+      "$ref": "#/$defs/MachinePage"
     },
     "milestoneShown": {
       "$ref": "#/$defs/MilestoneShown"
@@ -10414,16 +9343,13 @@
             "$ref": "#/$defs/MilestoneCreateRequest"
           },
           {
-            "$ref": "#/$defs/MachineCreateRequest"
+            "$ref": "#/$defs/MachineRecord"
           },
           {
             "$ref": "#/$defs/JobListRequest"
           },
           {
             "$ref": "#/$defs/MachineListRequest"
-          },
-          {
-            "$ref": "#/$defs/MachinePutRequest"
           },
           {
             "$ref": "#/$defs/MilestoneListRequest"

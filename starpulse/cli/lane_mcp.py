@@ -21,8 +21,10 @@ from jsonschema.exceptions import best_match
 
 lazy from starpulse.cli import agent_cli, agent_wire
 lazy from starpulse.cli.lane_scope import scope
+lazy from starpulse.board.model.lane_surface import lanes_of
+lazy from starpulse.board.model.policy_diff import policy_of
 
-__all__ = ["LaneTools", "lane_argv", "main", "serve", "task_of_branch"]
+__all__ = ["LaneTools", "lane_argv", "main", "serve", "served_lanes", "task_of_branch"]
 
 _BRANCH = re.compile(r"^claude/task-(\d+)-")
 _TASK = re.compile(r"^TASK-\d+$")
@@ -204,6 +206,12 @@ def serve(tools: LaneTools, stdin: TextIO, stdout: TextIO) -> None:
             print(json.dumps(reply), file=stdout, flush=True)
 
 
+
+def served_lanes(base: str) -> dict[str, Any]:
+    """Each lane's surface, read off the Board's policy rows the server at `base` serves."""
+    _, body = agent_wire.get(base, "/api/machines/board")
+    return lanes_of(policy_of(body.get("policies", {})))
+
 def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> int:
     """Serve the lane tools of the task the current branch is for over stdio, one JSON-RPC message a line."""
 
@@ -217,12 +225,8 @@ def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout
         return 2
     base = agent_wire.server_url(None, os.environ)
 
-    def lanes() -> dict[str, Any]:
-        _, body = agent_wire.get(base, "/api/machines/board")
-        return body.get("lanes", {})
-
     tools = LaneTools(
-        task, lanes, lambda: lane_of(task), _in_process, lambda name: _skill_text(root, name), lambda allowed: scope(root, allowed)
+        task, lambda: served_lanes(base), lambda: lane_of(task), _in_process, lambda name: _skill_text(root, name), lambda allowed: scope(root, allowed)
     )
     serve(tools, stdin, stdout)
     return 0

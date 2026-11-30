@@ -99,10 +99,10 @@ class MilestoneArchived(_Api):
     milestone: str
 
 
-class MachineWritten(_Api):
-    """`PUT /api/machines` and `PUT /api/machines/{name}`: the machine and the `hash` of the version now active."""
+class MachineAccepted(_Api):
+    """`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active."""
 
-    machine: str
+    accepted: bool
     hash: str
 
 

@@ -21,7 +21,7 @@ export interface ApiContract {
     | Created
     | CreatedEach
     | DuplicatesChecked
-    | MachineWritten
+    | MachineAccepted
     | MachineRetired
     | MilestoneCreated
     | MilestoneEdited
@@ -50,8 +50,8 @@ export interface ApiContract {
   harnesses: Harnesses;
   job: DagBody;
   jobs: Jobs;
-  machineDetail: MachineDetail;
-  machines: Machines;
+  machineDetail: MachineRecord;
+  machines: MachinePage;
   milestoneShown: MilestoneShown;
   milestones: Milestones;
   readyReport: ReadyReport;
@@ -61,10 +61,9 @@ export interface ApiContract {
     | CreateRequest
     | TaskPutRequest
     | MilestoneCreateRequest
-    | MachineCreateRequest
+    | MachineRecord
     | JobListRequest
     | MachineListRequest
-    | MachinePutRequest
     | MilestoneListRequest
     | MilestonePutRequest
     | DocCreateRequest
@@ -507,11 +506,11 @@ export interface ApiError {
   [k: string]: unknown;
 }
 /**
- * `PUT /api/machines` and `PUT /api/machines/{name}`: the machine and the `hash` of the version now active.
+ * `PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active.
  */
-export interface MachineWritten {
+export interface MachineAccepted {
+  accepted: boolean;
   hash: string;
-  machine: string;
   [k: string]: unknown;
 }
 export interface MachineRetired {
@@ -1517,229 +1516,75 @@ export interface Pool {
   running: number;
 }
 /**
- * `GET /api/machines/{name}`: one machine's declared config. `skill` is the one its first parent link runs it with
- * (empty when none names one); `lanes` is each lane's surface by lane name, on the Board machine only; `hash` is the
- * version the store runs it under, the `base` of a write, and absent when the store holds none.
+ * A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
+ * its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
+ * Board's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.
  */
-export interface MachineDetail {
+export interface MachineRecord {
+  base?: string;
+  children: MachineLink[];
   hash?: string | null;
-  lanes?: {
-    [k: string]: LaneSurface;
-  } | null;
-  launches: {
-    [k: string]: Launch;
+  launches?: {
+    [k: string]: JsonValue;
+  }[];
+  layout?: {
+    [k: string]: JsonValue;
   };
   name: string;
-  parents: string[];
-  skill: string;
-  submachines: Submachine[];
-  type: string | null;
-  [k: string]: unknown;
-}
-/**
- * What a session holding the lane may call: its tools, its exit tools and the skill bound on entry.
- */
-export interface LaneSurface {
-  exits: ExitTool[];
-  skill: string | null;
-  tools: string[];
-  [k: string]: unknown;
-}
-/**
- * A typed exit tool of a lane: the event it fires and the JSON schema of its arguments.
- */
-export interface ExitTool {
-  event: string;
-  name: string;
-  schema: {
-    [k: string]: unknown;
+  next?: MachineNext;
+  parents: MachineLink[];
+  policies?: {
+    [k: string]: JsonValue;
   };
-  to: string;
-  [k: string]: unknown;
+  skill?: string;
+  source?: string;
+  states: {
+    [k: string]: JsonValue;
+  }[];
+  transitions: {
+    [k: string]: JsonValue;
+  }[];
+  type: "machine" | "phase machine" | "sub-machine";
+  writers?: {
+    [k: string]: JsonValue;
+  }[];
 }
 /**
- * A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.
+ * One parent-state-to-child link: the `machine` at the other end, the parent's `state` the child runs in, the
+ * child final state to parent event `exits`, the non-final ones a sequence leaves from as `routes`, and the `when` and
+ * `skill` the parent's link names.
  */
-export interface Launch {
-  machine: string | null;
-  skill: string;
-  [k: string]: unknown;
-}
-/**
- * Where a Board state opens into another machine, and which Board event each inner final state fires.
- */
-export interface Submachine {
-  exits: {
+export interface MachineLink {
+  exits?: {
     [k: string]: string;
   };
   machine: string;
-  /**
-   * The machine the link opens under: `board`, or the machine whose `state` it hangs off.
-   */
-  parent: string;
-  /**
-   * Inner event to the Board event it fires; empty when the link routes none.
-   */
   routes?: {
     [k: string]: string;
   };
-  /**
-   * The skill a session runs while the inner machine does; empty when the link names none.
-   */
   skill?: string;
   state: string;
-  /**
-   * What has to hold for the inner machine to run under `state`; empty when always.
-   */
-  when: string;
-  [k: string]: unknown;
+  when?: string;
 }
-/**
- * `POST /api/machines`: every machine the board draws.
- */
-export interface Machines {
-  machines: MachineListed[];
-  [k: string]: unknown;
-}
-/**
- * A machine of `POST /api/machines`: the machine as the snapshot draws it, with its name, its `type`, the
- * machines it is a submachine of and the `roles` of its states.
- */
-export interface MachineListed {
-  /**
-   * Only the board machine: the writers that are runs workflows.
-   */
-  dagActors?: string[] | null;
-  /**
-   * Only the board machine: the skill machine each launching DAG starts.
-   */
-  launches?: {
-    [k: string]: Launch;
-  } | null;
-  /**
-   * Only the board machine: the state ids along its axis, in order (New to Done).
-   */
-  mainLine?: string[] | null;
+export interface MachineNext {
+  kind: "skill" | "operation";
   name: string;
-  /**
-   * The edge a finished skill hands to; null when the machine declares none.
-   */
-  next?: HeldNext | null;
-  parents: string[];
-  roles: Roles;
-  /**
-   * The third party whose events move this machine ("GitHub"); absent for a machine StarPulse's own actors move.
-   */
-  source?: string | null;
-  states: MachineState[];
-  /**
-   * The machines that open under this machine's states; the board's first is its In Progress delivery machine.
-   */
-  submachines?: Submachine[] | null;
-  /**
-   * Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns.
-   */
-  tiers?: string[][] | null;
-  transitions: Transition[];
-  type: string | null;
-  /**
-   * Its YAML-declared writers per event.
-   */
-  writers?: {
-    [k: string]: Writer[];
-  } | null;
+}
+/**
+ * `POST /api/machines`: one page of the declared machines by name, and how many the filter keeps.
+ */
+export interface MachinePage {
+  items: MachineRow[];
+  total: number;
   [k: string]: unknown;
 }
 /**
- * Which of the board's States play which part, as its machine declares them: a client reads these and never a
- * State's name.
+ * A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under.
  */
-export interface Roles {
-  /**
-   * Where a task waits on a person.
-   */
-  attention?: string | null;
-  /**
-   * Where the work is done: a resting State, else the final one.
-   */
-  done?: string | null;
-  /**
-   * Where a task is settled for good.
-   */
-  final?: string | null;
-  /**
-   * Where a task starts.
-   */
-  initial?: string | null;
-  /**
-   * The open lanes the kanban and the Star Map draw, in the machine's order: every State but the initial and final.
-   */
-  lanes?: string[];
-  /**
-   * Where a task waits to be picked up.
-   */
-  ready?: string | null;
-  /**
-   * Where a task waits on its pull request.
-   */
-  review?: string | null;
-  /**
-   * The States a session starts a task from.
-   */
-  startable?: string[];
-  /**
-   * Where a merged task rests while its post-merge QA runs.
-   */
-  verifying?: string | null;
-  /**
-   * Where a task waits on its Start Criteria or dependencies.
-   */
-  waiting?: string | null;
-  /**
-   * Where a session works a task.
-   */
-  working?: string | null;
-  [k: string]: unknown;
-}
-export interface MachineState {
-  final: boolean;
-  id: string;
-  initial: boolean;
+export interface MachineRow {
   name: string;
-  /**
-   * Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.
-   */
-  priority?: number;
-  /**
-   * The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
-   */
-  role?: string | null;
-  [k: string]: unknown;
-}
-export interface Transition {
-  /**
-   * The skill sentence that authorizes the transition; absent when its YAML cites none.
-   */
-  cite?: Cite | null;
-  event: string;
-  source: string;
-  target: string;
-  [k: string]: unknown;
-}
-/**
- * The sentence of a skill that sends a session down a transition.
- */
-export interface Cite {
-  quote: string;
-  skill: string;
-  [k: string]: unknown;
-}
-/**
- * Who fires a Board event: a runs workflow (by `<instance>/<workflow>` name), `operator` or `agent`.
- */
-export interface Writer {
-  actor: string;
-  trigger: string;
+  parents?: MachineLink[];
+  type: "machine" | "phase machine" | "sub-machine";
   [k: string]: unknown;
 }
 /**
@@ -2163,220 +2008,22 @@ export interface MilestoneCreateRequest {
   title: string;
 }
 /**
- * `PUT /api/machines`: create a machine from `definition`, a machine document, when no active machine has its name.
- */
-export interface MachineCreateRequest {
-  definition: MachineDefinition;
-}
-/**
- * A machine document: its states, the events that move a task between them, and what it declares around them.
- */
-export interface MachineDefinition {
-  bindings?: {
-    [k: string]: string;
-  } | null;
-  cues?: [MachineCue, ...MachineCue[]] | null;
-  events: {
-    /**
-     * @minItems 1
-     *
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^[A-Za-z][A-Za-z0-9_]*$".
-     */
-    [k: string]: [MachineTransition, ...MachineTransition[]];
-  };
-  launches?: {
-    [k: string]: MachineLaunch;
-  } | null;
-  main_line?: [string, ...string[]] | null;
-  migrations?: {
-    /**
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^[a-z][a-z0-9_]*$".
-     */
-    [k: string]: string;
-  } | null;
-  name: string;
-  next?: MachineNext | null;
-  parents?: string[] | null;
-  rests?: [string, ...string[]] | null;
-  source?: string | null;
-  states: {
-    [k: string]: MachineState1;
-  };
-  submachines?: [MachineSubmachine, ...MachineSubmachine[]] | null;
-  tiers?: [[string, ...string[]], ...[string, ...string[]][]] | null;
-  type?: ("machine" | "phase machine" | "sub-machine") | null;
-  writers?: {
-    /**
-     * @minItems 1
-     *
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^[A-Za-z][A-Za-z0-9_]*$".
-     */
-    [k: string]: [MachineWriter, ...MachineWriter[]];
-  } | null;
-}
-export interface MachineCue {
-  dag: string;
-  event: string;
-  grace?: number | null;
-  on: string;
-  resolves: "forced" | "next";
-}
-export interface MachineTransition {
-  cite?: MachineCite | null;
-  from: string | [string, ...string[]];
-  if?: MachineGuard | null;
-  to: string;
-  unless?: MachineGuard | null;
-}
-export interface MachineCite {
-  quote: string;
-  skill: string;
-}
-export interface MachineGuard {
-  when: {
-    [k: string]: EventMatch;
-  };
-}
-/**
- * How one event field is matched: exactly one of `equals`, `in` and `exists`.
- *
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]*$".
- */
-export interface EventMatch {
-  equals?: boolean | number | number | string | null;
-  exists?: boolean | null;
-  in?: [boolean | number | number | string, ...(boolean | number | number | string)[]] | null;
-}
-export interface MachineLaunch {
-  machine?: string | null;
-  skill: string;
-}
-export interface MachineNext {
-  kind: "skill" | "operation";
-  name: string;
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "^[a-z][a-z0-9_]*$".
- */
-export interface MachineState1 {
-  aliases?: string[] | null;
-  final?: boolean | null;
-  initial?: boolean | null;
-  label?: string | null;
-  priority?: number | null;
-  role?: ("resting" | "waiting_on_fact" | "waiting_on_person") | null;
-}
-export interface MachineSubmachine {
-  exits: {
-    /**
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^[a-z][a-z0-9_]*$".
-     */
-    [k: string]: string;
-  };
-  machine: string;
-  routes?: {
-    /**
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^[a-z][a-z0-9_]*$".
-     */
-    [k: string]: string;
-  } | null;
-  skill?: string | null;
-  state: string;
-  when?: string | null;
-}
-export interface MachineWriter {
-  actor: string;
-  trigger: string;
-}
-/**
  * `POST /api/jobs`: list the workflows the runs adapters report. It takes no field.
  */
 export interface JobListRequest {}
 /**
- * `POST /api/machines`: list the machines the board draws. It takes no field.
+ * `POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.
  */
-export interface MachineListRequest {}
-/**
- * `PUT /api/machines/{name}`: activate `definition`, a machine document named `name`, over the version `base` (the
- * `hash` of the machine detail the caller read). `policy`, the table rows of the whole board policy, is written and
- * activated with it.
- */
-export interface MachinePutRequest {
-  base: string;
-  definition: MachineDefinition;
-  policy?: PolicyRows | null;
+export interface MachineListRequest {
+  filter?: MachineFilter;
+  limit?: number;
+  offset?: number;
 }
 /**
- * The table rows of the whole board policy; a table left out holds no row.
+ * The `filter` of `POST /api/machines`: `name` keeps the one machine of that name.
  */
-export interface PolicyRows {
-  exits?: PolicyExit[];
-  lanes?: PolicyLane[];
-  profiles?: PolicyProfile[];
-  routes?: PolicyRoute[];
-  rules?: PolicyRule[];
-  tools?: PolicyTool[];
-  vocabularies?: PolicyVocabulary[];
-  watches?: PolicyWatch[];
-}
-export interface PolicyExit {
-  actor: string;
-  event: string;
-  trigger: string;
-}
-export interface PolicyLane {
-  label?: string | null;
-  name: string;
-  position: number;
-  role: string | null;
-  skill?: string | null;
-}
-export interface PolicyProfile {
-  kind: string;
-  profile: string;
-  size: number;
-}
-export interface PolicyRoute {
-  condition?: {
-    [k: string]: JsonValue;
-  } | null;
-  event: string;
-  source: string;
-  target: string;
-}
-export interface PolicyRule {
-  on: {
-    [k: string]: JsonValue;
-  };
-  position: number;
-  reason: string;
-  require: {
-    [k: string]: JsonValue;
-  };
-  skill: string;
-  unless_actor: string[];
-}
-export interface PolicyTool {
-  lane: string;
-  tool: string;
-}
-export interface PolicyVocabulary {
-  name: string;
-  position: number;
-  value: string;
-}
-export interface PolicyWatch {
-  event: string;
-  fact: string;
-  lane: string;
-  position: number;
+export interface MachineFilter {
+  name?: string;
 }
 /**
  * `POST /api/milestones`: list the open milestones. It takes no field.
@@ -2728,6 +2375,84 @@ export interface Machine {
   [k: string]: unknown;
 }
 /**
+ * A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.
+ */
+export interface Launch {
+  machine: string | null;
+  skill: string;
+  [k: string]: unknown;
+}
+export interface MachineState {
+  final: boolean;
+  id: string;
+  initial: boolean;
+  name: string;
+  /**
+   * Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.
+   */
+  priority?: number;
+  /**
+   * The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
+   */
+  role?: string | null;
+  [k: string]: unknown;
+}
+/**
+ * Where a Board state opens into another machine, and which Board event each inner final state fires.
+ */
+export interface Submachine {
+  exits: {
+    [k: string]: string;
+  };
+  machine: string;
+  /**
+   * The machine the link opens under: `board`, or the machine whose `state` it hangs off.
+   */
+  parent: string;
+  /**
+   * Inner event to the Board event it fires; empty when the link routes none.
+   */
+  routes?: {
+    [k: string]: string;
+  };
+  /**
+   * The skill a session runs while the inner machine does; empty when the link names none.
+   */
+  skill?: string;
+  state: string;
+  /**
+   * What has to hold for the inner machine to run under `state`; empty when always.
+   */
+  when: string;
+  [k: string]: unknown;
+}
+export interface Transition {
+  /**
+   * The skill sentence that authorizes the transition; absent when its YAML cites none.
+   */
+  cite?: Cite | null;
+  event: string;
+  source: string;
+  target: string;
+  [k: string]: unknown;
+}
+/**
+ * The sentence of a skill that sends a session down a transition.
+ */
+export interface Cite {
+  quote: string;
+  skill: string;
+  [k: string]: unknown;
+}
+/**
+ * Who fires a Board event: a runs workflow (by `<instance>/<workflow>` name), `operator` or `agent`.
+ */
+export interface Writer {
+  actor: string;
+  trigger: string;
+  [k: string]: unknown;
+}
+/**
  * The longest-stuck task of a machine and every machine nested below it: idle over two hours outside a final state.
  */
 export interface Stuck {
@@ -2887,6 +2612,57 @@ export interface Pull {
    */
   threads: number;
   url: string;
+  [k: string]: unknown;
+}
+/**
+ * Which of the board's States play which part, as its machine declares them: a client reads these and never a
+ * State's name.
+ */
+export interface Roles {
+  /**
+   * Where a task waits on a person.
+   */
+  attention?: string | null;
+  /**
+   * Where the work is done: a resting State, else the final one.
+   */
+  done?: string | null;
+  /**
+   * Where a task is settled for good.
+   */
+  final?: string | null;
+  /**
+   * Where a task starts.
+   */
+  initial?: string | null;
+  /**
+   * The open lanes the kanban and the Star Map draw, in the machine's order: every State but the initial and final.
+   */
+  lanes?: string[];
+  /**
+   * Where a task waits to be picked up.
+   */
+  ready?: string | null;
+  /**
+   * Where a task waits on its pull request.
+   */
+  review?: string | null;
+  /**
+   * The States a session starts a task from.
+   */
+  startable?: string[];
+  /**
+   * Where a merged task rests while its post-merge QA runs.
+   */
+  verifying?: string | null;
+  /**
+   * Where a task waits on its Start Criteria or dependencies.
+   */
+  waiting?: string | null;
+  /**
+   * Where a session works a task.
+   */
+  working?: string | null;
   [k: string]: unknown;
 }
 /**

@@ -27,7 +27,8 @@ from starpulse.contracts.api.dto.milestones import (
     TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
-from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachineDetail, Machines
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     AdminRequest,
@@ -40,9 +41,7 @@ from starpulse.contracts.api.dto.requests import (
     JobListRequest,
     LinkDeleteRequest,
     LinkPutRequest,
-    MachineCreateRequest,
     MachineListRequest,
-    MachinePutRequest,
     MilestoneCreateRequest,
     MilestoneListRequest,
     MilestonePutRequest,
@@ -64,7 +63,7 @@ from starpulse.contracts.api.dto.results import (
     Edited,
     FreezeRequested,
     MachineRetired,
-    MachineWritten,
+    MachineAccepted,
     MilestoneArchived,
     MilestoneCreated,
     MilestoneEdited,
@@ -85,7 +84,7 @@ from starpulse.contracts.api.dto.transitions import (
 #: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
 RESPONSES: dict[str, Any] = {
     "/api/snapshot": Snapshot,
-    "/api/machines/": MachineDetail,
+    "/api/machines/": MachineRecord,
     "/api/harnesses": Harnesses,
     "/api/doctor": ContractReport,
     "/api/health": ReadyReport,
@@ -106,8 +105,8 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/start": StartRequest,
     "/api/steps": StepsRequest,
     "/api/tasks": CreateRequest,
-    "/api/machines": MachineCreateRequest,
-    "/api/machines/{name}": MachinePutRequest,
+    "/api/machines": MachineRecord,
+    "/api/machines/{name}": MachineRecord,
     "/api/tasks/{id}": TaskPutRequest,
     "/api/milestones": MilestoneCreateRequest,
     "/api/milestones/{id}": MilestonePutRequest,
@@ -136,11 +135,11 @@ def writes(method: str, path: str) -> bool:
 BODIES: dict[str, Any] = {
     "error": ApiError,
     "snapshot": Snapshot,
-    "machines": Machines | ApiError,
+    "machines": MachinePage | ApiError,
     "daily_reports": DailyReports | ApiError,
-    "machine": MachineDetail | ApiError,
-    "machine_create": MachineWritten | ApiError,
-    "machine_put": MachineWritten | ApiError,
+    "machine": MachineRecord | ApiError,
+    "machine_create": MachineAccepted | ApiError,
+    "machine_put": MachineAccepted | ApiError,
     "machine_retire": MachineRetired | ApiError,
     "done": DonePage | ApiError,
     "search": SearchResults | ApiError,
@@ -227,11 +226,11 @@ ROUTES: dict[tuple[str, str], Op] = {
         extra=(("503", "application/json", "A component is not ready yet"),),
     ),
     ("GET", "/api/jobs/{name}"): _read("One job, with its runner's start page", "job"),
-    ("GET", "/api/machines/{name}"): _read("One machine's declared config", "machine"),
-    ("POST", "/api/machines"): _write("The machines the board draws", "machines", MachineListRequest),
-    ("PUT", "/api/machines"): _write("Add a machine to the store", "machine_create", MachineCreateRequest, "201"),
+    ("GET", "/api/machines/{name}"): _read("One machine's declared definition, the Board's with its policy rows", "machine"),
+    ("POST", "/api/machines"): _write("A page of the declared machines by name", "machines", MachineListRequest),
+    ("PUT", "/api/machines"): _write("Add a machine to the store", "machine_create", MachineRecord, "201"),
     ("PUT", "/api/machines/{name}"): _write(
-        "Write a machine's next version over the base named, with its policy rows", "machine_put", MachinePutRequest
+        "Write a machine's next version over the base named, with its policy rows", "machine_put", MachineRecord
     ),
     ("DELETE", "/api/machines/{name}"): _write("Retire a machine, keeping every version", "machine_retire"),
     ("GET", "/api/done"): _read("A page of finished tasks", "done", "before", "limit", "milestone"),

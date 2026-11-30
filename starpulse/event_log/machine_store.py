@@ -41,9 +41,10 @@ class MachineStore:
     def active_definitions(self) -> dict[str, Mapping[str, Any]]:
         return self.registry.active_definitions()
 
-    def create(self, document: Mapping[str, Any]) -> str:
-        """Activate `document` as a machine the store has no active version of; `StaleBase` when the name is taken."""
-        return self.registry.activate(document, self._live(document.get("name")), base=None)
+    def create(self, document: Mapping[str, Any], within: Callable[[Connection], None] | None = None) -> str:
+        """Activate `document` as a machine the store has no active version of, with `within` run in the same
+        transaction; `StaleBase` when the name is taken."""
+        return self.registry.activate(document, self._live(document.get("name")), base=None, within=within)
 
     def put(
         self,

@@ -23,6 +23,8 @@ _TABLE = {
         "SESSION_SETTLED": [{"from": ["idle", "active", "stopped"], "to": "stopped"}],
     },
 }
+#: The session table as a machine document, served beside the declared machines.
+DOCUMENT = {**_TABLE, "type": "machine"}
 SESSION_EVENTS = tuple(_TABLE["events"])
 #: The events that put a session to work: those the table moves to `active`.
 WOKE = frozenset(event for event, rules in _TABLE["events"].items() if any(rule["to"] == "active" for rule in rules))

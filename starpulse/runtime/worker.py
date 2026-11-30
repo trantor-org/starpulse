@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.context == "api":
         from starpulse.cli import doctor
         from starpulse.runtime import listen, sched, wiring
-        from starpulse.runtime.assembly import assemble, github_metrics, history_store
+        from starpulse.runtime.assembly import assemble, documents, github_metrics, history_store
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
 
@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> None:
             announce=wiring.announce,
             announce_ready=announce_ready,
             assemble=assemble,
+            documents=documents,
             history_store=history_store,
             contract=doctor.contract,
             readiness=_readiness,
