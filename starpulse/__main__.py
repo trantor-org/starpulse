@@ -2,7 +2,8 @@
 
 `serve` runs the view (`starpulse.runtime.server`), `init` scaffolds a first install (`starpulse.cli.init`),
 `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `github requeue|dismiss|restore|purge|retire` settles a dead GitHub
-delivery (`starpulse.cli.github_inbox`), `migrate` brings the store to its
+delivery (`starpulse.cli.github_inbox`), `event-log prune` runs one pass of the event-log prune
+(`starpulse.runtime.event_log_prune`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
 (`starpulse.runtime.rehearse`), `import-history` adds a
 board's earlier lane changes to the store (`starpulse.runtime.history_import`), and `conform` replays the recorded
@@ -32,6 +33,7 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "init": _lazy("starpulse.cli.init"),
     "event": _lazy("starpulse.cli.event"),
     "github": _lazy("starpulse.cli.github_inbox"),
+    "event-log": _lazy("starpulse.runtime.event_log_prune"),
     "worker": _lazy("starpulse.runtime.worker"),
     "migrate": _lazy("starpulse.runtime.store_migrate"),
     "replay": _lazy("starpulse.runtime.store_replay"),

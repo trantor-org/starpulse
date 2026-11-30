@@ -3,8 +3,7 @@
 Every producer on the host appends one row (`EventLog.publish`), which never raises, so reporting an event never
 fails the work that caused it. Every reader keeps its own cursor, the `id` of the last row it passed, and
 reads `id > cursor` (`Tail`); there are no consumer groups. A tail without a cursor replays the retained log, one
-given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which the sweeper runs each pass
-(`runtime.assembly.prune_steps`) after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread, and the reader resumes at the oldest retained row.
+given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which `starpulse event-log prune` (`runtime.assembly.prune_event_log`) runs, after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread, and the reader resumes at the oldest retained row.
 
 The database is the history store's: SQLite by default (in WAL mode, so processes on the host append while the
 server reads) or the file a `database_url` names. Delivery is at-least-once within retention, so a handler

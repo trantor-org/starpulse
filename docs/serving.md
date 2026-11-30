@@ -803,8 +803,8 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 #### Top level
 
 - `database_url` (text): The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
-- `event_log_retention_days` (whole number, 1 or more, default `7`): How long `serve` keeps the event log's rows: the sweeper prunes older ones at start and each pass, so the table, a SQLite file and every reader's replay at boot stay bounded. A reader that was down longer than this resumes at the oldest kept row. The `machine:events` stream is exempt: the prune never deletes it, because a read-model rebuild refolds every machine's tasks from it. On its first pass the sweeper also puts the archived rows of that stream back at their archived `id`, once. A whole number of days.
-- `event_log_archive_dir` (text, default `"starpulse-archive"`): Where the sweeper writes each row it prunes, before it deletes the row (see Event log archive): a directory, relative to this file unless absolute.
+- `event_log_retention_days` (whole number, 1 or more, default `7`): How long `serve` keeps the event log's rows: `starpulse event-log prune` (a daily job) prunes older ones, so the table, a SQLite file and every reader's replay at boot stay bounded. A reader that was down longer than this resumes at the oldest kept row. The `machine:events` stream is exempt: the prune never deletes it, because a read-model rebuild refolds every machine's tasks from it. Its first run also puts the archived rows of that stream back at their archived `id`, once. A whole number of days.
+- `event_log_archive_dir` (text, default `"starpulse-archive"`): Where `starpulse event-log prune` writes each row it prunes, before it deletes the row (see Event log archive): a directory, relative to this file unless absolute.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
@@ -1414,11 +1414,11 @@ re-execution would leave `contexts` stopped.
 
 ## Event log archive
 
-Before the sweeper deletes an event-log row it appends the row to a gzip JSONL file under `event_log_archive_dir`, one
+Before `starpulse event-log prune` deletes an event-log row it appends the row to a gzip JSONL file under `event_log_archive_dir`, one
 file per UTC day of the row's `at`, named `YYYY-MM-DD.jsonl.gz`. A later pass that prunes more of a day appends to that
 day's file, which is then several gzip members in a row; `gzip` and DuckDB read them as one stream. A pass writes and
 fsyncs a batch of rows, 1000 at most, before it deletes that batch, so a write that fails (disk full, directory not
-writable) deletes nothing and logs the failure, and the next pass retries. A crash between the write and the
+writable) deletes nothing and logs the failure, and the next run retries. A crash between the write and the
 delete archives those rows again, so a reader of the archive keys a row on `id`.
 
 Each line is one JSON object with every column of `starpulse_events`:
