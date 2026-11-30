@@ -199,6 +199,8 @@ class Loop:
     def _sessions_used(self) -> dict[str, float]:
         """Sessions per harness: the loop's runs that are at work, and each task held In Progress outside them, counted on
         the default harness because the harness machine does not say which harness opened it."""
+        # A task awaiting its own PR's CI checks still holds its slot: see the ADR
+        # "A Task Holds Its Session Slot Until Its Pull Request CI Finishes".
         use: dict[str, float] = {}
         now = self._clock()
         agents = self._open_agents()
@@ -217,7 +219,7 @@ class Loop:
         state = agents[task]["state"] if task in agents else None
         if state == self._feed.roles.working:
             run.claimed = True
-            return not self._awaiting_checks(agents[task])
+            return True
         if state not in self._lanes() or run.claimed:
             return False
         seen = self._feed.machine_task(HARNESS.name, task)
@@ -232,27 +234,16 @@ class Loop:
     def _held_outside(self) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
-        task sent back with no live session is Ready work (`_candidate`), not a held one, and one awaiting its checks
-        holds none (`_awaiting_checks`)."""
+        task sent back with no live session is Ready work (`_candidate`), not a held one."""
         live = self._live()
         working = self._feed.roles.working
         return {
             agent["id"]
-            for agent in self._feed.open_tasks({"labels", "meta"})
+            for agent in self._feed.open_tasks({"labels"})
             if agent["state"] == working
             and agent["id"] not in self._running
             and (agent["id"] in live or REGRESSION not in agent["labels"])
-            and not self._awaiting_checks(agent)
         }
-
-    def _awaiting_checks(self, agent: Mapping[str, Any]) -> bool:
-        """Whether a task's session settled while the task actor awaits its own pull request's pending checks, and is in
-        no turn since: it holds no slot, as a failing rollup, a conflict or a refused Review move wakes it back into
-        the count."""
-        if (agent.get("awaiting") or {}).get("event") != "checks":
-            return False
-        seen = self._feed.machine_task(HARNESS.name, agent["id"])
-        return seen is None or seen["state"] != "active"
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one `POST /api/start` or the operator opened.
