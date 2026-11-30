@@ -22,8 +22,8 @@ from starpulse.machine_engine.model.machine_definition import MachineDefinitionE
 from starpulse.machine_engine.model.machine_namespace import definition_of
 from starpulse.machine_engine.model.board_lanes import lane_id
 
-#: The machine that moves Tasks; the one a Task stream is validated and stamped under.
-TASK_MACHINE = "board"
+#: The machine that moves Tasks, as the store keys it: the declared `name` of the Board's definition, never its file stem.
+TASK_MACHINE = "Board"
 
 
 def active_version(db: Connection, machine: str) -> str | None:

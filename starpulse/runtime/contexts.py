@@ -340,7 +340,7 @@ def default_starters(
             if built is None:
                 return None
             return next(
-                (row["id"] for row in built[1].open_tasks() if same_session(row.get("assignee"), session)), None
+                (row["id"] for row in built[1].open_tasks({"assignee"}) if same_session(row.get("assignee"), session)), None
             )
 
         harness = config.session_harness()

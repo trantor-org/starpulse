@@ -115,8 +115,8 @@ class ActorFacts:
     def task(self, name: str) -> dict[str, Any] | None:
         return self._actor._feed.task(name, lean=True)
 
-    def open_tasks(self) -> list[dict[str, Any]]:
-        return self._actor._feed.open_tasks()
+    def open_dependencies(self) -> list[dict[str, Any]]:
+        return self._actor._feed.open_tasks({"dependencies"})
 
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None:
         return self._actor._feed.machine_task(phase, name)

@@ -8,7 +8,7 @@ the Board's `[board] machine` file and each file in the config directory's `.sta
 active version, a first install's way to fill an empty store; `export` writes each active machine as `<name>.yaml`
 under `DIR` (default `.starpulse/machines/`), one path per line.
 
-A file the registry refuses exits 3 with the reason on stderr: the files before it stay in, those after it are not
+A file the registry refuses, or a Board file not named `Board`, exits 3 with the reason on stderr: the files before it stay in, those after it are not
 read; a Board machine that
 strands live Tasks exits 4 after the other files are in, and the active Board version stays.
 """
@@ -44,17 +44,19 @@ def _machines(config: Config, base: Path) -> MachineStore:
 def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None = None) -> dict[str, str]:
     """Activate the machine each of `paths` defines (default: the Board's machine file and each file in `base`'s
     machines directory) and return the hash active for each. Raises `MachineDefinitionError` on a file the registry
-    refuses: the files before it stay in, those after it are not read; a Board machine that strands Tasks raises
+    refuses or a Board file not named `TASK_MACHINE`: the files before it stay in, those after it are not read; a Board machine that strands Tasks raises
     `StrandedTasks` after the other files are in."""
     machines = _machines(config, base)
+    board = base / str(config.board["machine"]) if "machine" in config.board else None
     if paths is None:
-        board = base / str(config.board["machine"]) if "machine" in config.board else None
         paths = [*([board] if board else []), *(p for p in sorted((base / DIRECTORY).glob("*.yaml")) if not board or p.resolve() != board.resolve())]
     live = machines.live_tasks()
     hashes: dict[str, str] = {}
     stranded: StrandedTasks | None = None
     for path in paths:
         document = read_document(path)
+        if board and path.resolve() == board.resolve() and document["name"] != TASK_MACHINE:
+            raise MachineDefinitionError(f"{path}: the Board's machine is named {document['name']}, not {TASK_MACHINE}")
         try:
             hashes[document["name"]] = machines.registry.activate(
                 document, live if document["name"] == TASK_MACHINE else []

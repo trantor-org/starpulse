@@ -86,7 +86,7 @@ class TaskView:
             return held
         row = copy.deepcopy(held) if held else None
         for event in events:
-            row = apply(row, event)
+            row = apply(row, event, strict=False)  # a row held in this process alone
         assert row is not None  # at least one event was folded
         with self._lock:
             self._rows.pop(key, None)

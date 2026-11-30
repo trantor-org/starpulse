@@ -57,6 +57,9 @@ __all__ = ["HistoryStore", "machine_steps"]
 
 logger = logging.getLogger(__name__)
 
+#: The flow a lane change is reported under, as the daily report, stays and trajectory points name the Board.
+_BOARD_FLOW = "board"
+
 #: How long a write waits on another process's write lock, in seconds. Every worker opens the store at `serve` start,
 #: and one migrating a large history holds the lock for seconds.
 _SQLITE_BUSY_TIMEOUT = 60.0
@@ -315,8 +318,8 @@ class HistoryStore:
         if db.execute(change.on_conflict_do_nothing().returning(_lane_changes.c.id)).first() is None:
             return False
         seconds = 0.0 if previous is None else at - previous[1]
-        daily_report.add(db, TASK_MACHINE, at, "" if last is None else lane_id(last), status, seconds)
-        stays.enter(db, task, TASK_MACHINE, status, at, None if previous is None else (previous[1], lane_id(previous[0])))
+        daily_report.add(db, _BOARD_FLOW, at, "" if last is None else lane_id(last), status, seconds)
+        stays.enter(db, task, _BOARD_FLOW, status, at, None if previous is None else (previous[1], lane_id(previous[0])))
         return True
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
@@ -482,7 +485,7 @@ class HistoryStore:
                 {"at": at, "machine": machine, "event": event, "state": states.get(machine, stored), "version": version}
             )
         points += [
-            {"at": at, "machine": TASK_MACHINE, "event": None, "state": state, "version": version}
+            {"at": at, "machine": _BOARD_FLOW, "event": None, "state": state, "version": version}
             for at, state, version in lanes
         ]
         return sorted(points, key=lambda point: point["at"])

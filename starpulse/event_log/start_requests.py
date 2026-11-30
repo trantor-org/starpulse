@@ -6,6 +6,7 @@ start against the room left and keeps the `admitted` ones. The two contexts meet
 log's write that admits it, never on a clock.
 """
 
+import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,8 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
 WANTED = "starts.wanted"
 ADMITTED = "starts.admitted"
 FAILED = "starts.failed"
+
+_TRANSIENT = re.compile(r"did not answer|timed out|is still starting", re.I)
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
@@ -75,6 +78,12 @@ def forgive(log: EventLog, task: str) -> None:
     """Take a failed start back: the task actor parked the task, or it no longer needs one."""
     if task in failed(log):
         log.put_state_entry(FAILED, task, None)
+
+
+def transient(text: str) -> bool:
+    """Whether `text` names the board or the session-start service not answering or timing out, or the task's first start
+    still under way: the next start may pass, so neither the scheduler nor the task actor parks the task on it."""
+    return _TRANSIENT.search(text) is not None
 
 
 def follow_failed(failed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:

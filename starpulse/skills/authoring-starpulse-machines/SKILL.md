@@ -16,7 +16,7 @@ change how the page draws it; `docs/cli.md` describes each.
 1. Start from the shape, naming every state and event:
 
    ```yaml
-   name: board
+   name: Board
    states:
      ready: {initial: true}
      in_progress: {}

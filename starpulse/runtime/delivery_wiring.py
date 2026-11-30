@@ -19,12 +19,13 @@ from starpulse.event_log import lane_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_admitted, follow_failed
 from starpulse.event_log.wake import StopEvent
+from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
-from starpulse.github.adapters.outbound.rest import connect, pull_comments, pull_mergeable
+from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
-from starpulse.pulls.adapters.outbound.pull_reads import settle_checks
+from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
@@ -35,6 +36,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from sqlalchemy import Engine
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 
 _MERGEABLE_TIMEOUT = 10.0
@@ -50,18 +52,27 @@ def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[],
     return both
 
 
-def _main_green(config: Config, pins: GitHub) -> MainGreen | None:
+def _reader(engine: Engine | None, token: str | None) -> GitHubReader:
+    """A head reader whose required set is the one the pull reads keep in `engine`, so a merge spends no rules read;
+    with no event log there is nothing kept, so it reads the rules itself."""
+    if engine is None:
+        return GitHubReader(connect(token, caller="delivery_wiring"))
+    reads = PullReads(connect_client(lambda: token, caller="delivery_wiring"), SqlCursors(engine))
+    return KeptReader(connect(token, caller="delivery_wiring"), reads)
+
+
+def _main_green(config: Config, pins: GitHub, engine: Engine | None) -> MainGreen | None:
     if not (config.owner_source and config.board_repo):
         return None
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    return MainGreen(config.board_repo, pins.head, GitHubReader(connect(token, caller="delivery_wiring")))
+    return MainGreen(config.board_repo, pins.head, _reader(engine, token))
 
 
-def _stranded_checks(pulls: PullStore) -> Callable[[dict[str, Any]], None] | None:
+def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[str, Any]], None] | None:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         return None
-    reader = GitHubReader(connect(token, caller="delivery_wiring"))
+    reader = _reader(engine, token)
     return lambda record: settle_checks(pulls, reader, record, time.time())
 
 
@@ -140,11 +151,11 @@ def start_delivery(
             halted=board.halted,
             faulted=board.faulted,
             live=live,
-            main_green=_main_green(config, pins),
+            main_green=_main_green(config, pins, log.engine if log is not None else None),
             owner_source=config.owner_source,
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
             closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
-            checks=_stranded_checks(pulls),
+            checks=_stranded_checks(pulls, log.engine if log is not None else None),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log
             ),

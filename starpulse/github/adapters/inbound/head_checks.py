@@ -120,8 +120,12 @@ class HeadChecks:
 
     def _heads_of(self, repository: str, sha: str, report: Report, links: Links) -> list[Head]:
         """The open pull requests of the head, read once per commit; none when the payload names only unlinked ones.
-        The read names only pull requests whose head is `sha`, so it marks `sha` pushed before their `pull_request` delivery does."""
+        The read names only pull requests whose head is `sha`, so it marks `sha` pushed before their `pull_request` delivery does.
+        A branch check listing no pull request reads none either (a `gh-pages` or merge-queue commit), unless a
+        `pull_request` delivery named `sha`: a fork's pull request is never listed."""
         if report.pulls and not any(links.task_for(repository, number) for number in report.pulls):
+            return []
+        if report.listed and not report.pulls and sha not in self._pushed.values():
             return []
         if (repository, sha) not in self._heads:
             _put(self._heads, (repository, sha), self._reader.pulls(repository, sha))
@@ -137,11 +141,11 @@ class HeadChecks:
         held = self._results.get((repository, sha), {}).get(report.name)
         return report.at < kept or (report.at == kept and held in _FINAL and report.state not in _FINAL)
 
-    def _results_of(self, repository: str, sha: str, report: Report | None) -> dict[str, str]:
+    def _results_of(self, repository: str, sha: str, report: Report | None, required: frozenset[str]) -> dict[str, str]:
         """What was posted on the head: read once, then kept current by each delivery, which `_plan` has checked is no older than what is kept."""
         key = repository, sha
         if key not in self._results:
-            seen = self._reader.results(repository, sha)
+            seen = self._reader.results(repository, sha, required)
             if report is not None and seen.get(report.name) not in _FINAL:
                 seen[report.name] = report.state
             _put(self._results, key, seen)
@@ -171,18 +175,21 @@ class HeadChecks:
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
         unlinked = bool(heads or (report is not None and report.pulls))
+        bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
+        required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
+        wanted = frozenset().union(*required_by.values())  # the head's results are kept once for every pull request it heads
         for head in heads:
             task = links.task_for(repository, head.number)
             if task is None:
                 continue
             unlinked = False
-            required = self._required_of(repository, head.base, fresh=fresh)
+            required = required_by[head.base]
             if report is not None:
                 data = {"repository": repository, "pr": head.number, "sha": sha, "name": report.name, "state": report.state}
                 events.append(_event("CHECK_REPORTED", task, (repository, head.number, report.name, key), data | {"required": report.name in required}))
             if head.draft or self._pushed.get((repository, head.number), sha) != sha:  # a late check of a commit a push replaced
                 continue
-            results = self._results_of(repository, sha, report)
+            results = self._results_of(repository, sha, report, wanted)
             last = self._last.get((repository, head.number))
             if rerun and last is not None and last[:2] == (sha, "failing"):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})

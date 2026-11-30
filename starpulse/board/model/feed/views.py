@@ -3,9 +3,11 @@
 import logging
 import queue
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import Executor
 from typing import TYPE_CHECKING, Any
+
+from pydantic_core import from_json, to_json
 
 from starpulse.board.model.entry import default_profile
 from starpulse.board.model.feed.follow import _ledger_changes
@@ -18,8 +20,10 @@ from starpulse.board.model.feed.shared import (
 )
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.markdown import needs_attention_reason
+from starpulse.board.model.view import skill_of
 from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.contracts.classification import ALLOWED
+from starpulse.event_log.readmodel.queries import CARD_JSON, Shape
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
 
@@ -27,6 +31,54 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     pass
 
 logger = logging.getLogger(__name__)
+
+#: What a row column `BoardFeed.listed` leaves unread reads as on a card.
+_UNREAD: dict[str, Any] = {
+    "id": "",
+    "seq": 0,
+    "version": 0,
+    "title": "",
+    "type": "",
+    "state": "",
+    "priority": None,
+    "milestone": "",
+    "assignee": None,
+    "previous": "",
+    "released": None,
+    "archived": False,
+    "labels": [],
+    **dict.fromkeys(ALLOWED),
+    "updated_at": 0.0,
+    "description": "",
+    "final_summary": "",
+    "dependencies": [],
+    "references": [],
+    "meta": None,
+    "phase": None,
+    "substate": None,
+    "skill": None,
+    "open_dependencies": None,
+    "criteria": [],
+}
+#: Every row column and derived part a card can be drawn from: what `BoardFeed.listed` reads unless told less.
+CARD_READS = frozenset({*_UNREAD, "workable", "readable", "links", "active"})
+#: The reads `read_model_detail` draws from; a read naming none of them takes `_UNDETAILED` instead.
+_DETAILED = frozenset({"description", "criteria", "links", "readable"})
+_UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
+#: The row columns a card copies as the row holds them: a read of these alone takes each row as its id, lane and them.
+_VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies"})
+
+#: Every card field `cards` draws: those SQL writes, and those only the feed holds.
+CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting"}
+
+
+def _project(value: Any, shape: Shape | None) -> Any:
+    """`value` as a selection of `shape` reads it: each object holding only its selected fields, under their keys."""
+    if shape is None or value is None:
+        return value
+    if isinstance(value, list):
+        return [_project(one, shape) for one in value]
+    return {key: _project(value.get(name), sub) for key, name, sub in shape}
 
 
 def declared(
@@ -56,8 +108,9 @@ def declared(
     }
 
 
-#: The card fields the read model stores on a task's row (`card_fields`), which an agent carries under `stored`.
-STORED = ("phase", "substate", "skill", "open_dependencies")
+#: The card fields the read model stores on a task's row (`card_fields`), which an agent carries under `stored`; one a
+#: read left out is None.
+STORED = ("phase", "substate", "skill", "prs", "open_dependencies")
 
 
 def summary_agent(
@@ -197,16 +250,63 @@ class ViewMethods:
         with self._lock:
             return {"dags": self._workflow_rows, "cues": list(self._cues)}
 
-    def _hot(self) -> list[dict]:
-        """The live Tasks of the read model as agents, queried on each call; `open_tasks` keeps the last build until a task changes."""
-        summaries = self._read_model.snapshot(self._roles.done, self.done_since())
-        ready = {
-            task_id
-            for state in {summary["state"] for summary in summaries}
-            for task_id in self._read_model.ready(state, self._roles.done)
-        }
-        pulls = self._pull_links(summaries)
-        return [self._hot_agent(summary, summary["id"] in ready, pulls.get(summary["id"], ())) for summary in summaries]
+    def listed(self, reads: Collection[str] = CARD_READS) -> list[dict]:
+        """The live Tasks as the page's cards, queried on each call and drawn from only what `reads` names of
+        `CARD_READS`: the row columns, and the derived `workable`, `criteria`, `readable` verdicts, pull request `links`
+        and `active` session; what it leaves out reads as empty. `readable` reads the whole row, as the rules may. A read
+        of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built."""
+        columns = set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["meta"] if "links" in reads else [])}
+        if _VERBATIM.issuperset(reads):
+            rows = self._read_model.listed(self._roles.done, self.done_since(), columns)
+            return [{**row, "state": lane_id(row["state"])} for row in rows]
+        summaries = [
+            _UNREAD | summary
+            for summary in self._read_model.listed(
+                self._roles.done,
+                self.done_since(),
+                columns,
+                workable="workable" in reads,
+                criteria="criteria" in reads,
+            )
+        ]
+        pulls = self._pull_links(summaries) if "links" in reads else {}
+        detailed = not _DETAILED.isdisjoint(reads)
+        agents = [
+            self._hot_agent(summary, summary.get("ready", False), pulls.get(summary["id"], ()), "readable" in reads, detailed)
+            for summary in summaries
+        ]
+        return [self._active(agent) for agent in agents] if "active" in reads else agents
+
+    def cards(self, shape: Shape) -> tuple[str, int]:
+        """The live Tasks' cards of `shape` (`CARD_FIELDS`) as one JSON array, in id order, and how many: SQL writes
+        each card's JSON, and the feed adds only the fields it alone holds, so no card is decoded, built or encoded."""
+        written = tuple(field for field in shape if field[1] in CARD_JSON)
+        added = [field for field in shape if field[1] not in CARD_JSON]
+        rows = self._read_model.cards(self._roles.done, self.done_since(), written)
+        if not added:
+            return "[" + ",".join(row.card for row in rows) + "]", len(rows)
+        # each card's object less its `}`, then the added fields' object less its `{`
+        joint, working = ("," if written else ""), self._roles.working
+        items = []
+        for row in rows:
+            held = row.lane == working and bool(row.assignee)
+            fields = {key: _project(self._card_field(name, row, held), sub) for key, name, sub in added}
+            items.append(row.card[:-1] + joint + to_json(fields).decode()[1:])
+        return "[" + ",".join(items) + "]", len(rows)
+
+    def _card_field(self, name: str, row: Any, held: bool) -> Any:
+        """A card field `cards` leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
+        `held` says a session works the card's task."""
+        if name == "model":
+            defaults = self._default_profiles
+            return row.profile or (default_profile(from_json(row.labels or "[]"), defaults) if defaults else None)
+        if name == "skill":
+            machine = self.machines.get(row.skill) if row.skill else None
+            return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})
+        if name == "sessionActivity":
+            return self._activity(row.assignee) if held else None
+        awaited = from_json(row.awaited) if held and row.awaited else None
+        return awaited if isinstance(awaited, dict) else None
 
     def _pull_links(self, rows: Sequence[Mapping[str, Any]]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, page)` of each pull request each row's task has a `delivers` or `cites` link to, by task id: a task with no UUID has none."""
@@ -217,13 +317,16 @@ class ViewMethods:
                 found[named[uuid]] = pages
         return found
 
-    def _hot_agent(self, summary: dict, ready: bool, links: Sequence[tuple[str, str]] = ()) -> dict:
-        return self._active(
+    def _hot_agent(
+        self, summary: dict, ready: bool, links: Sequence[tuple[str, str]] = (), readable: bool = True, detailed: bool = True
+    ) -> dict:
+        detail = read_model_detail(summary, self._roles.attention, links) if detailed else _UNDETAILED
+        agent = (
             summary_agent(summary, ready, self._read_model_moves(summary), self._default_profiles)
-            | read_model_detail(summary, self._roles.attention, links)
+            | detail
             | {"final_summary": summary["final_summary"]}
-            | self._read_model_readable(summary)
         )
+        return agent | self._read_model_readable(summary) if readable else agent
 
     def _active(self, agent: dict) -> dict:
         """A copy of a held working task's agent with its holder's `session_activity`; any other task awaits nothing."""
@@ -239,7 +342,7 @@ class ViewMethods:
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
         ready = bool(self._read_model.ready(found[0]["state"], done, task_id))
-        agent = self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ()))
+        agent = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
         return (done_dot(agent) if agent["state"] == done else agent), None
 
     def cold_done(self) -> dict[str, str]:
@@ -282,7 +385,7 @@ class ViewMethods:
             {
                 "name": "board",
                 "machine": self._drawn["board"],
-                "agents": [done_dot(a) if a.get("state") == self._roles.done else a for a in self._hot()],
+                "agents": [done_dot(a) if a.get("state") == self._roles.done else a for a in self.listed()],
             },
             *(
                 {

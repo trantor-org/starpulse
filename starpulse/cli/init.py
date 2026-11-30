@@ -32,7 +32,7 @@ token_env = "STARPULSE_TOKEN"
 """
 
 MACHINE = """\
-name: board
+name: Board
 states:
   new: {initial: true}
   backlog: {role: waiting_on_person}
