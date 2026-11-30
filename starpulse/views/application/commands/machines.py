@@ -57,8 +57,12 @@ def machine_record(
     known = _known(documents, store)
     if name not in known:
         return 404, {"error": f"{name} is not a machine here"}
-    rows = policies() if policies and _stored(name, known) == TASK_MACHINE else {}
-    return 200, record(name, known, rows) | {"hash": store.active_hash(_stored(name, known)) if store else None}
+    stored = _stored(name, known)
+    rows = policies() if policies and stored == TASK_MACHINE else {}
+    digest = store.active_hash(stored) if store else None
+    if store and digest:
+        known = {**known, name: store.definition(digest)}  # the version the hash names, not one a write since replaced
+    return 200, record(name, known, rows) | {"hash": digest}
 
 
 def _refusal(error: Exception) -> tuple[int, dict[str, str]]:
@@ -70,10 +74,12 @@ def _refusal(error: Exception) -> tuple[int, dict[str, str]]:
     return 422, {"error": str(error)}
 
 
-def _written(request: MachineRecord, known: Documents) -> tuple[dict[str, Any], Callable[[Any], None] | None]:
+def _written(
+    request: MachineRecord, known: Documents, replaces: str | None = None
+) -> tuple[dict[str, Any], Callable[[Any], None] | None]:
     if request.policies and request.name != TASK_MACHINE:
         raise ValueError(f"only the {TASK_MACHINE} machine holds policy rows")
-    doc = document(request, known)
+    doc = document(request, known, replaces)
     if not request.policies:
         return doc, None
     policy = policy_of(PolicyRows.model_validate(request.policies).model_dump())
@@ -107,7 +113,7 @@ def put_machine(
         return _NO_STORE
     try:
         known = _known(documents, store)
-        doc, within = _written(request, known)
+        doc, within = _written(request, known, name)
         digest = store.put(_stored(name, known), doc | {"name": _stored(request.name, known)}, request.base, within)
     except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         return _refusal(error)
