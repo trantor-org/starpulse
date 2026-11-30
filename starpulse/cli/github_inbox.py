@@ -5,8 +5,8 @@
 clears it from `starpulse_github_dead_rows`. A delivery that is not dead is left as it is and the command exits 1.
 
 `starpulse github purge` takes no delivery and no consumer: it empties the bodies every consumer skipped, deletes the
-deliveries past their retention that none has pending and archives the ones a dead row names, which the sweeper runs as
-housekeeping. `restore <delivery_id>` puts an archived delivery back so `requeue` can retry it.
+deliveries past their retention that none has pending and archives the ones a dead row names, which a daily command job runs.
+`restore <delivery_id>` puts an archived delivery back so `requeue` can retry it.
 `starpulse github retire --before <epoch seconds>` skips the consumer's pending deliveries never tried and saved before
 then, but a `pulls` merge: a backlog it would only claim to re-read pull requests.
 """

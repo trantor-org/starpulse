@@ -2,8 +2,7 @@
 
 It takes the `sweeper` lease at start, so a second instance exits non-zero naming the holder. It runs a pass at start
 (resuming one a replaced worker left unfinished) and then every `[sweeper] interval_s` (default 3600) until `SIGTERM`:
-the kinds in order (`readers`, then the `[[sweeper.kinds]]` commands), then the housekeeping (the event-log prune the
-runtime passes in, then the `[[sweeper.housekeeping]]` commands). It keeps the pass metrics in the event log for the
+the kinds in order (`readers`, then the `[[sweeper.kinds]]` commands), then the `[[sweeper.housekeeping]]` commands. It keeps the pass metrics in the event log for the
 Page API's `/metrics`. `SIGHUP` re-reads the config and, as the kinds are built once, only says whether a restart is
 needed.
 """
@@ -69,13 +68,11 @@ def start(
     stop: StopEvent,
     *,
     load: Callable[[Path | None], SweeperConfig],
-    prune: Sequence[Housekeeping],
     contexts: Sequence[Kind] = (),
     alive: Callable[[int], bool] = process_alive,
 ) -> Callable[[], None]:
-    """Take the lease and start the pass loop over `log`, ending when `stop` is set; return its reload. `prune` is the
-    event-log prune as housekeeping steps and `contexts` the kinds of the contexts (`github`), which the runtime builds as no
-    context imports another. Raises `LeaseHeld` while
+    """Take the lease and start the pass loop over `log`, ending when `stop` is set; return its reload. `contexts` are the
+    kinds of the contexts (`github`), which the runtime builds as no context imports another. Raises `LeaseHeld` while
     another live process holds the lease."""
     lease = acquire(log.engine, LEASE, alive=alive)
     declared = config.sweeper
@@ -85,7 +82,6 @@ def start(
         *(CommandKind(k.name, k.command, base, k.timeout_s, stop) for k in declared.kinds),
     ]
     housekeeping: list[Housekeeping] = [
-        *prune,
         *(CommandHousekeeping(h.name, h.command, base, h.timeout_s, stop) for h in declared.housekeeping),
     ]
     args = (log, lease, kinds, housekeeping, declared.interval_s, stop)
@@ -99,7 +95,6 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], SweeperConfig],
-    prune: Callable[[EventLog, SweeperConfig, Path], Sequence[Housekeeping]],
     contexts: Callable[[EventLog, argparse.ArgumentParser, SweeperConfig], Sequence[Kind]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
 ) -> None:
@@ -122,7 +117,6 @@ def main(
             log,
             stop,
             load=load,
-            prune=prune(log, config, base),
             contexts=contexts(log, parser, config),
         )
     except LeaseHeld as exc:

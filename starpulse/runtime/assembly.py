@@ -38,7 +38,7 @@ from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
 from starpulse.runtime.config import Config, ConfigError, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
-from starpulse.sweeper.passes import Outcome, Step
+from starpulse.sweeper.passes import Outcome
 
 if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -230,22 +230,19 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
 _RESTORED = "event_log_archive_restored"
 
 
-def prune_steps(log: EventLog, config: Config, base: Path) -> list[Step]:
-    """The sweeper's event-log housekeeping: one pass of the prune, which archives each row it deletes under
-    `event_log_archive_dir` and first, once, puts the retained streams' archived rows back."""
+def prune_event_log(log: EventLog, config: Config, base: Path) -> int:
+    """One pass of the event-log prune, which archives each row it deletes under `event_log_archive_dir` and first,
+    once, puts the retained streams' archived rows back; the rows it pruned."""
     archive = base / config.event_log_archive_dir
     days = config.event_log_retention_days
-
-    def events() -> None:
-        if log.setting(_RESTORED) is None:
-            restored = log.restore(archive)
-            log.set_setting(_RESTORED, True)
-            if restored:
-                logger.info("EventLog: restored %d archived rows of the retained streams", restored)
-        if pruned := log.prune(days * 86400, archive_dir=archive):
-            logger.info("EventLog: pruned %d rows older than %d days", pruned, days)
-
-    return [Step("event-log-prune", events)]
+    if log.setting(_RESTORED) is None:
+        restored = log.restore(archive)
+        log.set_setting(_RESTORED, True)
+        if restored:
+            logger.info("EventLog: restored %d archived rows of the retained streams", restored)
+    pruned = log.prune(days * 86400, archive_dir=archive)
+    logger.info("EventLog: pruned %d rows older than %d days", pruned, days)
+    return pruned
 
 
 def github_kinds(config: Any, log: EventLog) -> list[Divergence]:

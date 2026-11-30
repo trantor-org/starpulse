@@ -415,11 +415,11 @@ class ConfigFile(_Table):
         default=7,
         ge=1,
         description=(
-            "How long `serve` keeps the event log's rows: the sweeper prunes older ones at start and each pass, so the "
+            "How long `serve` keeps the event log's rows: `starpulse event-log prune` (a daily job) prunes older ones, so the "
             "table, a SQLite file and every reader's replay at boot stay bounded. A reader that was down longer than this "
             "resumes at the oldest kept row. The `machine:events` "
             "stream is exempt: the prune never deletes it, because a read-model rebuild refolds every machine's tasks "
-            "from it. On its first pass the sweeper also puts the archived rows of that stream back at their archived "
+            "from it. Its first run also puts the archived rows of that stream back at their archived "
             "`id`, once. A whole number of days."
         ),
     )
@@ -427,7 +427,7 @@ class ConfigFile(_Table):
         default="starpulse-archive",
         min_length=1,
         description=(
-            "Where the sweeper writes each row it prunes, before it deletes the row (see Event log "
+            "Where `starpulse event-log prune` writes each row it prunes, before it deletes the row (see Event log "
             "archive): a directory, relative to this file unless absolute."
         ),
     )
