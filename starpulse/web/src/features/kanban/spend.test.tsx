@@ -88,6 +88,13 @@ describe("spend", () => {
     expect(text).toContain("3 steps · 2 compactions · sonnet-5-5");
   });
 
+  it("names the norm's kind, size and profile in the flag's tooltip, with ? for a null profile", async () => {
+    const flagged = (norm_profile: string | null) => draw(<SpendRows rows={[phase({ task_wte: 90_000, norm_wte: 20_000, above_norm: true, norm_profile })]} />)
+      .then(() => [...document.body.querySelectorAll(".spend-flag")].at(-1)?.getAttribute("title"));
+    expect(await flagged("opus-unknown")).toBe("Median for execute size 3 on opus-unknown: 20.0K WTE");
+    expect(await flagged(null)).toBe("Median for execute size 3 on ?: 20.0K WTE");
+  });
+
   it("says why a task has no norm, in the reason the report gives", async () => {
     for (const reason of ["batch umbrella", "under 5 peers in kind × size"]) {
       const text = await draw(<SpendRows rows={[phase({ no_norm_reason: reason })]} />);

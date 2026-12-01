@@ -6,7 +6,7 @@ is the refusal every writer, the CLI's and the page's, answers with. A primitive
 `{field: {...}}`, `{label: {...}}`, `{section: {...}}`, `{body: {...}}`, `{block: {...}}`,
 `{dependencies: {...}}`, `{checklist: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
-`{matrix_profile: {}}`, `{pulls_ready: {}}`, `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
+`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}`, `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
 `references` cite, never GitHub), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
 the task as it was before the write (a create had none, so it holds). A write carries the actor that makes it
 (`operator`, `agent`, or `<instance>/<workflow>` as a machine's `writers` spell it), which `unless_actor` exempts.
@@ -613,6 +613,11 @@ def _pulls_ready(spec: Mapping[str, Any], where: str) -> Primitive:
     return holds
 
 
+def _pulls_linked(spec: Mapping[str, Any], where: str) -> Primitive:
+    _unknown(spec, set(), where, "pulls_linked")
+    return lambda record: bool(_linked(record, roles=("delivers",)))
+
+
 def _pulls_failing(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_failing")
     return lambda record: any(
@@ -778,6 +783,7 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "qa_verdict": _qa_verdict,
     "archive_cited": _archive_cited,
     "pulls_ready": _pulls_ready,
+    "pulls_linked": _pulls_linked,
     "pulls_failing": _pulls_failing,
     "pulls_merged": _pulls_merged,
     "pulls_clear": _pulls_clear,
