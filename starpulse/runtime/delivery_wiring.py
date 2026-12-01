@@ -37,6 +37,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.sessions.ports.harness import SessionHarness
     from sqlalchemy import Engine
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 
@@ -75,6 +76,16 @@ def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[
         return None
     reader = _reader(engine, token)
     return lambda record: settle_checks(pulls, reader, record, time.time())
+
+
+def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
+    """Whether the session holding a task, given its id, reads a finished turn in its transcript now."""
+
+    def ended(name: str) -> bool:
+        holder = str((feed.task(name, lean=True) or {}).get("assignee") or "")
+        return bool(holder) and harness.activity(holder, time.time())["state"] == "idle"
+
+    return ended
 
 
 def archiving(board: Board) -> tuple[Callable[..., Any], Callable[..., Any]]:
@@ -118,6 +129,7 @@ def start_delivery(
         if config.board_type != "native":
             raise ValueError("[board.actor] needs a board that edits tasks")
         edit, judge = archiving(board)
+        harness = config.session_harness()
         actor = TaskActor(
             feed,
             pulls,
@@ -140,8 +152,8 @@ def start_delivery(
             unpublished=board.unpublished,
             notices=board.notices,
             idle=board.idle,
-            end=config.session_harness().end_with(config.bridge.end),
-            session_gone=session_gone(config.session_harness()),
+            end=harness.end_with(config.bridge.end),
+            session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=board.alive,
             faulted=board.faulted,
@@ -178,6 +190,7 @@ def start_delivery(
             parked=actor.parked,
             session=actor.session_moved,
             gone=actor.gone_holder,
+            turn_ended=turn_ended(harness, feed),
         )
         follow_admitted(actor.admitted, log, stop)
         follow_failed(actor.start_failed, log, stop)

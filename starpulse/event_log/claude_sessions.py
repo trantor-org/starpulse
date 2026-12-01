@@ -274,9 +274,8 @@ def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) ->
 def record_of(sessions: Path, session: str) -> dict[str, Any] | None:
     def names(record: dict[str, Any]) -> bool:
         bridge = record.get("bridgeSessionId")
-        wanted, held = BRIDGE_ID.fullmatch(session), BRIDGE_ID.fullmatch(bridge or "")
         return session in (record.get("sessionId"), bridge) or bool(
-            bridge and session.rstrip("/").endswith(f"/{bridge}") or wanted and held and wanted[1] == held[1]
+            bridge and (session.rstrip("/").endswith(f"/{bridge}") or _bridge_key(session) == _bridge_key(bridge))
         )
 
     return next(_running_records(sessions, names), None) if session else None
@@ -316,22 +315,30 @@ def live_socket(sessions: Path) -> Callable[[str], str | None]:
     return find
 
 
+def _bridge_key(bridge: object) -> str:
+    """A bridge id without its `session_` or `cse_` prefix: a resumed session's record keeps the one its transcript
+    holds while its claude.ai URL names the other, so only the rest names the same bridge."""
+    found = BRIDGE_ID.fullmatch(str(bridge or ""))
+    return found[1] if found else str(bridge or "")
+
+
 def local_id(sessions: Path, assignee: str) -> str:
     """The transcript id of the running session `assignee` names: itself, or the session whose record carries the
-    bridge id a claude.ai URL ends in; empty when no running session's record names it."""
+    bridge id a claude.ai URL ends in, under either prefix; empty when no running session's record names it."""
     bridge = assignee.rstrip("/").rsplit("/", 1)[-1] if assignee.startswith("http") else ""
     if not bridge:
         return assignee
-    record = next(_running_records(sessions, lambda record: record.get("bridgeSessionId") == bridge), None)
+    wanted = _bridge_key(bridge)
+    record = next(_running_records(sessions, lambda record: _bridge_key(record.get("bridgeSessionId")) == wanted), None)
     return str(record.get("sessionId", "")) if record else ""
 
 
 def local_ids(sessions: Path, bridges: Collection[str]) -> set[str]:
     """The transcript ids of the running sessions whose records carry one of the `bridges` ids, from one read of the records."""
-    wanted = set(bridges)
+    wanted = set(filter(None, map(_bridge_key, bridges)))
     if not wanted:
         return set()
-    records = _running_records(sessions, lambda record: record.get("bridgeSessionId") in wanted)
+    records = _running_records(sessions, lambda record: _bridge_key(record.get("bridgeSessionId")) in wanted)
     return {str(record.get("sessionId", "")) for record in records}
 
 

@@ -130,6 +130,7 @@ def follow_holder_idle(
     parked: Callable[[], list[str]] = list,
     session: Callable[[str, str], None] = lambda _task, _event: None,
     gone: Callable[[str], str] = lambda _task: "",
+    turn_ended: Callable[[str], bool] = lambda _task: False,
 ) -> threading.Thread:
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
@@ -141,7 +142,9 @@ def follow_holder_idle(
 
     Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
     whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`; a task of `closed` gets only `lease_ended`, since a closed lane's idle session is not revived):
-    its holder settled or died while the actor was down and was not started again since. The cost is one indexed lookup per working task, never a read of
+    its holder settled or died while the actor was down and was not started again since. So does a task of `working` whose
+    newest such event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's turn as ended: the
+    board dropped that settle (its store refused the append), so only the holder's transcript tells. The cost is one indexed lookup per working task, never a read of
     the stream. A settle `covered` says a nudge or end sent since already answers (it came while that nudge was in flight, as a Stop hook's
     second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
     event but an end or a covered one, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
@@ -215,7 +218,9 @@ def follow_holder_idle(
                     lease_ended(task, replaces)
                 dispatched(task, str(data.get("session") or ""))
             holders = {task: holder for task in tasks if newest[task][0] not in ("", ENDED, DISPATCHED) and (holder := gone(task))}
-            for task in [task for task in tasks if newest[task][0] == SETTLED and task not in holders]:
+            # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
+            lost = {task for task in tasks if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)}
+            for task in [task for task in tasks if (newest[task][0] == SETTLED and task not in holders) or task in lost]:
                 settled(task)
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
             # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it
