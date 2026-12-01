@@ -150,16 +150,26 @@ def missing(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
     )
 
 
-def dead(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
-    """Why the task's wait can never end: a dependency the board holds in no store, one archived without leaving the
-    task's dependencies while another open dependency or Start Criteria still gate it, or event subjects none of which is heard or published by a component."""
-    reasons = [f"{name} is not on the board" for name in missing(facts, agent)]
-    if unmet(facts, agent) or criteria.authored(agent["description"]):
-        reasons += [f"{name} is archived and never reaches Done" for name in agent["dependencies"] if facts.is_archived(name) and not facts.is_done(name)]
+def lost(facts: TaskFacts, agent: Agent) -> dict[str, str]:
+    """The dependencies that can never finish, each with why: one the board holds in no store, or one archived
+    without leaving the task's dependencies while another open dependency or Start Criteria still gate it."""
+    gated = bool(unmet(facts, agent) or criteria.authored(agent["description"]))
+    absent = missing(facts, agent)
+    return {
+        name: f"{name} is not on the board" if name in absent else f"{name} is archived and never reaches Done"
+        for name in agent["dependencies"]
+        if name in absent or (gated and facts.is_archived(name) and not facts.is_done(name))
+    }
+
+
+def unpublished_subjects(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
+    """Why the task's Start Criteria can never be met: every event subject is unheard and no component publishes it.
+    A task still waiting on an open dependency, such as the owner of this fault, is not asked until it is the only gate."""
     gate = criteria.subjects(agent["description"])
-    if gate and not facts.heard(agent["id"]) and all(unpublished := [facts.unpublished(each) for each in gate]):
-        reasons += unpublished
-    return tuple(reasons)
+    if not gate or unmet(facts, agent) or facts.heard(agent["id"]):
+        return ()
+    reasons = [facts.unpublished(each) for each in gate]
+    return tuple(reasons) if all(reasons) else ()
 
 
 def entered(agent: Agent) -> float:
@@ -756,8 +766,6 @@ def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     The SLE is the latest `expect_by` plus two days, else seven days from entering the lane."""
     if not (since := entered(agent)):
         return None
-    if dead(facts, agent):
-        return since, "its wait can never end"
     if not criteria.authored(agent["description"]) and moving(facts, agent):
         return None
     dates = [stamp for stamp in map(epoch, criteria.expect_dates(agent["description"])) if stamp]
@@ -781,14 +789,6 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
     now = facts.now()
     if not due or due[0] > now:
         return None
-    if lost := dead(facts, agent):
-        listed = ", ".join(agent["dependencies"]) or "none"
-        return due[0], attention_reason(
-            f"{'; '.join(lost)}, so nothing releases this task. Its dependencies ({listed}) are cleared with this move",
-            "its wait can never end",
-            ("re-park it on the right tasks or events", "close it"),
-            "Re-park it on the right tasks or events, or close it?",
-        )
     gate = [*unmet(facts, agent), *(each["id"] for each in criteria.authored(agent["description"]))]
     days = int((now - entered(agent)) // DAY_S)
     return due[0], attention_reason(

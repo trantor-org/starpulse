@@ -1802,9 +1802,8 @@ class TaskActor:
         waits = self._waits.get(agent["state"], {})
         if frozen:  # a frozen task keeps its lane: only a request to freeze it again or to lift the freeze is read
             waits = {fact: event for fact, event in waits.items() if fact in _FREEZES}
-        if "overdue" in waits and derivation.entered(agent) and derivation.dead(self._port, agent):
-            # a dead wait with a known entry (so a deadline) pre-empts a release it would block
-            waits = {"overdue": waits["overdue"]}
+        if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
+            return released  # a dead wait is released at detection, before any release it would block
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             try:
@@ -1838,8 +1837,6 @@ class TaskActor:
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if fact in _ASKS:
                 changes = {"description": section_set(agent["description"], "Needs attention", comment)}
-                if fact == "overdue" and derivation.dead(self._port, agent):
-                    changes["dependencies"] = []  # a dead wait: the reason names them
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
                 if fact in _FREEZES:
                     self._freeze(agent, fact, evidence)
@@ -1883,6 +1880,36 @@ class TaskActor:
         if agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
         return False
+
+    def _release_dead(self, agent: dict[str, Any], digest: str) -> bool | None:
+        """Release a Waiting task whose wait can never end, with no ask: a dependency the board holds in no store or
+        archived is dropped, and a Start Criteria subject nothing publishes goes to the `faulted` hook, which the task
+        then waits on. None while the wait is live; else whether a release was written."""
+        name = agent["id"]
+        lost = derivation.lost(self._port, agent)
+        subjects = () if lost else derivation.unpublished_subjects(self._port, agent)
+        if not (lost or subjects):
+            return None
+        sent = (agent["state"], "dead", tuple(lost) or subjects, digest)
+        if self._tried.get(name) == sent:
+            return False
+        self._tried[name] = sent
+        if subjects:
+            return self._park_on_fault(
+                name,
+                "; ".join(subjects),
+                "waits on a subject nothing publishes",
+                "Fix the publisher, re-park it on the right events, or close it?",
+                ("fix the publisher", "re-park it on the right events", "close it"),
+            )
+        kept = [dependency for dependency in agent["dependencies"] if dependency not in lost]
+        written = self._apply(name, {"dependencies": kept}, f"Dropped dead dependency: {'; '.join(lost.values())}.")
+        if not written.ok:
+            logger.warning("task actor: the dead dependency of %s was not dropped: %s", name, written.output)
+            self._refused_by(written)
+            if written.transient:
+                self._tried.pop(name, None)  # tried again on the next derivation
+        return written.ok
 
     def _freeze(self, agent: dict[str, Any], fact: str, request: str) -> None:
         """Carry out a request to freeze the task or to lift its freeze, or answer it with one comment when the freeze or
