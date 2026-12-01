@@ -17,7 +17,7 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -105,7 +105,7 @@ class Host:
     announce: Callable[..., None]
     announce_ready: Callable[[Any], None]
     assemble: Callable[..., tuple[Any, Any]]
-    documents: Callable[..., dict[str, dict[str, Any]]]
+    documents: Callable[..., dict[str, Mapping[str, Any]]]
     history_store: Callable[..., Any]
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]

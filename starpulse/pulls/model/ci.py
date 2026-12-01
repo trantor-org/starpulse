@@ -7,7 +7,7 @@ draws it apart from a machine StarPulse's own actors move. The config's `[ci]` t
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
+from starpulse.machine_engine.adapters.machine_loader import load_machine, read_shared
 from starpulse.machine_engine.model.snapshot import describe
 
 PATH = Path(__file__).parents[2] / "machines" / "ci.yaml"
@@ -34,13 +34,13 @@ def attach(machines: Mapping[str, dict], states: Collection[str]) -> dict[str, d
     return {**machines, "board": {**board, "submachines": [*board.get("submachines", []), *links]}, **CI_MACHINES}
 
 
-def attach_document(documents: Mapping[str, dict], states: Collection[str]) -> dict[str, dict]:
+def attach_document(documents: Mapping[str, Mapping], states: Collection[str]) -> dict[str, Mapping]:
     """`documents` with the CI machine's document added and the Board's document linking it under each of `states`,
     as `attach` links the drawn machines. A state the Board lacks is a `CiError`."""
     board = documents["board"]
     _check(set(board["states"]), states)
     links = [{"machine": CI.name, "state": state, "exits": {}, "when": WHEN} for state in states]
-    child = {**read_document(PATH), "type": "sub-machine", "parents": ["board"]}
+    child = {**read_shared(PATH), "type": "sub-machine", "parents": ["board"]}
     return {**documents, "board": {**board, "submachines": [*board.get("submachines", []), *links]}, CI.name: child}
 
 

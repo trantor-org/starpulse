@@ -8,13 +8,13 @@ from sqlalchemy import Engine
 from starpulse.board.adapters import policy_store
 from starpulse.board.model.policy import Policy, from_files
 from starpulse.board.model.policy_diff import Rows, rows
-from starpulse.machine_engine.adapters.machine_loader import read_document
+from starpulse.machine_engine.adapters.machine_loader import read_shared
 
 
 def load_policy(engine: Engine, board: dict[str, Any], base: Path) -> tuple[str, Policy]:
     """The policy and where it came from, `database` or `files`."""
     machine = board.get("machine")
-    return policy_store.load(engine, lambda: from_files(read_document(base / str(machine)) if machine else {}, board))
+    return policy_store.load(engine, lambda: from_files(read_shared(base / str(machine)) if machine else {}, board))
 
 
 def policy_rows(engine: Engine, board: dict[str, Any], base: Path) -> Rows:
