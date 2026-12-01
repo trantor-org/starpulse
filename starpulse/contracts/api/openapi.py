@@ -156,6 +156,8 @@ def _operation(method: str, path: str, op: Op) -> dict[str, Any]:
         "tags": [_tag(path)],
         "operationId": f"{method.lower()}_{re.sub(r'\W+', '_', path).strip('_')}",
     }
+    if op.description:
+        operation["description"] = op.description
     if parameters:
         operation["parameters"] = parameters
     if isinstance(op.request, str):

@@ -6,8 +6,8 @@ import type { Snapshot } from ".";
 const state = (id: string, initial = false, final = false) => ({ id, name: id, initial, final, role: null, priority: 0 });
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
 const task = (id: string, state: string) => ({
-  id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: "", type: "task",
-  dependencies: [], workable: true, created: 100, entered: 200, description: "", prs: [], previousLane: null, criteria: [],
+  id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: null as { key: string } | null, type: "task",
+  dependencies: [] as { task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, description: "", prs: [], previousLane: null, criteria: [],
   sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {
@@ -131,6 +131,25 @@ describe("openStream", () => {
     s.push("taskChanges", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), frozen }, settled: null, machineTask: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen).toEqual(frozen);
+    stream.close();
+  });
+
+  it("asks for a task's milestone and dependencies by key, and holds them on its card as keys, `#N` naming a criterion waited on", async () => {
+    const queries: string[] = [];
+    const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [{ task: { key: "TASK-5" }, criterion: null }, { task: { key: "TASK-6" }, criterion: 2 }] };
+    const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => {
+      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)).query);
+      return s.post(url, init);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("taskChanges")))
+      expect(q).toContain("milestone { key } type dependencies { task { key } criterion }");
+    const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
+    expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2"]]);
     stream.close();
   });
 

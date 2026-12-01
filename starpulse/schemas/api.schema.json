@@ -6075,6 +6075,13 @@
           "description": "The task's stored UUID; empty for a task with none yet.",
           "type": "string"
         },
+        "uuids": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.",
+          "type": "object"
+        },
         "workable": {
           "anyOf": [
             {

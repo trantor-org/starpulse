@@ -82,13 +82,15 @@ type Task {
   source: String!
   assignee: String
   labels: [String!]!
-  milestone: String!
+  """The milestone the task is filed under; null for none."""
+  milestone: Ref
   type: String!
   """The task's kind field (`execute`, `decide`), null when it has none."""
   kind: String
   """The task's size field in points, null when it has none."""
   size: Int
-  dependencies: [String!]!
+  """What the task waits on, in the order its record names them."""
+  dependencies: [Dependency!]!
   workable: Boolean!
   """Seconds since the epoch the task was made."""
   created: Float!
@@ -105,6 +107,8 @@ type Task {
   machinePath(machine: String!): MachinePath!
   """How many times the task's plan was rewritten after work began."""
   planRevisions: Int!
+  """Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did."""
+  machineStates: [TaskMachineState!]!
   """The task's events on every machine since the epoch second `since`, oldest first."""
   events(since: Float!): [MachineEvent!]!
   """Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet."""
@@ -124,8 +128,6 @@ type Task {
   substate: String
   """The skill the task is in, null when none holds it."""
   skill: TaskSkill
-  """How many of its dependencies are open: neither in a done lane nor archived; one with no row counts."""
-  openDependencies: Int!
   """A person took the session over: the task shows as interactive."""
   interactive: Boolean!
   """What the holder's session is doing, for a held working task; null for any other."""
@@ -151,6 +153,40 @@ type Task {
   runs: [TaskRun!]!
   """The sessions pinned to the task, each once, in the order they were first pinned."""
   sessions: [TaskSession!]!
+}
+
+"""A reference to another board item: stored by `id`, its `key` filled in on read."""
+type Ref {
+  """The item's UUID, its key for an item never stamped with one."""
+  id: ID!
+  key: String!
+}
+
+"""What a dependency waits on."""
+enum DependencyKind {
+  """Another task, or one criterion of it."""
+  TASK
+  """The operator's answer to a question. None is served yet: the Needs attention hold is the task's lane and `pauseReason`."""
+  OPERATOR
+}
+
+"""One thing a task waits on."""
+type Dependency {
+  kind: DependencyKind!
+  """The task waited on, when `kind` is `TASK`."""
+  task: Ref
+  """The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task."""
+  criterion: Int
+  """The question asked, when `kind` is `OPERATOR`."""
+  question: String
+}
+
+"""Where a task stands now on one machine."""
+type TaskMachineState {
+  machine: String!
+  state: String!
+  """Seconds since the epoch the task entered `state`."""
+  since: Float!
 }
 
 """One state a task held on a machine, stored with its length and its spend as the task left it."""

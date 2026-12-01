@@ -490,6 +490,16 @@ class HistoryStore:
         ]
         return sorted(points, key=lambda point: point["at"])
 
+    def machine_states(self, task: str) -> list[dict]:
+        """Where the task stands now on each machine it took an event on, in the order it first did, as `{machine,
+        state, since}`: `since` is when it entered that state, which an event that keeps it leaves."""
+        now: dict[str, dict] = {}
+        for point in self.trajectory(task):
+            machine, state = point["machine"], point["state"]
+            if machine != _BOARD_FLOW and now.get(machine, {}).get("state") != state:
+                now[machine] = {"machine": machine, "state": state, "since": point["at"]}
+        return list(now.values())
+
     def task_events(self, task: str, since: float, now: float) -> list[dict]:
         """The task's events on every machine since epoch `since`, oldest first, as `{at, machine, event, from, to}`.
 

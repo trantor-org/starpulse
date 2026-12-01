@@ -53,6 +53,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+
 from starpulse.harness_telemetry.model.harness import WOKE
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, HolderInGrace, HolderUnreachable
 from starpulse.board.model import criteria
@@ -454,6 +455,9 @@ class TaskActor:
         self._retrying: dict[str, Callable[[], None]] = {}
         #: The session whose dispatch to a task is mid-write, so its retry runs only while that session still holds it.
         self._dispatching: dict[str, str] = {}
+        #: The `at` of each answered want whose withdrawal a locked store refused, so its next admission only withdraws it
+        #: again: resent, it would count as a second loss.
+        self._refused_at: dict[str, float] = {}
         #: Whether a session was ever dispatched to a task, given its id, which the start event answers.
         self._started = started
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
@@ -2407,16 +2411,33 @@ class TaskActor:
         a want, and the gate's admit wakes `admitted`, so a refused start waits for room and no clock retries it."""
         if self._log is None or start_requests.is_admitted(self._log, name, verb):
             return True
-        start_requests.want(self._log, name, verb, session)
+        self._want(name, verb, session)
         return False
+
+    def _want(self, name: str, verb: str, session: str = "") -> None:
+        self._refused_at.pop(name, None)  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
+        if self._log is not None:
+            start_requests.want(self._log, name, verb, session)
 
     def _unwant(self, name: str) -> None:
         if self._log is None:
             return
+        row = None
         try:
+            row = start_requests.wanted(self._log).get(name)
             start_requests.withdraw(self._log, name)
-        except Exception as error:  # a want left behind is the admission's to spend, never a reason to stop handling
+        except Exception as error:  # the start stands: the want's next admission withdraws it again and sends nothing
             logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
+            if row is not None:
+                self._refused_at[name] = row["at"]
+        else:
+            self._refused_at.pop(name, None)
+
+    def _live_since(self, name: str, at: float) -> bool:
+        """Whether `name`'s session moved after `at` and has not ended: a resume wanted at `at` is answered, which a restart
+        that forgot the refused withdrawal (`_refused_at`) still reads from the harness machine."""
+        placed = self._feed.machine_task(HARNESS_MACHINE, name)
+        return placed is not None and placed["state"] != "ended" and placed["active"] > at
 
     def _wanted_verb(self, name: str) -> str | None:
         return None if self._log is None else start_requests.wanted(self._log).get(name, {}).get("verb")
@@ -2434,6 +2455,9 @@ class TaskActor:
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
         if self._log is None or start_requests.wanted(self._log).get(name) != row:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
+        if self._refused_at.get(name) == row["at"] or row["verb"] == "resume" and self._live_since(name, row["at"]):
+            self._unwant(name)  # answered already (sent, or a session since): a refused withdrawal kept it
+            return
         if row["verb"] == "restart":
             self._send_restart(name)
         elif row["verb"] == _ENTER:
@@ -2508,7 +2532,7 @@ class TaskActor:
                 self._nudge_failed(name, error)
             else:
                 self._unwant(name)
-                start_requests.want(self._log, name, "nudge")
+                self._want(name, "nudge")
             return
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
@@ -2802,7 +2826,7 @@ class TaskActor:
                 self._released_visit.add(name)
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
                 if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
-                    start_requests.want(self._log, name, "resume")  # admission sends it when a stop drops the notice
+                    self._want(name, "resume")  # admission sends it when a stop drops the notice
                 self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
                     self._release if target == roles.working else lambda task: self._released(task, target),
                     name,

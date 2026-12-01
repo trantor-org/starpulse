@@ -100,12 +100,13 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "entered": ("entered_at",),
     "prs": ("prs",),
     **dict.fromkeys(("description", "pauseReason"), ("description",)),
-    **{name: (name,) for name in ("title", "assignee", "labels", "milestone", "type", "dependencies")},
+    **{name: (name,) for name in ("title", "assignee", "labels", "type")},
+    **{name: (name, "meta") for name in ("milestone", "dependencies")},
+    "machineStates": ("entered_at",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
     "model": ("meta", "labels"),
     "previousLane": ("previous",),
     "skill": ("skill", "substate"),
-    "openDependencies": ("open_dependencies",),
     "sessionActivity": ("assignee", "active"),
     "awaiting": ("actor_memory", "assignee", "active"),
 }
@@ -274,7 +275,7 @@ async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
 
 
 _HISTORY_ONLY = frozenset(
-    {"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
+    {"id", "lanePath", "machinePath", "machineStates", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
 )
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "__typename"})
@@ -527,9 +528,24 @@ def _skill(agent: dict, info: GraphQLResolveInfo) -> dict | None:
     return None if machine is None else skill_of(agent["stored"]["substate"], {"name": name, "machine": machine})
 
 
-@task.field("openDependencies")
-def _open_dependencies(agent: dict, _: GraphQLResolveInfo) -> int:
-    return agent["stored"]["open_dependencies"] or 0
+def _ref(agent: dict, key: str) -> dict:
+    return {"id": agent["uuids"].get(key) or key, "key": key}
+
+
+@task.field("milestone")
+def _milestone(agent: dict, _: GraphQLResolveInfo) -> dict | None:
+    return _ref(agent, agent["milestone"]) if agent["milestone"] else None
+
+
+@task.field("dependencies")
+def _dependencies(agent: dict, _: GraphQLResolveInfo) -> list[dict]:
+    """Each entry a task, or one criterion of it as `TASK-5#2` names it; a Needs attention hold is no entry yet."""
+    out = []
+    for entry in agent["dependencies"]:
+        key, _, criterion = entry.partition("#")
+        number = int(criterion) if criterion.isdigit() else None
+        out.append({"kind": "TASK", "task": _ref(agent, key.strip()), "criterion": number, "question": None})
+    return out
 
 
 @task.field("interactive")
@@ -662,6 +678,23 @@ async def _lane_path(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
     lane_path = info.context["api"].history.lane_path
     return await _listed(
         agent, info, "lanePath", lambda cards: {card["id"]: lane_path(_history_key(card, info)) for card in cards}
+    )
+
+
+@task.field("machineStates")
+async def _machine_states(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+    states = info.context["api"].history.machine_states
+    return await _listed(
+        agent,
+        info,
+        "machineStates",
+        lambda cards: {
+            card["id"]: [
+                {"machine": "board", "state": card["state"], "since": card["entered"]},
+                *states(_history_key(card, info)),
+            ]
+            for card in cards
+        },
     )
 
 
