@@ -2105,6 +2105,9 @@ class TaskActor:
         the session is idle; a session busy now is ended by `holder_settled` when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
+            unheld = lane == self._feed.roles.attention and not (self._read(name) or {}).get("assignee")
+        if unheld:  # whatever moved it there, an operator's answer needs a session to land in
+            self._queue(name, lambda: self.holder_ended(name, entered=True))
 
     def _end_entered(self, name: str, lane: str) -> None:
         """End `name`'s session for its entry into `lane` once, from the lane event or the board's read of the move: an
@@ -2168,7 +2171,9 @@ class TaskActor:
             return
         self.holder_settled(name)
 
-    def holder_ended(self, name: str, wait_ended: bool = False, unreachable: bool = False) -> None:
+    def holder_ended(
+        self, name: str, wait_ended: bool = False, unreachable: bool = False, entered: bool = False
+    ) -> None:
         """A task has no live session. A task in Needs attention, whose session the operator's answer waits on, is resumed
         once whatever work is left, and stays there, a failed resume included. A holder whose task still has work (an open
         criterion, or a pull request of its own not yet ended) is resumed once by the `idle` hook's `resume` verdict,
@@ -2181,7 +2186,9 @@ class TaskActor:
         and a held resume whose holder is at work again by the time the wait ends is dropped. A nudge that reached no
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
-        by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss."""
+        by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
+        A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
+        resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             unreachable = unreachable or self._memory.has(name, "unreachable")  # a deferred resume keeps its reason
@@ -2197,7 +2204,8 @@ class TaskActor:
                 return
             if wait_ended and name in self._awake:
                 return
-            if self._memory.has(name, "resumed"):
+            reentered = parked and entered
+            if self._memory.has(name, "resumed") and not reentered:
                 return
             items = agent.get("criteria", ())
             opened = open_criteria(items)
@@ -2220,7 +2228,7 @@ class TaskActor:
                 else self._progress(agent)
             )
             _, count = self._memory.resumes(name, key)
-            if count >= _ONE_TRY:
+            if count >= _ONE_TRY and not reentered:
                 if parked:
                     return
                 self._memory.keep(name, resumes=None)
