@@ -27,9 +27,9 @@ from starpulse.github.adapters.outbound.rest import connect_client
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
 from starpulse.github.ports.events import OpenWatch, Queue, Stop
-from starpulse.pulls.adapters.inbound.pull_facts import FACTS, forced_push
+from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
-from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, refresh
+from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, kept_required, refresh
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = ["CONSUMER", "HANDLED", "READS", "SETTLE_S", "URGENT", "apply", "consume", "consume_reads", "start"]
@@ -161,15 +161,17 @@ def apply(
     delivery: Delivery,
     now: float,
     amended: Callable[[], None] | None = None,
+    kept: Kept = unkept,
 ) -> bool:
     """Write the fields `delivery`'s event and action name to the records they concern, and say whether it wrote. `amended` is
-    called once the record is written. The reads that refresh it are `consume_reads`'s."""
+    called once the record is written; `kept` names a base's required checks for a result the record does not list yet.
+    The reads that refresh it are `consume_reads`'s."""
     if delivery.event == "repository_ruleset":
         return False
     if delivery.event == "push":
         return forced_push(store, delivery, json.loads(delivery.body), now)
     if (fact := FACTS.get(delivery.event)) is not None:
-        return fact(store, delivery, json.loads(delivery.body), now)
+        return fact(store, delivery, json.loads(delivery.body), now, kept)
     deltas = _ACTIONS.get(delivery.action)
     if delivery.event != "pull_request" or deltas is None:
         return False
@@ -207,6 +209,7 @@ def consume(
     clock: Callable[[], float] = time.time,
     merged: Callable[[float], None] | None = None,
     checked: Callable[[], None] | None = None,
+    kept: Kept = unkept,
 ) -> None:
     """Apply each delivery due now once, then return: a delivery that applies is done, one that writes nothing is skipped,
     one that cannot be read is retried and then dead, and the pass records the done and skipped in one transaction. An
@@ -225,7 +228,7 @@ def consume(
                     checked()
                     queue.complete(delivery_id)
                     continue
-                wrote = apply(store, delivery, clock(), handover)
+                wrote = apply(store, delivery, clock(), handover, kept)
             except Exception:
                 logger.exception("github pulls: %s", delivery_id)
                 queue.fail(delivery_id, "consumer error")
@@ -314,7 +317,8 @@ def start(
 
     reads = connected() if token_env else None
     queue = SqlQueue(engine, CONSUMER, urgent=URGENT, only=HANDLED)
-    thread("github pulls", queue, lambda: consume(queue, store, merged=merged, checked=checked))
+    kept = partial(kept_required, SqlCursors(engine))
+    thread("github pulls", queue, lambda: consume(queue, store, merged=merged, checked=checked, kept=kept))
     if reads is not None:
         reading, own = SqlQueue(engine, READS, only=READ_EVENTS), connected()
         thread("github pull reads", reading, lambda: consume_reads(reading, store, own))

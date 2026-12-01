@@ -40,6 +40,7 @@ differs, and every open task when no checkpoint is readable or the lanes' waits 
 import hashlib
 import json
 import logging
+import math
 import queue
 import re
 import subprocess
@@ -184,6 +185,9 @@ _MERGEABLE_RETRY_S = 30.0
 #: Seconds the actor waits for the answer `pull_deliveries` reads after a base push before it asks GitHub itself: that read
 #: follows the compares of every open pull request, which take minutes under load.
 _JUDGE_WAIT_S = 300.0
+#: Seconds before a head whose read left its checks pending is read again: a result GitHub posted whose delivery the
+#: store dropped or a stale replay overwrote sends no other event.
+_CHECKS_REREAD_S = 300.0
 #: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
 _JUDGED = ("MERGEABLE", "CONFLICTING")
 LATENCY_METRIC = "starpulse_task_actor_latency_seconds"
@@ -317,9 +321,9 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 
 def _view(
     agent: Mapping[str, Any],
-) -> tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...], str, tuple[tuple[str, str], ...], tuple[str, ...]]:
+) -> tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...], str, tuple[tuple[str, str], ...], tuple[str, ...], tuple[str, ...]]:
     """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
-    a digest of its final summary, its freeze and the pull requests it delivers. A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
+    a digest of its final summary, its freeze, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
     ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
     return (
         agent["state"],
@@ -329,6 +333,7 @@ def _view(
         hashlib.sha1((agent.get("final_summary") or "").strip().encode(), usedforsecurity=False).hexdigest()[:8],
         tuple(sorted((agent.get("frozen") or {}).items())),
         tuple(agent.get("delivered", ())),
+        tuple(agent.get("references", ())),
     )
 
 
@@ -440,12 +445,14 @@ class TaskActor:
         #: The open task that owns a board fault stranding a task, given the task and `<what>: <why>`, filed when none
         #: does (`[board] faulted`): the task waits on it, so the fault's fix releases every task it stranded.
         self._faulted = faulted
-        #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read, for a
-        #: record that holds no rollup or a pending one: an event lost before it was stored leaves none, and a rollup GitHub
-        #: settled while its event was skipped (a read-model refold) or a required-set change rewrote stays pending.
+        #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read
+        #: or a read that left them pending, for a record that holds no rollup or a pending one: an event lost before it was
+        #: stored leaves none, and a rollup GitHub settled while its event was skipped (a read-model refold), dropped or
+        #: overwritten, or a required-set change rewrote, stays pending.
         self._checks = checks
-        #: per (url, head): None while a read is in flight, the time a read failed, or the required names a read stored
-        self._checked: dict[tuple[str, str], float | tuple[str, ...] | None] = {}
+        #: per (url, head): None while a read is in flight, else the required names the read stored (None when it failed)
+        #: and the time the head is read again (never for a settled head)
+        self._checked: dict[tuple[str, str], tuple[tuple[str, ...] | None, float] | None] = {}
         #: GitHub's answer now whether a pull request merges; a push that clears a conflict sends no event for it.
         self._mergeable = mergeable
         #: Per pull request, the stored record's version, what `mergeable` answered for it and when it is read next: an answer
@@ -996,12 +1003,23 @@ class TaskActor:
                     try:
                         with self._pressing():
                             handle(data)
-                    except Exception:  # one change must not end the actor
-                        logger.exception("task actor: cannot handle the change of %s", data.get("id"))
+                    except Exception as error:  # one change must not end the actor
+                        self._unhandled(kind, data["id"], error)
         finally:
             stop.unlisten(stopped)
             recovery.join(timeout=_NOTICE_JOIN_S)  # a move recovery makes after the notices close would miss its hook
             self._end_notices()
+
+    def _unhandled(self, kind: str, name: str, error: Exception) -> None:
+        # a change the actor could not handle is a fault on its task naming the event, never repaired later
+        logger.exception("task actor: cannot handle the %s change of %s", kind, name)
+        try:
+            with self._lock:
+                agent = self._feed.task(name, lean=True)
+                if agent is not None:
+                    self._fault(agent, f"handle the {kind} change of {name}", error)
+        except Exception:  # the fault itself must not end the actor
+            logger.exception("task actor: cannot report the %s change of %s", kind, name)
 
     def _recovered(self, tasks: Sequence[dict[str, Any]], observed: float, stop: StopEvent) -> None:
         self._recover(tasks, observed, stop)
@@ -1560,14 +1578,16 @@ class TaskActor:
         return tuple(sorted(check["name"] for check in record.get("requiredChecks") or ()))
 
     def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
-        """Whether the head's checks are unread, the last read of them failed `_MERGEABLE_RETRY_S` ago, or the base's
-        required set changed since they were read (a ruleset edit rewrites the rollup pending); a read in flight is not."""
+        """Whether the head's checks are unread, the last read of them failed `_MERGEABLE_RETRY_S` ago or left them
+        pending `_CHECKS_REREAD_S` ago, or the base's required set changed since they were read (a ruleset edit rewrites
+        the rollup pending); a read in flight is not."""
         if key not in self._checked:
             return True
         held = self._checked[key]
-        if isinstance(held, float):
-            return self._clock() - held >= _MERGEABLE_RETRY_S
-        return held is not None and held != self._required_names(record)
+        if held is None:
+            return False
+        names, again = held
+        return self._clock() >= again or (names is not None and names != self._required_names(record))
 
     @staticmethod
     def _unrolled(record: dict[str, Any]) -> bool:
@@ -1587,9 +1607,13 @@ class TaskActor:
 
         def settle() -> None:
             if failed:
-                self._checked[url, record["headRefOid"]] = self._clock()
+                self._checked[url, record["headRefOid"]] = None, self._clock() + _MERGEABLE_RETRY_S
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
-                self._checked[url, read_back["headRefOid"]] = self._required_names(read_back)
+                pending = self._unrolled(read_back)
+                again = self._clock() + _CHECKS_REREAD_S if pending else math.inf
+                self._checked[url, read_back["headRefOid"]] = self._required_names(read_back), again
+                if pending:
+                    _later(_CHECKS_REREAD_S, self._hand_in, url, "checks pending")
 
         self._hand_in(url, "checks read", settle)
 

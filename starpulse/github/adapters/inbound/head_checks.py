@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.contracts.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
 from starpulse.github.model.checks import Report, dict_of, report_of, rollup
 from starpulse.github.model.events import SOURCE
@@ -145,11 +146,14 @@ class HeadChecks:
         """What was posted on the head: read once, then kept current by each delivery, which `_plan` has checked is no older than what is kept."""
         key = repository, sha
         if key not in self._results:
+            read_at = iso_utc(self._clock())
             seen = self._reader.results(repository, sha, required)
+            # a result the read found finished is as new as the read, so an older report replayed after a stall is stale
+            stamps = {name: read_at for name, state in seen.items() if state in _FINAL}
             if report is not None and seen.get(report.name) not in _FINAL:
-                seen[report.name] = report.state
+                seen[report.name], stamps[report.name] = report.state, report.at
             _put(self._results, key, seen)
-            _put(self._stamps, key, dict.fromkeys(seen, report.at) if report is not None else {})
+            _put(self._stamps, key, stamps)
         elif report is not None:
             self._results[key][report.name] = report.state
             self._stamps[key][report.name] = report.at or self._stamps[key].get(report.name, "")
@@ -184,12 +188,13 @@ class HeadChecks:
                 continue
             unlinked = False
             required = required_by[head.base]
-            if report is not None:
-                data = {"repository": repository, "pr": head.number, "sha": sha, "name": report.name, "state": report.state}
+            replaced = head.draft or self._pushed.get((repository, head.number), sha) != sha  # a late check of a commit a push replaced
+            results = {} if replaced else self._results_of(repository, sha, report, wanted)
+            if report is not None:  # the state a first read found finished outvotes the report it was read for
+                data = {"repository": repository, "pr": head.number, "sha": sha, "name": report.name, "state": results.get(report.name, report.state)}
                 events.append(_event("CHECK_REPORTED", task, (repository, head.number, report.name, key), data | {"required": report.name in required}))
-            if head.draft or self._pushed.get((repository, head.number), sha) != sha:  # a late check of a commit a push replaced
+            if replaced:
                 continue
-            results = self._results_of(repository, sha, report, wanted)
             last = self._last.get((repository, head.number))
             if rerun and last is not None and last[:2] == (sha, "failing"):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
