@@ -401,14 +401,24 @@ for each typed tool is fixed here, and only the tool's existence, route target a
 `starpulse mcp` serves those tools to the session over stdio (MCP, one JSON-RPC message a line). It takes its task from
 the `claude/task-<n>-…` branch of the working directory, or `STARPULSE_TASK`, and reads the task's lane on every
 request; a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
-`instructions`, which also carry the held lane's bound skill. It lists only that lane's exit tools and refuses any other call before anything runs. An exit that lands the
+`instructions`, which also carry the held lane's bound skill. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's bound skill, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
 lane's `tools` and no more. A lane that declares no tools denies nothing. A denial the
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
-Nothing registers the server: it is opt-in per project (`mcpServers` in `.mcp.json`), so a project that does not name it
-sees no change.
+Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
+`/api/openapi` (`board_query`, `board_search`, `board_similar`, `board_create`, `board_edit`, `board_link`, `board_unlink`, `board_doc`,
+`board_doc_edit`, `board_doc_create`; `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write
+only in a lane a session works a task in (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`). A tool's input schema is
+the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
+them back into path, query and body, and a call that breaks the schema is refused before it is sent. Every request carries
+`X-StarPulse-Session` and `X-StarPulse-Harness` from `STARPULSE_SESSION` and `STARPULSE_HARNESS`, one the environment lacks left
+out, and the bearer token.
+
+The server is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
+sees no change. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
+fetches a schema on first use.
 
 ## Migrating the store
 
@@ -434,9 +444,9 @@ The adapters send each harness signal to the server, which folds it into the ses
 
 `starpulse reload [--config starpulse.toml]` makes the `serve` started from that config pick up changed code and config
 without a restart of the whole server. It is not an agent verb: it reads no server and `help --agent` leaves it out.
-`serve` publishes a loopback endpoint and a random token in `<config stem>.control` (`starpulse.control` for
-`starpulse.toml`, `starpulse-other.control` for `starpulse-other.toml`), mode `0600`, beside the config (else `starpulse.control`
-in the working directory) and removes the file when it stops; `reload` reads that file, so pass the same `--config`.
+`serve` listens for `POST /reload` on the fixed loopback port the config's `reload_port` names (default 8768); `reload` reads
+the same config for that port, so pass the same `--config`. The call takes no token and nothing is written to disk. Give
+each config on one machine its own `reload_port`: a port another listener holds stops `serve` at start.
 
 `serve` reads each process's import closure from the installed code in a fresh interpreter, as a child started now would
 load it: the files of the `starpulse` modules the process imports, with their content hashes. It compares that and the
@@ -469,8 +479,8 @@ It prints one JSON object, and the reply is sent before a `serve` that re-execut
 | Exit | Meaning |
 | ---- | ------- |
 | 0 | The reload ran; the JSON names what each did. |
-| 1 | No supervisor is running: no `<config stem>.control` beside the config, or nothing answers on its port. Says so on stderr. |
-| 2 | `serve` refused the reload, such as a closure that does not import; the reason is on stderr and nothing changed. |
+| 1 | No supervisor is running: nothing answers on the config's `reload_port`. Says so on stderr. |
+| 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. |
 
 ## Importing a board with its runs
 

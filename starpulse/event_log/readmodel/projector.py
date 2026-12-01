@@ -112,7 +112,7 @@ class Projector:
                 self._restate(db, ids[start : start + BATCH])
 
     def _restate(self, db: Connection, folded: Collection[str]) -> None:
-        card_fields.restate(db, folded, self._drawn, self._roles)
+        card_fields.restate_phase(db, folded, self._drawn, self._roles)
 
     def _tail(self, after: int) -> Tail:
         from starpulse.event_log.event_log import Tail  # noqa: PLC0415 - the log's stack loads when a log opens

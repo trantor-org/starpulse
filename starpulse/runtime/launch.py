@@ -28,7 +28,7 @@ def workdir(python: str) -> Path | None:
 def exec_self() -> None:
     """Replace this process with `serve` on the interpreter now behind the launcher, in that release's directory.
 
-    The release then current is the directory the relative config path and the control file resolve against."""
+    The release then current is the directory the relative config path resolves against."""
     python = interpreter()
     directory = workdir(python)
     if directory is not None:

@@ -468,6 +468,12 @@ class ConfigFile(_Table):
             "`[bridge]` listener on the same host and port is refused at load."
         ),
     )
+    reload_port: int = Field(
+        default=8768, ge=1, le=65535, description=(
+            "The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same "
+            "config. Give each config on one machine its own; a port another listener holds stops `serve` at start."
+        ),
+    )
     writers: list[IPvAnyNetwork] = Field(
         default=list(DEFAULT_WRITERS),
         validate_default=True,

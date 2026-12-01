@@ -20,6 +20,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
 lazy from starpulse.cli import agent_cli, agent_wire
+lazy from starpulse.cli.lane_api import ApiTool, api_tools, send
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.board.model.policy_diff import policy_of
@@ -42,9 +43,11 @@ class LaneTools:
         run: Callable[[list[str]], dict[str, Any]],
         skill_text: Callable[[str], str],
         scoped: Callable[[list[str]], None] = lambda tools: None,
+        api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
+        send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
     ) -> None:
         self._task, self._lanes, self._lane_of, self._run, self._skill_text = task, lanes, lane_of, run, skill_text
-        self._scoped = scoped
+        self._scoped, self._api, self._send = scoped, api, send
 
     def handle(self, message: dict[str, Any]) -> list[dict[str, Any]]:
         """The messages that answer one request (none for a notification)."""
@@ -61,7 +64,7 @@ class LaneTools:
                 "instructions": self._entered(lane),
             }
         elif method == "tools/list":
-            result = {"tools": [_listed(tool) for tool in self._exits()]}
+            result = {"tools": [*map(_listed, self._exits()), *map(_listed_api, self._api(self._lane_of()))]}
         elif method == "tools/call":
             params = message.get("params")
             reply, entered = self._call(params if isinstance(params, dict) else {})
@@ -94,12 +97,23 @@ class LaneTools:
         lane = self._lane_of()
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
+    def _call_api(self, name: str, arguments: object) -> dict[str, Any]:
+        api = self._api(self._lane_of())
+        tool = next((tool for tool in api if tool.name == name), None)
+        if tool is None:
+            held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api]) or "none"
+            return _text(f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True)
+        refusal = _refused(tool.schema, arguments)
+        if refusal:
+            return _text(f"{name}: {refusal}", True)
+        status, body = self._send(tool, dict(arguments))  # type: ignore[arg-type]
+        return _text(body if isinstance(body, str) else json.dumps(body), status >= 400)
+
     def _call(self, params: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
         name, arguments = params.get("name", ""), params.get("arguments", {})
         tool = next((tool for tool in self._exits() if tool["name"] == name), None)
         if tool is None:
-            held = ", ".join(t["name"] for t in self._exits()) or "none"
-            return _text(f"{name} is not a tool of the lane {self._task} holds; its exit tools: {held}", True), False
+            return self._call_api(name, arguments), False
         refusal = _refused(tool["schema"], arguments)
         if refusal:
             return _text(f"{name}: {refusal}", True), False
@@ -117,6 +131,10 @@ def _listed(tool: Mapping[str, Any]) -> dict[str, Any]:
         "description": f"Fire {tool['event']}: the task moves to {tool['to']}.",
         "inputSchema": tool["schema"],
     }
+
+
+def _listed_api(tool: ApiTool) -> dict[str, Any]:
+    return {"name": tool.name, "description": tool.description, "inputSchema": tool.schema}
 
 
 def _text(text: str, error: bool) -> dict[str, Any]:
@@ -225,8 +243,22 @@ def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout
         return 2
     base = agent_wire.server_url(None, os.environ)
 
+    document: dict[str, Any] = {}
+
+    def lane_api(lane: str | None) -> list[ApiTool]:
+        if not document:
+            document.update(agent_wire.get(base, "/api/openapi")[1] or {})
+        return api_tools(document, lane)
+
     tools = LaneTools(
-        task, lambda: served_lanes(base), lambda: lane_of(task), _in_process, lambda name: _skill_text(root, name), lambda allowed: scope(root, allowed)
+        task,
+        lambda: served_lanes(base),
+        lambda: lane_of(task),
+        _in_process,
+        lambda name: _skill_text(root, name),
+        lambda allowed: scope(root, allowed),
+        lane_api,
+        lambda tool, arguments: send(base, tool, arguments, os.environ),
     )
     serve(tools, stdin, stdout)
     return 0

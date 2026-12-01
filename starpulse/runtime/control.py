@@ -1,16 +1,13 @@
 """The local control endpoint a running `starpulse serve` offers, and the `starpulse reload` verb that calls it.
 
-The endpoint listens on an ephemeral loopback port and answers `POST /reload` only to a caller that holds its token. The
-port and a random token are written to a `<config stem>.control` file (`starpulse.control` for `starpulse.toml`),
-readable by its owner alone, that sits beside the config (else `starpulse.control` in the working directory) and is
-removed when the supervisor stops. `starpulse reload` reads that file, so it reaches the supervisor started from the same
-config, even when another config shares the directory, and finds none when `serve` is not running.
+The endpoint listens on the fixed loopback port the config names (`reload_port`) and answers `POST /reload` to any local
+caller: it is for one person and their agents on one machine. Nothing is written to disk. `starpulse reload` reads the
+same config for the port, so it reaches the supervisor started from that config, even when another config on the machine
+names a different port, and finds none when `serve` is not running.
 """
 
 import argparse
 import json
-import os
-import secrets
 import sys
 import threading
 import urllib.error
@@ -21,6 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from starpulse.runtime.closure import ReloadError
+from starpulse.runtime.config import ConfigError, load
 
 _LOOPBACK = "127.0.0.1"
 _TIMEOUT = 120.0  # a reload replaces every child together
@@ -33,45 +31,31 @@ class Reloadable(Protocol):
     def reexec(self) -> None: ...
 
 
-def control_file(config: Path | None) -> Path:
-    """Where the supervisor started from `config` publishes its endpoint, and where `starpulse reload` looks."""
-    return config.with_suffix(".control") if config else Path.cwd() / "starpulse.control"
-
-
 class Control:
-    """The endpoint of one supervisor: `start` publishes it at `path`, `stop` withdraws it."""
+    """The endpoint of one supervisor: `start` listens on `port`, `stop` closes it."""
 
-    def __init__(self, path: Path, supervisor: Reloadable) -> None:
-        self._path = path
+    def __init__(self, port: int, supervisor: Reloadable) -> None:
+        self._port = port
         self._supervisor = supervisor
-        self._token = secrets.token_urlsafe(32)
         self._httpd: ThreadingHTTPServer | None = None
 
     def start(self) -> None:
-        handler = _handler(self._supervisor, self._token)
-        self._httpd = ThreadingHTTPServer((_LOOPBACK, 0), handler)
+        self._httpd = ThreadingHTTPServer((_LOOPBACK, self._port), _handler(self._supervisor))
         self._httpd.daemon_threads = True
         threading.Thread(  # `stop` waits out one poll
             target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name="starpulse-control", daemon=True
         ).start()
-        self._path.unlink(missing_ok=True)
-        descriptor = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as file:
-            json.dump({"port": self._httpd.server_address[1], "token": self._token}, file)
 
     def stop(self) -> None:
         httpd, self._httpd = self._httpd, None
         if httpd:
             httpd.shutdown()
             httpd.server_close()
-        self._path.unlink(missing_ok=True)
 
 
-def _handler(supervisor: Reloadable, token: str) -> type[BaseHTTPRequestHandler]:
+def _handler(supervisor: Reloadable) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            if self.headers.get("Authorization") != f"Bearer {token}":
-                return self._reply(HTTPStatus.UNAUTHORIZED, {"error": "missing or wrong control token"})
             if self.path != "/reload":
                 return self._reply(HTTPStatus.NOT_FOUND, {"error": f"no such endpoint: {self.path}"})
             try:
@@ -111,20 +95,19 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--config", type=Path, default=None, help="the config serve was started with")
     args = parser.parse_args(argv)
-    path = control_file(args.config)
     try:
-        endpoint = json.loads(path.read_text())
-        request = urllib.request.Request(
-            f"http://{_LOOPBACK}:{endpoint['port']}/reload",
-            method="POST",
-            headers={"Authorization": f"Bearer {endpoint['token']}"},
-        )
+        port = load(args.config).reload_port
+    except ConfigError as exc:
+        sys.stderr.write(f"starpulse reload: {exc}\n")
+        return FAILED
+    try:
+        request = urllib.request.Request(f"http://{_LOOPBACK}:{port}/reload", method="POST")
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
             sys.stdout.write(response.read().decode() + "\n")
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
             sys.stderr.write(f"starpulse reload: {json.loads(exc.read().decode()).get('error', exc)}\n")
             return FAILED
-        sys.stderr.write(f"starpulse reload: no supervisor is running ({path}: {exc})\n")
+        sys.stderr.write(f"starpulse reload: no supervisor is running (127.0.0.1:{port}: {exc})\n")
         return NOT_RUNNING
     return 0

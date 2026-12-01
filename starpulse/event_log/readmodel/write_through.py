@@ -28,6 +28,6 @@ class RowWriter:
         listed = fold_into(appended, held, lambda _: (None, 0))
         rows.save_all(db, held, replaced=listed)
         saved = [folded["id"] for folded, _ in held.values()]
-        card_fields.restate(db, saved, self._drawn, self._roles)
+        card_fields.restate_phase(db, saved, self._drawn, self._roles)
         if self._search is not None and (full := rows.load(db, saved[0])) is not None:
             index_row(self._search, db, full)
