@@ -8,7 +8,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
-from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
+from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
@@ -65,6 +65,8 @@ class _Fields(TypedDict, total=False):
     kind: Kind | None
     size: Size | None
     mode: Mode | None
+    #: The events a Waiting task waits on, or an operator answer; an empty list clears them.
+    startCriteria: StartCriteria
     milestone: str
     source: str
     adrNeeded: str

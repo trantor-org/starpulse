@@ -845,6 +845,12 @@
         "source": {
           "type": "string"
         },
+        "startCriteria": {
+          "items": {
+            "$ref": "#/$defs/StartCriterion"
+          },
+          "type": "array"
+        },
         "status": {
           "type": "string"
         },
@@ -2988,6 +2994,12 @@
         },
         "source": {
           "type": "string"
+        },
+        "startCriteria": {
+          "items": {
+            "$ref": "#/$defs/StartCriterion"
+          },
+          "type": "array"
         },
         "status": {
           "type": "string"
@@ -7291,6 +7303,21 @@
           "default": null,
           "description": "The key the producer filed a Board task under (`task create --source`); empty or absent when none."
         },
+        "start_criteria": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StartCriterion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The events a Waiting Board task waits on, or an operator answer; absent off the Board."
+        },
         "state": {
           "type": "string"
         },
@@ -9372,6 +9399,47 @@
         "current"
       ],
       "title": "StaleEdit",
+      "type": "object"
+    },
+    "StartCriterion": {
+      "additionalProperties": false,
+      "description": "One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.",
+      "properties": {
+        "acceptMet": {
+          "type": "boolean"
+        },
+        "ask": {
+          "type": "string"
+        },
+        "commit": {
+          "pattern": "^(?:[0-9a-f]{7,40}|[A-Za-z]+-\\d+(?:\\.\\d+)*)$",
+          "type": "string"
+        },
+        "expectBy": {
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "event",
+            "operator"
+          ],
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "subject"
+      ],
+      "title": "StartCriterion",
       "type": "object"
     },
     "StartRequest": {

@@ -6,6 +6,7 @@ wrote there.
 
 from sqlalchemy import func, select
 
+from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.tables import scheduler_runs
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
@@ -20,6 +21,8 @@ def autopilot_exposition(log: EventLog) -> str:
     tally = log.state(TALLY_KEY)[1] or {}
     gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
     switched = log.setting_updated_at(SWITCH_KEY) or 0
+    granted = start_requests.admitted(log)
+    held = {task: row for task, row in sorted(start_requests.wanted(log).items()) if granted.get(task) != row["at"]}
     return "\n".join(
         [
             "# HELP starpulse_autopilot_enabled Whether the autopilot switch is on (1) or off (0).",
@@ -44,6 +47,18 @@ def autopilot_exposition(log: EventLog) -> str:
                 f"{gate_tally.get(f'{gate}/{verdict}', 0)}"
                 for gate in GATES
                 for verdict in ("admitted", "refused")
+            ),
+            "# HELP starpulse_autopilot_held_starts Starts the task actor wants that the session gate has not admitted, by verb.",
+            "# TYPE starpulse_autopilot_held_starts gauge",
+            *(
+                f'starpulse_autopilot_held_starts{{verb="{verb}"}} {sum(row["verb"] == verb for row in held.values())}'
+                for verb in start_requests.VERBS
+            ),
+            "# HELP starpulse_autopilot_held_start_since_timestamp_seconds When each held start was first wanted.",
+            "# TYPE starpulse_autopilot_held_start_since_timestamp_seconds gauge",
+            *(
+                f'starpulse_autopilot_held_start_since_timestamp_seconds{{task="{task}",verb="{row["verb"]}"}} {int(row["at"])}'
+                for task, row in held.items()
             ),
             "",
         ]

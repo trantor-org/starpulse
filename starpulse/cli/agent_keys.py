@@ -48,6 +48,7 @@ TASK_KEYS = (
     "dependencies",
     "waiting_on",
     "criteria",
+    "start_criteria",
     "pause_reason",
     "readable",
     "source",

@@ -19,6 +19,8 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
 WANTED = "starts.wanted"
 ADMITTED = "starts.admitted"
 FAILED = "starts.failed"
+#: The starts the task actor wants of the gate, by the verb its want carries.
+VERBS = ("enter", "resume", "nudge", "restart", "start")
 
 _TRANSIENT = re.compile(r"did not answer|timed out|is still starting", re.I)
 
@@ -48,11 +50,10 @@ def session_url(log: EventLog, task: str) -> str | None:
     return _admissions(log).get(task, {}).get("url")
 
 
-def want(log: EventLog, task: str, verb: str, session: str = "") -> None:
-    """Ask the gate for `task`'s `verb` start; a want already kept is left as it is, so the loop is not woken again. An
-    `enter` of a dispatched session keeps its `session`, which the dispatch is sent again to once admitted."""
+def want(log: EventLog, task: str, verb: str) -> None:
+    """Ask the gate for `task`'s `verb` start; a want already kept is left as it is, so the loop is not woken again."""
     if (kept := wanted(log).get(task)) is None or kept["verb"] != verb:
-        log.put_state_entry(WANTED, task, {"verb": verb, "at": time.time(), **({"session": session} if session else {})})
+        log.put_state_entry(WANTED, task, {"verb": verb, "at": time.time()})
 
 
 def is_admitted(log: EventLog, task: str, verb: str) -> bool:

@@ -1,75 +1,39 @@
-"""A task's Start Criteria on its record: the event subjects a Waiting task waits on, parsed from the description.
+"""A task's Start Criteria: the stored field naming the event subjects a Waiting task waits on, or an operator's answer.
 
-The description's `## Start Criteria` section holds a fenced YAML block, `start_criteria:` a list of entries each with an
-`id`, a `kind` and the expression it names (`query`, `expr` or `path`). A parked task's entries are `kind: event`, the
-`query` an event subject (`starpulse.<board>.<entity>.<id>.<event>`) the task actor waits on, so the first event of any
-of them releases the task; no command evaluates them.
+Each entry is `{id, kind, subject}`, `kind` either `event` or `operator`, with an optional `ask`, `commit`,
+`acceptMet` and `expectBy`. An `event` entry's `subject` is the event (`starpulse.<board>.<entity>.<id>.<event>`) the
+task actor waits on, so the first event of any of them releases the task; no command evaluates them.
 """
 
-import re
+from collections.abc import Sequence
 from typing import Any
 
-import yaml
-
-__all__ = ["authored", "bare", "commits", "expect_dates", "subjects"]
+__all__ = ["accepting_met", "authored", "commits", "expect_dates", "subjects"]
 
 EVENT = "event"
-_SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.M | re.S)
-_FENCE = re.compile(r"```ya?ml\s*\n(.*?)```", re.S)
+_Entries = Sequence[dict[str, Any]]
 
 
-def declared(description: str) -> list[dict[str, Any]]:
-    """The mappings of the description's `start_criteria` block that carry an id, as written."""
-    section = _SECTION.search(description)
-    fenced = _FENCE.search(section.group(1)) if section else None
-    try:
-        parsed = yaml.safe_load(fenced.group(1)) if fenced else None
-    except yaml.YAMLError:
-        return []
-    listed = parsed.get("start_criteria") if isinstance(parsed, dict) else None
-    return [raw for raw in listed if isinstance(raw, dict) and raw.get("id")] if isinstance(listed, list) else []
+def expect_dates(entries: _Entries) -> list[str]:
+    """The `expectBy` dates the Start Criteria declare, in the order written."""
+    return [each["expectBy"] for each in entries if each.get("expectBy")]
 
 
-def expect_dates(description: str) -> list[str]:
-    """The `expect_by` dates the description's Start Criteria declare, each as text, in the order written."""
-    return [str(raw["expect_by"]) for raw in declared(description) if raw.get("expect_by") is not None]
+def authored(entries: _Entries) -> list[dict[str, Any]]:
+    """The Start Criteria as the record serves them, `{id, kind, expr}`, `expr` the subject waited on."""
+    return [{"id": each["id"], "kind": each["kind"], "expr": each["subject"]} for each in entries]
 
 
-def authored(description: str) -> list[dict[str, Any]]:
-    """The criteria the description's `start_criteria` block declares, as `{id, kind, expr}`; empty when it has none."""
-    return [
-        {
-            "id": str(raw["id"]),
-            "kind": str(raw.get("kind") or ""),
-            "expr": str(raw.get("query") or raw.get("expr") or raw.get("path") or ""),
-        }
-        for raw in declared(description)
-    ]
+def subjects(entries: _Entries) -> tuple[str, ...]:
+    """The event subjects the Start Criteria wait on, in the order written."""
+    return tuple(each["subject"] for each in entries if each["kind"] == EVENT and each["subject"])
 
 
-def bare(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`items` cut to the authored `{id, kind, expr}`, without the status fields an evaluator adds."""
-    return [{key: item.get(key) for key in ("id", "kind", "expr")} for item in items]
-
-
-def subjects(description: str) -> tuple[str, ...]:
-    """The event subjects the description's Start Criteria wait on, in the order written."""
-    return tuple(each["expr"] for each in authored(description) if each["kind"] == EVENT and each["expr"])
-
-
-def commits(description: str) -> dict[str, str]:
+def commits(entries: _Entries) -> dict[str, str]:
     """The commit each event subject waits for: only an event whose build contains it releases the task."""
-    return {
-        each["expr"]: str(raw["commit"])
-        for each, raw in zip(authored(description), declared(description))
-        if raw.get("commit")
-    }
+    return {each["subject"]: each["commit"] for each in entries if each["kind"] == EVENT and each.get("commit")}
 
 
-def accepting_met(description: str) -> frozenset[str]:
-    """The event subjects whose park accepts an event recorded before it (`accept_met: true`): the rest wait for a newer one."""
-    return frozenset(
-        each["expr"]
-        for each, raw in zip(authored(description), declared(description))
-        if raw.get("accept_met") is True
-    )
+def accepting_met(entries: _Entries) -> frozenset[str]:
+    """The event subjects whose park accepts an event recorded before it (`acceptMet`): the rest wait for a newer one."""
+    return frozenset(each["subject"] for each in entries if each["kind"] == EVENT and each.get("acceptMet") is True)

@@ -81,9 +81,10 @@ _ACTIVE_STATES = frozenset({"ready", "in_progress", "review", "needs_attention",
 
 
 def _slim_task(task: dict[str, Any]) -> dict[str, Any]:
-    """A Board task without its detail; an active task keeps its description and criteria."""
+    """A Board task without its detail; an active task keeps its description and criteria, and a task with no Start
+    Criteria leaves their empty list out."""
     left_out = _LIVE_DETAIL if task.get("state") in _ACTIVE_STATES else _TASK_DETAIL
-    return {key: value for key, value in task.items() if key not in left_out}
+    return {k: v for k, v in task.items() if k not in left_out and (k != "start_criteria" or v)}
 
 
 def recent_settled(data: dict[str, Any]) -> dict[str, Any]:
