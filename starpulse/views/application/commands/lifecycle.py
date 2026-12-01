@@ -250,24 +250,34 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     }
 
 
-def _waiting_description(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit a task makes to its description when it parks on a task: its question is moot and its Start Criteria retire."""
+def _outside_fences(description: str, edit: Callable[[str], str]) -> str:
+    """`description` with `edit` applied to all but its fenced code blocks, which a quoted heading must not reach."""
     fenced: list[str] = []
 
     def hold(found: re.Match[str]) -> str:
         fenced.append(found.group())
         return f"\0{len(fenced) - 1}\0"
 
-    text = section_drop(_FENCE.sub(hold, current["description"]), "Needs attention")
-    if re.search(_START_CRITERIA, text):
-        text = re.sub(_START_CRITERIA, "## Retired Start Criteria", section_drop(text, "Retired Start Criteria"))
-    text = re.sub(r"\0(\d+)\0", lambda found: fenced[int(found.group(1))], text)
+    text = edit(_FENCE.sub(hold, description))
+    return re.sub(r"\0(\d+)\0", lambda found: fenced[int(found.group(1))], text)
+
+
+def _waiting_description(current: dict[str, Any]) -> dict[str, Any]:
+    """The edit a task makes to its description when it parks on a task: its question is moot and its Start Criteria retire."""
+
+    def retire(text: str) -> str:
+        text = section_drop(text, "Needs attention")
+        if re.search(_START_CRITERIA, text):
+            text = re.sub(_START_CRITERIA, "## Retired Start Criteria", section_drop(text, "Retired Start Criteria"))
+        return text
+
+    text = _outside_fences(current["description"], retire)
     return {"description": text} if text != current["description"].strip() else {}
 
 
 def _without_question(current: dict[str, Any]) -> dict[str, Any]:
     """The edit that drops a Needs attention task's question when the task parks on the task or event that makes it moot."""
-    dropped = section_drop(current["description"], "Needs attention")
+    dropped = _outside_fences(current["description"], lambda text: section_drop(text, "Needs attention"))
     return {"description": dropped} if dropped != current["description"].strip() else {}
 
 
