@@ -4,9 +4,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-#: The kind the sweeper itself provides; a declared kind may not take its name.
-BUILT_IN = ("readers", "waiting", "board-files")
-
 
 class SweeperError(ValueError):
     """The `[sweeper]` table cannot be run."""
@@ -34,7 +31,7 @@ def _number(where: str, value: Any) -> float:
     return float(value)
 
 
-def _commands(where: str, entries: Any, taken: tuple[str, ...]) -> list[Command]:
+def _commands(where: str, entries: Any) -> list[Command]:
     if not isinstance(entries, list):
         raise SweeperError(f"{where} must be an array of tables")
     found: list[Command] = []
@@ -46,7 +43,7 @@ def _commands(where: str, entries: Any, taken: tuple[str, ...]) -> list[Command]
             raise SweeperError(f"{where}: an entry needs a name")
         if not isinstance(command, list) or not command or not all(isinstance(a, str) for a in command):
             raise SweeperError(f"{where} {name}: command must be a non-empty array of strings")
-        if name in taken or any(name == c.name for c in found):
+        if any(name == c.name for c in found):
             raise SweeperError(f"{where} {name}: the name is already taken")
         timeout = _number(f"{where} {name}: timeout_s", entry["timeout_s"]) if "timeout_s" in entry else 300.0
         found.append(Command(name, command, timeout))
@@ -61,6 +58,6 @@ def parse_sweeper(table: Mapping[str, Any] | None) -> Sweeper:
         raise SweeperError("[sweeper] takes only interval_s, kinds and housekeeping")
     return Sweeper(
         interval_s=_number("[sweeper] interval_s", table["interval_s"]) if "interval_s" in table else 3600.0,
-        kinds=_commands("[[sweeper.kinds]]", table.get("kinds", []), BUILT_IN),
-        housekeeping=_commands("[[sweeper.housekeeping]]", table.get("housekeeping", []), ()),
+        kinds=_commands("[[sweeper.kinds]]", table.get("kinds", [])),
+        housekeeping=_commands("[[sweeper.housekeeping]]", table.get("housekeeping", [])),
     )

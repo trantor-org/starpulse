@@ -166,13 +166,9 @@ def main(argv: list[str] | None = None) -> None:
             hold=hold,
         )
     if args.context == "sweeper":
-        from starpulse.runtime.assembly import github_kinds
         from starpulse.sweeper.bin import sweeper_worker
 
-        def contexts(log, parser, config):
-            return github_kinds(config, log)
-
-        return sweeper_worker.main(argv, parser, **loader, contexts=contexts, hold=hold)
+        return sweeper_worker.main(argv, parser, **loader, hold=hold)
     if args.context == "search":
         from starpulse.board.bin import search_worker
 

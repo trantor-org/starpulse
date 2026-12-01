@@ -2,10 +2,8 @@
 
 import functools
 import logging
-import os
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,11 +21,7 @@ from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-from starpulse.runtime.divergence import Divergence
-from starpulse.github.adapters.outbound.app_jwt import app_jwt
-from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.queue import backlogs
-from starpulse.github.adapters.outbound.rest import connect_client
 from starpulse.github.adapters.outbound.verdicts import Backlogs
 from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT, SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
@@ -37,7 +31,6 @@ from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
 from starpulse.runtime.config import Config, ConfigError, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
-from starpulse.sweeper.passes import Outcome
 
 if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -57,13 +50,6 @@ def _pull_store(engine: Engine) -> PullStore:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
     return PullStore(engine)
-
-
-def _open_pulls(engine: Engine) -> list[dict[str, Any]]:
-    # read from the database each pass: the cached `_pull_store` never takes the saves the pulls worker makes
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
-
-    return PullStore(engine, window=timedelta(0)).find(state="OPEN", bodies=False)
 
 
 def own_pull_merged(log: EventLog, agent: Mapping[str, Any]) -> bool:
@@ -242,49 +228,6 @@ def prune_event_log(log: EventLog, config: Config, base: Path) -> int:
     pruned = log.prune(days * 86400, archive_dir=archive)
     logger.info("EventLog: pruned %d rows older than %d days", pruned, days)
     return pruned
-
-
-def github_kinds(config: Any, log: EventLog) -> list[Divergence]:
-    """The `pull-divergence` kind over the store in `log`, as the list the sweeper's `contexts` joins; empty without the
-    `[github]` table or its `reconcile_token_env`."""
-    settings = config.github
-    if settings is None or not settings.reconcile_token_env:
-        return []
-    client = connect_client(lambda: os.environ.get(settings.reconcile_token_env or ""), app_jwt, caller="reconcile")
-
-    def transport(method: str, path: str, _body: dict | None) -> tuple[int, dict]:
-        reply = client(method, path, None)
-        return reply.status, reply.body
-
-    return [Divergence(GitHubReader(transport), lambda: _open_pulls(log.engine), time.time)]
-
-
-class _BoardKind:
-    """One of the sweeper's board kinds: `reconcile` looks again at what a push or a deadline should have settled and
-    returns (sampled, corrected)."""
-
-    def __init__(self, name: str, reconcile: Callable[[], tuple[int, int]]) -> None:
-        self.name = name
-        self._reconcile = reconcile
-
-    def run(self) -> Outcome:
-        sampled, corrected = self._reconcile()
-        return Outcome(corrected, sampled)
-
-
-def board_kinds(shared: Callable[[], tuple[Board, BoardFeed]]) -> list[_BoardKind]:
-    """The `waiting` and `board-files` kinds over the board and feed `shared` hands out, read at the first pass
-    (the Board context may publish them after the sweeper starts). The task actor that releases a Waiting task
-    registers its pass on the feed; a kind whose owner is not running in this process samples
-    nothing."""
-
-    def registered(name: str) -> Callable[[], tuple[int, int]]:
-        return lambda: shared()[1].reconcilers.get(name, lambda: (0, 0))()
-
-    return [
-        _BoardKind("waiting", registered("waiting")),
-        _BoardKind("board-files", registered("board-files")),
-    ]
 
 
 def github_metrics(config: Any, base: Path) -> Callable[[], str]:

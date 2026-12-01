@@ -2,7 +2,7 @@
 
 It takes the `sweeper` lease at start, so a second instance exits non-zero naming the holder. It runs a pass at start
 (resuming one a replaced worker left unfinished) and then every `[sweeper] interval_s` (default 3600) until `SIGTERM`:
-the kinds in order (`readers`, then the `[[sweeper.kinds]]` commands), then the `[[sweeper.housekeeping]]` commands. It keeps the pass metrics in the event log for the
+the `[[sweeper.kinds]]` commands in order, then the `[[sweeper.housekeeping]]` commands. It keeps the pass metrics in the event log for the
 Page API's `/metrics`. `SIGHUP` re-reads the config and, as the kinds are built once, only says whether a restart is
 needed.
 """
@@ -22,7 +22,6 @@ from starpulse.sweeper.commands import CommandHousekeeping, CommandKind
 from starpulse.sweeper.lease import Lease, LeaseHeld, acquire, process_alive
 from starpulse.sweeper.passes import Housekeeping, Kind, Metrics, Progress, kind_series, run_pass
 from starpulse.sweeper.publish import publish_metrics
-from starpulse.sweeper.readers import Readers
 
 logger = logging.getLogger(__name__)
 
@@ -68,17 +67,13 @@ def start(
     stop: StopEvent,
     *,
     load: Callable[[Path | None], SweeperConfig],
-    contexts: Sequence[Kind] = (),
     alive: Callable[[int], bool] = process_alive,
 ) -> Callable[[], None]:
-    """Take the lease and start the pass loop over `log`, ending when `stop` is set; return its reload. `contexts` are the
-    kinds of the contexts (`github`), which the runtime builds as no context imports another. Raises `LeaseHeld` while
-    another live process holds the lease."""
+    """Take the lease and start the pass loop over `log`, ending when `stop` is set; return its reload. Raises `LeaseHeld` while another live process
+    holds the lease."""
     lease = acquire(log.engine, LEASE, alive=alive)
     declared = config.sweeper
     kinds: list[Kind] = [
-        Readers(log, wake=log.committed),
-        *contexts,
         *(CommandKind(k.name, k.command, base, k.timeout_s, stop) for k in declared.kinds),
     ]
     housekeeping: list[Housekeeping] = [
@@ -95,7 +90,6 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], SweeperConfig],
-    contexts: Callable[[EventLog, argparse.ArgumentParser, SweeperConfig], Sequence[Kind]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
 ) -> None:
     """Run the sweeper; `runtime` passes the collaborators it builds, as no context imports it. Exits 1 naming the
@@ -117,7 +111,6 @@ def main(
             log,
             stop,
             load=load,
-            contexts=contexts(log, parser, config),
         )
     except LeaseHeld as exc:
         parser.exit(1, f"{exc}\n")

@@ -6,7 +6,6 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from starpulse.board.adapters.board_files import embedding
 from starpulse.event_log import lane_events, start_requests
 from starpulse.event_log.conformance_monitor import Conformance, stalled_exposition
 from starpulse.event_log.event_log import EventLog
@@ -23,9 +22,8 @@ STALLS = "lanes.stalls"
 PROGRESS_S = 10.0
 
 
-def start(feed: Any, log: EventLog, stop: StopEvent, vectors: Callable[[], tuple[int, int]] | None = None) -> None:
-    """Run the unattributed-lane count until `stop`, register the `board-files` pass for the sweeper (`vectors` embeds
-    the tasks that hold none), and keep the count's exposition in `log` once at start and after each entry that changed it."""
+def start(log: EventLog, stop: StopEvent) -> None:
+    """Run the unattributed-lane count until `stop`, and keep its exposition in `log` once at start and after each entry that changed it."""
     unattributed = lane_events.Unattributed()
     written: str | None = None
     guard = threading.Lock()
@@ -42,7 +40,6 @@ def start(feed: Any, log: EventLog, stop: StopEvent, vectors: Callable[[], tuple
                 logger.warning("lane-metrics: the metrics were not kept", exc_info=True)
 
     unattributed.follow(log, stop, keep)
-    feed.reconcilers["board-files"] = embedding(vectors)
     keep()
 
 

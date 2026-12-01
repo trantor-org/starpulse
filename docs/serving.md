@@ -238,9 +238,8 @@ A resumed process has a new socket and token: it registers again by running `sta
 
 `starpulse worker sweeper` (a `ctx-sweeper` thread of the `contexts` child under `serve`) is the one reconciler. It
 passes once at start and every `[sweeper] interval_s` (default 3600 s). A pass runs each kind in order, then the
-housekeeping steps, and writes one journal line (`sweeper: pass N: readers=0 ...`) naming each kind and its correction
-count. The built-in `readers` kind wakes a log reader that has entries waiting and made no progress since the last pass,
-and counts it. The event-log prune is a housekeeping step of the pass.
+housekeeping steps, and writes one journal line (`sweeper: pass N: github=0 ...`) naming each kind and its correction
+count. The built-in `github` kind (with `[github] reconcile_token_env`) reconciles the inbox against GitHub. The event-log prune is a housekeeping step of the pass.
 
 A project declares more kinds and housekeeping as commands, each printing its result on its last line, a count (`3`) or
 `{"corrected": 3, "sampled": 8}`:

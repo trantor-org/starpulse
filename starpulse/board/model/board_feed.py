@@ -106,9 +106,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
-        #: The sweeper's board passes by kind name, each registered by the adapter that keeps the deadlines it re-reads:
-        #: a call returns (sampled, corrected).
-        self.reconcilers: dict[str, Callable[[], tuple[int, int]]] = {}
         self._threads: list[threading.Thread] = []
         #: Where the Board's Tasks are read from, on each request: the feed holds no board.
         self._read_model = read_model

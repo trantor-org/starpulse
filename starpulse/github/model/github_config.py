@@ -11,8 +11,8 @@ to the `github_inbox` table before it answers; without it no listener runs.
 - `max_body_bytes`: the largest body accepted (default 5 MiB).
 - `host`, `port`: where to bind (default `127.0.0.1:8767`; a container that publishes the port needs a wider host).
 - `reconcile_token_env`: the name of the environment variable that holds a GitHub token able to read the App's deliveries
-  and redeliver them, and to read the accepted repositories' pull requests. With it, the listener asks GitHub to
-  redeliver each failed delivery when it starts and the sweeper's `pull-divergence` kind runs; without it, neither does.
+  and redeliver them. With it, the listener asks GitHub to redeliver each failed delivery when it starts; without it,
+  it does not.
 """
 
 from dataclasses import dataclass

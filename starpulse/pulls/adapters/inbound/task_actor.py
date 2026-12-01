@@ -177,7 +177,6 @@ _TOUCH_SOURCES = frozenset(
     {
         "record",
         "holds read",
-        "waiting sweep",
         "deadline",
         "phase_resumed",
         "pull requests projected",
@@ -534,8 +533,6 @@ class TaskActor:
         self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
         self._deadlines = Deadlines(self._derive_overdue, clock=wall)
-        #: The Waiting tasks the last `reconcile_waiting` found releasable, so a second pass finding one counts a miss.
-        self._releasable: set[str] = set()
         self._dates: dict[str, tuple[str, ...]] = {}
         self._latest = latest
         self._latest_sha = latest_sha
@@ -820,8 +817,6 @@ class TaskActor:
         """Follow the feed on a daemon thread until `stop` is set."""
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
-        if self._sweep_lanes:
-            self._feed.reconcilers["waiting"] = self.reconcile_waiting
         threading.Thread(target=self._follow_store, args=(stop,), name="task-actor-store", daemon=True).start()
         if self._log is not None:
             threading.Thread(
@@ -951,26 +946,6 @@ class TaskActor:
                 )
                 return
         self._send_restart(name)
-
-    def reconcile_waiting(self) -> tuple[int, int]:
-        """The sweeper's `waiting` pass: (the tasks in the lanes that wait on `deps_done`, those it released). A task whose
-        dependencies are done and merged is released on the event that made them so; one found so on two passes in a row
-        missed it, so it is derived again, and counted when that moved it on: a refused release does not count."""
-        with self._lock:
-            tasks = [agent for agent in self._feed.open_tasks() if agent["state"] in self._sweep_lanes]
-            releasable = {agent["id"] for agent in tasks if derivation.deps_done(self._port, agent) is not None}
-            unrepaired = {agent["id"] for agent in tasks if self._lint_held.get(agent["id"]) == _lint_record(agent)}
-            missed = sorted(releasable & self._releasable - unrepaired)  # a refused release waits for its repair
-            self._releasable = releasable
-            for name in missed:
-                self._tried.pop(name, None)
-            self._unsettle(missed)  # the sweep exists for a task whose release no fact's change brought
-            self.touch([TaskTouched(name, Trigger.ON_ALERT, "waiting sweep") for name in missed])
-            ready = self._feed.roles.ready
-            released = [
-                name for name in missed if (moved := self._feed.task(name, lean=True)) and moved["state"] == ready
-            ]
-        return len(tasks), len(released)
 
     def _run(self, stop: StopEvent) -> None:
         self._feed.wait_replayed()
