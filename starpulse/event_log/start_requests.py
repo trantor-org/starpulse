@@ -22,7 +22,7 @@ FAILED = "starts.failed"
 #: The starts the task actor wants of the gate, by the verb its want carries.
 VERBS = ("enter", "resume", "nudge", "restart", "start")
 
-_TRANSIENT = re.compile(r"did not answer|timed out|is still starting", re.I)
+_TRANSIENT = re.compile(r"did not answer|timed out|is still starting|claim was not recorded", re.I)
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
@@ -100,8 +100,9 @@ def forgive(log: EventLog, task: str) -> None:
 
 
 def transient(text: str) -> bool:
-    """Whether `text` names the board or the session-start service not answering or timing out, or the task's first start
-    still under way: the next start may pass, so neither the scheduler nor the task actor parks the task on it."""
+    """Whether `text` names the board or the session-start service not answering or timing out, the task's first start
+    still under way, or a started session whose claim a locked store dropped: the next start may pass, so neither the
+    scheduler nor the task actor parks the task on it."""
     return _TRANSIENT.search(text) is not None
 
 

@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
 from starpulse.contracts.api.dto.requests import HarnessesRequest
+from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
 from starpulse.views.application.commands.guard import with_request
 

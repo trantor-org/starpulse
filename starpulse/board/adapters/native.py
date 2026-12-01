@@ -341,11 +341,21 @@ class _Shelf(NamedTuple):
     spelled: Mapping[str, str]
     done: str | None
     milestone_uuid: Callable[[str], str]
+    retired: Callable[[str], bool]
 
     def row(self, task: str) -> Row | None:
-        """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it."""
+        """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it,
+        and a retired one is off it until `restore` returns it."""
         row = self.view.row(task)
-        return None if row is None or (row["archived"] and lane_id(str(row["state"])) != self.done) else row
+        if row is None or (row["archived"] and lane_id(str(row["state"])) != self.done) or self.retired(str(row["id"])):
+            return None
+        return row
+
+    def absent(self, task: str) -> Written:
+        """The refusal for a `task` a verb may not write."""
+        if (row := self.view.row(task)) is not None and self.retired(str(row["id"])):
+            return Written(False, f"{task} is retired; restore it first")
+        return Written(False, f"{task} is not on the board")
 
     def text(self, row: Row) -> str:
         front, body = _file_of(_record_from(row, self.spelled))
@@ -498,7 +508,7 @@ def _update(
     kept; after `_ATTEMPTS` such races the edit is refused."""
     for _ in range(_ATTEMPTS):
         if (row := shelf.row(task)) is None:
-            return Written(False, f"{task} is not on the board")
+            return shelf.absent(task)
         before = shelf.text(row)
         version = hashlib.sha256(before.encode()).hexdigest()
         if over and version != over:
@@ -1103,7 +1113,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
 
     def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
         if (row := shelf.row(task)) is None:
-            return Written(False, f"{task} is not on the board")
+            return shelf.absent(task)
         if row["archived"]:
             return Written(False, f"{task} is already archived")
         front = _split(shelf.text(row))[0]
@@ -1232,6 +1242,13 @@ class _Retired:
             if len(page) < _RETIRED_PAGE:
                 return
             after = page[-1].task
+
+    def holds(self, task: str) -> bool:
+        """Whether `task` is retired."""
+        if self.engine is None:
+            return False
+        with self.engine.connect() as db:
+            return db.execute(select(retired_tasks.c.task).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))).first() is not None
 
     def version(self) -> tuple[int, float | None]:
         """The rows' count and newest `retired_at`, which a retire, an import or a restore moves."""
@@ -1448,8 +1465,8 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
     swept = COMPLETED if COMPLETED in shelf.spelled else None
 
     def complete(task: str, /) -> Written:
-        if (row := shelf.view.row(task)) is None:
-            return Written(False, f"{task} is not on the board")
+        if (row := shelf.view.row(task)) is None or shelf.retired(str(row["id"])):
+            return shelf.absent(task)
         if row["archived"]:
             return Written(False, f"{task} is already completed")
         frontmatter = _split(shelf.text(row))[0]
@@ -1764,7 +1781,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
         ready = next((status for status in config.statuses if lane_id(status) == roles.ready), "")
         spelled = {lane_id(status): status for status in config.statuses}
-        shelf = _Shelf(root, view, spelled, roles.done, stored_milestones.uuid_of(lambda: retired.engine))
+        shelf = _Shelf(root, view, spelled, roles.done, stored_milestones.uuid_of(lambda: retired.engine), retired.holds)
         gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders)
 
         def assign(task: str, profile: str, /, actor: str = OPERATOR) -> Written:

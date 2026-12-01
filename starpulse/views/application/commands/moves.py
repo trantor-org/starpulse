@@ -112,14 +112,26 @@ Live = Callable[[str], bool]
 REMOTE_CONTROL = "sdk-cli"
 
 
-def remote_control_refusal(task: str, session: str, entrypoint: Entrypoint | None) -> tuple[int, dict[str, str]] | None:
-    """The 409 for a claim of `task` by a project-thread session, else None: only a board-dispatched session works a task."""
-    if session and entrypoint is not None and entrypoint(session) == REMOTE_CONTROL:
-        return 409, {
-            "error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims "
-            f"{task}: file it Ready and the scheduler dispatches a VM session, which can then claim it"
-        }
-    return None
+def is_remote_control(session: str, entrypoint: Entrypoint | None) -> bool:
+    """Whether `session` is a Remote Control project-thread session."""
+    return bool(session) and entrypoint is not None and entrypoint(session) == REMOTE_CONTROL
+
+
+def remote_control_refusal(
+    task: str, session: str, entrypoint: Entrypoint | None, started: bool
+) -> tuple[int, dict[str, str]] | None:
+    """The 409 for a claim of `task` by a project-thread session, else None: only a board-dispatched session claims a task.
+
+    A started task is never filed Ready, so its answer names the move the actor accepts instead.
+    """
+    if not is_remote_control(session, entrypoint):
+        return None
+    way = (
+        "it was started: from Waiting move it to In Progress and the task actor resumes its session, from any other lane the operator moves it"
+        if started
+        else "file it Ready and the scheduler dispatches a VM session, which can then claim it"
+    )
+    return 409, {"error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims {task}: {way}"}
 
 
 def dispatch_task(
@@ -128,6 +140,7 @@ def dispatch_task(
     replaces: str,
     feed: BoardFeed,
     dispatch: Dispatcher | None,
+    started: bool,
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
 ) -> tuple[int, dict[str, str]]:
@@ -142,7 +155,7 @@ def dispatch_task(
     """
     if dispatch is None:
         return 501, {"error": "this deployment publishes no dispatch events"}
-    if refused := remote_control_refusal(task, session, entrypoint):
+    if refused := remote_control_refusal(task, session, entrypoint, started):
         return refused
     if live is not None and not live(session):
         return 409, {

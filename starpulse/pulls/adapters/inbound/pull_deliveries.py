@@ -32,7 +32,7 @@ from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, o
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, kept_required, refresh
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
-__all__ = ["CONSUMER", "HANDLED", "READS", "SETTLE_S", "URGENT", "apply", "consume", "consume_reads", "start"]
+__all__ = ["CONSUMER", "HANDLED", "READS", "SETTLE_S", "URGENT", "apply", "consume", "consume_reads", "head_moved", "start"]
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,8 @@ def _head_ref(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
     return {"headRefName": pull["head"]["ref"]}
 
 
-def _head(record: Record, pull: Mapping[str, Any], at: float) -> Record:
+def head_moved(record: Record, pull: Mapping[str, Any], at: float) -> Record:
+    """What a pull request's head sha in `pull` changes in `record`: nothing for the head it holds."""
     sha = pull["head"]["sha"]
     if sha == record["headRefOid"]:
         return {"headRefOid": sha}  # a resent head keeps its stamp, so it hides no later push
@@ -110,18 +111,18 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     return {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
 
 
-_OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, _head)
+_OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, head_moved)
 #: The fields each action writes, by the Field Sources rows of its `pull_request` event. Each carries `_head`: the delivery
 #: the stale guard in `apply` lets through is the newest one, so its head is GitHub's even when its action is not a push.
 _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "opened": _OPENED,
-    "reopened": (reopened, _head),
-    "edited": (_text, _base, _head),
-    "synchronize": (_head,),
-    "ready_for_review": (_draft, _head),
-    "converted_to_draft": (_draft, _head),
-    "closed": (_state, _merge, _stamped, _head),
-    "reconciled": (_state, _draft, _text, _base, _head_ref, _head, _merge),  # a reconcile row: the whole listing, not one action
+    "reopened": (reopened, head_moved),
+    "edited": (_text, _base, head_moved),
+    "synchronize": (head_moved,),
+    "ready_for_review": (_draft, head_moved),
+    "converted_to_draft": (_draft, head_moved),
+    "closed": (_state, _merge, _stamped, head_moved),
+    "reconciled": (_state, _draft, _text, _base, _head_ref, head_moved, _merge),  # a reconcile row: the whole listing, not one action
 }
 
 #: The deliveries the consumer holds a row for: a `push` (its force push), each fact event and each `pull_request` action

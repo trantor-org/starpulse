@@ -87,6 +87,7 @@ from starpulse.event_log import start_requests
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
+from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
@@ -446,6 +447,7 @@ class TaskActor:
         started: Callable[[str], bool] = lambda _task: False,
         hold: Callable[[str, str | None], None] = _unheld,
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
+        head: Callable[[str, int], str | None] | None = None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         faulted: Callable[[str, str], str] | None = None,
         closing: Callable[[str, int], Sequence[str] | None] | None = None,
@@ -471,6 +473,11 @@ class TaskActor:
         self._checked: dict[tuple[str, str], tuple[tuple[str, ...] | None, float] | None] = {}
         #: GitHub's answer now whether a pull request merges; a push that clears a conflict sends no event for it.
         self._mergeable = mergeable
+        #: GitHub's head commit for a pull request now: a push whose delivery never arrived leaves the stored head, and the
+        #: conflict recorded for it, behind.
+        self._live_head = head
+        #: The pull request versions whose stored conflict GitHub's head still matches: a conflict is acted on only then.
+        self._head_read: set[tuple[str, tuple[str, str | None]]] = set()
         #: Per pull request, the stored record's version, what `mergeable` answered for it and when it is read next: an answer
         #: is read once, a None (GitHub still computing, or out of reach) again after `_MERGEABLE_RETRY_S`, and a base push's
         #: version (`detail.judgingAt`) after `_JUDGE_WAIT_S` unless `pull_deliveries` stores its answer first. A record's version is its head and
@@ -768,12 +775,13 @@ class TaskActor:
 
     def _idle_holders(self) -> tuple[int, float, int]:
         """The In Progress tasks whose session reads settled with no event awaited (a settle the actor left to a resume
-        that did not wake it), the seconds the oldest has been so, and the Ready tasks waiting."""
+        that did not wake it, an attended task's excepted: its operator drives that session), the seconds the oldest has
+        been so, and the Ready tasks waiting."""
         since, ready = [], 0
         for agent in self._feed.open_tasks():
             if agent["state"] == self._feed.roles.ready:
                 ready += 1
-            elif agent["state"] == self._feed.roles.working:
+            elif agent["state"] == self._feed.roles.working and agent.get("mode") != "attended":
                 placed = self._feed.machine_task(HARNESS_MACHINE, agent["id"])
                 if placed and placed["state"] != "active" and not self._awaits(agent):
                     since.append(placed["active"])
@@ -1283,10 +1291,11 @@ class TaskActor:
                     held = self._memory.of(name).get("sent_back")  # the baseline the actor's feedback move recorded
                     kept |= {
                         "sent_back": None if own else held if isinstance(held, int) else self._baseline(agent),
+                        "sent_back_heads": None if own else self._memory.of(name).get("sent_back_heads") or self._heads(agent),
                         "own_send_back": None,
                     }
                 elif before is not None or now[0] != working:
-                    kept["sent_back"] = (
+                    kept["sent_back"] = kept["sent_back_heads"] = (
                         None  # a task first seen outside the working lane keeps no hold from an earlier run
                     )
                 roles = self._feed.roles
@@ -1578,6 +1587,9 @@ class TaskActor:
             version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
             settled = self._settled.get(url, ((), None, 0.0))
             if detail.get("mergeableAt") == list(version) and record["mergeable"] in _JUDGED:
+                if self._live_head and record["mergeable"] == "CONFLICTING" and (url, version) not in self._head_read:
+                    self._read_head(url, version, record["repo"], record["number"])  # its head may have moved unseen
+                    return {**record, "mergeable": "UNKNOWN"}
                 self._settled[url] = (
                     version,
                     record["mergeable"],
@@ -1690,6 +1702,52 @@ class TaskActor:
                 _later(_MERGEABLE_RETRY_S, self._hand_in, url, "mergeable retry")
 
         self._hand_in(url, "mergeable read", settle)
+
+    def _read_head(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
+        """Read GitHub's head for the pull request on a thread of its own; its hand-in derives the tasks citing it."""
+        if (url, version) in self._reading_pulls:
+            return
+        self._reading_pulls.add((url, version))
+        threading.Thread(
+            target=self._settle_head, args=(url, version, repo, number), name="task-actor-head", daemon=True
+        ).start()
+
+    def _settle_head(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
+        moved = self._head_moved(repo, number, version[0])
+
+        def settle() -> None:
+            if moved is None:  # unread: the conflict stays unconfirmed, and no read starts again until the retry
+                _later(_MERGEABLE_RETRY_S, self._hand_in, url, "head retry", lambda: self._reading_pulls.discard((url, version)))
+                return
+            self._reading_pulls.discard((url, version))
+            if not moved:  # a moved head's new version is judged on the derive that follows
+                self._head_read.add((url, version))
+
+        self._hand_in(url, "head read", settle)
+
+    def _head_moved(self, repo: str, number: int, head: str) -> bool | None:
+        """Whether GitHub's head for the pull request is not `head`, which it then stores: a push whose delivery never
+        arrived left the record on `head`, and the verdicts it held, behind. None when the read fails or says nothing."""
+        try:
+            live = self._live_head(repo, number)
+        except Exception as error:
+            logger.warning("task actor: cannot read the head of %s#%s: %s", repo, number, error)
+            return None
+        if not live or not head:
+            return None
+        if live == head:
+            return False
+
+        def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
+            if current is None or current["state"] != "OPEN" or current["headRefOid"] != head:
+                return None
+            return current | head_moved(current, {"head": {"sha": live}}, self._clock())
+
+        try:
+            self._store.amend(repo, number, change)
+        except Exception:
+            logger.exception("task actor: cannot store the new head of %s#%s", repo, number)
+        return True
 
     def _store_mergeable(self, repo: str, number: int, version: tuple[str, str | None], answer: str) -> None:
         # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
@@ -2983,7 +3041,8 @@ class TaskActor:
             if (replied := self._replies({"id": name})) is None:
                 self._tried.pop(name, None)  # no baseline, no send-back: judged anew on the next pass
                 return False
-            if (memory := self._memory.kept(name, sent_back=replied)) is not None:
+            rejected = self._feed.task(name, lean=True) or {"delivered": ()}  # the heads the operator rejected
+            if (memory := self._memory.kept(name, sent_back=replied, sent_back_heads=self._heads(rejected))) is not None:
                 # in the move's own write: a reply sent after it is a new one, and a refused move keeps no memory
                 changes = {**changes, "actorMemory": memory}
         begun = self._clock()

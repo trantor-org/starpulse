@@ -22,7 +22,7 @@ from starpulse.event_log.table_registry import is_stamped
 from starpulse.event_log.tables import settings, signal_folds, task_phase_spend, task_sessions
 from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS
+from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS, whole_spend
 from starpulse.flow_metrics.model import cells, spend
 from starpulse.views.adapters.outbound import skill_cost, task_spend
 
@@ -95,11 +95,12 @@ def changed(events: EventLog, after: int, views: Iterable[str], since: float = 0
         )
         .order_by(signal_folds.c.first_at, signal_folds.c.harness, signal_folds.c.session)
     )
-    with events.engine.connect() as db:
-        rows = db.execute(query).all()
     answer: dict[str, list[Any]] = {view: [] for view in wanted}
-    for view, result in rows:
-        answer[view].append(result)
+    with events.engine.connect() as db:
+        for view, result in db.execute(query):
+            answer[view].append(result)
+        if "spend" in answer:
+            answer["spend"] = whole_spend(db, answer["spend"])
     return through, answer
 
 
@@ -153,11 +154,13 @@ class SignalFolds:
         folds from `since` on, and the cost of all its steps. The read names the `last_at` index: left to itself SQLite
         walks the whole primary-key range of each view (every session ever folded) to test `last_at`."""
         wanted = tuple(views)
+        answer: dict[str, list[Any]] = {view: [] for view in wanted}
         with self._engine.connect() as db:
             rows = db.execute(_WINDOW, {"views": wanted, "floor": since}).all()
-        answer: dict[str, list[Any]] = {view: [] for view in wanted}
+            spends = iter(whole_spend(db, [row.result for row in rows if row.view == "spend"]))
         for row in rows:
-            answer[row.view].append(_inside(row.view, row.result, since) if row.first_at < since else row.result)
+            result = next(spends) if row.view == "spend" else row.result
+            answer[row.view].append(_inside(row.view, result, since) if row.first_at < since else result)
         return answer
 
     def task_spend(
@@ -183,8 +186,11 @@ class SignalFolds:
             if not db.execute(_UNSTORED, {"task": task, "floor": since, "cursor": cursor}).scalar():
                 rows = {(task, phase): row for phase, row in db.execute(_ROWS, {"task": task})}
             else:
-                own = db.execute(_OWN, {"task": task, "floor": since})
-                folds = [_inside("spend", row.result, since) if row.first_at < since else row.result for row in own]
+                own = db.execute(_OWN, {"task": task, "floor": since}).all()
+                folds = [
+                    _inside("spend", fold, since) if row.first_at < since else fold
+                    for row, fold in zip(own, whole_spend(db, [row.result for row in own]))
+                ]
                 rows = {key: row for key, row in spend.phase_rows(folds).items() if key[0] == task}
             held = self._peers_of(db, titled, since)
         mine = titled({task})

@@ -45,7 +45,7 @@ const MACHINE_TASK = "machine id title model task state steps active trail { sta
 const MACHINE =
   "name source states { id name initial final role priority } transitions { source target event cite { skill quote } } " +
   "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers";
-const READ =
+export const READ =
   `query { tasks { position items { ${TASK} } settled { ${SETTLED} } milestoneDone { milestone done } archivedToday machineTasks { ${MACHINE_TASK} } } ` +
   `board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ${MACHINE} } } }`;
 const TASK_CHANGES = `subscription ($from: Int!) { tasks(from: $from) { id machine task { ${TASK} } settled { ${SETTLED} } machineTask { ${MACHINE_TASK} } } }`;
@@ -247,6 +247,14 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   };
 }
 
+/** The read index.html's head started while the bundle loaded: the first connection takes it once, and every later one asks for itself. */
+function takeEarlyRead(): { read: Promise<Response> } | undefined {
+  const w = globalThis as { __earlyRead?: { read: Promise<Response> } };
+  const early = w.__earlyRead;
+  delete w.__earlyRead;
+  return early;
+}
+
 /**
  * One read of the board (`tasks` and `board` over POST /graphql, the jobs over POST /api/jobs), then the subscriptions that follow it
  * (`tasks` and `jobs` from the positions the reads answered, the merge Ledger's marks) and one health subscription (`watch`)
@@ -362,8 +370,12 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
     streams.push(watch({ health: onHealth, end }));
     let read: Read | undefined;
     let jobs: Jobs | null;
+    const early = takeEarlyRead();
     try {
-      const resp = await post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) });
+      const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+      const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
+      late.catch(() => {});
+      const resp = await (early ? Promise.race([early.read, late]) : post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: limit }));
       read = resp.ok ? ((await resp.json()) as { data?: Read }).data : undefined;
       jobs = await readJobs(post);
       if (!read || !jobs) throw new Error("the board's reads failed");

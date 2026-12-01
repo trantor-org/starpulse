@@ -66,6 +66,7 @@ from starpulse.views.application.commands.moves import (
     close_refusal,
     dispatch_task,
     done_hint,
+    is_remote_control,
     move_refusal,
     started_refusal,
 )
@@ -135,6 +136,7 @@ def _edited(
     edit: TaskEditor,
     *,
     started: Callable[[str], bool],
+    entrypoint: Entrypoint | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """One edit, as `put_task` runs it.
 
@@ -156,6 +158,8 @@ def _edited(
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
+    # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
+    resume = lane == feed.roles.working and agent["state"] == feed.roles.waiting and is_remote_control(who.session, entrypoint) and started(task)
     if request.reason is not None:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
         if lane != feed.roles.done:
             return 400, {"error": "a reason goes only with a move to Done"}
@@ -163,7 +167,7 @@ def _edited(
             if (refused := close_refusal(feed, agent, task, who)) is not None:
                 return refused
             comment = "\n".join(filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip())))
-    elif lane != agent["state"] and (refused := started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
+    elif lane != agent["state"] and not resume and (refused := started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
         # a status written beside other fields is a move: the machine offers it to `who` or it is refused
         closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
         return done_hint(refused, task) if closes else refused
@@ -198,7 +202,7 @@ def _edited(
         todo = {field: value for field, value in fields.items() if value != current[field]}
         if "description" in todo and lane == feed.roles.attention and (asked := in_description(todo["description"])) != current.get("ask"):
             todo["ask"] = asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
-        if who.actor == OPERATOR and lane != agent["state"]:  # the task actor makes the operator's move from the request
+        if (who.actor == OPERATOR or resume) and lane != agent["state"]:  # the task actor makes the operator's move from the request
             todo.pop("status", None)
             comment = f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
         if _APPEND_NOTES in changes:
@@ -281,6 +285,7 @@ def _dispatched(
     request: TaskPutRequest,
     feed: BoardFeed,
     dispatch: Dispatcher | None,
+    started: bool,
     entrypoint: Entrypoint | None,
     live: Live | None,
 ) -> tuple[int, dict[str, Any]]:
@@ -289,7 +294,7 @@ def _dispatched(
     if set(request.changes) != {"assignee"} or not isinstance(session, str) or not session.strip():
         return 400, {"error": "a dispatch changes only `assignee`, to the session to pin"}
     replaces = request.base.get("assignee")
-    return dispatch_task(task, session, replaces if isinstance(replaces, str) else "", feed, dispatch, entrypoint, live)
+    return dispatch_task(task, session, replaces if isinstance(replaces, str) else "", feed, dispatch, started, entrypoint, live)
 
 
 def _reopened(
@@ -545,7 +550,7 @@ def put_task(
     if request.interactive is not None:
         return _taken_over(task, take_over, feed)
     if "assignee" in request.changes:
-        return _dispatched(task, request, feed, dispatch, entrypoint, live)
+        return _dispatched(task, request, feed, dispatch, started(task), entrypoint, live)
     edit = EditRequest.model_validate(
         {
             "task": task,
@@ -561,7 +566,7 @@ def put_task(
         },
         context={"keys": getattr(board, "keys", None)},
     )
-    return _REPLAYS.run(request.request_key, lambda: _edited(edit, feed, board.read, board.edit, started=started))
+    return _REPLAYS.run(request.request_key, lambda: _edited(edit, feed, board.read, board.edit, started=started, entrypoint=entrypoint))
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")

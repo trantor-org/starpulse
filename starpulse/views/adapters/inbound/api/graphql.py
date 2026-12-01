@@ -1143,6 +1143,24 @@ def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
     return document, validate(SCHEMA, document)
 
 
+async def _timed(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
+    started = time.monotonic()
+    try:
+        result = resolve(parent, info, **args)
+        return await result if isawaitable(result) else result
+    finally:
+        info.context["timings"][info.path.key] = (time.monotonic() - started) * 1000
+
+
+def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
+    """Middleware: a top-level field's duration, in ms, lands under its response key in the context's `timings`."""
+    return resolve(parent, info, **args) if info.path.prev is not None else _timed(resolve, parent, info, **args)
+
+
+def _server_timing(timings: Mapping[str, float]) -> str:
+    return ", ".join(f"{key};dur={ms:.1f}" for key, ms in timings.items())
+
+
 async def _execute(
     payload: Any, document: DocumentNode | None, errors: list[GraphQLError], context: dict
 ) -> tuple[bool, dict]:
@@ -1166,6 +1184,7 @@ async def _execute(
         variable_values=payload.get("variables"),
         operation_name=payload.get("operationName"),
         executor_class=_Leaves,
+        middleware=[_middleware],
     )
     result = await result if isawaitable(result) else result
     for error in result.errors or ():
@@ -1196,11 +1215,15 @@ async def _run(request: Request, operation: list[str]) -> Response:
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
     spliced: dict[str, str] = {}
-    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced})
+    timings: dict[str, float] = {}
+    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced, "timings": timings})
     body = encode("graphql", result)
     for token, array in spliced.items():
         body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
-    return answer(request, body, 200 if succeeded else 400)
+    response = answer(request, body, 200 if succeeded else 400)
+    if timings:
+        response.headers["server-timing"] = _server_timing(timings)
+    return response
 
 
 async def serve(request: Request) -> Response:

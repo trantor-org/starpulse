@@ -15,7 +15,6 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, StaleVersion
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held, with_request
-
 lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)

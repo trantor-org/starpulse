@@ -1,6 +1,7 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { READ } from "../api/stream";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -36,30 +37,41 @@ describe("index.html's first paint", () => {
   });
 });
 
-describe("index.html's early record", () => {
+describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
   const start = (search = "") => {
-    const win: { location: { search: string }; __earlyRecord?: { id: string; read: unknown } } = { location: { search } };
-    const asked: object[] = [];
+    const win: { location: { search: string }; __earlyRecord?: { id: string; read: unknown }; __earlyRead?: { read: unknown } } = { location: { search } };
+    const asked: { url: string; query: string; variables?: object }[] = [];
     new Function("window", "fetch", inline[0])(win, (url: string, init: RequestInit) => (asked.push({ url, ...JSON.parse(String(init.body)) }), `read ${url}`));
     return { win, asked };
   };
 
-  it("runs before the bundle's module script, and requests nothing but a task's record", () => {
+  it("runs before the bundle's module script", () => {
     expect(inline).toHaveLength(1);
     expect(page.indexOf("<script>")).toBeLessThan(page.indexOf('<script type="module"'));
-    expect(start().asked).toEqual([]);
   });
 
-  it("asks for the record of the task the address names while the bundle loads, and holds the answer for the boot", () => {
+  it("asks for the Board while the bundle loads, with the stream's own query, and holds the answer for the stream", () => {
+    const { win, asked } = start("?view=kanban");
+
+    expect(asked).toEqual([{ url: "/graphql", query: READ }]);
+    expect(win.__earlyRead).toEqual({ read: "read /graphql" });
+  });
+
+  it("asks for the Board on every view, since the stream reads it whichever view opens", () => {
+    expect(start().asked.map((a) => a.query)).toEqual([READ]);
+  });
+
+  it("asks for the record of the task the address names as well, and holds the answer for the boot", () => {
     const { win, asked } = start("?view=kanban&task=TASK-9");
 
-    expect(asked).toEqual([{ url: "/graphql", query: "query($id: ID!) { task(id: $id) { record } }", variables: { id: "TASK-9" } }]);
+    expect(asked.map((a) => a.query)).toEqual([READ, "query($id: ID!) { task(id: $id) { record } }"]);
+    expect(asked[1].variables).toEqual({ id: "TASK-9" });
     expect(win.__earlyRecord).toEqual({ id: "TASK-9", read: "read /graphql" });
   });
 
   it("asks for no record when the address names no task", () => {
-    expect(start("?view=kanban").asked).toEqual([]);
+    expect(start("?view=kanban").win.__earlyRecord).toBeUndefined();
   });
 });
 

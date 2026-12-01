@@ -5,7 +5,7 @@ required checks, every check posted on the head) and returns the events to publi
 base branch and read again on each `pull_request` delivery, so a ruleset is never polled. A head's pull requests and posted
 checks are read once, then kept current by the deliveries, and a delivery whose payload names only unlinked pull requests
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
-only when its state changes or a required check fails again with a report not seen before, and only for a pull request that is not a draft
+only when its state changes or a required check fails again at a time not seen before (or, with no time, in a report not seen before), and only for a pull request that is not a draft
 and a commit that is still the head its last `pull_request` delivery or pull request read named: a late check of a replaced commit would swap the rollup back and forth with the new head's.
 A check that posts pending after a final result on a head whose rollup is failing is a rerun of that head: its failures read pending until they report again.
 """
@@ -200,7 +200,9 @@ class HeadChecks:
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
             refailed = state == "failing" and report is not None and report.state == "failing" and report.name in required
-            mark = (sha, state, key if refailed else "")
+            # a failure is the check and its time, as the wake line names it: two posters' runs failing in one second are one
+            answer = (f"{report.name}@{report.at}" if report.at else key) if refailed and report is not None else ""
+            mark = (sha, state, answer)
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark

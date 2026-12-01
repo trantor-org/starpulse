@@ -55,6 +55,8 @@ SENT_BACK = "Sent back for operator feedback:"
 #: The opening of the comment a holder records once the feedback it was sent back for is addressed: what changed, or why
 #: nothing did. It is the reply that releases the hold.
 ADDRESSED = "Feedback addressed:"
+#: The opening of a reply that says the feedback needs no new commit: it releases a send-back with the head unchanged.
+UNCHANGED = "Feedback addressed: no change"
 #: The `sent_back` memory of a send-back whose reply count could not be read: held until the actor reads it.
 UNREAD = "unread"
 #: The memory naming the pull request heads a dead holder's task was last restarted at, so each head is restarted once.
@@ -226,7 +228,23 @@ def feedback_held(facts: TaskFacts, agent: Agent) -> bool:
     if legacy:  # a hold recorded by head before it counted replies: held until one follows the newest send-back
         sent = max((i for i, text in enumerate(texts) if text.strip().startswith(SENT_BACK)), default=-1)
         return replies(texts[sent + 1 :]) == 0
-    return replies(texts) <= replied
+    return replies(texts) <= replied or not pushed_since(facts, agent, texts)
+
+
+def pushed_since(facts: TaskFacts, agent: Agent, texts: list[str]) -> bool:
+    """Whether a reply releases the send-back: an open own pull request has a head other than the one the operator
+    rejected, or the newest reply says no change is needed. A send-back that recorded no heads is released by the
+    reply alone."""
+    heads = facts.memory(agent["id"]).get("sent_back_heads")
+    if not heads or not isinstance(heads, Mapping):
+        return True
+    if next(text for text in reversed(texts) if text.strip().startswith(ADDRESSED)).strip().startswith(UNCHANGED):
+        return True
+    for url in facts.own_prs(agent):
+        record = facts.record(url)
+        if record and record["state"] == "OPEN" and record["headRefOid"] != heads.get(url):
+            return True
+    return False
 
 
 def why_unready(record: dict[str, Any], held: bool) -> list[str]:
@@ -485,7 +503,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task sent back from Review
-    stays put until its holder records the feedback addressed (`ADDRESSED`): a new head is no reply. An open pull request is ready only when it does not conflict with its base and the rollup of
+    stays put until its holder records the feedback addressed (`ADDRESSED`) and a head other than the rejected one is pushed or the reply says `UNCHANGED`: a new head alone is no reply, and a green rollup of the rejected head is no proof. An open pull request is ready only when it does not conflict with its base and the rollup of
     its current head says every required check passed (`checks_verdict`): a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose `## Needs attention` ask stays there, answered or not (the

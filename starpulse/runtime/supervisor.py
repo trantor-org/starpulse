@@ -99,7 +99,7 @@ def spawn_child(
     A `listening` socket is handed to it on the same descriptor number, named by `LISTEN_FD_ENV`; a `ready` descriptor
     (the write end of a pipe), likewise by `READY_FD_ENV`, and a `go` descriptor (the read end of a pipe `serve` closes the
     other end of when the child may take over from its predecessor), by `GO_FD_ENV`; each `held` socket likewise by the
-    variable it is keyed by."""
+    variable it is keyed by. It starts in the directory of the release its interpreter names, else in `serve`'s own."""
     env = supervised_env()
     if listening is not None:
         env[LISTEN_FD_ENV] = str(listening.fileno())
@@ -113,6 +113,7 @@ def spawn_child(
         command,
         stdin=subprocess.PIPE,
         env=env,
+        cwd=launch.workdir(command[0]),
         start_new_session=True,
         pass_fds=tuple(
             fd for fd in (listening and listening.fileno(), ready, go, *(k.fileno() for k in (held or {}).values()))

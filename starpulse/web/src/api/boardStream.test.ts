@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
+import { READ_TIMEOUT_MS } from "./jobs";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
+
+// @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
+import { readFileSync } from "node:fs";
+
+const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
 const state = (id: string, initial = false, final = false) => ({ id, name: id, initial, final, role: null, priority: 0 });
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
@@ -76,6 +82,46 @@ describe("openStream", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("takes the read index.html's head started, so the page asks for the board once, and reads again itself after a drop", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
+    const asked: string[] = [];
+    const win: { location: { search: string }; __earlyRead?: unknown } = { location: { search: "?view=kanban" } };
+    new Function("window", "fetch", head)(win, (_: string, init: RequestInit) => (asked.push(JSON.parse(String(init.body)).query), Promise.resolve(Response.json({ data: READ }))));
+    vi.stubGlobal("__earlyRead", win.__earlyRead);
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([asked.length, s.reads(), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([1, 0, ["TASK-1:ready"], true]);
+    expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
+
+    s.end("tasks");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.reads()).toBe(1);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
+  it("reads again itself when the read index.html's head started never answers", async () => {
+    const s = server();
+    vi.stubGlobal("__earlyRead", { read: new Promise<Response>(() => {}) });
+    // the native timeout signal ignores the fake clock
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return c.signal;
+    });
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + RETRY_CAP_MS);
+
+    expect(s.reads()).toBe(1);
+    stream.close();
+    vi.unstubAllGlobals();
   });
 
   it("reads the board once, then fires no request while changes arrive over its subscriptions, whatever the clock", async () => {

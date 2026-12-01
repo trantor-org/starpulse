@@ -16,7 +16,14 @@ __all__ = ["close", "clusters", "of_task", "write"]
 
 def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]], unfinished: bool) -> None:
     """Store each of `cases` that performed an Activity as a row of the session, replacing the row a refold or a later
-    end of the same case wrote before."""
+    end of the same case wrote before; a case stored as it is now is not written again, as each fold of the session
+    meets every case it ended."""
+    stored = db.execute(
+        select(
+            task_uuid.key_of(table.c.task_uuid), table.c.skill, table.c.started_at, table.c.ended_at, table.c.activities
+        ).where(table.c.harness == harness, table.c.session == session, table.c.unfinished == unfinished)
+    )
+    held = {tuple(row[:3]): tuple(row[3:]) for row in stored}
     rows = [
         {
             "harness": harness,
@@ -31,6 +38,7 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
         }
         for case in cases
         if case["activities"]
+        and held.get((case["task"], case["skill"], case["started_at"])) != (case["ended_at"], case["activities"])
     ]
     if not rows:
         return
