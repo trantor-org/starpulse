@@ -23,7 +23,7 @@ from starpulse.cli import agent_wire, step_times
 from starpulse.cli.agent_keys import LIFECYCLE_KEYS
 from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import cited_pull
-from starpulse.machine_engine.model.board_lanes import ARCHIVED, lane_id
+from starpulse.machine_engine.model.board_lanes import ARCHIVED, done_lanes, lane_id
 from starpulse.sessions.harness import DEFAULT, configured
 from starpulse.sessions.identity import same_session
 from starpulse.sessions.ports.harness import SessionHarness
@@ -488,7 +488,8 @@ _BY_SOURCE = "query TasksBySource($source: String) { tasks(source: $source) { it
 
 def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], source: str) -> list[dict[str, Any]]:
     base = agent_wire.server_url(args.server, environ)
-    return agent_wire.graphql(base, _BY_SOURCE, {"source": source})["tasks"]["items"]
+    items = agent_wire.graphql(base, _BY_SOURCE, {"source": source})["tasks"]["items"]
+    return [task for task in items if task["state"] not in (*done_lanes("done"), ARCHIVED)]  # the read model keeps recent Done tasks
 
 
 _DONE_BY_SOURCE = "query DoneBySource($source: String!) { doneWithSource(source: $source) }"

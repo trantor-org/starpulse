@@ -2633,9 +2633,12 @@ class TaskActor:
                     waits = list(dict.fromkeys([*now.get("dependencies", ()), owner]))
                     comment = f"Blocked: {name} {what}: {why}. Parked on {owner}, which owns the fault."
                     written = self._apply(name, {"dependencies": waits}, comment, again=retry)
+                    if written.transient:
+                        self._rearm(name, retry)
                     if written.ok or written.transient:
                         return
-                attending(retry)
+                if not attending(retry):
+                    self._rearm(name, retry)
 
         self._queue(_FAULT_LANE, find)  # one at a time across tasks: two finds of one fault's owner would file two
         return True
@@ -2649,7 +2652,7 @@ class TaskActor:
         options: Sequence[str] = ("resume it by hand", "rescope the task"),
         again: Callable[[], None] | None = None,
     ) -> bool:
-        """Park `name` in Needs attention; False only when the board's lock held the write up and `again` will run."""
+        """Park `name` in Needs attention; False only when the board's lock held the write up; `again` or the caller's `_rearm` retries it."""
         agent = self._feed.task(name, lean=True)
         attention = self._feed.roles.attention
         if agent is None or attention is None:
@@ -2668,6 +2671,11 @@ class TaskActor:
             again=again,
         )
         return not written.transient
+
+    def _rearm(self, name: str, again: Callable[[], None]) -> None:
+        """A lock that outlasted `LOCK_BACKOFF_S` armed no retry of `again`: one more, after the last backoff."""
+        if name not in self._lock_tries:
+            _later(max(LOCK_BACKOFF_S, default=0.0), again)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
         name = data["id"]
