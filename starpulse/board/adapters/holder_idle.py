@@ -140,7 +140,7 @@ def follow_holder_idle(
     `parked` is read at this call, after the live tail takes its start, so a move made while the follower starts is read from the tail.
 
     Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
-    whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`):
+    whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`; a task of `closed` gets only `lease_ended`, since a closed lane's idle session is not revived):
     its holder settled or died while the actor was down and was not started again since. The cost is one indexed lookup per working task, never a read of
     the stream. A settle `covered` says a nudge or end sent since already answers (it came while that nudge was in flight, as a Stop hook's
     second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
@@ -227,9 +227,10 @@ def follow_holder_idle(
                 logger.warning("holder idle: %d closed-lane sessions to end, ending the %d most recently active", len(ending), CATCH_UP_ENDS)
             for task in ending[:CATCH_UP_ENDS]:
                 settled(task)  # the reaper ends only an idle session, so a turn running now is left alone
-            for task in [task for task in tasks if newest[task][0] == ENDED]:
+            for task in [task for task in [*tasks, *shut] if newest[task][0] == ENDED]:
                 lease_ended(task, str(newest[task][1].get("session") or ""))
-                ended(task)
+                if task in tasks:
+                    ended(task)
             for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
                 once = f"gone-at-start:{task}:{holder}:{started}"
                 data = {"session": holder}

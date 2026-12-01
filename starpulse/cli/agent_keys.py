@@ -66,7 +66,7 @@ TASK_KEYS = (
 MOVE_KEYS = ("ok", "task", "to", "reason", "skill", "advice")
 
 
-DISPATCH_KEYS = ("ok", "task", "session", "reason", "skill")
+DISPATCH_KEYS = ("ok", "task", "session", "reason", "skill", "not_live")
 
 
 LIFECYCLE_KEYS = ("ok", "task", "to", "reason", "skill")

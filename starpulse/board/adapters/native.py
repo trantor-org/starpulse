@@ -699,6 +699,13 @@ def _marked(body: str, marker: str, heading: str, inner: str, *, after: str = ""
 def _set_text(body: str, field: str, value: Any) -> str:
     name, heading = _TEXT_SECTIONS[field]
     text = _text(field, value)
+    if field == "needsAttention" and not text:  # a heading over empty markers still reads as a section
+        return re.sub(
+            rf"\n*^## {heading}[ \t]*\n\s*<!-- SECTION:{name}:BEGIN -->.*?<!-- SECTION:{name}:END -->[ \t]*\n?",
+            "\n",
+            body,
+            flags=re.M | re.S,
+        ).rstrip("\n") + "\n"
     if field == "description" and not re.search(r"<!-- SECTION:DESCRIPTION:BEGIN -->", body):
         if headed := _HEADED_DESCRIPTION.search(body):  # a description under its heading, with no markers
             marked = f"\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{text}\n<!-- SECTION:DESCRIPTION:END -->\n\n"

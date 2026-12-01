@@ -65,7 +65,7 @@ Hosted tools such as Linear have polished planning features (cycles, projects, t
 
 ## Installation
 
-StarPulse requires Python 3.14 or later.
+StarPulse requires Python 3.15 or later.
 
 ### Install from a GitHub Release
 

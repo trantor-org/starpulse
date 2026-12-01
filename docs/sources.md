@@ -400,8 +400,8 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
 ## Temporal workflows
 
 `type = "temporal"` reads the Temporal server that runs the engine's own workflows and shows them beside the scheduler's
-DAGs. `url` is the Temporal UI server (`http://host:8233`); its HTTP API lists the default namespace. Each of the four
-workflow types `task_lifecycle`, `task_phases`, `AlertInvestigationWorkflow` and `CommandWorkflow` is a workflow, shown even with no run.
+DAGs. `url` is the Temporal UI server (`http://host:8233`); its HTTP API lists the default namespace. Each
+workflow type the server holds, whatever its name, is a workflow once it has a running execution or one closed in the last day.
 
 ```toml
 [[runs]]
@@ -441,7 +441,7 @@ What does not map cleanly:
   concurrency limit looks like it waits on the step that freed the slot, and a fan-out of unrelated steps scheduled
   one after another looks like a chain.
 - Only work that has been scheduled is drawn: a step still to come, or skipped because its dependency failed, is absent.
-- A loop (`AlertInvestigationWorkflow` repeating `dispatch_step`) draws one node per pass as a chain; a long-running
+- A loop (a workflow repeating `dispatch_step`) draws one node per pass as a chain; a long-running
   workflow that waits on signals (`task_lifecycle`, `task_phases`) draws what has run so far, and past 60 nodes or one
   page of events is listed, not drawn. Such a workflow is always a finite DAG of its history, so none needs another view.
 - The active run's `steps` (the pending activities) keep their activity names, so a `run_command_step` node takes its

@@ -1,7 +1,7 @@
 """The Temporal adapter: each of a server's workflow types as a workflow, its running executions as active runs and the last day's closed ones as recent runs.
 
 `url` is the Temporal UI server's address (`http://host:8233`), whose HTTP API lists executions of the default namespace.
-`Poller.listing` reads the four engine-run types, `task_lifecycle`, `task_phases`, `AlertInvestigationWorkflow` and `CommandWorkflow`, into
+`Poller.listing` reads every workflow type the server holds, name-sorted, into
 the `runs` contract's `Dag` records: a running execution is an `ActiveRun` with the activity it is on, that activity's
 attempt and the failure its last attempt ended in; a closed one is a `RecentRun`, and a failed one carries the activity
 it failed on, that activity's attempt and the failure. A closed execution never changes, so its history is read once.
@@ -24,9 +24,6 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import Unreported, keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
-
-#: The workflow types shown, in the order the page lists them.
-TYPES = ("task_lifecycle", "task_phases", "AlertInvestigationWorkflow", "CommandWorkflow")
 
 #: How many closed runs, failed and of any status, each listing asks for; the server answers newest first.
 RECENT_LIMIT = 100
@@ -198,8 +195,7 @@ class Poller:
         self.ended: dict[str, dict] = {}  # run id -> its closed execution, from the last listing of the day's closed runs
 
     def _list(self, query: str, limit: int) -> list[dict]:
-        types = ",".join(f'"{name}"' for name in TYPES)
-        params = urllib.parse.urlencode({"query": f"WorkflowType IN ({types}) AND {query}", "pageSize": limit})
+        params = urllib.parse.urlencode({"query": query, "pageSize": limit})
         return self.fetch(f"{self.base}{_NAMESPACE}/workflows?{params}").get("executions") or []
 
     def _history(self, execution: dict) -> dict:
@@ -297,11 +293,12 @@ class Poller:
         return [*closed, *failed]
 
     def listing(self, now: datetime) -> list[dict]:
-        """One workflow per type with its running executions and its closed ones of the day before `now`."""
+        """One workflow per type the server runs or ran in the day, with its running executions and its closed ones of the day before `now`."""
         running = self._list('ExecutionStatus="Running"', ACTIVE_LIMIT)
         newest = {e["execution"]["runId"]: e for e in self._closed(now - timedelta(days=1))}
         self.ended = newest
-        dags = [self._workflow(name, [e for e in running if e["type"]["name"] == name], newest.values()) for name in TYPES]
+        names = sorted({e["type"]["name"] for e in [*running, *newest.values()]})
+        dags = [self._workflow(name, [e for e in running if e["type"]["name"] == name], newest.values()) for name in names]
         self.closed = {run: seen for run, seen in self.closed.items() if run in newest}
         self.drawn = {run: seen for run, seen in self.drawn.items() if run in newest}
         return dags
