@@ -347,7 +347,7 @@ class ViewMethods:
         agent = (
             summary_agent(summary, ready, self._read_model_moves(summary), self._default_profiles)
             | detail
-            | {"final_summary": summary["final_summary"]}
+            | {"final_summary": summary["final_summary"], "references": list(summary["references"])}
         )
         return agent | self._read_model_readable(summary) if readable else agent
 

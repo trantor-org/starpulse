@@ -2,8 +2,9 @@
 threads, the CI trail and force pushes.
 
 A delivery that names a head SHA (`check_run`, `status`, `check_suite`, `workflow_run`) writes each open record whose
-head it is. A required check is one the record already names; a result for any other check is not the record's. A
-delivery whose pull request the store lacks writes nothing: the reconcile brings that record in whole.
+head it is. A required check is one the record names, or one the base's kept required set (`Kept`) names while the
+record does not list it yet; a result for any other check is not the record's. A delivery whose pull request the store
+lacks writes nothing: the reconcile brings that record in whole.
 """
 
 from collections.abc import Callable, Mapping
@@ -13,12 +14,18 @@ from starpulse.contracts.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.required import rollup_state
+from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["FACTS", "Handler", "forced_push"]
+__all__ = ["FACTS", "Handler", "Kept", "forced_push", "unkept"]
 
-Handler = Callable[[PullStore, Delivery, Mapping[str, Any], float], bool]
+#: The contexts the pull reads keep as required of a repository's base (`PullReads.required`), empty when none is kept.
+Kept = Callable[[str, str], frozenset[str]]
+Handler = Callable[[PullStore, Delivery, Mapping[str, Any], float, Kept], bool]
 Edit = Callable[[Record, float], Record]
+
+
+def unkept(_repository: str, _base: str) -> frozenset[str]:
+    return frozenset()
 
 _PASSED = frozenset({"success", "neutral", "skipped"})
 _STATUS_RESULTS = {"success": "pass", "pending": "pending"}  # any other state fails
@@ -38,11 +45,15 @@ def _at_head(store: PullStore, repo: str, sha: str) -> list[Record]:
     return [record for record in store.find(repo, state="OPEN") if sha and record["headRefOid"] == sha]
 
 
-def _posted(name: str, result: str) -> Edit:
+def _posted(name: str, result: str, kept: Kept) -> Edit:
     def edit(record: Record, now: float) -> Record:
         checks = record["requiredChecks"]
-        if name not in {check["name"] for check in checks}:
-            return {}
+        listed = {check["name"] for check in checks}
+        if name not in listed:  # a result posted before any read listed the head's checks is kept when the base requires it
+            required = kept(record["repo"], record["baseRefName"])
+            if name not in required:
+                return {}
+            checks = sorted(with_missing(checks, listed, sorted(required)), key=lambda check: check["name"])
         posted = [{**check, "result": result} if check["name"] == name else check for check in checks]
         state = rollup_state(posted)
         if state == "passed":  # the record may list only the checks posted so far: a pass is the head rollup's to say (`HeadChecks`, `settle_checks`)
@@ -53,17 +64,17 @@ def _posted(name: str, result: str) -> Edit:
     return edit
 
 
-def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
     run = payload["check_run"]
     if delivery.action not in {"created", "completed"} or not run.get("conclusion"):  # created already completed arrives as `created`; a rerequest repeats an old conclusion
         return False
     result = "pass" if run["conclusion"] in _PASSED else "failing"
-    return _write(store, _at_head(store, delivery.repository, run["head_sha"]), _posted(run["name"], result), now, run["head_sha"])
+    return _write(store, _at_head(store, delivery.repository, run["head_sha"]), _posted(run["name"], result, kept), now, run["head_sha"])
 
 
-def _status(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _status(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
     result = _STATUS_RESULTS.get(payload["state"], "failing")
-    return _write(store, _at_head(store, delivery.repository, payload["sha"]), _posted(payload["context"], result), now, payload["sha"])
+    return _write(store, _at_head(store, delivery.repository, payload["sha"]), _posted(payload["context"], result, kept), now, payload["sha"])
 
 
 def _with_suite(ci: Mapping[str, Any], sha: str, suite_id: int, fields: Record) -> Record:
@@ -100,7 +111,7 @@ def _stamped(run: Mapping[str, Any]) -> Record:
     }
 
 
-def _check_suite(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _check_suite(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     if delivery.action != "completed":
         return False
     suite = payload["check_suite"]
@@ -110,7 +121,7 @@ def _check_suite(store: PullStore, delivery: Delivery, payload: Mapping[str, Any
     return _write(store, _at_head(store, delivery.repository, suite["head_sha"]), edit, now, suite["head_sha"])
 
 
-def _workflow_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _workflow_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     run = payload["workflow_run"]
     edit = _suite(run["head_sha"], run["check_suite_id"], _stamped(run) | {"workflowRun": {"runAttempt": run["run_attempt"]}})
     return _write(store, _at_head(store, delivery.repository, run["head_sha"]), edit, now, run["head_sha"])
@@ -162,14 +173,14 @@ def _in_pull(store: PullStore, delivery: Delivery, payload: Mapping[str, Any]) -
     return store.find(delivery.repository, payload["pull_request"]["number"])
 
 
-def _review_comment(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _review_comment(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     comment = payload["comment"]
     if delivery.action != "created" or comment.get("in_reply_to_id"):  # a reply joins a thread an earlier comment opened
         return False
     return _write(store, _in_pull(store, delivery, payload), _opens(comment), now)
 
 
-def _review_thread(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _review_thread(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     first = payload["thread"]["comments"][0]
     edits = {"resolved": _resolves(first), "unresolved": _opens(first)}
     return delivery.action in edits and _write(store, _in_pull(store, delivery, payload), edits[delivery.action], now)

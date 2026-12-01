@@ -22,7 +22,7 @@ from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_d
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["PULL_READS", "READ_EVENTS", "KeptReader", "PullReads", "refresh", "settle_checks"]
+__all__ = ["PULL_READS", "READ_EVENTS", "KeptReader", "PullReads", "kept_required", "refresh", "settle_checks"]
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
@@ -102,7 +102,7 @@ class PullReads:
 
     def required(self, repository: str, base: str, force: bool) -> frozenset[str]:
         """The contexts the rules of `base` require; without `force` a base read before makes no request."""
-        name = f"required:{repository}:{base}"
+        name = _required_name(repository, base)
         stored = self._etags.get(name)
         if stored and not force:
             return frozenset(json.loads(stored.value))
@@ -114,6 +114,16 @@ class PullReads:
         contexts = required_of(items)
         self._etags.put(name, Cursor(json.dumps(sorted(contexts)), first.etag))
         return contexts
+
+
+def _required_name(repository: str, base: str) -> str:
+    return f"required:{repository}:{base}"
+
+
+def kept_required(etags: SqlCursors, repository: str, base: str) -> frozenset[str]:
+    """The contexts `PullReads.required` last read for `base`, with no request; empty when it never read them."""
+    stored = etags.get(_required_name(repository, base))
+    return frozenset(json.loads(stored.value)) if stored else frozenset()
 
 
 class KeptReader(GitHubReader):
