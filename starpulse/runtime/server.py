@@ -27,7 +27,7 @@ from starpulse.runtime.hold import (
 )
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
 from starpulse.runtime.nats_server import bridge_commands
-from starpulse.runtime.supervisor import Supervisor, worker_commands
+from starpulse.runtime.supervisor import Supervisor, intake_commands, worker_commands
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.readiness import forget_starts
 
@@ -93,19 +93,21 @@ def main(argv: list[str] | None = None) -> None:
     if adopted and "contexts" not in adopted:
         forget_old_starts(config, args)
     wiring.prepare(parser, args, config)
-    commands = {**worker_commands(args.config), **bridge_commands(config, args.config)}
+    commands = {**worker_commands(args.config), **intake_commands(config, args.config), **bridge_commands(config, args.config)}
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
-    # the contexts child is handed the github webhook and Claude Code OTLP sockets, which outlive it: a delivery or
-    # export posted while it is replaced waits in the backlog
+    # the github child and the contexts child are handed the webhook and Claude Code OTLP sockets, which outlive them: a
+    # delivery or export posted while one is replaced waits in the backlog
     held: dict[str, dict[str, socket.socket]] = {}
-    if "contexts" in commands:
-        tables = ((GITHUB_FD_ENV, config.github, "github"), (CLAUDE_CODE_FD_ENV, config.claude_code, "claude-code"))
-        for env_name, table, what in tables:
-            kept = held_socket(os.environ, env_name, table.host, table.port, what) if table else None
-            if kept:
-                held.setdefault("contexts", {})[env_name] = kept
-            os.environ.pop(env_name, None)
+    tables = (
+        ("github", GITHUB_FD_ENV, config.github, "github"),
+        ("contexts", CLAUDE_CODE_FD_ENV, config.claude_code, "claude-code"),
+    )
+    for child, env_name, table, what in tables:
+        kept = held_socket(os.environ, env_name, table.host, table.port, what) if table and child in commands else None
+        if kept:
+            held.setdefault(child, {})[env_name] = kept
+        os.environ.pop(env_name, None)
     refused: list[str] = []
 
     def refuse(name: str) -> None:

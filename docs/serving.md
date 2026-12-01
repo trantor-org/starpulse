@@ -504,19 +504,20 @@ same rows. Consumer cursors in
 `starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
 
-- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, JSON `fields` and `meta`, and
+- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, JSON `meta`, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
   reader folding from a stale checkpoint adds no Criterion twice. `starpulse_task_criteria` holds one row per Criterion.
   `starpulse_task_comments` (migration 0092) holds one row per comment, keyed by task UUID and position, so a new comment
   writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
-  `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it.
+  `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
+  dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.
 - Partial indexes `WHERE archived = 0` (`ix_starpulse_tasks_live_{id,state,milestone,assignee}`) keep the live set small
   whatever the archive holds. `ix_starpulse_tasks_seq` serves the delta read. `ix_starpulse_tasks_dependents` (migration
   0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
   than scanning every row's long text.
-- `ReadModel(engine, declared)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
+- `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
-  `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`, `with_field(name, value)`,
+  `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`,
   `ready(state, done)` (live Tasks in `state` whose every dependency is in `done`; a dependency with no row blocks) and
   `since(seq, limit)` (the delta: rows changed after a cursor, archived included). Each statement is a SQLAlchemy `Select`
   in `readmodel.queries`; its test asserts the plan uses an index and has no table scan.
@@ -554,18 +555,6 @@ Scheduler and the task actor, which all call those verbs.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails
   the write and writes no file.
 - A board whose log is not attached records nothing.
-
-A deployment declares its own Task fields in `[board.fields]`:
-
-```toml
-[board.fields]
-area = { type = "string", queried = true }  # type: string, integer, number or boolean; a queried field gets an indexed generated column
-```
-
-`declared_fields(board)` parses the table and refuses a name that is not lower snake case or a type outside the four.
-`check_fields(declared, fields)` raises `UndeclaredField` or `MistypedField` (a boolean is not an integer). `ensure_columns`
-adds `field_<name>`, a VIRTUAL generated column over `json_extract(fields, '$.<name>')`, and a partial index on it for each
-queried field; it is idempotent, so it runs at every start.
 
 ## Portable database contract
 
@@ -629,10 +618,6 @@ type = "native"
 # types = ["spike", "bug"]  # the names a task's `type` may take; a write setting any other is refused with this list in its reason, so with no list any non-empty type is accepted and a board names none of its own
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
 # complete_keep_labels = "" # a regex: a Done task with a label that fully matches it stays on the board, Done and writable, where `complete_done` would archive it
-
-# Task fields this deployment adds to StarPulse's own, checked on write and kept in the read model (see Task read model):
-# [board.fields]
-# area = { type = "string", queried = true }  # type: string, integer, number or boolean; queried gives an indexed generated column, so a read filters by this field without a scan
 
 # Rules every task write must satisfy, whoever makes it: the agent CLI, the page or a workflow (see Board guards in
 # docs/public-surface.md for every primitive). Each is judged on the task as it will be after the write, by the actor

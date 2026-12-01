@@ -138,6 +138,8 @@ _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 _ONE_TRY = 1
 #: Nudges an idle holder with an open criterion gets before the next idle moves its task to Needs attention.
 _NUDGES = 3
+#: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
+_BLOCKED_STOPS = 5
 #: Seconds between two progress lines of the start recovery.
 _PROGRESS_S = 30.0
 #: The prefix of the deadline key that settles a holder again once its deliver grace has ended.
@@ -155,6 +157,8 @@ _REAP = "reap:"
 #: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
 END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
+_SETTLED = "SESSION_SETTLED"
+_PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
 #: Seconds the merged Review tasks count is kept, so a scrape loop never makes the scan over the open tasks a load.
@@ -504,6 +508,8 @@ class TaskActor:
         self._nudged: dict[str, float] = {}
         #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
         self._awake: set[str] = set()
+        #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
+        self._settles: dict[str, int] = {}
         #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the
         #: next derivation that reads one settles it again, as its holder may never settle again.
         self._unread_settles: set[str] = set()
@@ -2025,10 +2031,31 @@ class TaskActor:
         A start answers the task's resume, so the next end is a loss of its own."""
         with self._lock:
             (self._awake.add if event in WOKE else self._awake.discard)(name)
+            if event in _PROMPTED:
+                self._settles.pop(name, None)
+            elif event == _SETTLED:
+                self._settles[name] = self._settles.get(name, 0) + 1
+                if self._settles[name] > _BLOCKED_STOPS:
+                    self._settles.pop(name)
+                    self._queue(name, lambda: self._stop_looped(name))
             if event == _SESSION_STARTED:
                 self._memory.keep(name, resumed=None)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
+
+    def _stop_looped(self, name: str) -> None:
+        """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
+        Needs attention, as the session cannot end the turn the hook keeps resuming."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return
+            self._attend(
+                name,
+                f"its Stop hook blocked the turn {_BLOCKED_STOPS} times in a row",
+                "is stuck on a blocking Stop hook",
+                ask="Which hook blocks, and how do you clear it?",
+            )
 
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
         """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by

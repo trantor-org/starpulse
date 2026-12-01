@@ -1,7 +1,8 @@
 """How a Task's Events fold into its read-model row.
 
-The row's keys are the read model's columns: StarPulse's own Task fields, the `fields` a deployment declares, a flat
-`meta` map, the claim, the archive marker and time, and the Criteria. `version` is the stream version folded last."""
+The row's keys are the read model's columns: StarPulse's own Task fields, a flat `meta` map, the claim, the archive
+marker and time, and the Criteria. `version` is the stream version folded last.
+"""
 
 import copy
 from collections.abc import Callable, Iterable, Mapping
@@ -40,7 +41,7 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
     "aliases": [],
 }
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "archived", "fields", "meta", "criteria", "comments")
+_COPIED = ("assignee", "archived", "meta", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS))
 
 
@@ -66,7 +67,6 @@ def _blank(event: StoredEvent) -> Row:
         "released": None,
         "archived": False,
         "archived_at": None,
-        "fields": {},
         "meta": {},
         "criteria": [],
         "comments": [],
@@ -112,7 +112,6 @@ def _created(row: Row, event: StoredEvent) -> None:
 def _edited(row: Row, event: StoredEvent) -> None:
     payload = event.payload
     _set(row, dict(payload.get("changes", {})))
-    _merge(row["fields"], payload.get("fields", {}))
     _merge(row["meta"], payload.get("meta", {}))
 
 

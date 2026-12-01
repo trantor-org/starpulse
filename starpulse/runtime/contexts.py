@@ -69,7 +69,7 @@ REHEARSED_CONTEXTS = ("flow-metrics", "signal-folds", "board")
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the receivers its `[claude_code]` and `[github]` tables ask for;
+    run Adapters its `[[runs]]` instances name, then the receivers its `[claude_code]` table and the bridge ask for (`[github]`'s listener is the `github` worker's);
     `REHEARSED_CONTEXTS` alone under a rehearsal."""
     from starpulse.runtime.supervisor import adapter_contexts
 
@@ -82,7 +82,6 @@ def contexts_of(config: Config) -> list[str]:
         for name, table in (
             ("bridge", config.bridge.enabled),
             ("claude-code", config.claude_code),
-            ("github", config.github),
             ("github-events", github_events),
         )
         if table

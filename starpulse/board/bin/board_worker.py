@@ -28,7 +28,6 @@ from starpulse.board.model.seam import Board
 from starpulse.event_log import verdict_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
-from starpulse.event_log.readmodel.declared import declared_fields
 from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
@@ -92,7 +91,7 @@ def start(
     the read model and follows what the old writer folds, folding and storing nothing itself. When `go` is set, which is
     once the old writer ended, it stores its snapshot as the first delta and folds the log from there, so there is one
     writer at any instant and no rebuild between the two."""
-    model = ReadModel(log.engine, declared_fields(config.board))
+    model = ReadModel(log.engine)
     board, feed = assemble(config, base, board_keeps(DisplaySettings(log)), model)
     store = history_store(config, base, feed.machines)
     feed.ready.set()

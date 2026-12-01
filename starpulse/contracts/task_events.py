@@ -115,7 +115,6 @@ class TaskFields(TypedDict, total=False):
     members: dict[str, JsonValue]
     aliases: list[str]
     uuid: str
-    fields: dict[str, JsonValue]
     meta: Meta
     criteria: list[Criterion]
     comments: list[Comment]
@@ -125,7 +124,6 @@ class FieldsEdited(TypedDict, total=False):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     changes: TaskFields
     meta: Meta
-    fields: dict[str, JsonValue]
     imported: StrictBool
 
 
