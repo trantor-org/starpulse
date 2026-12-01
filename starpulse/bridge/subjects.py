@@ -67,8 +67,7 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     UUID `uuid_of` gives its key, the key itself when it gives none."""
     fields = entry.fields
     if entry.stream == LANES:
-        task = token(uuid_of(str(fields.get("task") or "")))
-        return f"starpulse.{board}.task.{task}.moved" if task else None
+        return task_subject(board, uuid_of(str(fields.get("task") or "")), "moved")
     if entry.stream != MACHINE:
         return None
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
@@ -92,8 +91,14 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
         return f"starpulse.{board}.pr.{number}.checks.{event.removeprefix('rollup_')}"
     if number:
         return f"starpulse.{board}.pr.{number}.{event}"
-    task = token(uuid_of(str(fields.get("task") or "")))
-    return f"starpulse.{board}.task.{task}.{event}" if task else None
+    return task_subject(board, uuid_of(str(fields.get("task") or "")), event)
+
+
+def task_subject(board: str, task: str, event: str) -> str | None:
+    """The subject the bridge publishes `event` of a task on, and files its holder's filter under: `task` is the task's
+    UUID, its key when it has none. None when there is no task."""
+    found = token(task)
+    return f"starpulse.{board}.task.{found}.{token(event)}" if found else None
 
 
 def payload(entry: Entry) -> bytes:

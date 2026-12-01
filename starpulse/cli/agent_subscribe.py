@@ -10,7 +10,7 @@ from typing import Any
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.requests import ask
-from starpulse.bridge.subjects import stream_subjects, token, wake_subject
+from starpulse.bridge.subjects import stream_subjects, task_subject, token, wake_subject
 from starpulse.bridge.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_wire import CliError
@@ -121,9 +121,10 @@ def register(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
     return {"session": session, "registered": _register(args, environ)}
 
 
-def subscribed(session: str, subject: str, config: Path | None = None) -> bool:
-    """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters the board's `subject`;
-    False when the bridge is off or unreachable."""
+def subscribed(session: str, task: str, event: str, uuid: str, config: Path | None = None) -> bool:
+    """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters `event` of the task the
+    key `task` names, on the subject the bridge publishes it on: under `uuid`, the id `starpulse task show` gives, else
+    the key. False when the bridge is off or unreachable."""
     try:
         settings = bridge(argparse.Namespace(config=config))
         stream = f"starpulse-{settings.board}"
@@ -134,4 +135,5 @@ def subscribed(session: str, subject: str, config: Path | None = None) -> bool:
             filters = [held for name in names for held in consumers.get(token(name)).filters]
     except (CliError, Unavailable, OSError):
         return False
-    return any(covers(held, f"starpulse.{settings.board}.{subject}") for held in filters)
+    subject = task_subject(settings.board, uuid or task, event)
+    return bool(subject) and any(covers(held, subject) for held in filters)
