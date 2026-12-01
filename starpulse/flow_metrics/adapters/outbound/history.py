@@ -43,7 +43,7 @@ from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.store import EventStore
-from starpulse.event_log.store.machine_registry import TASK_MACHINE, active_version
+from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -234,7 +234,7 @@ class HistoryStore:
                 stamp = {
                     "task_uuid": task_uuid.of(task),
                     "state": state,
-                    "machine_version": active_version(db, row["machine"]),
+                    "machine_version": recorded_version(db, row["machine"]),
                 }
                 written = db.execute(self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing())
                 if written.rowcount:
@@ -313,7 +313,7 @@ class HistoryStore:
             new_status=status,
             observed_at=at,
             actor=actor,
-            machine_version=active_version(db, TASK_MACHINE),
+            machine_version=recorded_version(db, TASK_MACHINE),
         )
         if db.execute(change.on_conflict_do_nothing().returning(_lane_changes.c.id)).first() is None:
             return False
