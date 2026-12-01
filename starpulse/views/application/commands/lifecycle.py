@@ -281,15 +281,23 @@ def _waiting_on_task(current: dict[str, Any]) -> dict[str, Any]:
         return text
 
     text = _outside_fences(current["description"], retire)
-    return ({"description": text} if text != current["description"].strip() else {}) | (
-        {"startCriteria": []} if current.get("startCriteria") else {}
+    return (
+        ({"description": text} if text != current["description"].strip() else {})
+        | ({"startCriteria": []} if current.get("startCriteria") else {})
+        | _without_reason(current)
     )
 
 
 def _without_question(current: dict[str, Any]) -> dict[str, Any]:
     """The edit that drops a Needs attention task's question when the task parks on the task or event that makes it moot."""
     dropped = _outside_fences(current["description"], lambda text: section_drop(text, "Needs attention"))
-    return {"description": dropped} if dropped != current["description"].strip() else {}
+    return {**({"description": dropped} if dropped != current["description"].strip() else {}), **_without_reason(current)}
+
+
+def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
+    """The edit that empties the `## Needs attention` section the actor wrote, so a request that leaves the task in that
+    lane for the actor to move does not leave a reason the board's question rule reads and refuses."""
+    return {"needsAttention": ""} if str(current.get("needsAttention") or "").strip() else {}
 
 
 def _wait_on_operator(reason: Any, *, parked: bool) -> str:
