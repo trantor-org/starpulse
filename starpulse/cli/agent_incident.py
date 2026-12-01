@@ -136,7 +136,7 @@ def _create_and_dispatch(args: argparse.Namespace, environ: Mapping[str, str], s
 
 
 def _dispatch(args: argparse.Namespace, environ: Mapping[str, str], task: str) -> None:
-    dispatched = task_dispatch(argparse.Namespace(**{**vars(args), "task": task, "replaces": ""}), environ)
+    dispatched = task_dispatch(argparse.Namespace(**{**vars(args), "task": task, "replaces": "", "rebind": False}), environ)
     if not dispatched["ok"]:
         raise agent_wire.CliError("refused", f"the incident task {task} was not dispatched to: {dispatched['reason']}")
 

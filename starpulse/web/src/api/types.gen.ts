@@ -2842,7 +2842,8 @@ export interface CreateSpec {
  *
  * An edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that
  * name only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the
- * holder, found dead, whose lease the dispatch ends first. Otherwise the
+ * holder, found dead, whose lease the dispatch ends first, and `rebind: true` leaves a Needs attention task parked
+ * (its session resumed under a new id). Otherwise the
  * body names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`
  * (the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the
  * board), `retired: true` (the finished task goes off the board into the history store's retired tasks),
@@ -2871,6 +2872,7 @@ export interface TaskPutRequest {
    * Why the writer closes the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`.
    */
   reason?: string | null;
+  rebind?: true | null;
   reopen?: string | null;
   request_key?: string | null;
   retired?: true | null;

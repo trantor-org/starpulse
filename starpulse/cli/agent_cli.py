@@ -761,6 +761,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     dispatch.add_argument("task", help="the task's key (`PROJ-45`)")
     dispatch.add_argument("--replaces", default="", help="the dead session that held the task, whose lease ends first")
+    dispatch.add_argument(
+        "--rebind",
+        action="store_true",
+        help="the task's session resumed under a new id: pin it and leave a Needs attention task parked",
+    )
     agent_flags.writer_flags(dispatch)
     start = leaf(
         task_verbs,

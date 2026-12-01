@@ -386,12 +386,14 @@ def _kept(output: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
 
 
 def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """Dispatch the session to the task: the task actor pins it and moves a Ready or Needs attention task to In Progress.
+    """Dispatch the session to the task: the task actor pins it and moves a Ready or Needs attention task to In Progress,
+    unless `--rebind` leaves the parked task where it is.
     A refusal is `ok: false` with its reason, a task another session holds or a session holding another task; `not_live`
     names a session the harness does not confirm live."""
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
     who = writer(args, environ)
     body = {"base": {"assignee": args.replaces or ""}, "changes": {"assignee": who.get("session", "")}, **who}
+    body |= {"rebind": True} if args.rebind else {}
     status, reply = agent_wire.put(base, path, body)
     message = reply.get("error") or f"{base} answered {status} for {path}"
     if status == 202:

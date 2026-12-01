@@ -77,7 +77,6 @@ _REGIONS = {
 _CHECKLISTS = ("acceptance_criteria", "definition_of_done")
 _UNCHECKED = re.compile(r"^- \[ \] #\d+ ", re.M)
 _ITEM = re.compile(r"^- \[[ xX]\]", re.M)
-_CHECKED = re.compile(r"^- \[[xX]\] .*$", re.M)
 _RULE_KEYS = {"on", "require", "reason", "skill", "unless_actor"}
 _ON_KEYS = {"to", "from", "while", "write", "create"}
 
@@ -157,13 +156,40 @@ def _unknown(spec: Mapping[str, Any], known: set[str], where: str, kind: str) ->
         raise ValueError(f"{where}: {kind} has no key {', '.join(unknown)}")
 
 
+def _not_matching(spec: Mapping[str, Any], kind: str, label: str, where: str) -> Callable[[Record, str], bool] | None:
+    """A check that a text holds no match of `not_matching` (a match naming a task in `except_in` states, or the task's own
+    id with `except_self`, is let through), None when the spec has no `not_matching`."""
+    for option in ("except_self", "except_in"):
+        if spec.get(option) and "not_matching" not in spec:
+            raise ValueError(f"{where}: {kind} `{option}` needs `not_matching`")
+    if "not_matching" not in spec:
+        return None
+    settled = _states(spec["except_in"], f"{where}.except_in") if "except_in" in spec else frozenset()
+    try:
+        unwanted = re.compile(spec["not_matching"])
+    except (re.error, TypeError) as error:
+        raise ValueError(f"{where}: {kind} {label} `not_matching` is not a regular expression: {error}") from error
+    except_self = bool(spec.get("except_self"))
+
+    def clean(record: Record, text: str) -> bool:
+        own = str(record.front.get("id") or "").strip()
+        if except_self and own:
+            text = re.sub(rf"(?<![\w-]){re.escape(own)}(?![\w-])", "", text, flags=re.I)
+        if not settled:
+            return not unwanted.search(text)
+        return all(record.state_of(found.group()) in settled for found in unwanted.finditer(text))
+
+    return clean
+
+
 def _field(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"field", "matches", "in", "min"}, where, "field")
+    _unknown(spec, {"field", "matches", "in", "min", "not_matching", "except_self", "except_in"}, where, "field")
     name = spec.get("field")
     if not isinstance(name, str) or not name:
         raise ValueError(f"{where}: field needs `field`, the front matter key it reads")
     if spec.keys() <= {"field"}:
-        raise ValueError(f"{where}: field {name} needs `matches`, `in` or `min`")
+        raise ValueError(f"{where}: field {name} needs `matches`, `in`, `min` or `not_matching`")
+    clean = _not_matching(spec, "field", name, where)
     try:
         matches = re.compile(spec["matches"]) if "matches" in spec else None
     except (re.error, TypeError) as error:
@@ -171,17 +197,14 @@ def _field(spec: Mapping[str, Any], where: str) -> Primitive:
     allowed = {str(item) for item in spec["in"]} if isinstance(spec.get("in"), list) else None
     if "in" in spec and allowed is None:
         raise ValueError(f"{where}: field {name} `in` must be a list")
-    minimum = spec.get("min", 1)
+    minimum = spec.get("min", 0 if clean and spec.keys() & {"matches", "in"} == set() else 1)
     if not isinstance(minimum, int) or isinstance(minimum, bool) or minimum < 0:
         raise ValueError(f"{where}: field {name} `min` must be a whole number")
 
     def holds(record: Record) -> bool:
-        found = [
-            item
-            for item in _values(record.front.get(name))
-            if (matches is None or matches.search(item)) and (allowed is None or item in allowed)
-        ]
-        return len(found) >= minimum
+        values = _values(record.front.get(name))
+        found = [item for item in values if (matches is None or matches.search(item)) and (allowed is None or item in allowed)]
+        return len(found) >= minimum and (clean is None or clean(record, "\n".join(values)))
 
     return holds
 
@@ -215,30 +238,16 @@ def _section(spec: Mapping[str, Any], where: str) -> Primitive:
     heading = spec.get("heading")
     if not isinstance(heading, str) or not heading.strip():
         raise ValueError(f"{where}: section needs `heading`, the `## ` heading it reads")
-    for option in ("except_self", "except_in"):
-        if spec.get(option) and "not_matching" not in spec:
-            raise ValueError(f"{where}: section `{option}` needs `not_matching`")
-    settled = _states(spec["except_in"], f"{where}.except_in") if "except_in" in spec else frozenset()
-    try:
-        unwanted = re.compile(spec["not_matching"]) if "not_matching" in spec else None
-    except (re.error, TypeError) as error:
-        raise ValueError(f"{where}: section {heading} `not_matching` is not a regular expression: {error}") from error
-    nonempty, except_self = bool(spec.get("nonempty")), bool(spec.get("except_self"))
+    clean = _not_matching(spec, "section", heading, where)
+    nonempty = bool(spec.get("nonempty"))
 
     def holds(record: Record) -> bool:
         text = under(record.body, heading.strip())
-        if text is None and unwanted is None:
+        if text is None and clean is None:
             return False
         if nonempty and not text:
             return False
-        if unwanted is None:
-            return True
-        scanned, own = text or "", str(record.front.get("id") or "").strip()
-        if except_self and own:
-            scanned = re.sub(rf"(?<![\w-]){re.escape(own)}(?![\w-])", "", scanned, flags=re.I)
-        if not settled:
-            return not unwanted.search(scanned)
-        return all(record.state_of(found.group()) in settled for found in unwanted.finditer(scanned))
+        return True if clean is None else clean(record, text or "")
 
     return holds
 
@@ -359,17 +368,22 @@ def _unchanged(spec: Mapping[str, Any], where: str) -> Primitive:
 
 
 def _no_more(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "matches"}, where, "no_more")
-    region, pattern = spec.get("region"), spec.get("matches")
-    if region not in _REGIONS:
-        raise ValueError(f"{where}: no_more needs a `region`; known: {', '.join(_REGIONS)}")
+    _unknown(spec, {"region", "field", "matches"}, where, "no_more")
+    region, name, pattern = spec.get("region"), spec.get("field"), spec.get("matches")
+    if name is None and region not in _REGIONS:
+        raise ValueError(f"{where}: no_more needs a `region`; known: {', '.join(_REGIONS)}, or a `field`")
+    if name is not None and region is not None:
+        raise ValueError(f"{where}: no_more reads a `region` or a `field`, not both")
     try:
-        found = re.compile(pattern)
+        found = re.compile(pattern) if pattern is not None or name is None else None
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: no_more `matches` is not a regular expression: {error}") from error
-    bounds = _region(region)
+    bounds = _region(region) if name is None else None
 
     def count(record: Record) -> int:
+        if bounds is None:
+            values = _values(record.front.get(name))
+            return len(values) if found is None else sum(len(found.findall(value)) for value in values)
         inside = bounds.search(record.body)
         return len(found.findall(inside.group(1))) if inside else 0
 
@@ -419,17 +433,21 @@ class _NamesIds:
 
 
 def _retained(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "matches"}, where, "retained")
-    region, pattern = spec.get("region"), spec.get("matches")
-    if region not in _REGIONS:
-        raise ValueError(f"{where}: retained needs a `region`, not {region}; known: {', '.join(_REGIONS)}")
+    _unknown(spec, {"region", "field", "matches"}, where, "retained")
+    region, name, pattern = spec.get("region"), spec.get("field"), spec.get("matches")
+    if name is None and region not in _REGIONS:
+        raise ValueError(f"{where}: retained needs a `region`, not {region}; known: {', '.join(_REGIONS)}, or a `field`")
+    if name is not None and region is not None:
+        raise ValueError(f"{where}: retained reads a `region` or a `field`, not both")
     try:
-        found = re.compile(pattern)
+        found = re.compile(pattern) if pattern is not None or name is None else None
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: retained `matches` is not a regular expression: {error}") from error
-    bounds = _region(region)
+    bounds = _region(region) if name is None else None
 
     def lines(record: Record) -> Counter[str]:
+        if bounds is None:
+            return Counter(value for value in _values(record.front.get(name)) if found is None or found.search(value))
         inside = bounds.search(record.body)
         return Counter(line for line in (inside.group(1) if inside else "").splitlines() if found.search(line))
 
@@ -468,9 +486,10 @@ def _no_implied_dependency(spec: Mapping[str, Any], where: str) -> Primitive:
 
 
 def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "matches"}, where, "pull_proof")
-    region = spec.get("region", "comments")
-    if region not in _REGIONS:
+    _unknown(spec, {"region", "field", "matches"}, where, "pull_proof")
+    name = spec.get("field")
+    region = None if name is not None else spec.get("region", "comments")
+    if name is None and region not in _REGIONS:
         raise ValueError(f"{where}: pull_proof has no region {region}; known: {', '.join(_REGIONS)}")
     try:
         selects = re.compile(spec["matches"])
@@ -478,7 +497,7 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
         raise ValueError(f"{where}: pull_proof needs `matches`, the pattern that selects a proof line") from error
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: pull_proof `matches` is not a regular expression: {error}") from error
-    bounds = _region(region)
+    bounds = _region(region) if region else None
 
     def named(line: str, repo: str, number: str, alone: bool) -> bool:
         owner, _, name = repo.partition("/")
@@ -492,8 +511,12 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
 
     def holds(record: Record) -> bool:
         links = [(repo, str(number)) for _, repo, number in _linked(record)]
-        inside = bounds.search(record.body)
-        proof = [line for line in (inside.group(1) if inside else "").splitlines() if selects.search(line)]
+        if bounds is None:
+            text = "\n".join(_values(record.front.get(name)))
+        else:
+            inside = bounds.search(record.body)
+            text = inside.group(1) if inside else ""
+        proof = [line for line in text.splitlines() if selects.search(line)]
         return all(
             any(
                 named(line, link[0], link[1], alone=all(other[0] == link[0] for other in links if other[1] == link[1]))
@@ -505,7 +528,6 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
     return holds
 
 
-_COMMENT_TEXT = re.compile(r"^author:[^\n]*\n---\n(.*?)\n---$", re.S | re.M)
 _ARCHIVE_CITED_KEYS = ("prefixes", "superseded", "obsolete", "exempt")
 
 
@@ -517,11 +539,9 @@ def _archive_cited(spec: Mapping[str, Any], where: str) -> Primitive:
     superseded = re.compile(rf"{re.escape(spec['superseded'])}\s+(\w+-\d+)", re.I)
     obsolete = re.compile(rf"{re.escape(spec['obsolete'])}\s*\S", re.I)
     exempt = {state.casefold() for state in spec["exempt"]}
-    comments = _region("comments")
 
     def holds(record: Record) -> bool:
-        inside = comments.search(record.body)
-        latest = _COMMENT_TEXT.findall(inside[1])[-1:] if inside else []
+        latest = _values(record.front.get("comments"))[-1:]
         asked = asking.fullmatch(latest[0].strip()) if latest else None
         if asked is None or record.state.casefold() in exempt:
             return True
@@ -675,12 +695,10 @@ class _PullsChanged:
             raise ValueError(
                 f"{where}: pulls_changed `merged_matches` or `parts` is not a regular expression: {error}"
             ) from error
-        self._criteria = _region("acceptance_criteria")
 
     def _unevidenced(self, record: Record) -> list[Mapping[str, Any]] | None:
         """The changed pull requests whose body lacks the evidence, empty when the rule holds, None when it cannot clear."""
-        found = self._criteria.search(record.body)
-        if found and any(self._wanted.search(line) for line in _CHECKED.findall(found.group(1))):
+        if any(self._wanted.search(text) for text in _values(record.front.get("checked_criteria"))):
             return []  # a checked criterion is evidence whatever the delivery changed, so unknown files cannot fail it closed
         pulls = _pulls(record, settle="files", roles=("delivers",))  # a cited pull request is another task's to evidence
         if any(pull is None for pull in pulls):

@@ -6,6 +6,7 @@ The verdicts are pure policy; an adapter parses the file it is about to replace 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from starpulse.board.model import entry, rules
@@ -110,11 +111,13 @@ class Guard:
         actor: str,
         *,
         audit: bool = False,
+        typed: Mapping[str, Any] = MappingProxyType({}),
     ) -> Written:
         """The verdict on the write of `text` over `before` (None for a create; `earlier` is it parsed) by `actor`: a
         refusal with its reason and skill, else a landing that carries the reasons of the lane rules an operator's move
         broke. Every writer is judged here, after the entry effects of the lane it enters have run, except that the
-        task actor meets no rule: it reads them as facts first (`audit` judges its write by them, to be read, never landed)."""
+        task actor meets no rule: it reads them as facts first (`audit` judges its write by them, to be read, never landed).
+        The rules judge `frontmatter` and the `typed` fields of the record, never `body`."""
         if refusal := self.frozen_refusal(earlier, frontmatter, actor):
             return Written(False, refusal)
         kind = str(frontmatter.get("type") or "")
@@ -125,9 +128,10 @@ class Guard:
             if earlier is not None:
                 return Written(False, reasons[0])
         warnings: tuple[str, ...] = ()
+        judged = {**frontmatter, **typed}
         if self.rules and (audit or actor != TASK_ACTOR):
             after = rules.Record(
-                frontmatter,
+                judged,
                 body,
                 self.state_of,
                 pull_of=self.pull_of,
@@ -148,12 +152,12 @@ class Guard:
         staying = lane_id(str(frontmatter.get("status") or "")) == self.waiting
         if self.waiting and self.ready and staying and actor != TASK_ACTOR:
             released = rules.standing_refusal(
-                self.rules, frontmatter, body, self.ready, TASK_ACTOR, lambda moved: self.entered(moved, frontmatter)
+                self.rules, judged, body, self.ready, TASK_ACTOR, lambda moved: self.entered(moved, frontmatter)
             )
             if released:  # the task actor would never release it: a Waiting task nothing can ready is a stuck one
                 return Written(
                     False,
-                    released.explain(rules.Record(frontmatter, body)),
+                    released.explain(rules.Record(judged, body)),
                     released.skill,
                     lint=True,
                     rule=released.key,

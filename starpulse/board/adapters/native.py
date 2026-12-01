@@ -60,6 +60,7 @@ from starpulse.board.model.markdown import ARCHIVE_REQUEST
 from starpulse.board.model.policy import Policy, guards_of, profile_matrix
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
+    COMMENT_CAP,
     FLAGGED,
     HELD,
     MERGE_EVIDENCE,
@@ -386,7 +387,7 @@ class _Shelf(NamedTuple):
             if field in item:
                 held = item[field]
             elif (row := self.view.row(item["id"])) is not None:
-                held = _file_of(_record_from(row, self.spelled))[0].get(field)
+                held = _front_of(_record_from(row, self.spelled)).get(field)
             else:
                 continue
             if value in _strings(held):
@@ -445,11 +446,14 @@ def _land(
     broke. The lane the write enters runs its entry effects first, whoever writes. An `audit` appends nothing: it is
     the verdict of the rules on the write."""
     members = frontmatter.pop("members", None)
-    earlier = None if before is None else rules.Record(*_split_record(before))
+    earlier = None
+    if before is not None:
+        held, held_body = _split_record(before)
+        earlier = rules.Record(held | _typed(_record_of(before)), held_body)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
     text = f"---\n{yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)}---{body}"
     judged = guard.verdict(
-        shelf.root / "tasks" / f"{task}.md", before, earlier, frontmatter, body, text, actor, audit=audit
+        shelf.root / "tasks" / f"{task}.md", before, earlier, frontmatter, body, text, actor, audit=audit, typed=_typed(_record_of(text))
     )
     write_steps.step("guard")
     if audit or not judged.ok:
@@ -956,8 +960,22 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
     }
 
 
-def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
-    """The front matter and body a task file would hold for `record`, as the board rules read a file."""
+def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of `record` the lane rules judge beyond its front matter: its plan, ask text, criteria (all, checked and
+    unchecked) and comments as the record holds them, never as a file renders them."""
+    items = record.get("acceptanceCriteria") or []
+    return {
+        "plan": record.get("plan") or "",
+        "needs_attention": record.get("needsAttention") or "",
+        "acceptance_criteria": [item["text"] for item in items],
+        "checked_criteria": [item["text"] for item in items if item["checked"]],
+        "unchecked_criteria": [item["text"] for item in items if not item["checked"]],
+        "comments": [item["text"] for item in record.get("comments") or []],
+    }
+
+
+def _front_of(record: Mapping[str, Any]) -> dict:
+    """The front matter a task file would hold for `record`."""
     frontmatter: dict[str, Any] = {"id": record["id"]}
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
@@ -970,6 +988,12 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
     frontmatter |= {
         key: record[field] for key, field in (("created_by", "createdBy"), ("aliases", "aliases")) if record.get(field)
     }
+    return frontmatter
+
+
+def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
+    """The front matter and body a task file would hold for `record`, as the board rules read a file."""
+    frontmatter = _front_of(record)
     body = ""
     for field in _TEXT_SECTIONS:
         if record.get(field):
@@ -1062,6 +1086,10 @@ def _editor(
             if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
             for text in texts:
+                if len(text) > COMMENT_CAP:
+                    raise ValueError(
+                        f"a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
+                    )
                 recorded = _recorded(text, _comments(body))
                 body = _comment(body, text, actor) if text.strip() and not recorded else body
             return body
@@ -1944,8 +1972,8 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, str], dict[str, An
             held = versions.get(row["id"])
             content = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
             if held is None or held[0] != content:
-                front, body = _file_of(_record_from(row, {}))
-                held = versions[row["id"]] = (content, front, body, {})
+                record = _record_from(row, {})
+                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {})
                 if len(versions) > _STANDING_KEPT:
                     del versions[next(iter(versions))]
             if lane not in held[3]:
