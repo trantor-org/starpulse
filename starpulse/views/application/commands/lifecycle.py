@@ -53,8 +53,8 @@ class _RefusalError(Exception):
         self.answer = (status, body)
 
 
-_START_CRITERIA = re.compile(r"^## Start Criteria[ \t]*$", re.M)
-_FENCE = re.compile(r"^```.*?^```", re.M | re.S)
+_START_CRITERIA = re.compile(r"^## Start Criteria[ \t]*$", re.MULTILINE)
+_FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 
 
 def _lifecycle_edit(

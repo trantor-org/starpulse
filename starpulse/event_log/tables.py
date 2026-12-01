@@ -286,6 +286,21 @@ signal_folds = Table(
     Index("ix_starpulse_signal_folds_basis", "basis"),
 )
 
+#: The parts of a session's fold that only grow, kept apart so a fold writes what it added rather than the whole list:
+#: the `ledger` row's settled step rows and its `tail` of signals not yet settled, and the `spend` fold's settled steps.
+#: A part is a JSON list written by the fold whose revision is its `part`; the list is its parts in `part` order, then
+#: what the `signal_folds` row itself holds. Written by the session ledger, which owns the shape.
+signal_fold_parts = Table(
+    "starpulse_signal_fold_parts",
+    metadata,
+    Column("view", String, nullable=False),
+    Column("harness", String, nullable=False),
+    Column("session", String, nullable=False),
+    Column("part", Integer, nullable=False),
+    Column("result", JSON, nullable=False),
+    PrimaryKeyConstraint("view", "harness", "session", "part"),
+)
+
 #: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
 #: collapsed) and their `cluster_key`, so two cases of the same distinctive work share a key. Written by the session
 #: ledger when the case ends, or `unfinished` when its session ended first; the trace clusters read it (`traces`), and

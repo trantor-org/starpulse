@@ -32,11 +32,11 @@ def _t(*names: str) -> tuple[str, ...]:
 
 FAMILIES: dict[str, Family] = {
     "snapshots": Family(_t("snapshots", "snapshot_deltas"), _t("tasks")),
-    "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds")),
+    "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds", "signal_fold_parts")),
 }
 _DURABLE = _t(
     "events", "machine_events", "tasks", "task_criteria", "task_comments", "board_keys", "machine_tasks",
-    "lane_changes", "signal_folds", "stream_events", "checkpoints", "settings",
+    "lane_changes", "signal_folds", "signal_fold_parts", "stream_events", "checkpoints", "settings",
     "learned_steps", "scheduler_runs",
     "retired_tasks", "pull_requests", "machine_versions", "machine_active", "policy_versions",
     "policy_active", "task_links", "daily_report", "doc_index", "traces", "stays", "milestones",

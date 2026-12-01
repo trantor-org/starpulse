@@ -74,7 +74,7 @@ JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
 #: The `type` label of a done task whose type the board does not declare.
 OTHER_TYPE = "other"
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
-NO_EVENT_HELP = "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active or whose settled holder a running shell keeps busy; no series when none."
+NO_EVENT_HELP = "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active or whose settled holder a running shell keeps busy, never one only waiting for an event or the admission gate; no series when none."
 
 #: The setting the counts and states are saved under, with the last entry of each stream they cover.
 CHECKPOINT = "conformance:checkpoint"
@@ -157,8 +157,11 @@ class Conformance:
         types: Collection[str] = (),
         busy: Callable[[str], bool] = lambda _task: False,
         attended: Callable[[str], bool] = lambda _task: False,
+        running: Callable[[str], bool] | None = None,
     ) -> None:
         self._busy = busy
+        #: Whether a running shell holds the task: the one hold of `busy` the no-event series reads as a hung turn.
+        self._running = busy if running is None else running
         self._attended = attended
         self._names = list(machines)
         self._done, self._types = done, set(types)
@@ -354,7 +357,11 @@ class Conformance:
             "due": sorted(last + STALL_S for last in live.values()),
             "idle": idle,
             "idle_due": {task: last for task, last in quiet.items() if task not in idle and task not in resting},
-            "active": {task: last for task, last in live.items() if task not in idle and task not in resting},
+            "active": {
+                task: last
+                for task, last in live.items()
+                if task not in idle and task not in resting and (self._harness_active(task) or self._running(task))
+            },
         }
 
     def _harness_active(self, task: str) -> bool:

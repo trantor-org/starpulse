@@ -52,6 +52,11 @@ def held_busy(board: Any, log: EventLog) -> Callable[[str], bool]:
     ) or task in start_requests.wanted(log)
 
 
+def held_running(board: Any) -> Callable[[str], bool]:
+    """Whether a running shell holds a task's settled session: the hold of `held_busy` a hung turn can be."""
+    return lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {})
+
+
 def held_attended(board: Any) -> Callable[[str], bool]:
     """Whether a task's mode field is `attended`, which says its operator drives its session."""
     return lambda task: (board.read(task) or {}).get("mode") == "attended"
@@ -83,6 +88,7 @@ def monitor(
         done=feed.roles.done,
         types=types,
         busy=held_busy(board, log),
+        running=held_running(board),
         attended=held_attended(board),
     )
     written: tuple[str, dict[str, Any]] | None = None

@@ -20,7 +20,7 @@ from starpulse.event_log.table_registry import definition, is_stamped, stamp_of,
 from starpulse.event_log.tables import settings, signal_folds, task_phase_spend, task_sessions
 from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION
+from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, whole_spend
 from starpulse.flow_metrics.model import spend
 
 __all__ = ["CURSOR", "FAMILY", "STAMP", "TaskSpend"]
@@ -48,10 +48,9 @@ def _phases_of(
     db: Connection, linked: dict[str, set[tuple[str, str]]], read: dict[tuple[str, str], Any]
 ) -> list[dict[str, Any]]:
     sessions = sorted(set().union(*linked.values()))
-    folds = [
-        read[key] if key in read else db.execute(_FOLD, {"harness": key[0], "session": key[1]}).scalar_one()
-        for key in sessions
-    ]
+    unread = [db.execute(_FOLD, {"harness": h, "session": s}).scalar_one() for h, s in sessions if (h, s) not in read]
+    fetched = iter(whole_spend(db, unread))
+    folds = [read[key] if key in read else next(fetched) for key in sessions]
     return [
         {
             "task": task,
@@ -95,8 +94,8 @@ class TaskSpend:
                     signal_folds.c.folded_through > cursor,
                     signal_folds.c.folded_through <= through,
                 )
-            )
-            read = {(row.harness, row.session): row.result for row in rows}
+            ).all()
+            read = dict(zip(((row.harness, row.session) for row in rows), whole_spend(db, [row.result for row in rows])))
             changed = {key: spend.named(result) for key, result in read.items()}
             linked: dict[str, set[tuple[str, str]]] = {}
             for (harness, session), tasks in changed.items():
