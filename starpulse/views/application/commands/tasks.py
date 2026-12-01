@@ -294,7 +294,10 @@ def _dispatched(
     if set(request.changes) != {"assignee"} or not isinstance(session, str) or not session.strip():
         return 400, {"error": "a dispatch changes only `assignee`, to the session to pin"}
     replaces = request.base.get("assignee")
-    return dispatch_task(task, session, replaces if isinstance(replaces, str) else "", feed, dispatch, started, entrypoint, live)
+    replaces = replaces if isinstance(replaces, str) else ""
+    return dispatch_task(
+        task, session, replaces, feed, dispatch, started, entrypoint, live, rebind=bool(request.rebind)
+    )
 
 
 def _reopened(

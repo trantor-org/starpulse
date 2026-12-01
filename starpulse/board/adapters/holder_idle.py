@@ -56,12 +56,12 @@ def _session_of(entry: Entry, key: str = "session") -> str:
     return str((entry.fields.get("data") or {}).get(key) or "")
 
 
-def dispatcher(log: EventLog) -> Callable[[str, str, str], bool]:
-    """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead,
-    and says whether the log appended it."""
+def dispatcher(log: EventLog) -> Callable[[str, str, str, bool], bool]:
+    """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
+    and whether it is a rebind that leaves a parked task parked, and says whether the log appended it."""
 
-    def dispatch(task: str, session: str, replaces: str) -> bool:
-        data = {"session": session, **({"replaces": replaces} if replaces else {})}
+    def dispatch(task: str, session: str, replaces: str, rebind: bool) -> bool:
+        data = {"session": session, **({"replaces": replaces} if replaces else {}), **({"rebind": True} if rebind else {})}
         published = events.publish(HARNESS_MACHINE, DISPATCHED, actor="starpulse", task=task, data=data, log=log)
         return published is not None
 
@@ -122,7 +122,7 @@ def follow_holder_idle(
     ended: Callable[[str], None] = lambda _task: None,
     entered: Callable[[str], None] | None = None,
     moved: Callable[[str, str], None] = lambda _task, _lane: None,
-    dispatched: Callable[[str, str], None] = lambda _task, _session: None,
+    dispatched: Callable[[str, str, bool], None] = lambda _task, _session, _rebind: None,
     lease_ended: Callable[[str, str], None] = lambda _task, _session: None,
     unstarted: Callable[[], list[str]] = list,
     closed: Callable[[], list[str]] = list,
@@ -134,8 +134,8 @@ def follow_holder_idle(
 ) -> threading.Thread:
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
-    of each session whose process ends, `lease_ended` first with that task and the session, `dispatched` with the task and
-    session of each dispatch, `session` with the task and event of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
+    of each session whose process ends, `lease_ended` first with that task and the session, `dispatched` with the task,
+    session and rebind flag of each dispatch, `session` with the task and event of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
     parked the task and settles no more, so the move is the only event that tells it. A task parked before this call
     and moved after a server restart is seen when `parked` names it: the lane map starts with those tasks in a parked lane.
     `parked` is read at this call, after the live tail takes its start, so a move made while the follower starts is read from the tail.
@@ -184,7 +184,7 @@ def follow_holder_idle(
         elif task := _task_of(entry, DISPATCHED):
             if replaces := _session_of(entry, "replaces"):
                 lease_ended(task, replaces)
-            dispatched(task, _session_of(entry))
+            dispatched(task, _session_of(entry), bool((entry.fields.get("data") or {}).get("rebind")))
         elif task := _task_of(entry, ENDED):
             lease_ended(task, _session_of(entry))
             ended(task)
@@ -216,7 +216,7 @@ def follow_holder_idle(
                     continue
                 if replaces := str(data.get("replaces") or ""):
                     lease_ended(task, replaces)
-                dispatched(task, str(data.get("session") or ""))
+                dispatched(task, str(data.get("session") or ""), bool(data.get("rebind")))
             holders = {task: holder for task in tasks if newest[task][0] not in ("", ENDED, DISPATCHED) and (holder := gone(task))}
             # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
             lost = {task for task in tasks if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)}

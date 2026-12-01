@@ -2525,10 +2525,11 @@ class TaskActor:
             self._memory.keep(name, restart=before)
         self._send_restart(name)
 
-    def dispatched(self, name: str, session: str) -> None:
+    def dispatched(self, name: str, session: str, rebind: bool = False) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one
         the operator answered, to In Progress, whoever relayed the answer: it takes no session slot, so the cap never holds
-        it. A task another session holds keeps that holder, since its lease ends only with its own session
+        it. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention task where it is.
+        A task another session holds keeps that holder, since its lease ends only with its own session
         (`session_ended`). An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
         own, which its bridge quiets, and the answering command found the task still in Needs attention."""
 
@@ -2543,15 +2544,17 @@ class TaskActor:
                     "task actor: %s stays with %s, which a dispatch of %s did not displace", name, holder, session
                 )
                 return
-            if agent["state"] == roles.attention and _unstarted_why(session) in needs_attention_text(
-                (self._feed.task(name) or {}).get("description", "")
-            ):
-                return  # the replay of the dispatch the task is parked for, which never started
-            answered = agent["state"] == roles.attention and _AGENT_ANSWER in needs_attention_text(
-                (self._feed.task(name) or {}).get("description", "")
-            )
-            self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
-            moving = agent["state"] != roles.working
+            parked = agent["state"] == roles.attention
+            rebound = parked and rebind  # its session runs on under a new id: the task stays parked, no start to bound
+            answered = False
+            if parked and not rebound:
+                text = needs_attention_text((self._feed.task(name) or {}).get("description", ""))
+                if _unstarted_why(session) in text:
+                    return  # the replay of the dispatch the task is parked for, which never started
+                answered = _AGENT_ANSWER in text
+            if not rebound:
+                self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
+            moving = agent["state"] != roles.working and not rebound
             if holder and not moving:
                 self._hold(name, session)  # a holder from before the link store: the dispatch adopts it
                 return
@@ -2562,7 +2565,9 @@ class TaskActor:
             written = (
                 refusal
                 if not refusal.ok
-                else self._apply(name, changes, comment, again=lambda: self._redispatch(name, session), session=session)
+                else self._apply(
+                    name, changes, comment, again=lambda: self._redispatch(name, session, rebind), session=session
+                )
             )
             if not (written.transient and name in self._lock_tries):
                 self._dispatching.pop(name, None)
@@ -2577,12 +2582,12 @@ class TaskActor:
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
 
-    def _redispatch(self, name: str, session: str) -> None:
+    def _redispatch(self, name: str, session: str, rebind: bool) -> None:
         """The retry of a dispatch whose write the board refused as locked: it runs again from the task and session as they
         stand, and not at all once the session ended."""
         with self._lock:
             if self._dispatching.get(name) == session:
-                self.dispatched(name, session)
+                self.dispatched(name, session, rebind)
 
     def gone_holder(self, name: str) -> str:
         """The session `name`'s assignee names when its process no longer runs, else empty (a person's name included): `follow_holder_idle` ends it at

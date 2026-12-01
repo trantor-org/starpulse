@@ -100,8 +100,8 @@ def done_hint(refused: tuple[int, dict[str, str]], task: str) -> tuple[int, dict
     return status, {**body, "error": body["error"] + hint}
 
 
-#: Publishes the dispatch of a session to a task: `(task, session, replaces)`; whether the log appended it.
-Dispatcher = Callable[[str, str, str], bool]
+#: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)`; whether the log appended it.
+Dispatcher = Callable[[str, str, str, bool], bool]
 
 
 #: Names the `claude_code.entrypoint` of a session's record, empty when none runs under that id.
@@ -143,11 +143,13 @@ def dispatch_task(
     started: bool,
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
+    rebind: bool = False,
 ) -> tuple[int, dict[str, str]]:
     """Publish the dispatch of `session` to `task`, which `PUT /api/tasks/{id}` names as an `assignee` change: the HTTP
     status and JSON body.
 
-    The task actor pins the session and moves the lane; this writes nothing. It refuses, 409, what the actor
+    The task actor pins the session and moves the lane, or, for a `rebind` (a parked session resumed under a new id),
+    leaves a Needs attention task where it is; this writes nothing. It refuses, 409, what the actor
     would leave: a task another session holds (unless `replaces`, the `base` assignee, names that holder, whom the
     caller found dead), a session that already holds another task In Progress, a frozen task, a task outside Ready,
     Needs attention and In Progress, and a session its harness cannot confirm live. A dispatch the event log did not append is a
@@ -184,7 +186,7 @@ def dispatch_task(
         return 409, {
             "error": f"this session already holds {others[0]} In Progress: park it, defer it or finish it before dispatching to {task}"
         }
-    if not dispatch(task, session, replaces):
+    if not dispatch(task, session, replaces, rebind):
         return 502, {"error": f"the event log refused the dispatch of {session} to {task}: dispatch again"}
     return 202, {"task": task, "session": session}
 
