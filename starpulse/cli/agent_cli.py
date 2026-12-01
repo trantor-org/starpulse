@@ -5,6 +5,7 @@
     starpulse task moves PROJ-45
     starpulse task move PROJ-45 <state>
     starpulse task dispatch PROJ-45 --session s-1
+    starpulse task start PROJ-45 --profile @agent-standard-medium
     starpulse task park PROJ-45 --until-task PROJ-40 --comment "needs the API"
     starpulse task trace PROJ-45 --machine in-progress
     starpulse task create "Rotate the secret" --priority high --label ops --ac "It rotates"
@@ -110,6 +111,7 @@ from starpulse.cli.agent_keys import (
     MOVE_KEYS,
     PULL_KEYS,
     SNAPSHOT_KEYS,
+    START_KEYS,
     TASK_KEYS,
 )
 
@@ -760,6 +762,18 @@ def _parser() -> argparse.ArgumentParser:
     dispatch.add_argument("task", help="the task's key (`PROJ-45`)")
     dispatch.add_argument("--replaces", default="", help="the dead session that held the task, whose lease ends first")
     agent_flags.writer_flags(dispatch)
+    start = leaf(
+        task_verbs,
+        "start",
+        "ask the board to start a session on a task, as its Start button does, without claiming it: the session it opens dispatches itself; refused when the task is not startable",
+        _in_tasks("task_start"),
+        START_KEYS,
+        (0, 1, 2, 3, 4),
+    )
+    start.add_argument("task", help="the task's key (`PROJ-45`)")
+    start.add_argument("--profile", required=True, help="the agent profile the session runs (`@agent-standard-medium`)")
+    start.add_argument("--harness", default="claude", help="the harness key from agent-harnesses.toml that runs it")
+    start.add_argument("--mode", default="headless", choices=("interactive", "headless"), help="how the session runs")
     park = leaf(
         task_verbs,
         "park",
