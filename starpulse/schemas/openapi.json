@@ -2647,12 +2647,12 @@
     },
     "/graphql": {
       "post": {
-        "summary": "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, or follow their changes with a subscription",
+        "summary": "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, a `TaskFilter` narrowing the tasks, or follow their changes with a subscription (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`)",
         "tags": [
           "graphql"
         ],
         "operationId": "post_graphql",
-        "description": "The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: String = null, source: String = null, lane: String = null, milestone: String = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  frozen: Frozen\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n}\n```",
+        "description": "The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  frozen: Frozen\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n}\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -2680,7 +2680,7 @@
             }
           },
           "404": {
-            "description": "An `occurrenceChanges` subscription for an event no workflow is tied to",
+            "description": "An `occurrences` subscription for an event no workflow is tied to",
             "content": {
               "application/json": {
                 "schema": {
@@ -3130,6 +3130,38 @@
           "steps"
         ],
         "title": "ActiveRun",
+        "type": "object"
+      },
+      "ActorVerdict": {
+        "description": "What a guard says to one actor about a move.",
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RuleBreak"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor",
+          "allowed",
+          "reason",
+          "skill",
+          "warnings"
+        ],
+        "title": "ActorVerdict",
         "type": "object"
       },
       "Admin": {
@@ -5136,6 +5168,59 @@
         "title": "DeliveredElsewhere",
         "type": "object"
       },
+      "Dependency": {
+        "description": "One thing a task waits on.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "TASK",
+              "OPERATOR"
+            ],
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task waited on, when `kind` is `TASK`."
+          },
+          "criterion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task."
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The question asked, when `kind` is `OPERATOR`."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Dependency",
+        "type": "object"
+      },
       "Dispatched": {
         "properties": {
           "task": {
@@ -5974,6 +6059,795 @@
         "title": "FrozenEdit",
         "type": "object"
       },
+      "GraphBoard": {
+        "description": "What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.",
+        "properties": {
+          "columns": {
+            "description": "The board machine's states, in the order its columns are drawn.",
+            "items": {
+              "$ref": "#/components/schemas/MachineState"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/Roles"
+          },
+          "machines": {
+            "description": "Every machine the page draws, the board's first.",
+            "items": {
+              "$ref": "#/components/schemas/GraphMachine"
+            },
+            "type": "array"
+          },
+          "dags": {
+            "description": "Every runs workflow, as `POST /api/jobs` lists it.",
+            "items": {
+              "$ref": "#/components/schemas/DagBody"
+            },
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The error a runs instance reported, null when none."
+          }
+        },
+        "required": [
+          "columns",
+          "roles",
+          "machines",
+          "dags"
+        ],
+        "title": "GraphBoard",
+        "type": "object"
+      },
+      "GraphMachine": {
+        "description": "A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`.",
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The third party whose events move this machine (\"GitHub\"); absent for a machine StarPulse's own actors move."
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/MachineState"
+            },
+            "type": "array"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/Transition"
+            },
+            "type": "array"
+          },
+          "submachines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Submachine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The machines that open under this machine's states; the board's first is its In Progress delivery machine."
+          },
+          "launches": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Launch"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the board machine: the skill machine each launching DAG starts."
+          },
+          "writers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/Writer"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Its YAML-declared writers per event."
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldNext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The edge a finished skill hands to; null when the machine declares none."
+          },
+          "dagActors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the board machine: the writers that are runs workflows."
+          },
+          "mainLine": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the board machine: the state ids along its axis, in order (New to Done)."
+          },
+          "tiers": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "states",
+          "transitions",
+          "name"
+        ],
+        "title": "GraphMachine",
+        "type": "object"
+      },
+      "GraphMachineEvent": {
+        "description": "One machine event of a task, with the states it moved the task between.",
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "machine": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "machine",
+          "event",
+          "from",
+          "to"
+        ],
+        "title": "GraphMachineEvent",
+        "type": "object"
+      },
+      "GraphMove": {
+        "description": "The verdict on moving a task to one column: allowed, or guarded by a declared rule.",
+        "properties": {
+          "to": {
+            "description": "The column's state id.",
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "writers": {
+            "description": "The actors the machine declares for the event behind the move; empty when any actor may make it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "actors": {
+            "description": "The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own.",
+            "items": {
+              "$ref": "#/components/schemas/ActorVerdict"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RuleBreak"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "to",
+          "allowed",
+          "reason",
+          "skill",
+          "writers",
+          "actors",
+          "warnings"
+        ],
+        "title": "GraphMove",
+        "type": "object"
+      },
+      "GraphSchedulerHarnessSessions": {
+        "description": "One harness's sessions in flight against its own session cap.",
+        "properties": {
+          "use": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "harness": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "use",
+          "limit",
+          "harness"
+        ],
+        "title": "GraphSchedulerHarnessSessions",
+        "type": "object"
+      },
+      "GraphSessionActivity": {
+        "description": "What a task's holder session is doing now.",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "last_turn_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "GraphSessionActivity",
+        "type": "object"
+      },
+      "GraphTask": {
+        "description": "One open task as a card draws it.",
+        "properties": {
+          "id": {
+            "description": "The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes.",
+            "type": "string"
+          },
+          "uuid": {
+            "description": "The task's immutable UUID, its key until the task is stamped.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.",
+            "type": "string"
+          },
+          "aliases": {
+            "description": "Every key the task held before this one.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The state the task is in, lower-cased, spaces as `_`.",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The profile the task's sessions run on; null when it names none."
+          },
+          "impact": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "source": {
+            "description": "Where the task came from: the `source` its creation recorded, empty for none.",
+            "type": "string"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The milestone the task is filed under; null for none."
+          },
+          "type": {
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's kind field (`execute`, `decide`), null when it has none."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's size field in points, null when it has none."
+          },
+          "dependencies": {
+            "description": "What the task waits on, in the order its record names them.",
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "workable": {
+            "type": "boolean"
+          },
+          "created": {
+            "description": "Seconds since the epoch the task was made.",
+            "type": "number"
+          },
+          "entered": {
+            "description": "Seconds since the epoch the task entered its state: an archived task's last one.",
+            "type": "number"
+          },
+          "description": {
+            "type": "string"
+          },
+          "prs": {
+            "description": "The pull requests the task cites, as the PR store holds them.",
+            "items": {
+              "$ref": "#/components/schemas/PullRequest"
+            },
+            "type": "array"
+          },
+          "previousLane": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane."
+          },
+          "lanePath": {
+            "description": "The task's lane changes, oldest first; none for a task the history has never seen.",
+            "items": {
+              "$ref": "#/components/schemas/LaneStep"
+            },
+            "type": "array"
+          },
+          "machinePath": {
+            "$ref": "#/components/schemas/MachinePath",
+            "description": "The task's path on a machine the page draws, an error for any other."
+          },
+          "planRevisions": {
+            "description": "How many times the task's plan was rewritten after work began.",
+            "type": "integer"
+          },
+          "machineStates": {
+            "description": "Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.",
+            "items": {
+              "$ref": "#/components/schemas/TaskMachineState"
+            },
+            "type": "array"
+          },
+          "events": {
+            "description": "The task's events on every machine since the epoch second `since`, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/GraphMachineEvent"
+            },
+            "type": "array"
+          },
+          "stays": {
+            "description": "Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.",
+            "items": {
+              "$ref": "#/components/schemas/Stay"
+            },
+            "type": "array"
+          },
+          "traces": {
+            "description": "Each case of the task's sessions, oldest first, as stored when it ended.",
+            "items": {
+              "$ref": "#/components/schemas/Trace"
+            },
+            "type": "array"
+          },
+          "moves": {
+            "description": "The verdict on each column the task may move to, judged by the board's guards now.",
+            "items": {
+              "$ref": "#/components/schemas/GraphMove"
+            },
+            "type": "array"
+          },
+          "spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SpendPhase"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when\nthe telemetry cannot be read."
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none."
+          },
+          "substate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The state the task holds in the skill machine its phase opens, null when no skill holds it."
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSkill"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The skill the task is in, null when none holds it."
+          },
+          "interactive": {
+            "description": "A person took the session over: the task shows as interactive.",
+            "type": "boolean"
+          },
+          "sessionActivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphSessionActivity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the holder's session is doing, for a held working task; null for any other."
+          },
+          "awaiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Awaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the task actor awaits for the task (checks, a record, a machine); null when nothing."
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Frozen"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Who froze the task, when and why; null for a task no one froze."
+          },
+          "criteria": {
+            "description": "The acceptance criteria, in order.",
+            "items": {
+              "$ref": "#/components/schemas/TaskCriterion"
+            },
+            "type": "array"
+          },
+          "pauseReason": {
+            "description": "Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane.",
+            "type": "string"
+          },
+          "readable": {
+            "description": "What the board's `readable` rules find broken in the description; empty when it reads well or the task is done.",
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": true,
+            "description": "Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.",
+            "type": "object"
+          },
+          "archived": {
+            "description": "The task was archived: its record is read from the archive, off the board's lanes.",
+            "type": "boolean"
+          },
+          "runs": {
+            "description": "The scheduler runs that name the task, each once, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/TaskRun"
+            },
+            "type": "array"
+          },
+          "sessions": {
+            "description": "The sessions pinned to the task, each once, in the order they were first pinned.",
+            "items": {
+              "$ref": "#/components/schemas/TaskSession"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "uuid",
+          "key",
+          "aliases",
+          "title",
+          "state",
+          "impact",
+          "urgency",
+          "tier",
+          "source",
+          "labels",
+          "type",
+          "dependencies",
+          "workable",
+          "created",
+          "entered",
+          "description",
+          "prs",
+          "lanePath",
+          "machinePath",
+          "planRevisions",
+          "machineStates",
+          "events",
+          "stays",
+          "traces",
+          "moves",
+          "interactive",
+          "criteria",
+          "pauseReason",
+          "readable",
+          "record",
+          "archived",
+          "runs",
+          "sessions"
+        ],
+        "title": "GraphTask",
+        "type": "object"
+      },
+      "GraphqlData": {
+        "description": "The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent.",
+        "properties": {
+          "tasks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphTask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "occurrences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OccurrencePage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "pull": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "doneWithSource": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "board": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphBoard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulerRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "GraphqlData",
+        "type": "object"
+      },
       "GraphqlError": {
         "description": "One error a query met, as the GraphQL over HTTP spec names its fields.",
         "properties": {
@@ -6086,14 +6960,14 @@
           "data": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/GraphqlData"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
           },
           "errors": {
             "anyOf": [
@@ -6435,7 +7309,7 @@
         "type": "object"
       },
       "Jobs": {
-        "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobChanges` subscription from it carries every change after.",
+        "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
         "properties": {
           "position": {
             "type": "integer"
@@ -6494,6 +7368,48 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LaneStep": {
+        "description": "One lane change of a task.",
+        "properties": {
+          "at": {
+            "description": "Seconds since the epoch.",
+            "type": "number"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The lane it left, null for the task's first."
+          },
+          "to": {
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The actor that made the change, null on a change recorded before actors were kept."
+          }
+        },
+        "required": [
+          "at",
+          "to"
+        ],
+        "title": "LaneStep",
+        "type": "object"
+      },
       "Launch": {
         "description": "A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.",
         "properties": {
@@ -7178,6 +8094,26 @@
         "title": "MachinePage",
         "type": "object"
       },
+      "MachinePath": {
+        "description": "A task's path on one machine, and how many steps it has taken.",
+        "properties": {
+          "path": {
+            "items": {
+              "$ref": "#/components/schemas/MachineStep"
+            },
+            "type": "array"
+          },
+          "steps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "steps"
+        ],
+        "title": "MachinePath",
+        "type": "object"
+      },
       "MachineRecord": {
         "additionalProperties": false,
         "description": "A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with\nits `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the\nBoard's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.",
@@ -7382,6 +8318,83 @@
         "title": "MachineState",
         "type": "object"
       },
+      "MachineStep": {
+        "description": "One event of a task on a lifecycle machine, with the state it left the task in.",
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "event": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "event",
+          "state"
+        ],
+        "title": "MachineStep",
+        "type": "object"
+      },
+      "MachineTask": {
+        "description": "One task of a machine other than the board, as the stored body draws it under `machine`.",
+        "properties": {
+          "machine": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The board task it is tied to, null when none."
+          },
+          "state": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "number"
+          },
+          "trail": {
+            "items": {
+              "$ref": "#/components/schemas/TrailStep"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "machine",
+          "id",
+          "title",
+          "model",
+          "state",
+          "steps",
+          "active",
+          "trail"
+        ],
+        "title": "MachineTask",
+        "type": "object"
+      },
       "MemberKindSize": {
         "additionalProperties": false,
         "description": "One batch member's kind and size, each without its label prefix.",
@@ -7422,6 +8435,23 @@
           "buckets"
         ],
         "title": "MergeStrip",
+        "type": "object"
+      },
+      "MilestoneCount": {
+        "description": "One milestone's count of tasks completed in the last day.",
+        "properties": {
+          "milestone": {
+            "type": "string"
+          },
+          "done": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "milestone",
+          "done"
+        ],
+        "title": "MilestoneCount",
         "type": "object"
       },
       "MilestoneCreateRequest": {
@@ -7828,6 +8858,161 @@
         "title": "NotLive",
         "type": "object"
       },
+      "Occurrence": {
+        "description": "One occurrence of a ledger's event: the merge (or event) and what each workflow did with it.",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OccurrencePull"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "child": {
+            "description": "The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.",
+            "type": "boolean"
+          },
+          "appliedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "applies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "runs": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "fails": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "at",
+          "tasks",
+          "child",
+          "runs",
+          "fails",
+          "pinned"
+        ],
+        "title": "Occurrence",
+        "type": "object"
+      },
+      "OccurrencePage": {
+        "description": "A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Occurrence"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "mergeStrip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeStrip"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The merge ledger's 24-hour strip, counted over every row; null on any other event."
+          },
+          "mergePins": {
+            "description": "The pinned merge rows of the last day that the newest page leaves out; empty on any other event.",
+            "items": {
+              "$ref": "#/components/schemas/Occurrence"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "more",
+          "total",
+          "mergePins"
+        ],
+        "title": "OccurrencePage",
+        "type": "object"
+      },
+      "OccurrencePull": {
+        "description": "The pull request a merge came from.",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "url"
+        ],
+        "title": "OccurrencePull",
+        "type": "object"
+      },
       "Pack": {
         "additionalProperties": false,
         "description": "A color pack as the page builds it: `c` the role colors, `r` each role's derivation (a color, or a mix of two derivations), `x` any extra tokens.",
@@ -8145,6 +9330,147 @@
         "title": "Pull",
         "type": "object"
       },
+      "PullRequest": {
+        "description": "A pull request the PR store holds, as of `fetchedAt`.",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "description": "`OPEN`, `MERGED` or `CLOSED`.",
+            "type": "string"
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "mergeable": {
+            "type": "string"
+          },
+          "baseRefName": {
+            "type": "string"
+          },
+          "headRefName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null for a record saved before the branch was kept."
+          },
+          "headRefOid": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "checks": {
+            "description": "`pass`, `failing`, `pending` or `none`.",
+            "type": "string"
+          },
+          "requiredChecks": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredCheck"
+            },
+            "type": "array"
+          },
+          "threads": {
+            "description": "Open review threads.",
+            "type": "integer"
+          },
+          "unresolvedThreads": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UnresolvedThread"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept."
+          },
+          "mergedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mergeSha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The merge commit, null until merged."
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "GitHub's last update of it, an ISO time."
+          },
+          "fetchedAt": {
+            "description": "Seconds since the epoch the store last read it.",
+            "type": "number"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The paths it changes, null for a record saved before they were kept."
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "state",
+          "isDraft",
+          "mergeable",
+          "baseRefName",
+          "headRefOid",
+          "body",
+          "checks",
+          "requiredChecks",
+          "threads",
+          "fetchedAt"
+        ],
+        "title": "PullRequest",
+        "type": "object"
+      },
       "QuietHours": {
         "additionalProperties": false,
         "description": "A daily window in which the scheduler admits nothing: `start` up to `end`, `HH:MM` in `timezone`; an `end` before\n`start` runs past midnight.",
@@ -8303,6 +9629,21 @@
             ],
             "default": null,
             "description": "A task's dependencies, as task ids."
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A task's references: the links and paths its record names, a pull request among them."
           },
           "prs": {
             "anyOf": [
@@ -8989,6 +10330,24 @@
         "title": "RecentRun",
         "type": "object"
       },
+      "Ref": {
+        "description": "A reference to another board item: stored by `id`, its `key` filled in on read.",
+        "properties": {
+          "id": {
+            "description": "The item's UUID, its key for an item never stamped with one.",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ],
+        "title": "Ref",
+        "type": "object"
+      },
       "Reopened": {
         "properties": {
           "task": {
@@ -8999,6 +10358,23 @@
           "task"
         ],
         "title": "Reopened",
+        "type": "object"
+      },
+      "RequiredCheck": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "result": {
+            "description": "`pass`, `failing`, `pending` or `missing`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "result"
+        ],
+        "title": "RequiredCheck",
         "type": "object"
       },
       "Rerun": {
@@ -9407,6 +10783,463 @@
         "title": "SavedPack",
         "type": "object"
       },
+      "SchedulerBlock": {
+        "description": "One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start\nservice refusing every start because its live-session limit is full.",
+        "properties": {
+          "name": {
+            "enum": [
+              "cpu",
+              "memory",
+              "sessions",
+              "review",
+              "start-limit"
+            ],
+            "type": "string"
+          },
+          "use": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For `start-limit`, the refusals since a start last landed."
+          }
+        },
+        "required": [
+          "name",
+          "use",
+          "limit"
+        ],
+        "title": "SchedulerBlock",
+        "type": "object"
+      },
+      "SchedulerCapacityLimit": {
+        "description": "The cpu or memory limit in force, in percent, and where it comes from.",
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "source": {
+            "description": "`admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.",
+            "enum": [
+              "admin",
+              "starpulse.toml"
+            ],
+            "type": "string"
+          },
+          "configLimit": {
+            "description": "What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "limit",
+          "source",
+          "configLimit"
+        ],
+        "title": "SchedulerCapacityLimit",
+        "type": "object"
+      },
+      "SchedulerCapacityLimits": {
+        "description": "The cpu and memory limits the scheduler admits against.",
+        "properties": {
+          "cpu": {
+            "$ref": "#/components/schemas/SchedulerCapacityLimit"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/SchedulerCapacityLimit"
+          }
+        },
+        "required": [
+          "cpu",
+          "memory"
+        ],
+        "title": "SchedulerCapacityLimits",
+        "type": "object"
+      },
+      "SchedulerChange": {
+        "description": "The scheduler's status after one change, as `GET /api/admin` serves it: whether it admits tasks and the capacity strip's readings.\nA field a server without a dispatch loop does not serve is null.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "quietHours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sessionCap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulerSessionCap"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "capacityLimits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulerCapacityLimits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sampledAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Seconds since the epoch of the last sample, null before the first."
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/SchedulerDimension"
+            },
+            "type": "array"
+          },
+          "inFlight": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SchedulerSession"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulerNext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "pauses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SchedulerPause"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sessionsByHarness": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GraphSchedulerHarnessSessions"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "blockedBy": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SchedulerBlock"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "gateHistory": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SchedulerGateRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "needsOperator": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SchedulerOperatorTask"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "enabled",
+          "harness",
+          "dimensions"
+        ],
+        "title": "SchedulerChange",
+        "type": "object"
+      },
+      "SchedulerDimension": {
+        "description": "One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.",
+        "properties": {
+          "name": {
+            "enum": [
+              "cpu",
+              "memory",
+              "sessions",
+              "review"
+            ],
+            "type": "string"
+          },
+          "use": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "use",
+          "limit"
+        ],
+        "title": "SchedulerDimension",
+        "type": "object"
+      },
+      "SchedulerGateRow": {
+        "description": "One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.",
+        "properties": {
+          "at": {
+            "description": "When the row was kept, in epoch seconds.",
+            "type": "number"
+          },
+          "dimensions": {
+            "items": {
+              "$ref": "#/components/schemas/SchedulerDimension"
+            },
+            "type": "array"
+          },
+          "blockedBy": {
+            "items": {
+              "$ref": "#/components/schemas/SchedulerBlock"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "dimensions",
+          "blockedBy"
+        ],
+        "title": "SchedulerGateRow",
+        "type": "object"
+      },
+      "SchedulerNext": {
+        "description": "The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "starting",
+              "waits"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "`goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.",
+            "type": "string"
+          },
+          "priority": {
+            "description": "The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "verdict",
+          "reason",
+          "priority"
+        ],
+        "title": "SchedulerNext",
+        "type": "object"
+      },
+      "SchedulerOperatorTask": {
+        "description": "A task in the eligible lane that waits on the operator's decision rather than on capacity.",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "title"
+        ],
+        "title": "SchedulerOperatorTask",
+        "type": "object"
+      },
+      "SchedulerPause": {
+        "description": "A harness whose admission is paused until `until` after a usage or credit limit.",
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "until": {
+            "description": "When admission for this harness may resume, in epoch seconds.",
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "until",
+          "reason"
+        ],
+        "title": "SchedulerPause",
+        "type": "object"
+      },
+      "SchedulerRead": {
+        "description": "The scheduler's status and the stream position it was read at.",
+        "properties": {
+          "position": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SchedulerChange"
+          }
+        },
+        "required": [
+          "position",
+          "status"
+        ],
+        "title": "SchedulerRead",
+        "type": "object"
+      },
+      "SchedulerSession": {
+        "description": "A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "description": "The task's agent profile, empty when it has none.",
+            "type": "string"
+          },
+          "started": {
+            "description": "When the loop started the session, in epoch seconds.",
+            "type": "number"
+          },
+          "url": {
+            "description": "The session's address, as `start` answered it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "model",
+          "started",
+          "url"
+        ],
+        "title": "SchedulerSession",
+        "type": "object"
+      },
+      "SchedulerSessionCap": {
+        "description": "The session cap the selected harness runs under and where it comes from.",
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "source": {
+            "description": "`admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.",
+            "enum": [
+              "admin",
+              "starpulse.toml"
+            ],
+            "type": "string"
+          },
+          "configLimit": {
+            "description": "What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "harness",
+          "limit",
+          "source",
+          "configLimit"
+        ],
+        "title": "SchedulerSessionCap",
+        "type": "object"
+      },
       "SearchHit": {
         "description": "One task a search found: where it is now, and the text around the match.",
         "properties": {
@@ -9580,6 +11413,64 @@
           "model"
         ],
         "title": "Settled",
+        "type": "object"
+      },
+      "SettledTask": {
+        "description": "One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "milestone": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "title",
+          "model",
+          "milestone",
+          "labels"
+        ],
+        "title": "SettledTask",
         "type": "object"
       },
       "SkillRefusal": {
@@ -9844,6 +11735,172 @@
         "title": "Snapshot",
         "type": "object"
       },
+      "SpendPhase": {
+        "description": "One phase of one task: the tokens its steps burned, and the task's total against its cell's norm.",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "phase": {
+            "description": "`claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task's `kind-*` label, without the prefix; null when it has none."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task's `size-*` label; null when it has none."
+          },
+          "steps": {
+            "description": "Model requests, a subagent's included.",
+            "type": "integer"
+          },
+          "side_steps": {
+            "description": "The subagents' share of `steps`.",
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "cache_read": {
+            "type": "integer"
+          },
+          "cache_write": {
+            "type": "integer"
+          },
+          "wte": {
+            "description": "Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.",
+            "type": "number"
+          },
+          "peak_context": {
+            "description": "The most input, cache-read and cache-write tokens one request held.",
+            "type": "integer"
+          },
+          "compactions": {
+            "description": "The compactions that fell in the phase.",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "default": "",
+            "description": "`<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.",
+            "type": "string"
+          },
+          "first_at": {
+            "type": "number"
+          },
+          "last_at": {
+            "type": "number"
+          },
+          "task_wte": {
+            "description": "`wte` summed over the task's phases.",
+            "type": "number"
+          },
+          "norm_wte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum of `phase_norm_wte` over the task's phases; null when any is null."
+          },
+          "above_norm": {
+            "description": "`task_wte` is over three times `norm_wte`.",
+            "type": "boolean"
+          },
+          "phase_norm_wte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, or of its kind and size when that profile has under five; null under five."
+          },
+          "norm_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; null when there is no norm."
+          },
+          "no_norm_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind \u00d7 size`; null when there is a norm."
+          },
+          "phase_above_norm": {
+            "description": "`wte` is over three times `phase_norm_wte`.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task",
+          "phase",
+          "kind",
+          "size",
+          "steps",
+          "side_steps",
+          "input",
+          "output",
+          "cache_read",
+          "cache_write",
+          "wte",
+          "peak_context",
+          "compactions",
+          "models",
+          "first_at",
+          "last_at",
+          "task_wte",
+          "norm_wte",
+          "above_norm",
+          "phase_norm_wte",
+          "norm_profile",
+          "no_norm_reason",
+          "phase_above_norm"
+        ],
+        "title": "SpendPhase",
+        "type": "object"
+      },
       "StaleEdit": {
         "description": "An edit refused because a field changed since the page read it: those fields with their current values.",
         "properties": {
@@ -9990,6 +12047,103 @@
           "at"
         ],
         "title": "Started",
+        "type": "object"
+      },
+      "Stay": {
+        "description": "One state a task held on a machine, stored with its length and its spend as the task left it.",
+        "properties": {
+          "machine": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "enteredAt": {
+            "description": "Seconds since the epoch the task entered the state.",
+            "type": "number"
+          },
+          "seconds": {
+            "description": "How long the task held the state.",
+            "type": "number"
+          },
+          "reconstructed": {
+            "description": "Written by the one-time conversion of history from before Stays were kept.",
+            "type": "boolean"
+          },
+          "spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StaySpend"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero."
+          }
+        },
+        "required": [
+          "machine",
+          "state",
+          "enteredAt",
+          "seconds",
+          "reconstructed"
+        ],
+        "title": "Stay",
+        "type": "object"
+      },
+      "StaySpend": {
+        "description": "What the Model steps of one model and effort pair spent during a Stay.",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null when the harness recorded none."
+          },
+          "steps": {
+            "description": "Model steps.",
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "cacheRead": {
+            "type": "integer"
+          },
+          "cacheWrite": {
+            "type": "integer"
+          },
+          "wte": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "steps",
+          "input",
+          "output",
+          "cacheRead",
+          "cacheWrite",
+          "wte"
+        ],
+        "title": "StaySpend",
         "type": "object"
       },
       "Step": {
@@ -10258,6 +12412,82 @@
           "checked"
         ],
         "title": "TaskCriterion",
+        "type": "object"
+      },
+      "TaskMachineState": {
+        "description": "Where a task stands now on one machine.",
+        "properties": {
+          "machine": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "since": {
+            "description": "Seconds since the epoch the task entered `state`.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "machine",
+          "state",
+          "since"
+        ],
+        "title": "TaskMachineState",
+        "type": "object"
+      },
+      "TaskPage": {
+        "description": "A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.",
+        "properties": {
+          "position": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GraphTask"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.",
+            "type": "integer"
+          },
+          "settled": {
+            "description": "The finished window: each task settled or created in the last 24 hours.",
+            "items": {
+              "$ref": "#/components/schemas/SettledTask"
+            },
+            "type": "array"
+          },
+          "milestoneDone": {
+            "description": "Each milestone's completed count: its settled tasks plus the completed ones older than the window.",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneCount"
+            },
+            "type": "array"
+          },
+          "archivedToday": {
+            "description": "The tasks archived since local midnight.",
+            "type": "integer"
+          },
+          "machineTasks": {
+            "description": "The tasks of every machine but the board.",
+            "items": {
+              "$ref": "#/components/schemas/MachineTask"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "position",
+          "items",
+          "total",
+          "settled",
+          "milestoneDone",
+          "archivedToday",
+          "machineTasks"
+        ],
+        "title": "TaskPage",
         "type": "object"
       },
       "TaskPutRequest": {
@@ -10541,6 +12771,75 @@
         "title": "TaskRun",
         "type": "object"
       },
+      "TaskSession": {
+        "description": "One session pinned to a task.",
+        "properties": {
+          "harness": {
+            "description": "The board's harness, the one every session runs in: a pin records none of its own.",
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "pinned_at": {
+            "description": "When the session was first pinned to the task, epoch seconds.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "harness",
+          "session",
+          "pinned_at"
+        ],
+        "title": "TaskSession",
+        "type": "object"
+      },
+      "TaskSkill": {
+        "description": "The skill a held task is in: its machine's states in order, the state it holds and the edge its machine hands to next.",
+        "properties": {
+          "name": {
+            "description": "The skill machine's name.",
+            "type": "string"
+          },
+          "states": {
+            "description": "The machine's state ids, in the order it declares them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The state the task holds, null when it holds none."
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldNext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The edge a finished skill hands to; null when the machine declares none."
+          }
+        },
+        "required": [
+          "name",
+          "states"
+        ],
+        "title": "TaskSkill",
+        "type": "object"
+      },
       "Term": {
         "additionalProperties": false,
         "properties": {
@@ -10647,6 +12946,91 @@
         "title": "Tie",
         "type": "object"
       },
+      "Trace": {
+        "description": "One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null for work under no skill."
+          },
+          "activities": {
+            "description": "In order, adjacent repeats collapsed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "clusterKey": {
+            "description": "Equal ordered Activities give an equal key.",
+            "type": "string"
+          },
+          "startedAt": {
+            "description": "Seconds since the epoch the case began.",
+            "type": "number"
+          },
+          "endedAt": {
+            "description": "Seconds since the epoch of the case's last step.",
+            "type": "number"
+          },
+          "finished": {
+            "description": "False when the session ended inside the case.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "activities",
+          "clusterKey",
+          "startedAt",
+          "endedAt",
+          "finished"
+        ],
+        "title": "Trace",
+        "type": "object"
+      },
+      "TrailStep": {
+        "description": "One step of a machine task's trail: the state it entered, the event that moved it and when.",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "state",
+          "event",
+          "at"
+        ],
+        "title": "TrailStep",
+        "type": "object"
+      },
       "Transition": {
         "properties": {
           "source": {
@@ -10724,6 +13108,30 @@
           "adapters"
         ],
         "title": "UnrecognisedUrl",
+        "type": "object"
+      },
+      "UnresolvedThread": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null for a deleted account."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "UnresolvedThread",
         "type": "object"
       },
       "Verdict": {

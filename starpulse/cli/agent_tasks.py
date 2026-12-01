@@ -483,7 +483,7 @@ def _created_task(args: argparse.Namespace) -> dict[str, Any]:
     return {"title": args.title, **{k: v for k, v in given.items() if v is not None}}
 
 
-_BY_SOURCE = "query TasksBySource($source: String) { tasks(source: $source) { items { id: key title state } } }"
+_BY_SOURCE = "query TasksBySource($source: String) { tasks(filter: {source: $source}) { items { id: key title state } } }"
 
 
 def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], source: str) -> list[dict[str, Any]]:

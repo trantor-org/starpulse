@@ -285,8 +285,8 @@ The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s an
 Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `POST /api/jobs`, then
-follows it with the `taskChanges` and `jobChanges` subscriptions from the positions those reads answered, the merge Ledger's
-`occurrenceChanges` marks and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
+follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered, the merge Ledger's
+`occurrences` marks and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -337,7 +337,7 @@ GET /api/snapshot  the Board as one response, for the CLI: without each task's d
 POST /api/jobs     {position, items, total, domains, cues, pools, error}, taking {offset, limit} (0 and 50 by default): a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
-POST /graphql      `subscription { jobChanges(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
+POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
                    names (none without a build); `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository; `starpulse_snapshot_build_seconds_count` and `_sum`, the snapshots the API built and the
                    seconds they took (0: it serves the stored one); `starpulse_board_lane_unattributed_total`, the board:lanes entries
@@ -958,7 +958,7 @@ the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced 
 `/api/scheduler` is gone: it answers 404.
 
 The scheduler's status is the GraphQL `scheduler` query on `POST /graphql`, `{ scheduler { position status { ... } } }`; the
-`schedulerChanges` subscription follows it from `position`, one status for each the scheduler publishes, and every
+`scheduler` subscription follows it from `position`, one status for each the scheduler publishes, and every
 `PUT /api/admin` that changes a scheduler setting publishes one. `status` holds:
 
 ```json
@@ -1040,7 +1040,7 @@ StarPulse Admin's Scheduler card shows it: the switch with **On** or **Paused**,
 in green or `waits: <reason>` in yellow, or **Nothing eligible**), the count of sessions in flight (the Sessions
 dimension's use, or the length of `inFlight` without it), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
 `PUT` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
-carries it, and shows no pick without it. It reads once when Admin opens and follows the `schedulerChanges`
+carries it, and shows no pick without it. It reads once when Admin opens and follows the `scheduler`
 subscription after. A server with no scheduler (404) shows the card with its reason and no controls. The Kanban draws no
 scheduler control.
 
@@ -1467,7 +1467,7 @@ step, and the step it is in.
   The page sends the count of rows it holds as `offset` and drops a key it already holds, so a row that reached the head
   between reads repeats rather than skips; none is older than 24 hours; a negative `offset` or a `limit` outside 1-100 is
   a GraphQL error; an event no
-  workflow is tied to is null. A page with a Ledger open runs `subscription { occurrenceChanges(event) }`: graphql-sse
+  workflow is tied to is null. A page with a Ledger open runs `subscription { occurrences(event) }`: graphql-sse
   frames whose first `next` is `{head: true, rows, more, mergeStrip, mergePins}`, the newest 20 rows and whether older ones remain, and whose
   later ones are `{head: false, rows, mergeStrip, mergePins}`, the rows that are new or differ and the strip and pins whole (a change to either alone sends no rows), so a Ledger no page has open costs no frame; an
   unknown event is 404. `mergeStrip` (snapshot, the `ledgers` event, and the `MERGED` page and its changes; null with no workflow tied to `MERGED`) counts the whole day without the

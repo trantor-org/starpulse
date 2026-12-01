@@ -1,4 +1,4 @@
-// The jobs the Jobs page lists: one POST /api/jobs read, then the jobChanges subscription on POST /graphql from the position it returned.
+// The jobs the Jobs page lists: one POST /api/jobs read, then the jobs subscription on POST /graphql from the position it returned.
 
 import { apiFetch } from "./apiFetch";
 import { follow, type Ended, type Post } from "./subscribe";
@@ -15,7 +15,7 @@ const JOB_FIELDS = [
   `closed { ${RUN} finishedAt params }`,
 ].join(" ");
 const DOMAINS = "domains { name dags { name } processes { name dags { name } } } cues { dag event state on resolves grace } pools { name cap running queued }";
-const SUBSCRIPTION = `subscription ($from: Int!) { jobChanges(from: $from) { jobs { ${JOB_FIELDS} } error ${DOMAINS} } }`;
+const SUBSCRIPTION = `subscription ($from: Int!) { jobs(from: $from) { jobs { ${JOB_FIELDS} } error ${DOMAINS} } }`;
 
 /** How long the one read may take, its body included, before it rejects and `useJobs` retries. */
 export const READ_TIMEOUT_MS = 30_000;
@@ -39,5 +39,5 @@ export function followJobs(
   on: { jobs(list: Dag[], error: string | null, beside: JobsBeside): void; end(why: Ended): void },
   post: Post = apiFetch,
 ): { close(): void } {
-  return follow<{ jobs: Dag[]; error: string | null } & JobsBeside>(SUBSCRIPTION, "jobChanges", from, { change: (c) => on.jobs(c.jobs, c.error, c), end: on.end }, post);
+  return follow<{ jobs: Dag[]; error: string | null } & JobsBeside>(SUBSCRIPTION, "jobs", from, { change: (c) => on.jobs(c.jobs, c.error, c), end: on.end }, post);
 }

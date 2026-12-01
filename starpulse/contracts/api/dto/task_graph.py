@@ -382,13 +382,13 @@ class MachineTask(_Api):
 
 
 class TaskPage(_Api):
-    """A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments."""
+    """A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter."""
 
     position: int
     items: list[GraphTask]
     total: int = Field(
         ...,
-        description="Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.",
+        description="Every task the filter keeps, whatever page `offset` and `limit` cut from them.",
     )
     settled: list[SettledTask] = Field(
         ..., description="The finished window: each task settled or created in the last 24 hours."
@@ -454,7 +454,7 @@ class OccurrencePage(_Api):
 
 
 class OccurrenceChange(_Api):
-    """One `occurrenceChanges` event: the newest page when `head` (the first event of a connection), then only the rows that changed."""
+    """One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed."""
 
     head: bool
     rows: list[Occurrence]

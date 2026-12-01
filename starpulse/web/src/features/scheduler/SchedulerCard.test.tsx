@@ -28,8 +28,8 @@ const HARNESSES = {
 const BY_HARNESS = { claude: { use: 2, limit: 3 }, cursor: { use: 0, limit: 2 } };
 
 const waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
-/** Push one `schedulerChanges` change into the subscription the card holds open. */
-const send = (data: unknown) => waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { schedulerChanges: data } })}\n\n`) });
+/** Push one `scheduler` change into the subscription the card holds open. */
+const send = (data: unknown) => waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: data } })}\n\n`) });
 let host: HTMLDivElement, root: Root, enabled: boolean, harness: string, cap: number | null, limits: Record<string, number | null>, status: () => unknown, fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 const reply = (body: unknown, code = 200) => Promise.resolve(new Response(JSON.stringify(body), { status: code }));
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });

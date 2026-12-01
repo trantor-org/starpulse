@@ -61,7 +61,7 @@ class Domain(_Api):
 class Jobs(_Api):
     """`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
     domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
-    `jobChanges` subscription from it carries every change after."""
+    `jobs` subscription from it carries every change after."""
 
     position: int
     items: list[DagBody]

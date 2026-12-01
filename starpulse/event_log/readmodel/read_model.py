@@ -83,9 +83,17 @@ class ReadModel:
         with self._reading() as db:
             return db.execute(queries.cards(done, shape), {"since": since}).all()
 
-    def archived(self, before: float | None, limit: int, milestone: str | None = None) -> list[dict[str, Any]]:
-        """Up to `limit` archived Tasks changed before `before` (None: any time), newest first, of `milestone` when given."""
-        return self._summaries(queries.archived(before, limit, milestone))
+    def archived(
+        self,
+        before: float | None,
+        limit: int | None,
+        milestone: str | None = None,
+        ids: Collection[str] | None = None,
+        since: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
+        `milestone`, of `ids` and changed at or after `since` when given."""
+        return self._summaries(queries.archived(before, limit, milestone, ids, since))
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""

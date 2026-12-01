@@ -2,9 +2,10 @@
 
 from typing import Any
 
-from pydantic import Field, JsonValue, model_validator
+from pydantic import Field, JsonValue, SkipValidation, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api.dto.task_graph import GraphBoard, GraphTask, OccurrencePage, PullRequest, SchedulerRead, TaskPage
 
 
 class GraphqlRequest(_Request):
@@ -24,10 +25,23 @@ class GraphqlError(_Api):
     extensions: dict[str, Any] | None = Field(None, description="Machine-readable detail; `code` is `REREAD` for a lost stream position.")
 
 
+class GraphqlData(_Api):
+    """The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent."""
+
+    tasks: TaskPage | None = None
+    task: GraphTask | None = None
+    occurrences: OccurrencePage | None = None
+    pull: PullRequest | None = None
+    finished: list[str] | None = None
+    doneWithSource: list[str] | None = None
+    board: GraphBoard | None = None
+    scheduler: SchedulerRead | None = None
+
+
 class GraphqlResponse(_Api):
     """`POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only."""
 
-    data: dict[str, Any] | None = None
+    data: SkipValidation[GraphqlData | None] = Field(None, description="Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.")
     errors: list[GraphqlError] | None = None
 
     @model_validator(mode="after")

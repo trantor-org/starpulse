@@ -584,10 +584,10 @@ export function TaskView(p: TaskViewProps) {
             {editing === "title" && bar}
           </div>
         </div>
+        {p.readNote && <div className="tvnote">{p.readNote}</div>}
         <div className="tvbody">
           <div className="tvcol tvleft">
             {readDoc ? <DocReader link={readDoc} milestone={docs.milestone} back={() => setReading(null)} open={p.open} /> : <>
-            {p.readNote}
             {writeRefusal && <div className="editrefusal"><b>Save refused.</b> {writeRefusal.reason}{writeRefusal.skill && <div>Required skill: <code>{writeRefusal.skill}</code></div>}</div>}
             {sec("description", "Description", editing === "description" ? <>
               <div className="tabs" role="tablist">{tab(false, "Write")}{tab(true, "Preview")}<span className="k">Markdown</span></div>

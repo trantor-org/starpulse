@@ -691,6 +691,10 @@ export interface RawTask {
    */
   readable?: string | null;
   /**
+   * A task's references: the links and paths its record names, a pull request among them.
+   */
+  references?: string[] | null;
+  /**
    * The claim-TTL release a Board task's claim ended in; null when none ended it.
    */
   released?: ClaimRelease | null;
@@ -955,58 +959,63 @@ export interface HeldNext {
  * `POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only.
  */
 export interface GraphqlResponse {
-  data?: {
-    [k: string]: unknown;
-  } | null;
+  /**
+   * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
+   */
+  data?: GraphqlData | null;
   errors?: GraphqlError[] | null;
   [k: string]: unknown;
 }
 /**
- * One error a query met, as the GraphQL over HTTP spec names its fields.
+ * The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent.
  */
-export interface GraphqlError {
-  /**
-   * Machine-readable detail; `code` is `REREAD` for a lost stream position.
-   */
-  extensions?: {
-    [k: string]: unknown;
-  } | null;
-  locations?:
-    | {
-        [k: string]: number;
-      }[]
-    | null;
-  message: string;
-  path?: (string | number)[] | null;
+export interface GraphqlData {
+  board?: GraphBoard | null;
+  doneWithSource?: string[] | null;
+  finished?: string[] | null;
+  occurrences?: OccurrencePage | null;
+  pull?: PullRequest | null;
+  scheduler?: SchedulerRead | null;
+  task?: GraphTask | null;
+  tasks?: TaskPage | null;
   [k: string]: unknown;
 }
 /**
- * `GET /api/harnesses`: the tiers in order and each harness with its models and efforts.
+ * What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.
  */
-export interface Harnesses {
-  harnesses: HarnessBody[];
-  tiers: string[];
+export interface GraphBoard {
+  /**
+   * The board machine's states, in the order its columns are drawn.
+   */
+  columns: MachineState[];
+  /**
+   * Every runs workflow, as `POST /api/jobs` lists it.
+   */
+  dags: DagBody[];
+  /**
+   * The error a runs instance reported, null when none.
+   */
+  error?: string | null;
+  /**
+   * Every machine the page draws, the board's first.
+   */
+  machines: GraphMachine[];
+  roles: Roles;
   [k: string]: unknown;
 }
-export interface HarnessBody {
-  label: string;
+export interface MachineState {
+  final: boolean;
+  id: string;
+  initial: boolean;
   name: string;
-  reason: string | null;
-  sessions: boolean;
-  tiers: {
-    [k: string]: HarnessTier;
-  };
-  [k: string]: unknown;
-}
-export interface HarnessTier {
-  efforts: string[];
-  model: string;
-  models?: {
-    [k: string]: string;
-  } | null;
-  run_efforts?: {
-    [k: string]: string;
-  } | null;
+  /**
+   * Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.
+   */
+  priority?: number;
+  /**
+   * The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
+   */
+  role?: string | null;
   [k: string]: unknown;
 }
 /**
@@ -1283,9 +1292,1086 @@ export interface Step {
   status: "not_started" | "queued" | "running" | "succeeded" | "failed" | "aborted" | "skipped";
 }
 /**
+ * A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`.
+ */
+export interface GraphMachine {
+  /**
+   * Only the board machine: the writers that are runs workflows.
+   */
+  dagActors?: string[] | null;
+  /**
+   * Only the board machine: the skill machine each launching DAG starts.
+   */
+  launches?: {
+    [k: string]: Launch;
+  } | null;
+  /**
+   * Only the board machine: the state ids along its axis, in order (New to Done).
+   */
+  mainLine?: string[] | null;
+  name: string;
+  /**
+   * The edge a finished skill hands to; null when the machine declares none.
+   */
+  next?: HeldNext | null;
+  /**
+   * The third party whose events move this machine ("GitHub"); absent for a machine StarPulse's own actors move.
+   */
+  source?: string | null;
+  states: MachineState[];
+  /**
+   * The machines that open under this machine's states; the board's first is its In Progress delivery machine.
+   */
+  submachines?: Submachine[] | null;
+  /**
+   * Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns.
+   */
+  tiers?: string[][] | null;
+  transitions: Transition[];
+  /**
+   * Its YAML-declared writers per event.
+   */
+  writers?: {
+    [k: string]: Writer[];
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.
+ */
+export interface Launch {
+  machine: string | null;
+  skill: string;
+  [k: string]: unknown;
+}
+/**
+ * Where a Board state opens into another machine, and which Board event each inner final state fires.
+ */
+export interface Submachine {
+  exits: {
+    [k: string]: string;
+  };
+  machine: string;
+  /**
+   * The machine the link opens under: `board`, or the machine whose `state` it hangs off.
+   */
+  parent: string;
+  /**
+   * Inner event to the Board event it fires; empty when the link routes none.
+   */
+  routes?: {
+    [k: string]: string;
+  };
+  /**
+   * The skill a session runs while the inner machine does; empty when the link names none.
+   */
+  skill?: string;
+  state: string;
+  /**
+   * What has to hold for the inner machine to run under `state`; empty when always.
+   */
+  when: string;
+  [k: string]: unknown;
+}
+export interface Transition {
+  /**
+   * The skill sentence that authorizes the transition; absent when its YAML cites none.
+   */
+  cite?: Cite | null;
+  event: string;
+  source: string;
+  target: string;
+  [k: string]: unknown;
+}
+/**
+ * The sentence of a skill that sends a session down a transition.
+ */
+export interface Cite {
+  quote: string;
+  skill: string;
+  [k: string]: unknown;
+}
+/**
+ * Who fires a Board event: a runs workflow (by `<instance>/<workflow>` name), `operator` or `agent`.
+ */
+export interface Writer {
+  actor: string;
+  trigger: string;
+  [k: string]: unknown;
+}
+/**
+ * Which of the board's States play which part, as its machine declares them: a client reads these and never a
+ * State's name.
+ */
+export interface Roles {
+  /**
+   * Where a task waits on a person.
+   */
+  attention?: string | null;
+  /**
+   * Where the work is done: a resting State, else the final one.
+   */
+  done?: string | null;
+  /**
+   * Where a task is settled for good.
+   */
+  final?: string | null;
+  /**
+   * Where a task starts.
+   */
+  initial?: string | null;
+  /**
+   * The open lanes the kanban and the Star Map draw, in the machine's order: every State but the initial and final.
+   */
+  lanes?: string[];
+  /**
+   * Where a task waits to be picked up.
+   */
+  ready?: string | null;
+  /**
+   * Where a task waits on its pull request.
+   */
+  review?: string | null;
+  /**
+   * The States a session starts a task from.
+   */
+  startable?: string[];
+  /**
+   * Where a merged task rests while its post-merge QA runs.
+   */
+  verifying?: string | null;
+  /**
+   * Where a task waits on its Start Criteria or dependencies.
+   */
+  waiting?: string | null;
+  /**
+   * Where a session works a task.
+   */
+  working?: string | null;
+  [k: string]: unknown;
+}
+/**
+ * A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds.
+ */
+export interface OccurrencePage {
+  /**
+   * The pinned merge rows of the last day that the newest page leaves out; empty on any other event.
+   */
+  mergePins: Occurrence[];
+  /**
+   * The merge ledger's 24-hour strip, counted over every row; null on any other event.
+   */
+  mergeStrip?: MergeStrip | null;
+  more: boolean;
+  rows: Occurrence[];
+  total: number;
+  [k: string]: unknown;
+}
+/**
+ * One occurrence of a ledger's event: the merge (or event) and what each workflow did with it.
+ */
+export interface Occurrence {
+  appliedBy?: string | null;
+  applies?: string[] | null;
+  at: number;
+  /**
+   * The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.
+   */
+  child: boolean;
+  fails: {
+    [k: string]: unknown;
+  };
+  key: string;
+  pinned: boolean;
+  pr?: OccurrencePull | null;
+  runs: {
+    [k: string]: unknown;
+  };
+  sha?: string | null;
+  tasks: string[];
+  [k: string]: unknown;
+}
+/**
+ * The pull request a merge came from.
+ */
+export interface OccurrencePull {
+  number: number;
+  repo: string;
+  url: string;
+  [k: string]: unknown;
+}
+/**
+ * The 24-hour strip of the merge ledger: per bucket, the merges, the failed ones and the forced reruns.
+ */
+export interface MergeStrip {
+  bucket: number;
+  buckets: StripBucket[];
+  since: number;
+  [k: string]: unknown;
+}
+export interface StripBucket {
+  failed: number;
+  merges: number;
+  reruns: number;
+  [k: string]: unknown;
+}
+/**
+ * A pull request the PR store holds, as of `fetchedAt`.
+ */
+export interface PullRequest {
+  baseRefName: string;
+  body: string;
+  /**
+   * `pass`, `failing`, `pending` or `none`.
+   */
+  checks: string;
+  /**
+   * Seconds since the epoch the store last read it.
+   */
+  fetchedAt: number;
+  /**
+   * The paths it changes, null for a record saved before they were kept.
+   */
+  files?: string[] | null;
+  /**
+   * Null for a record saved before the branch was kept.
+   */
+  headRefName?: string | null;
+  headRefOid: string;
+  isDraft: boolean;
+  /**
+   * The merge commit, null until merged.
+   */
+  mergeSha?: string | null;
+  mergeable: string;
+  mergedAt?: string | null;
+  number: number;
+  repo: string;
+  requiredChecks: RequiredCheck[];
+  /**
+   * `OPEN`, `MERGED` or `CLOSED`.
+   */
+  state: string;
+  /**
+   * Open review threads.
+   */
+  threads: number;
+  /**
+   * Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept.
+   */
+  unresolvedThreads?: UnresolvedThread[] | null;
+  /**
+   * GitHub's last update of it, an ISO time.
+   */
+  updatedAt?: string | null;
+  [k: string]: unknown;
+}
+export interface RequiredCheck {
+  name: string;
+  /**
+   * `pass`, `failing`, `pending` or `missing`.
+   */
+  result: string;
+  [k: string]: unknown;
+}
+export interface UnresolvedThread {
+  /**
+   * Null for a deleted account.
+   */
+  author?: string | null;
+  id: string;
+  [k: string]: unknown;
+}
+/**
+ * The scheduler's status and the stream position it was read at.
+ */
+export interface SchedulerRead {
+  position: number;
+  status: SchedulerChange;
+  [k: string]: unknown;
+}
+/**
+ * The scheduler's status after one change, as `GET /api/admin` serves it: whether it admits tasks and the capacity strip's readings.
+ * A field a server without a dispatch loop does not serve is null.
+ */
+export interface SchedulerChange {
+  blockedBy?: SchedulerBlock[] | null;
+  capacityLimits?: SchedulerCapacityLimits | null;
+  dimensions: SchedulerDimension[];
+  enabled: boolean;
+  gateHistory?: SchedulerGateRow[] | null;
+  harness: string;
+  inFlight?: SchedulerSession[] | null;
+  needsOperator?: SchedulerOperatorTask[] | null;
+  next?: SchedulerNext | null;
+  pauses?: SchedulerPause[] | null;
+  quietHours?: QuietHours | null;
+  /**
+   * Seconds since the epoch of the last sample, null before the first.
+   */
+  sampledAt?: number | null;
+  sessionCap?: SchedulerSessionCap | null;
+  sessionsByHarness?: GraphSchedulerHarnessSessions[] | null;
+  [k: string]: unknown;
+}
+/**
+ * One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start
+ * service refusing every start because its live-session limit is full.
+ */
+export interface SchedulerBlock {
+  /**
+   * For `start-limit`, the refusals since a start last landed.
+   */
+  count?: number | null;
+  limit: number;
+  name: "cpu" | "memory" | "sessions" | "review" | "start-limit";
+  use: number;
+  [k: string]: unknown;
+}
+/**
+ * The cpu and memory limits the scheduler admits against.
+ */
+export interface SchedulerCapacityLimits {
+  cpu: SchedulerCapacityLimit;
+  memory: SchedulerCapacityLimit;
+  [k: string]: unknown;
+}
+/**
+ * The cpu or memory limit in force, in percent, and where it comes from.
+ */
+export interface SchedulerCapacityLimit {
+  /**
+   * What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.
+   */
+  configLimit: number;
+  limit: number;
+  /**
+   * `admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.
+   */
+  source: "admin" | "starpulse.toml";
+  [k: string]: unknown;
+}
+/**
+ * One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.
+ */
+export interface SchedulerDimension {
+  limit: number;
+  name: "cpu" | "memory" | "sessions" | "review";
+  use: number;
+  [k: string]: unknown;
+}
+/**
+ * One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.
+ */
+export interface SchedulerGateRow {
+  /**
+   * When the row was kept, in epoch seconds.
+   */
+  at: number;
+  blockedBy: SchedulerBlock[];
+  dimensions: SchedulerDimension[];
+  [k: string]: unknown;
+}
+/**
+ * A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.
+ */
+export interface SchedulerSession {
+  /**
+   * The task's agent profile, empty when it has none.
+   */
+  model: string;
+  /**
+   * When the loop started the session, in epoch seconds.
+   */
+  started: number;
+  task: string;
+  title: string;
+  /**
+   * The session's address, as `start` answered it.
+   */
+  url: string;
+  [k: string]: unknown;
+}
+/**
+ * A task in the eligible lane that waits on the operator's decision rather than on capacity.
+ */
+export interface SchedulerOperatorTask {
+  task: string;
+  title: string;
+  [k: string]: unknown;
+}
+/**
+ * The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.
+ */
+export interface SchedulerNext {
+  /**
+   * The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.
+   */
+  priority: string;
+  /**
+   * `goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.
+   */
+  reason: string;
+  task: string;
+  title: string;
+  verdict: "starting" | "waits";
+  [k: string]: unknown;
+}
+/**
+ * A harness whose admission is paused until `until` after a usage or credit limit.
+ */
+export interface SchedulerPause {
+  harness: string;
+  reason: string;
+  /**
+   * When admission for this harness may resume, in epoch seconds.
+   */
+  until: number;
+  [k: string]: unknown;
+}
+/**
+ * The session cap the selected harness runs under and where it comes from.
+ */
+export interface SchedulerSessionCap {
+  /**
+   * What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.
+   */
+  configLimit: number;
+  harness: string;
+  limit: number;
+  /**
+   * `admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.
+   */
+  source: "admin" | "starpulse.toml";
+  [k: string]: unknown;
+}
+/**
+ * One harness's sessions in flight against its own session cap.
+ */
+export interface GraphSchedulerHarnessSessions {
+  harness: string;
+  limit: number;
+  use: number;
+  [k: string]: unknown;
+}
+/**
+ * One open task as a card draws it.
+ */
+export interface GraphTask {
+  /**
+   * Every key the task held before this one.
+   */
+  aliases: string[];
+  /**
+   * The task was archived: its record is read from the archive, off the board's lanes.
+   */
+  archived: boolean;
+  assignee?: string | null;
+  /**
+   * What the task actor awaits for the task (checks, a record, a machine); null when nothing.
+   */
+  awaiting?: Awaiting | null;
+  /**
+   * Seconds since the epoch the task was made.
+   */
+  created: number;
+  /**
+   * The acceptance criteria, in order.
+   */
+  criteria: TaskCriterion[];
+  /**
+   * What the task waits on, in the order its record names them.
+   */
+  dependencies: Dependency[];
+  description: string;
+  /**
+   * Seconds since the epoch the task entered its state: an archived task's last one.
+   */
+  entered: number;
+  /**
+   * The task's events on every machine since the epoch second `since`, oldest first.
+   */
+  events: GraphMachineEvent[];
+  /**
+   * Who froze the task, when and why; null for a task no one froze.
+   */
+  frozen?: Frozen | null;
+  /**
+   * The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes.
+   */
+  id: string;
+  impact: string;
+  /**
+   * A person took the session over: the task shows as interactive.
+   */
+  interactive: boolean;
+  /**
+   * The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.
+   */
+  key: string;
+  /**
+   * The task's kind field (`execute`, `decide`), null when it has none.
+   */
+  kind?: string | null;
+  labels: string[];
+  /**
+   * The task's lane changes, oldest first; none for a task the history has never seen.
+   */
+  lanePath: LaneStep[];
+  machinePath: MachinePath;
+  /**
+   * Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.
+   */
+  machineStates: TaskMachineState[];
+  /**
+   * The milestone the task is filed under; null for none.
+   */
+  milestone?: Ref | null;
+  /**
+   * The profile the task's sessions run on; null when it names none.
+   */
+  model?: string | null;
+  /**
+   * The verdict on each column the task may move to, judged by the board's guards now.
+   */
+  moves: GraphMove[];
+  /**
+   * Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane.
+   */
+  pauseReason: string;
+  /**
+   * An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none.
+   */
+  phase?: string | null;
+  /**
+   * How many times the task's plan was rewritten after work began.
+   */
+  planRevisions: number;
+  /**
+   * The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.
+   */
+  previousLane?: string | null;
+  /**
+   * The pull requests the task cites, as the PR store holds them.
+   */
+  prs: PullRequest[];
+  /**
+   * What the board's `readable` rules find broken in the description; empty when it reads well or the task is done.
+   */
+  readable: string;
+  /**
+   * Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
+   * edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
+   */
+  record: {
+    [k: string]: unknown;
+  };
+  /**
+   * The scheduler runs that name the task, each once, newest first.
+   */
+  runs: TaskRun[];
+  /**
+   * What the holder's session is doing, for a held working task; null for any other.
+   */
+  sessionActivity?: GraphSessionActivity | null;
+  /**
+   * The sessions pinned to the task, each once, in the order they were first pinned.
+   */
+  sessions: TaskSession[];
+  /**
+   * The task's size field in points, null when it has none.
+   */
+  size?: number | null;
+  /**
+   * The skill the task is in, null when none holds it.
+   */
+  skill?: TaskSkill | null;
+  /**
+   * Where the task came from: the `source` its creation recorded, empty for none.
+   */
+  source: string;
+  /**
+   * The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when
+   * the telemetry cannot be read.
+   */
+  spend?: SpendPhase[] | null;
+  /**
+   * The state the task is in, lower-cased, spaces as `_`.
+   */
+  state: string;
+  /**
+   * Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.
+   */
+  stays: Stay[];
+  /**
+   * The state the task holds in the skill machine its phase opens, null when no skill holds it.
+   */
+  substate?: string | null;
+  tier: string;
+  title: string;
+  /**
+   * Each case of the task's sessions, oldest first, as stored when it ended.
+   */
+  traces: Trace[];
+  type: string;
+  urgency: string;
+  /**
+   * The task's immutable UUID, its key until the task is stamped.
+   */
+  uuid: string;
+  workable: boolean;
+  [k: string]: unknown;
+}
+/**
+ * One thing a task waits on.
+ */
+export interface Dependency {
+  /**
+   * The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task.
+   */
+  criterion?: number | null;
+  kind: "TASK" | "OPERATOR";
+  /**
+   * The question asked, when `kind` is `OPERATOR`.
+   */
+  question?: string | null;
+  /**
+   * The task waited on, when `kind` is `TASK`.
+   */
+  task?: Ref | null;
+  [k: string]: unknown;
+}
+/**
+ * A reference to another board item: stored by `id`, its `key` filled in on read.
+ */
+export interface Ref {
+  /**
+   * The item's UUID, its key for an item never stamped with one.
+   */
+  id: string;
+  key: string;
+  [k: string]: unknown;
+}
+/**
+ * One machine event of a task, with the states it moved the task between.
+ */
+export interface GraphMachineEvent {
+  at: number;
+  event: string;
+  from: string;
+  machine: string;
+  to: string;
+  [k: string]: unknown;
+}
+/**
+ * One lane change of a task.
+ */
+export interface LaneStep {
+  /**
+   * Seconds since the epoch.
+   */
+  at: number;
+  /**
+   * The actor that made the change, null on a change recorded before actors were kept.
+   */
+  by?: string | null;
+  /**
+   * The lane it left, null for the task's first.
+   */
+  from?: string | null;
+  to: string;
+  [k: string]: unknown;
+}
+/**
+ * The task's path on a machine the page draws, an error for any other.
+ */
+export interface MachinePath {
+  path: MachineStep[];
+  steps: number;
+  [k: string]: unknown;
+}
+/**
+ * One event of a task on a lifecycle machine, with the state it left the task in.
+ */
+export interface MachineStep {
+  at: number;
+  event: string;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * Where a task stands now on one machine.
+ */
+export interface TaskMachineState {
+  machine: string;
+  /**
+   * Seconds since the epoch the task entered `state`.
+   */
+  since: number;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * The verdict on moving a task to one column: allowed, or guarded by a declared rule.
+ */
+export interface GraphMove {
+  /**
+   * The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own.
+   */
+  actors: ActorVerdict[];
+  allowed: boolean;
+  reason: string;
+  skill: string;
+  /**
+   * The column's state id.
+   */
+  to: string;
+  warnings: RuleBreak[];
+  /**
+   * The actors the machine declares for the event behind the move; empty when any actor may make it.
+   */
+  writers: string[];
+  [k: string]: unknown;
+}
+/**
+ * What a guard says to one actor about a move.
+ */
+export interface ActorVerdict {
+  actor: string;
+  allowed: boolean;
+  reason: string;
+  skill: string;
+  warnings: RuleBreak[];
+  [k: string]: unknown;
+}
+/**
+ * What a task's holder session is doing now.
+ */
+export interface GraphSessionActivity {
+  last_turn_at?: string | null;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * One session pinned to a task.
+ */
+export interface TaskSession {
+  /**
+   * The board's harness, the one every session runs in: a pin records none of its own.
+   */
+  harness: string;
+  /**
+   * When the session was first pinned to the task, epoch seconds.
+   */
+  pinned_at: number;
+  session: string;
+  [k: string]: unknown;
+}
+/**
+ * The skill a held task is in: its machine's states in order, the state it holds and the edge its machine hands to next.
+ */
+export interface TaskSkill {
+  /**
+   * The state the task holds, null when it holds none.
+   */
+  current?: string | null;
+  /**
+   * The skill machine's name.
+   */
+  name: string;
+  /**
+   * The edge a finished skill hands to; null when the machine declares none.
+   */
+  next?: HeldNext | null;
+  /**
+   * The machine's state ids, in the order it declares them.
+   */
+  states: string[];
+  [k: string]: unknown;
+}
+/**
+ * One phase of one task: the tokens its steps burned, and the task's total against its cell's norm.
+ */
+export interface SpendPhase {
+  /**
+   * `task_wte` is over three times `norm_wte`.
+   */
+  above_norm: boolean;
+  cache_read: number;
+  cache_write: number;
+  /**
+   * The compactions that fell in the phase.
+   */
+  compactions: number;
+  first_at: number;
+  input: number;
+  /**
+   * The task's `kind-*` label, without the prefix; null when it has none.
+   */
+  kind: string | null;
+  last_at: number;
+  models: string[];
+  /**
+   * Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm.
+   */
+  no_norm_reason: string | null;
+  /**
+   * The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; null when there is no norm.
+   */
+  norm_profile: string | null;
+  /**
+   * The sum of `phase_norm_wte` over the task's phases; null when any is null.
+   */
+  norm_wte: number | null;
+  output: number;
+  /**
+   * The most input, cache-read and cache-write tokens one request held.
+   */
+  peak_context: number;
+  /**
+   * `claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.
+   */
+  phase: string;
+  /**
+   * `wte` is over three times `phase_norm_wte`.
+   */
+  phase_above_norm: boolean;
+  /**
+   * The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, or of its kind and size when that profile has under five; null under five.
+   */
+  phase_norm_wte: number | null;
+  /**
+   * `<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.
+   */
+  profile?: string;
+  /**
+   * The subagents' share of `steps`.
+   */
+  side_steps: number;
+  /**
+   * The task's `size-*` label; null when it has none.
+   */
+  size: number | null;
+  /**
+   * Model requests, a subagent's included.
+   */
+  steps: number;
+  task: string;
+  /**
+   * `wte` summed over the task's phases.
+   */
+  task_wte: number;
+  /**
+   * Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.
+   */
+  wte: number;
+  [k: string]: unknown;
+}
+/**
+ * One state a task held on a machine, stored with its length and its spend as the task left it.
+ */
+export interface Stay {
+  /**
+   * Seconds since the epoch the task entered the state.
+   */
+  enteredAt: number;
+  machine: string;
+  /**
+   * Written by the one-time conversion of history from before Stays were kept.
+   */
+  reconstructed: boolean;
+  /**
+   * How long the task held the state.
+   */
+  seconds: number;
+  /**
+   * One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero.
+   */
+  spend?: StaySpend[] | null;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * What the Model steps of one model and effort pair spent during a Stay.
+ */
+export interface StaySpend {
+  cacheRead: number;
+  cacheWrite: number;
+  /**
+   * Null when the harness recorded none.
+   */
+  effort?: string | null;
+  input: number;
+  model: string;
+  output: number;
+  /**
+   * Model steps.
+   */
+  steps: number;
+  wte: number;
+  [k: string]: unknown;
+}
+/**
+ * One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.
+ */
+export interface Trace {
+  /**
+   * In order, adjacent repeats collapsed.
+   */
+  activities: string[];
+  /**
+   * Equal ordered Activities give an equal key.
+   */
+  clusterKey: string;
+  /**
+   * Seconds since the epoch of the case's last step.
+   */
+  endedAt: number;
+  /**
+   * False when the session ended inside the case.
+   */
+  finished: boolean;
+  session: string;
+  /**
+   * Null for work under no skill.
+   */
+  skill?: string | null;
+  /**
+   * Seconds since the epoch the case began.
+   */
+  startedAt: number;
+  [k: string]: unknown;
+}
+/**
+ * A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.
+ */
+export interface TaskPage {
+  /**
+   * The tasks archived since local midnight.
+   */
+  archivedToday: number;
+  items: GraphTask[];
+  /**
+   * The tasks of every machine but the board.
+   */
+  machineTasks: MachineTask[];
+  /**
+   * Each milestone's completed count: its settled tasks plus the completed ones older than the window.
+   */
+  milestoneDone: MilestoneCount[];
+  position: number;
+  /**
+   * The finished window: each task settled or created in the last 24 hours.
+   */
+  settled: SettledTask[];
+  /**
+   * Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.
+   */
+  total: number;
+  [k: string]: unknown;
+}
+/**
+ * One task of a machine other than the board, as the stored body draws it under `machine`.
+ */
+export interface MachineTask {
+  active: number;
+  id: string;
+  machine: string;
+  model: string;
+  state: string;
+  steps: number;
+  /**
+   * The board task it is tied to, null when none.
+   */
+  task?: string | null;
+  title: string;
+  trail: TrailStep[];
+  [k: string]: unknown;
+}
+/**
+ * One step of a machine task's trail: the state it entered, the event that moved it and when.
+ */
+export interface TrailStep {
+  at: number;
+  event: string;
+  id?: string | null;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * One milestone's count of tasks completed in the last day.
+ */
+export interface MilestoneCount {
+  done: number;
+  milestone: string;
+  [k: string]: unknown;
+}
+/**
+ * One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it).
+ */
+export interface SettledTask {
+  at?: number | null;
+  created?: number | null;
+  id: string;
+  labels: string[];
+  milestone: string;
+  model: string;
+  state: string;
+  title: string;
+  [k: string]: unknown;
+}
+/**
+ * One error a query met, as the GraphQL over HTTP spec names its fields.
+ */
+export interface GraphqlError {
+  /**
+   * Machine-readable detail; `code` is `REREAD` for a lost stream position.
+   */
+  extensions?: {
+    [k: string]: unknown;
+  } | null;
+  locations?:
+    | {
+        [k: string]: number;
+      }[]
+    | null;
+  message: string;
+  path?: (string | number)[] | null;
+  [k: string]: unknown;
+}
+/**
+ * `GET /api/harnesses`: the tiers in order and each harness with its models and efforts.
+ */
+export interface Harnesses {
+  harnesses: HarnessBody[];
+  tiers: string[];
+  [k: string]: unknown;
+}
+export interface HarnessBody {
+  label: string;
+  name: string;
+  reason: string | null;
+  sessions: boolean;
+  tiers: {
+    [k: string]: HarnessTier;
+  };
+  [k: string]: unknown;
+}
+export interface HarnessTier {
+  efforts: string[];
+  model: string;
+  models?: {
+    [k: string]: string;
+  } | null;
+  run_efforts?: {
+    [k: string]: string;
+  } | null;
+  [k: string]: unknown;
+}
+/**
  * `POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
  * domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
- * `jobChanges` subscription from it carries every change after.
+ * `jobs` subscription from it carries every change after.
  */
 export interface Jobs {
   /**
@@ -2213,84 +3299,6 @@ export interface Machine {
   [k: string]: unknown;
 }
 /**
- * A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.
- */
-export interface Launch {
-  machine: string | null;
-  skill: string;
-  [k: string]: unknown;
-}
-export interface MachineState {
-  final: boolean;
-  id: string;
-  initial: boolean;
-  name: string;
-  /**
-   * Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.
-   */
-  priority?: number;
-  /**
-   * The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
-   */
-  role?: string | null;
-  [k: string]: unknown;
-}
-/**
- * Where a Board state opens into another machine, and which Board event each inner final state fires.
- */
-export interface Submachine {
-  exits: {
-    [k: string]: string;
-  };
-  machine: string;
-  /**
-   * The machine the link opens under: `board`, or the machine whose `state` it hangs off.
-   */
-  parent: string;
-  /**
-   * Inner event to the Board event it fires; empty when the link routes none.
-   */
-  routes?: {
-    [k: string]: string;
-  };
-  /**
-   * The skill a session runs while the inner machine does; empty when the link names none.
-   */
-  skill?: string;
-  state: string;
-  /**
-   * What has to hold for the inner machine to run under `state`; empty when always.
-   */
-  when: string;
-  [k: string]: unknown;
-}
-export interface Transition {
-  /**
-   * The skill sentence that authorizes the transition; absent when its YAML cites none.
-   */
-  cite?: Cite | null;
-  event: string;
-  source: string;
-  target: string;
-  [k: string]: unknown;
-}
-/**
- * The sentence of a skill that sends a session down a transition.
- */
-export interface Cite {
-  quote: string;
-  skill: string;
-  [k: string]: unknown;
-}
-/**
- * Who fires a Board event: a runs workflow (by `<instance>/<workflow>` name), `operator` or `agent`.
- */
-export interface Writer {
-  actor: string;
-  trigger: string;
-  [k: string]: unknown;
-}
-/**
  * The longest-stuck task of a machine and every machine nested below it: idle over two hours outside a final state.
  */
 export interface Stuck {
@@ -2389,21 +3397,6 @@ export interface LedgerRun {
   [k: string]: unknown;
 }
 /**
- * The 24-hour strip of the merge ledger: per bucket, the merges, the failed ones and the forced reruns.
- */
-export interface MergeStrip {
-  bucket: number;
-  buckets: StripBucket[];
-  since: number;
-  [k: string]: unknown;
-}
-export interface StripBucket {
-  failed: number;
-  merges: number;
-  reruns: number;
-  [k: string]: unknown;
-}
-/**
  * One pull request a task cites, as GitHub last answered the server.
  */
 export interface Pull {
@@ -2453,57 +3446,6 @@ export interface Pull {
   [k: string]: unknown;
 }
 /**
- * Which of the board's States play which part, as its machine declares them: a client reads these and never a
- * State's name.
- */
-export interface Roles {
-  /**
-   * Where a task waits on a person.
-   */
-  attention?: string | null;
-  /**
-   * Where the work is done: a resting State, else the final one.
-   */
-  done?: string | null;
-  /**
-   * Where a task is settled for good.
-   */
-  final?: string | null;
-  /**
-   * Where a task starts.
-   */
-  initial?: string | null;
-  /**
-   * The open lanes the kanban and the Star Map draw, in the machine's order: every State but the initial and final.
-   */
-  lanes?: string[];
-  /**
-   * Where a task waits to be picked up.
-   */
-  ready?: string | null;
-  /**
-   * Where a task waits on its pull request.
-   */
-  review?: string | null;
-  /**
-   * The States a session starts a task from.
-   */
-  startable?: string[];
-  /**
-   * Where a merged task rests while its post-merge QA runs.
-   */
-  verifying?: string | null;
-  /**
-   * Where a task waits on its Start Criteria or dependencies.
-   */
-  waiting?: string | null;
-  /**
-   * Where a session works a task.
-   */
-  working?: string | null;
-  [k: string]: unknown;
-}
-/**
  * A task that left the Board's lanes for good: where it settled, when, and the title, assignee, milestone and labels it settled with.
  */
 export interface Settled {
@@ -2529,84 +3471,6 @@ export interface Spend {
   now: number;
   spend: SpendPhase[];
   window_s: number;
-  [k: string]: unknown;
-}
-/**
- * One phase of one task: the tokens its steps burned, and the task's total against its cell's norm.
- */
-export interface SpendPhase {
-  /**
-   * `task_wte` is over three times `norm_wte`.
-   */
-  above_norm: boolean;
-  cache_read: number;
-  cache_write: number;
-  /**
-   * The compactions that fell in the phase.
-   */
-  compactions: number;
-  first_at: number;
-  input: number;
-  /**
-   * The task's `kind-*` label, without the prefix; null when it has none.
-   */
-  kind: string | null;
-  last_at: number;
-  models: string[];
-  /**
-   * Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm.
-   */
-  no_norm_reason: string | null;
-  /**
-   * The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; null when there is no norm.
-   */
-  norm_profile: string | null;
-  /**
-   * The sum of `phase_norm_wte` over the task's phases; null when any is null.
-   */
-  norm_wte: number | null;
-  output: number;
-  /**
-   * The most input, cache-read and cache-write tokens one request held.
-   */
-  peak_context: number;
-  /**
-   * `claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.
-   */
-  phase: string;
-  /**
-   * `wte` is over three times `phase_norm_wte`.
-   */
-  phase_above_norm: boolean;
-  /**
-   * The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, or of its kind and size when that profile has under five; null under five.
-   */
-  phase_norm_wte: number | null;
-  /**
-   * `<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.
-   */
-  profile?: string;
-  /**
-   * The subagents' share of `steps`.
-   */
-  side_steps: number;
-  /**
-   * The task's `size-*` label; null when it has none.
-   */
-  size: number | null;
-  /**
-   * Model requests, a subagent's included.
-   */
-  steps: number;
-  task: string;
-  /**
-   * `wte` summed over the task's phases.
-   */
-  task_wte: number;
-  /**
-   * Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.
-   */
-  wte: number;
   [k: string]: unknown;
 }
 /**

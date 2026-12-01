@@ -47,7 +47,7 @@ const MACHINE =
 const READ =
   `query { tasks { position items { ${TASK} } settled { ${SETTLED} } milestoneDone { milestone done } archivedToday machineTasks { ${MACHINE_TASK} } } ` +
   `board { roles { initial final done working ready waiting review verifying attention startable lanes } machines { ${MACHINE} } } }`;
-const TASK_CHANGES = `subscription ($from: Int!) { taskChanges(from: $from) { id machine task { ${TASK} } settled { ${SETTLED} } machineTask { ${MACHINE_TASK} } } }`;
+const TASK_CHANGES = `subscription ($from: Int!) { tasks(from: $from) { id machine task { ${TASK} } settled { ${SETTLED} } machineTask { ${MACHINE_TASK} } } }`;
 
 interface GqlPull {
   repo: string;
@@ -247,7 +247,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
 
 /**
  * One read of the board (`tasks` and `board` over POST /graphql, the jobs over POST /api/jobs), then the subscriptions that follow it
- * (`taskChanges` and `jobChanges` from the positions the reads answered, the merge Ledger's marks) and one health subscription (`watch`)
+ * (`tasks` and `jobs` from the positions the reads answered, the merge Ledger's marks) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop, marked `stale`.
@@ -373,7 +373,7 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
     [fresh, attempts] = [true, 0];
     const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));
     streams.push(
-      follow<GqlChange>(TASK_CHANGES, "taskChanges", read.tasks.position, { change: (c) => fold("task", foldChange(held!, c)), end }, post),
+      follow<GqlChange>(TASK_CHANGES, "tasks", read.tasks.position, { change: (c) => fold("task", foldChange(held!, c)), end }, post),
       followJobs(jobs.position, { jobs: (list, error, beside) => fold("dags", foldJobs(held!, list, error, beside)), end }, post),
       openLedger("MERGED", { head: (page) => fold("ledgers", foldMarks(held!, page)), rows: (_, marks) => fold("ledgers", foldMarks(held!, marks)) }, post),
     );

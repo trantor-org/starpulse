@@ -1,4 +1,4 @@
-// One Ledger's occurrences over POST /graphql: a page query, and the `occurrenceChanges` subscription the open Ledger holds.
+// One Ledger's occurrences over POST /graphql: a page query, and the `occurrences` subscription the open Ledger holds.
 
 import type { LedgerRow, MergeStrip } from ".";
 import { apiFetch } from "./apiFetch";
@@ -19,7 +19,7 @@ export interface LedgerMarks {
 const ROW = "key at tasks sha pr { repo number url } child appliedBy applies runs fails pinned";
 const MARKS = `mergeStrip { since bucket buckets { merges failed reruns } } mergePins { ${ROW} }`;
 export const OCCURRENCES = `query($event: String!, $offset: Int!, $limit: Int!) { occurrences(event: $event, offset: $offset, limit: $limit) { more rows { ${ROW} } } }`;
-const OCCURRENCE_CHANGES = `subscription($event: String!) { occurrenceChanges(event: $event) { head more rows { ${ROW} } ${MARKS} } }`;
+const OCCURRENCE_CHANGES = `subscription($event: String!) { occurrences(event: $event) { head more rows { ${ROW} } ${MARKS} } }`;
 
 type Occurrence = Pick<LedgerRow, "key" | "at" | "tasks" | "runs" | "fails" | "pinned"> & {
   sha: string | null;
@@ -52,7 +52,7 @@ async function* nextEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<unk
 }
 
 interface Change {
-  data?: { occurrenceChanges?: { head: boolean; more: boolean; rows: Occurrence[]; mergeStrip: MergeStrip | null; mergePins: Occurrence[] } };
+  data?: { occurrences?: { head: boolean; more: boolean; rows: Occurrence[]; mergeStrip: MergeStrip | null; mergePins: Occurrence[] } };
 }
 
 /**
@@ -75,7 +75,7 @@ export function openLedger(
     if (response.status >= 400 && response.status < 500) return false;
     if (response.ok && response.body) {
       for await (const next of nextEvents(response.body)) {
-        const change = (next as Change | null)?.data?.occurrenceChanges;
+        const change = (next as Change | null)?.data?.occurrences;
         if (!change) continue;
         const rows = change.rows.map(ledgerRow), marks = { mergeStrip: change.mergeStrip, mergePins: change.mergePins.map(ledgerRow) };
         if (change.head) on.head({ rows, more: change.more, ...marks });
