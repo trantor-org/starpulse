@@ -699,6 +699,10 @@ export interface RawTask {
    */
   released?: ClaimRelease | null;
   /**
+   * The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none.
+   */
+  resume_held?: boolean | null;
+  /**
    * A task's runs: those a runs adapter tags with its id.
    */
   runs?: TaskRun[] | null;

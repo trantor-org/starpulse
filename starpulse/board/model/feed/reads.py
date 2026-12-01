@@ -195,6 +195,7 @@ class ReadMethods:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (agent := self.held(task_id)) is not None and agent["state"] != self._roles.done:
             self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
+        self._open_index.touch(task_id)
         for listener in self._relink_listeners:
             listener(task_id)
 
@@ -204,19 +205,25 @@ class ReadMethods:
 
     def open_tasks(self, reads: Collection[str] = CARD_READS) -> list[dict]:
         """Every open Board task as the page draws it, drawn from only what `reads` names (`listed`), read from the read
-        model on each call; within this thread's `one_read` it is the whole list that read built."""
+        model on each call."""
+        return self.listed(reads)
+
+    def scheduled_tasks(self) -> list[dict]:
+        """Every open Board task as the scheduler reads it (`INDEX_READS`), from the index the read model's changes keep
+        current, so it costs the change since the last call, not the board; within this thread's `one_read` the list that
+        read took."""
         if (held := getattr(self._pinned, "tasks", None)) is not None:
             return list(held)
-        return self.listed(reads)
+        return self._open_index.tasks()
 
     @contextmanager
     def one_read(self) -> Iterator[None]:
-        """Within the block this thread's `open_tasks` builds the list once, for a caller that asks for it a dozen times
-        to compose one answer. The pinned list ends with the block."""
+        """Within the block this thread's `scheduled_tasks` takes the list once, for a caller that asks for it a dozen
+        times to compose one answer. The pinned list ends with the block."""
         if getattr(self._pinned, "tasks", None) is not None:
             yield
             return
-        self._pinned.tasks = self.open_tasks()
+        self._pinned.tasks = self._open_index.tasks()
         try:
             yield
         finally:

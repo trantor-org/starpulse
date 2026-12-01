@@ -228,8 +228,10 @@ def ready(state: str, done: str, only: str | None = None) -> Select[Any]:
 @lru_cache(
     maxsize=32
 )  # a statement per selection, `since` bound at each execute; a client picks it, so the memo is bounded
-def listed(done: str, columns: frozenset[str], workable: bool, with_criteria: bool = False) -> Select[Any]:
-    """The live Tasks (`live`, changed since the bound `since`) as one JSON array, in id order, of an object a Task
+def listed(
+    done: str, columns: frozenset[str], workable: bool, with_criteria: bool = False, scoped: bool = False
+) -> Select[Any]:
+    """The live Tasks (`live`, changed since the bound `since`), only those of the bound `ids` when `scoped`, as one JSON array, in id order, of an object a Task
     holding `columns` of its row and stored `prs`, whether it is `unblocked` as `ready` when `workable`, and its
     Acceptance Criteria in number order as `criteria` when `with_criteria`: a list reads only what its cards draw, and
     decodes one document, not each cell."""
@@ -237,7 +239,10 @@ def listed(done: str, columns: frozenset[str], workable: bool, with_criteria: bo
     derived = [unblocked(done).label("ready")] if workable else []
     if with_criteria:
         derived.append(type_coerce(_card_criteria(_CRITERION), JSON).label("criteria"))
-    rows = select(*chosen, *derived).where(live(done, bindparam("since", type_=Float))).subquery()
+    where = live(done, bindparam("since", type_=Float))
+    if scoped:
+        where = and_(where, tasks.c.id.in_(bindparam("ids", expanding=True)))
+    rows = select(*chosen, *derived).where(where).subquery()
     fields = [part for cell in rows.c for part in (cell.name, _json_value(cell))]
     return select(func.json_group_array(func.json_object(*fields)).aggregate_order_by(rows.c.id))
 

@@ -304,13 +304,14 @@ ROUTES: dict[tuple[str, str], Op] = {
         description=f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```",
     ),
     ("GET", "/metrics"): _read("Prometheus metrics", media="text/plain"),
-    ("POST", "/intake/grafana"): _write("Ingest a Grafana alert", "ingest", "application/json"),
+    ("POST", "/intake/grafana"): _write("Ingest a Grafana alert", "ingest", "application/json", "202"),
     ("POST", "/intake/temporal-completion"): Op(
         "Ingest a Temporal completion",
         BODIES["ingest"],
         query=("workflow",),
         headers=("Nexus-Operation-State", "Nexus-Link"),
         required=("workflow",),
+        status=("201",),
     ),
     ("GET", "/swagger"): Op("The Swagger page of this document", media="text/html"),
 }
