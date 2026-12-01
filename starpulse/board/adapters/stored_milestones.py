@@ -152,8 +152,10 @@ def editor(engine: Engines, root: Path) -> MilestoneEditor:
     """A board writer that applies every change to a stored milestone in one event, or refuses the whole edit."""
 
     def edit(milestone: str, changes: Mapping[str, Any], /) -> Written:
-        if (bound := _stored(engine, milestone)) is None:
+        if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
+        bound, row = found
+        milestone = row.id
         try:
             if unknown := sorted(changes.keys() - {"title", *_TEXTS, *_LISTS}):
                 raise ValueError(f"{unknown[0]} is not an editable field")
@@ -176,11 +178,11 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
     """
 
     def archive(milestone: str, /) -> Written:
-        if (bound := _stored(engine, milestone)) is None:
+        if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
-        with bound.connect() as db:
-            title = _row(db, milestone).title
-        if (open_tasks := holding({milestone, title})) is None:
+        bound, row = found
+        milestone = row.id
+        if (open_tasks := holding({milestone, row.title})) is None:
             return Written(False, f"{milestone}: the board reads no task history yet, so it cannot tell its tasks are done")
         if open_tasks:
             return Written(
@@ -196,11 +198,12 @@ def restorer(engine: Engines) -> MilestoneRestorer:
     """A board writer that returns an archived stored milestone to the open ones with its `milestone-restored` event."""
 
     def restore(milestone: str, /) -> Written:
-        if (bound := _stored(engine, milestone)) is None:
+        if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
-        with bound.connect() as db:
-            if not _row(db, milestone).archived:
-                return Written(False, f"{milestone} is already open")
+        bound, row = found
+        milestone = row.id
+        if not row.archived:
+            return Written(False, f"{milestone} is already open")
         _write(bound, milestone, "milestone-restored", {}, {"archived": False})
         return Written(True, f"Restored milestone {milestone}")
 
@@ -230,12 +233,13 @@ def _missing(milestone: str) -> Written:
     return Written(False, f"{milestone} is not a stored milestone")
 
 
-def _stored(engine: Engines, milestone: str) -> Engine | None:
-    """The attached engine when it holds `milestone`'s row, else None."""
+def _stored(engine: Engines, milestone: str) -> tuple[Engine, Any] | None:
+    """The attached engine and the row `milestone` names by id or UUID, else None: a write keys its event and its row
+    update on the row's id."""
     if (bound := engine()) is None:
         return None
     with bound.connect() as db:
-        return bound if _row(db, milestone) is not None else None
+        return None if (row := _row(db, milestone)) is None else (bound, row)
 
 
 def _write(bound: Engine, milestone: str, kind: str, payload: Mapping[str, Any], values: Mapping[str, Any]) -> None:

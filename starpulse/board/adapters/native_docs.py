@@ -98,7 +98,7 @@ def _aliased(root: Path, index: DocIndex, name: str, archived: bool) -> Entry | 
     """The open (or archived) Markdown doc whose UUID or rename alias is `name`, read from its file: the index holds ids alone."""
     folder = ARCHIVE if archived else "docs/"
     for entry in index.entries():
-        if entry.path.startswith(folder) and entry.path.endswith(".md"):
+        if entry.path.startswith(folder) and entry.path.lower().endswith(".md"):
             path = root / entry.path
             try:
                 stat = path.stat()
