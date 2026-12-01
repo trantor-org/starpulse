@@ -211,6 +211,8 @@ class Config:
     """The address `serve` and `worker api` listen on when no `--host` is given."""
     port: int = _DEFAULTS.port
     """The port they listen on when no `--port` is given."""
+    reload_port: int = _DEFAULTS.reload_port
+    """The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls."""
     writers: tuple[IPv4Network | IPv6Network, ...] = tuple(_DEFAULTS.writers)
     """The networks a write may come from (`writers`); the API worker refuses any other source 403."""
     harness: str = _DEFAULTS.harness
@@ -465,7 +467,7 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, str]) -> dict[str, Any]:
 
 def _distinct_listeners(config: Config) -> None:
     """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included."""
-    listeners = {"top level": (config.host, config.port)}
+    listeners = {"top level": (config.host, config.port), "reload_port": ("127.0.0.1", config.reload_port)}
     if config.github:
         listeners["[github]"] = (config.github.host, config.github.port)
     if config.claude_code:
@@ -551,6 +553,7 @@ def load(path: Path | None) -> Config:
         host=file.host,
         writers=tuple(file.writers),
         port=file.port,
+        reload_port=file.reload_port,
         harness=file.harness,
     )
     _distinct_listeners(config)

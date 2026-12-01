@@ -170,7 +170,7 @@ class Supervisor:
         grace: float = 10.0,
         warm: float = 30.0,
         execute: Callable[[], None] = launch.exec_self,
-        control: Path | None = None,
+        control: int | None = None,
         limits: Mapping[str, MemoryLimit] | None = None,
         memory: Callable[[int], int] | None = memory_reader(),
         sample_every: float = 5.0,
@@ -205,7 +205,7 @@ class Supervisor:
         self._wake_write.setblocking(False)
         self._thread: threading.Thread | None = None
         self._execute = execute
-        self._control = Control(control, self) if control else None
+        self._control = Control(control, self) if control is not None else None
 
     def _delay(self, failures: int) -> float:
         return min(self._longest_delay, self._first_delay * 2 ** (failures - 1)) if failures else 0.0

@@ -62,7 +62,6 @@ _UNREAD: dict[str, Any] = {
     "phase": None,
     "substate": None,
     "skill": None,
-    "open_dependencies": None,
     "criteria": [],
 }
 #: Every row column and derived part a card can be drawn from: what `BoardFeed.listed` reads unless told less.
@@ -115,7 +114,7 @@ def declared(
 
 #: The card fields the read model stores on a task's row (`card_fields`), which an agent carries under `stored`; one a
 #: read left out is None.
-STORED = ("phase", "substate", "skill", "prs", "open_dependencies")
+STORED = ("phase", "substate", "skill", "prs")
 
 
 def summary_agent(

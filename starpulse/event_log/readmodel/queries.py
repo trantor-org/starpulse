@@ -75,7 +75,6 @@ CARD = (
     tasks.c.phase,
     tasks.c.substate,
     tasks.c.skill,
-    tasks.c.open_dependencies,
 )
 
 
