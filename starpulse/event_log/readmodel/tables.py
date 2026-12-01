@@ -5,8 +5,8 @@ from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer,
 
 metadata = MetaData()
 
-#: One row per Task: StarPulse's own fields as typed columns, a deployment's declared fields in `fields`, anything else
-#: in `meta`. `seq` is the position of the last Event folded in, which is the cursor a delta read resumes from.
+#: One row per Task: StarPulse's own fields as typed columns, anything else in `meta`. `seq` is the position of the
+#: last Event folded in, which is the cursor a delta read resumes from.
 tasks = Table(
     "starpulse_tasks",
     metadata,
@@ -65,7 +65,6 @@ tasks = Table(
     Column("modified_files", JSON, nullable=False),
     #: Frozen since revision 0092, which carried it into `comments`: kept only for the release before it, so a new row holds [].
     Column("comments", JSON, nullable=False),
-    Column("fields", JSON, nullable=False),
     Column("meta", JSON, nullable=False),
     #: The item's stored UUID, copied from its `meta` (the key for a stream that has none): the stream's `subject_id`.
     Column("uuid", String, primary_key=True),

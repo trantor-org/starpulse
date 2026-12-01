@@ -20,7 +20,6 @@ from starpulse.board.model.policy import Policy, profile_matrix
 from starpulse.board.model.seam import Board
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
-from starpulse.event_log.readmodel.declared import declared_fields
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
@@ -205,7 +204,7 @@ def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) 
 
 def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Board, BoardFeed, ReadModel]:
     """The assembled board and feed over the read model, attached to `log` and ready, with no follower started."""
-    model = ReadModel(log.engine, declared_fields(config.board))
+    model = ReadModel(log.engine)
     board, feed = assemble(config, base, None, model)
     # The read model folds only History events, so this worker's writes (the task actor's moves) must append them.
     board.attach(log, drawn=feed.machines)

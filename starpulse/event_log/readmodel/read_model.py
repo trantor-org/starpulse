@@ -9,7 +9,6 @@ from pydantic_core import from_json
 from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 
 from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
-from starpulse.event_log.readmodel.declared import Declared
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import EventStore
@@ -19,9 +18,8 @@ lazy from starpulse.event_log.readmodel.projector import CHECKPOINT  # the proje
 
 
 class ReadModel:
-    def __init__(self, engine: Engine, declared: dict[str, Declared] | None = None) -> None:
+    def __init__(self, engine: Engine) -> None:
         self._engine = engine
-        self._declared = declared or {}
         self._held = threading.local()
 
     @contextmanager
@@ -120,13 +118,6 @@ class ReadModel:
             }
             for item in self._summaries(queries.titled(ids))
         }
-
-    def with_field(self, name: str, value: object) -> list[str]:
-        """The ids of unarchived Tasks whose queried declared field `name` equals `value`; KeyError when not queried."""
-        field = self._declared.get(name)
-        if field is None or not field.queried:
-            raise KeyError(name)
-        return self._ids(queries.with_field(field.column, value))
 
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""

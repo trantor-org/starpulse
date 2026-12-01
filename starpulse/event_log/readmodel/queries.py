@@ -21,7 +21,6 @@ from sqlalchemy import (
     bindparam,
     case,
     cast,
-    column,
     exists,
     false,
     func,
@@ -194,11 +193,6 @@ def live_criteria(done: str, since: float, only: str | None = None) -> Select[An
         .order_by(tasks.c.id, criteria.c.n)
     )
     return query if only is None else query.where(tasks.c.id == only)
-
-
-def with_field(field_column: str, value: object) -> Select[Any]:
-    """The ids of unarchived Tasks whose declared, queried field's generated column equals `value`."""
-    return select(tasks.c.id).where(tasks.c.archived == false(), column(field_column) == value).order_by(tasks.c.id)
 
 
 def unblocked(done: str) -> ColumnElement[bool]:

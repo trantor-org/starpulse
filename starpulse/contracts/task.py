@@ -115,11 +115,11 @@ EXTRA: dict[str, frozenset[str]] = {
     ),
     "column": frozenset(
         {
-            "seq", "version", "fields", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy", "previous",
+            "seq", "version", "meta", "phase", "substate", "skill", "prs", "open_dependencies", "legacy", "previous",
             "entered_at",
         }
     ),
-    "event": frozenset({"fields", "meta"}),
+    "event": frozenset({"meta"}),
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria

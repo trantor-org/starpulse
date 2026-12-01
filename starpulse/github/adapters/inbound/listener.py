@@ -2,7 +2,7 @@
 
 A delivery the store refuses (a migration holding its write lock) is answered 503 and saved again as soon as the store
 takes writes, so its fact reaches the consumers without waiting for GitHub to redeliver it. At start it also asks
-GitHub to redeliver each failed delivery since the newest webhook received (`redeliver`).
+GitHub to redeliver each failed delivery the inbox lacks (`redeliver`).
 
 `bind` builds the server; `start` is the `github` context `starpulse serve` supervises. It saves to the inbox tables of
 the main store and reaches nothing else of it.
@@ -207,7 +207,7 @@ def start(
     """The `github` context: serve `[github]` on threads until `stop` is set, which closes the listener. `engine` opens
     the main store, whose inbox tables it saves to; the store's owner disposes it. `listening` is the socket `serve` holds for it, which outlives this context's replacement.
 
-    It then asks GitHub, on a thread, to redeliver each failed delivery since the newest webhook the inbox holds (`client`
+    It then asks GitHub, on a thread, to redeliver each failed delivery the inbox lacks (`client`
     reads the App's deliveries, `reconcile_token_env`'s by default; without a token none is asked).
 
     Raises `ValueError` without the table or without the secret in the environment, and `OSError` when the address is
@@ -228,11 +228,9 @@ def start(
         server.shutdown()
         server.server_close()
 
-    # `newest` is read before the listener takes a delivery: a delivery it takes after must not hide the ones it missed
-    newest = inbox.newest_webhook() or 0.0
     threading.Thread(target=server.serve_forever, name="github-intake", daemon=True).start()
     if redelivery:
-        args = (redelivery, inbox, newest, time.time())
+        args = (redelivery, inbox, time.time())
         threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()
     else:
         log.warning("github start: no reconcile_token_env, so no failed delivery is redelivered")

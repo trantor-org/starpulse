@@ -42,10 +42,15 @@ class Liveness:
         self._log = log
         self._instance = instance
         self._gone = gone
+        self._read: tuple[int, dict] | None = None
 
     def _kept(self) -> dict:
-        _, kept = self._log.state(_key(self._instance))
-        return kept if isinstance(kept, dict) else {}
+        """The announcement, read again only after a commit: a request asks at every read, and a commit is rarer than one."""
+        commits = self._log.appends  # before the read, so a commit during it is read again by the next call
+        if self._read is None or self._read[0] != commits:
+            _, kept = self._log.state(_key(self._instance))
+            self._read = (commits, kept if isinstance(kept, dict) else {})
+        return self._read[1]
 
     def _pid(self) -> int | None:
         pid = self._kept().get("pid")

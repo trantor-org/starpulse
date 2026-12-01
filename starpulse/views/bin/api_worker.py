@@ -83,7 +83,6 @@ lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel.declared import declared_fields
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
@@ -150,7 +149,7 @@ def serve_page(
     try:
         log = EventLog(url)
         # the page is drawn from the Task read model the projector folds, so no task file is read here
-        model = ReadModel(log.engine, declared_fields(config.board))
+        model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
     except (StoreNotMigrated, ValueError) as exc:
         parser.exit(os.EX_CONFIG, f"{exc}\n")  # `serve` stops on this status at the child's first run

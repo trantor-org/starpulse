@@ -6,7 +6,7 @@ Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `system
 `starpulse.runs.bin.adapter_worker`; `flow-metrics` is the Flow Metrics context, run by
 `starpulse.flow_metrics.bin.flow_metrics_worker`; `search` is the Search context's embedding catch-up, run by
 `starpulse.board.bin.search_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
-`sweeper` is the one leased sweeper, run by `starpulse.sweeper.bin.sweeper_worker`;
+`github` is the webhook listener alone, run by `run_contexts` as `conformance` is; `sweeper` is the one leased sweeper, run by `starpulse.sweeper.bin.sweeper_worker`;
 `contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
 
 `pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 #: The run Adapters that run as their own workers (`starpulse.runs.bin.adapter_worker`): `serve`'s `contexts` child runs one as a thread for each that a `[[runs]]` instance names.
 OPT_IN = ("github-actions", "systemd", "woodpecker")
-CONTEXTS = ("api", "pulls", "scheduler", "runs", "flow-metrics", "search", "board", "sweeper", *OPT_IN, "contexts", "conformance")
+CONTEXTS = ("api", "pulls", "scheduler", "runs", "flow-metrics", "search", "board", "sweeper", *OPT_IN, "contexts", "conformance", "github")
 
 
 def worker_parser() -> argparse.ArgumentParser:
@@ -57,7 +57,8 @@ def worker_parser() -> argparse.ArgumentParser:
 def _readiness(log: Any, feed: Any, config: Any) -> Callable[[], dict[str, Any]]:
     """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them."""
 
-    return readiness(log, feed, [*contexts_of(config), *([] if rehearsing() else ["pulls"])], os.environ.get(BOOT_ENV))
+    own = [] if rehearsing() else ["pulls", *(["github"] if config.github else [])]
+    return readiness(log, feed, [*contexts_of(config), *own], os.environ.get(BOOT_ENV))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
     # each context's bin reads its section of the root config, which only the runtime loads
     loader = {"discover": discover, "load": load}
 
-    if args.context in ("contexts", "conformance"):
+    if args.context in ("contexts", "conformance", "github"):
         from starpulse.runtime.contexts import contexts_of, run_contexts
         from starpulse.runtime.hold import announce_ready, go_event
 
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> None:
         try:
             config = load(path)
             base = args.config.parent if args.config else Path.cwd()
-            names = contexts_of(config) if args.context == "contexts" else ["conformance"]
+            names = contexts_of(config) if args.context == "contexts" else [args.context]
             return run_contexts(
                 config, path, names, StopEvent(), base=base, child=args.context,
                 go=go_event(os.environ), prepared=lambda: announce_ready(os.environ),

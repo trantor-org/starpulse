@@ -21,7 +21,6 @@ from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
-from starpulse.event_log.readmodel.declared import Declared, declared_fields
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -94,7 +93,6 @@ class Placed:
         self,
         machines: Mapping[str, dict] | None = None,
         keys: TaskKeys | None = None,
-        fields: Mapping[str, Declared] | None = None,
         directory: Path | None = None,
     ) -> None:
         """A temporary database, or `events.sqlite` in `directory` when a test shares its store with other readers."""
@@ -107,11 +105,12 @@ class Placed:
         self.log = EventLog(url, engine=engine)
         self.events = EventStore(self.log.engine)
         self.projector = Projector(self.log.engine, self.events, log=self.log, drawn=machines, keys=keys)
-        self.read_model = ReadModel(self.log.engine, fields)
+        self.read_model = ReadModel(self.log.engine)
         #: Closes the log and removes the files: when the feed that reads the read model is collected, or on `close`.
         self.close = weakref.finalize(self.read_model, _discard, self.log, None if kept else directory)
         self.feed: BoardFeed | None = None
         self._folding = threading.RLock()
+        self._appending = threading.Lock()  # a placer reads the History's head, then appends over it: two at once would race it
 
     def draw(self, **settings: Any) -> BoardFeed:
         """A `BoardFeed` over the read model, told of each fold; `settings` are its keyword arguments."""
@@ -134,9 +133,10 @@ class Placed:
         not placed."""
         if self.keys is not None and not self.keys.matches(task.id):
             return
-        stream = self.events.read(KIND, task.id)
-        if events := placed_events(task, replay(stream) if stream else None):
-            self.events.append(KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at)
+        with self._appending:
+            stream = self.events.read(KIND, task.id)
+            if events := placed_events(task, replay(stream) if stream else None):
+                self.events.append(KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at)
         if self.feed is not None:
             for alias in task.aliases:  # a scanned task names them: the read model holds them as meta `aliases`
                 self.feed.alias(alias, task.id)
@@ -144,9 +144,10 @@ class Placed:
 
     def retract(self, task_id: str) -> None:
         """Take `task_id` off the board, as a task whose file is gone leaves it."""
-        stream = self.events.read(KIND, task_id)
-        if stream and not replay(stream)["archived"]:
-            self.events.append(KIND, task_id, len(stream), [_new("Archived", {})])
+        with self._appending:
+            stream = self.events.read(KIND, task_id)
+            if stream and not replay(stream)["archived"]:
+                self.events.append(KIND, task_id, len(stream), [_new("Archived", {})])
         self.fold()
 
     def catch_up(self) -> None:
@@ -199,7 +200,7 @@ def assembled(
     """The board the config's `[board]` adapter builds and the feed that draws it from a temporary read model, as
     `starpulse serve` assembles them, with `keeps` for how long each view keeps a Done card."""
     board, machines, *_ = declared(config, base)
-    placed = Placed(machines, board.keys, declared_fields(config.board))
+    placed = Placed(machines, board.keys)
     board, feed = assemble(config, base, keeps, placed.read_model)
     placed.feed = feed
     return board, feed, placed
