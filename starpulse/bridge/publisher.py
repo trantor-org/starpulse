@@ -6,13 +6,14 @@ a deleted store. It publishes, and `run` hands any other JetStream operation (th
 """
 
 import asyncio
+import logging
 import threading
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, TypeVar
 
 import nats
 from nats.errors import Error as NatsError
-from nats.errors import MaxPayloadError
+from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import BadRequestError
 
@@ -20,6 +21,18 @@ from nats.js.errors import BadRequestError
 PER_SUBJECT = 100
 _TIMEOUT_S = 5.0
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
+
+
+async def log_nats_error(exc: Exception) -> None:
+    """`nats-py`'s `error_cb`: a lost or refused connection (every reload restarts the server) is one WARNING line.
+
+    The client reconnects on its own; any other error, such as a handler's exception, keeps the default's ERROR traceback.
+    """
+    if isinstance(exc, StaleConnectionError | ConnectionClosedError | OSError):
+        logger.warning("nats: %s: %s", type(exc).__name__, exc)
+    else:
+        logger.error("nats: encountered error", exc_info=exc)
 
 
 class Unavailable(Exception):
@@ -83,7 +96,9 @@ class Publisher:
         async with self._one:  # the tail and the bridge's requests share the connection: one connects, one drops it
             try:
                 if self._js is None:
-                    self._client = await nats.connect(self._url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1)
+                    self._client = await nats.connect(
+                        self._url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1, error_cb=log_nats_error
+                    )
                     self._js = self._client.jetstream()
                     for subject, callback in self._listening:
                         await self._client.subscribe(subject, cb=_calling(callback))

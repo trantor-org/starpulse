@@ -15,7 +15,7 @@ import nats
 from nats.errors import Error as NatsError
 from nats.js.errors import BadRequestError
 
-from starpulse.bridge.publisher import Unavailable
+from starpulse.bridge.publisher import Unavailable, log_nats_error
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import explicit_subject
 from starpulse.event_log.wake import StopEvent
@@ -82,7 +82,9 @@ async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent) 
         await msg.respond(await loop.run_in_executor(None, answer, board, subscriber, msg.data))
 
     # With no reconnect limit, `connect` retries a down server until it answers; `stop` cancels it.
-    connecting = asyncio.ensure_future(nats.connect(url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1))
+    connecting = asyncio.ensure_future(
+        nats.connect(url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1, error_cb=log_nats_error)
+    )
     stopped = loop.run_in_executor(None, stop.wait)
     await asyncio.wait({connecting, stopped}, return_when=asyncio.FIRST_COMPLETED)
     if not connecting.done():
