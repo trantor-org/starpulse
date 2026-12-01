@@ -247,6 +247,10 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
     request, and one or two mergeable reads per open pull request whose files it changed, per window, not per merge."""
     entries = queue.claim()
     newest = {_branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"}
+    older: dict[tuple[str, str], list[str]] = {}  # per branch, the pushes the newest push supersedes
+    for entry in entries:
+        if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
+            older.setdefault(_branch(entry.delivery), []).append(entry.delivery.delivery_id)
     settled = {}  # per branch, the end of the earliest window its pushes in the claim fall in
     for entry in entries:
         if entry.delivery.event == "push":
@@ -263,8 +267,7 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                 queue.defer(entry.delivery.delivery_id, "settling", settled[_branch(entry.delivery)])
                 continue
             if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
-                queue.complete(entry.delivery.delivery_id)
-                continue
+                continue  # settled with the newest push, so a refused read retries the whole burst
             try:
                 burst = (
                     [
@@ -284,9 +287,11 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                 refresh(store, reads, entry.delivery, clock(), burst)
             except Exception:
                 logger.exception("github pull reads: %s", entry.delivery.delivery_id)
-                queue.fail(entry.delivery.delivery_id, "consumer error")
+                for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:
+                    queue.fail(delivery_id, "consumer error")
             else:
-                queue.complete(entry.delivery.delivery_id)
+                for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:
+                    queue.complete(delivery_id)
 
 
 def start(

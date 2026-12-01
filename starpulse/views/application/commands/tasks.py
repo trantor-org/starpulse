@@ -78,7 +78,7 @@ _TITLE_MAX = 300
 _REF = "ref:"  # a dependency naming a sibling in the same batch create by its `ref`
 #: Sections the board writes into a description itself: never a brief field, kept when an edit renders a brief again.
 _BOARD_SECTIONS = ("Needs attention", "Operator decision", "Start Criteria", "Retired Start Criteria", "Gate behind bug")
-_SECTION_HEADING = re.compile(r"^## +(.*?) *$", re.M)
+_SECTION_HEADING = re.compile(r"^## +(.*?)[ \r]*$", re.M)
 
 
 def _board_sections(description: str) -> str:
