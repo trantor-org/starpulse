@@ -80,6 +80,8 @@ lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
+lazy from starpulse.event_log.readmodel.projector import Projector
+lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.declared import declared_fields
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
@@ -196,7 +198,11 @@ def serve_page(
 
     cloudevents = (
         CloudEventsIngest(
-            {p.name: p for p in config.producers}, producer_tokens, log, {**feed.machines, **GITHUB_MACHINES}
+            {p.name: p for p in config.producers},
+            producer_tokens,
+            log,
+            {**feed.machines, **GITHUB_MACHINES},
+            placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys).place_through,
         )
         if producer_tokens
         else None

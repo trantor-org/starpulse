@@ -102,7 +102,7 @@ class ReadModel:
         return {
             alias: item["id"]
             for item in self._summaries(queries.titled())
-            for alias in (item["meta"] or {}).get("aliases") or []
+            for alias in item["aliases"]
         }
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
@@ -116,7 +116,7 @@ class ReadModel:
                 "size": item["size"],
                 "milestone": item["milestone"] or None,
                 "profile": (item["meta"] or {}).get("profile") or None,
-                "members": (item["meta"] or {}).get("members") or {},
+                "members": item["members"],
             }
             for item in self._summaries(queries.titled(ids))
         }

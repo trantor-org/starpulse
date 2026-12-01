@@ -114,7 +114,7 @@ def hold_by_link(links: TaskLinks, tasks: ReadModel) -> Callable[[str, str | Non
     the next dispatch to the same session writes the link again."""
 
     def hold(name: str, session: str | None) -> None:
-        if not (uuid := str(((tasks.task(name) or {}).get("meta") or {}).get("uuid") or "")):
+        if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
             logger.warning("no holds link for %s: the task has no uuid", name)
             return
         wanted = f"session:claude:{session}" if session else None

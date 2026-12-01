@@ -56,6 +56,9 @@ SUMMARY = (
     tasks.c.created_at,
     tasks.c.entered_at,
     tasks.c.updated_at,
+    tasks.c.uuid,
+    tasks.c.aliases,
+    tasks.c.actor_memory,
 )
 
 
@@ -298,7 +301,7 @@ def _card_frozen(shape: Shape) -> ColumnElement[Any]:
 #: The SQL of each scalar card field as JSON, given the done lane, read as `summary_agent`, `read_model_detail` and the
 #: `Task` resolvers draw it.
 _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
-    "id": lambda _: func.coalesce(func.nullif(_at(tasks.c.meta, "$.uuid", text=True), ""), tasks.c.id),
+    "id": lambda _: tasks.c.uuid,
     "key": lambda _: tasks.c.id,
     "title": lambda _: tasks.c.title,
     "state": lambda _: _lane(tasks.c.state),
@@ -346,7 +349,7 @@ def cards(done: str, shape: Shape) -> Select[Any]:
             tasks.c.assignee,
             type_coerce(tasks.c.labels, String).label("labels"),  # JSON text: decoded only for a card with no profile
             _at(tasks.c.meta, "$.profile", text=True).label("profile"),
-            _at(tasks.c.meta, "$.actorMemory.awaited").label("awaited"),
+            _at(tasks.c.actor_memory, "$.awaited").label("awaited"),
             tasks.c.skill,
             tasks.c.substate,
         )
@@ -405,7 +408,7 @@ def settled_done(done: str, since: float, only: str | None = None) -> Select[Any
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
     """Each Task's id, title, milestone, labels, kind, size and meta, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
-    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.meta)
+    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.meta)
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 

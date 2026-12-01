@@ -1,9 +1,10 @@
 """The start a task actor wants sent and the scheduler's admission gate lets through, and the start the scheduler could not make:
 three states in the event log.
 
-The task actor (Delivery) keeps a `want` for a resume, a nudge or a restart it has to send; the scheduler loop decides each wanted
-start against the room left and keeps the `admitted` ones. The two contexts meet only here, so a refused start waits on the
-log's write that admits it, never on a clock.
+The task actor (Delivery) keeps a `want` for a resume, a nudge or a restart it has to send, or a `start` when the operator
+moved an unheld task to In Progress; the scheduler loop decides each wanted start against the room left and keeps the
+`admitted` ones, launching a `start` itself and keeping the session's url beside its admission. The two contexts meet only
+here, so a refused start waits on the log's write that admits it, never on a clock.
 """
 
 import re
@@ -23,16 +24,28 @@ _TRANSIENT = re.compile(r"did not answer|timed out|is still starting", re.I)
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge`, `restart`, or `enter` for a task outside In
-    Progress an automatic move would put there) and the `at` it was wanted."""
+    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge`, `restart`, `start` for a task the operator
+    moved to In Progress, or `enter` for a task outside In Progress an automatic move would put there) and the `at` it was
+    wanted."""
     _, kept = log.state(WANTED)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 
 
+def _admissions(log: EventLog) -> dict[str, dict[str, Any]]:
+    _, kept = log.state(ADMITTED)
+    if not isinstance(kept, dict):
+        return {}
+    return {str(task): row if isinstance(row, dict) else {"at": row} for task, row in kept.items()}
+
+
 def admitted(log: EventLog) -> dict[str, float]:
     """Each task the gate admitted, with the `at` of the want it admitted: a later want of the same task is a new ask."""
-    _, kept = log.state(ADMITTED)
-    return {str(task): float(at) for task, at in kept.items()} if isinstance(kept, dict) else {}
+    return {task: float(row["at"]) for task, row in _admissions(log).items()}
+
+
+def session_url(log: EventLog, task: str) -> str | None:
+    """The url of the session the scheduler launched for `task`'s admitted `start`, which the page reads from the stream."""
+    return _admissions(log).get(task, {}).get("url")
 
 
 def want(log: EventLog, task: str, verb: str, session: str = "") -> None:
@@ -54,10 +67,13 @@ def withdraw(log: EventLog, task: str) -> None:
         log.put_state_entry(WANTED, task, None)
 
 
-def admit(log: EventLog, grants: dict[str, float]) -> None:
-    """Keep `grants` as the admitted starts, writing only a change, since each write wakes the task actor."""
-    if admitted(log) != grants:
-        log.put_state(ADMITTED, grants)
+def admit(log: EventLog, grants: dict[str, float], urls: dict[str, str] | None = None) -> None:
+    """Keep `grants` as the admitted starts, each with the session url `urls` holds for it, writing only a change, since
+    each write wakes the task actor."""
+    urls = urls or {}
+    rows = {task: {"at": at, **({"url": urls[task]} if task in urls else {})} for task, at in grants.items()}
+    if _admissions(log) != rows:
+        log.put_state(ADMITTED, rows)
 
 
 def follow_admitted(admitted: Callable[[], None], log: EventLog, stop: StopEvent) -> None:

@@ -20,6 +20,7 @@ from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
+from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -60,9 +61,11 @@ _OWN = {
     "modifiedFiles": "modified_files",
     **{field: field for field in ALLOWED},
 }
-_LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles")
-#: The creation answers a task's History holds in `meta`.
+#: The creation answers a task's History holds as fields and, until the `meta` bag goes, in `meta`.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
+_OWN |= IDENTITY
+_LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "dependencyNeeds", "aliases")
+_MAPS = ("actorMemory", "members")
 #: The record's keys the fold keeps in `meta`.
 _META = (
     "profile",
@@ -136,7 +139,7 @@ def seed(record: Record, at: float) -> dict[str, Any]:
 def _replayed(row: Record) -> dict[str, Any]:
     """The record a replayed `row` draws, in the shape of a task file's record."""
     record: dict[str, Any] = {key: row[name] for key, name in _OWN.items()}
-    record |= {key: row["meta"].get(key) for key in _META}
+    record |= {key: row["meta"].get(key) for key in _META if key not in IDENTITY}
     for kind, key in _KINDS.items():
         record[key] = [item for item in row["criteria"] if item["kind"] == kind]
     record["assignee"] = row["assignee"]
@@ -148,6 +151,8 @@ def _column(record: Record, key: str) -> Any:
     value = record.get(key)
     if key in _LISTS:
         return list(value or [])
+    if key in _MAPS:
+        return dict(value or {})
     return value if key in ALLOWED else value or ""
 
 
@@ -307,7 +312,7 @@ def appended(
                 "status": _replayed(row)["status"],
             }  # an explicit move is judged against the History, not a file a hand edit already moved
         held = {
-            "members": row["meta"].get("members")
+            "members": row["members"]
         }  # in the History alone, so no file to diff: a write that names none keeps it
         found = ([("Rehydrated", {})] if rehydrates and row["archived"] else []) + _events(
             {**base, **held}, {**held, **after}, note
@@ -371,10 +376,11 @@ class TaskHistory:
         head = store.head(KIND, task) if store else 0
         if store is None or not head:
             return False
-        held = replay(store.read(KIND, task), strict=False)["meta"]
-        if not (meta := {key: record[key] for key in ANSWERS if record.get(key) and not held.get(key)}):
+        held = replay(store.read(KIND, task), strict=False)
+        if not (meta := {key: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}):
             return False
-        store.append(KIND, task, head, [self._new("FieldsEdited", {"meta": meta}, OPERATOR)])
+        changes = {IDENTITY[key]: value for key, value in meta.items()}
+        store.append(KIND, task, head, [self._new("FieldsEdited", {"changes": changes, "meta": meta}, OPERATOR)])
         return True
 
     def settle(self, task: str, archived: bool) -> bool:

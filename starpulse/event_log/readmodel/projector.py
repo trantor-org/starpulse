@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Protocol
 
-from sqlalchemy import Connection, Engine, bindparam, delete, insert, select
+from sqlalchemy import Connection, Engine, String, bindparam, delete, insert, or_, select, type_coerce
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
@@ -13,6 +13,7 @@ from starpulse.event_log.readmodel.fold import Row, apply, lists_comments
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore, StoredEvent
+from starpulse.event_log.tables import events
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:
@@ -166,6 +167,33 @@ class Projector:
                 self._save_machines(db, placed)
                 card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
                 self._checkpoints.save(MACHINE_CHECKPOINT, batch[-1][0], conn=db)
+
+    def place_through(self, machine: str, key: str, through: int) -> None:
+        """Place on its row, and on its card's phase, each `machine:events` entry of one task (or run) `key` that the fold
+        has not, through entry `through`: what an ingest saves in its own transaction, so a card's phase never waits on the
+        fold. The fold's checkpoint stays put and the row's `seq` makes it skip what is placed here.
+
+        The entries before `through` that the fold has not reached place first, so a step another writer appended is not
+        left out of the trail by one placed ahead of it. Nothing for a projector built with no machines.
+        """
+        if self._drawn is None:
+            return
+        fields = events.c.fields
+        with self._engine.begin() as db:
+            db.exec_driver_sql("BEGIN IMMEDIATE")  # the read of the row and the write of it are one step against a second placer
+            position, _ = self._checkpoints.load(MACHINE_CHECKPOINT, conn=db)
+            _, seq = self._load_machine(db, machine, key)
+            unplaced = select(events.c.id, type_coerce(fields, String).label("fields")).where(
+                events.c.stream == STREAM,
+                events.c.id > max(position or 0, seq),
+                events.c.id <= through,
+                fields["machine"].as_string() == machine,
+                or_(fields["task"].as_string() == key, fields["run"].as_string() == key),
+            )
+            placed: dict[tuple[str, str], tuple[dict, int]] = {}
+            self._place([(row.id, row.fields) for row in db.execute(unplaced.order_by(events.c.id))], placed, lambda *at: self._load_machine(db, *at))
+            self._save_machines(db, placed)
+            card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
 
     @cached_property
     def _placer(self) -> Placer:

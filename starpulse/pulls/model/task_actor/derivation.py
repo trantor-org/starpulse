@@ -51,6 +51,8 @@ SENT_BACK = "Sent back for operator feedback:"
 ADDRESSED = "Feedback addressed:"
 #: The `sent_back` memory of a send-back whose reply count could not be read: held until the actor reads it.
 UNREAD = "unread"
+#: The memory naming the pull request heads a dead holder's task was last restarted at, so each head is restarted once.
+UNFINISHED_RESTART = "unfinished_restart"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
 #: The closing comment that names the pull request superseding the one it closes: its URL, `owner/name#N`, or `#N` in
@@ -551,31 +553,47 @@ def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 def pr_unfinished(facts: TaskFacts, agent: Agent, alive: bool) -> tuple[str, str] | None:
     """The first of the failing, draft and conflicting facts that holds, once the task's holder is running (`alive`) or
-    is not. A holder the probe cannot reach leaves the task where it is for the next pass."""
+    is not. A holder the probe cannot reach leaves the task where it is for the next pass. The proof names each head."""
     held = pr_checks_failed(facts, agent) or pr_draft(facts, agent) or pr_conflicting(facts, agent)
     if held is None:
         return None
     running = facts.alive(agent["id"])
     if running is None or running != alive:
         return None
-    if alive:
-        return held[0], f"{held[1]} Sent back to its session."
-    return held[0], attention_reason(
-        f"{held[1]} No session holds it (cause bug TASK-15921)",
-        "its holder ended with its pull request not green",
-        RESTART_OR_RESCOPE,
-        ATTENTION_QUESTION,
-    )
+    return held
 
 
 def pr_unfinished_alive(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The not-green pull request of a task whose holding session is running."""
-    return pr_unfinished(facts, agent, True)
+    held = pr_unfinished(facts, agent, True)
+    return held and (held[0], f"{held[1]} Sent back to its session.")
+
+
+def head_restarted(facts: TaskFacts, agent: Agent, proof: str) -> bool:
+    """Whether the heads `proof` names already had their restart (the `unfinished_restart` memory)."""
+    return facts.memory(agent["id"]).get(UNFINISHED_RESTART) == proof
+
+
+def pr_unfinished_restart(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+    """The not-green pull request of a task no running session holds, at heads that had no restart yet: the task goes
+    back to In Progress for the dispatcher to start a session on it."""
+    held = pr_unfinished(facts, agent, False)
+    if held is None or head_restarted(facts, agent, held[0]):
+        return None
+    return held[0], f"{held[1]} No session holds it: sent back for a new session to finish it."
 
 
 def pr_unfinished_dead(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The not-green pull request of a task no running session holds."""
-    return pr_unfinished(facts, agent, False)
+    """The not-green pull request of a task no running session holds, at heads whose restart already ended unfinished."""
+    held = pr_unfinished(facts, agent, False)
+    if held is None or not head_restarted(facts, agent, held[0]):
+        return None
+    return held[0], attention_reason(
+        f"{held[1]} No session holds it, and the session restarted at this head ended unfinished",
+        "its restarted session ended with its pull request not green",
+        RESTART_OR_RESCOPE,
+        ATTENTION_QUESTION,
+    )
 
 
 def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
@@ -876,6 +894,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "pr_draft": pr_draft,
     "pr_conflicting": pr_conflicting,
     "pr_unfinished_alive": pr_unfinished_alive,
+    "pr_unfinished_restart": pr_unfinished_restart,
     "pr_unfinished_dead": pr_unfinished_dead,
     "phase_resumed": phase_resumed,
     "operator_pushback": operator_pushback,

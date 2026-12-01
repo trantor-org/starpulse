@@ -56,6 +56,9 @@ _UNREAD: dict[str, Any] = {
     "dependencies": [],
     "references": [],
     "meta": None,
+    "uuid": "",
+    "aliases": [],
+    "actor_memory": {},
     "phase": None,
     "substate": None,
     "skill": None,
@@ -132,8 +135,8 @@ def summary_agent(
     profile = meta.get("profile") or (default_profile(summary, defaults) if defaults else None)
     return {
         "id": summary["id"],
-        "uuid": meta.get("uuid", ""),
-        "aliases": list(meta.get("aliases") or []),
+        "uuid": "" if summary["uuid"] == summary["id"] else summary["uuid"],
+        "aliases": list(summary["aliases"]),
         "title": summary["title"],
         "state": lane_id(summary["state"]),
         "model": profile or "",
@@ -158,7 +161,7 @@ def summary_agent(
         "description": "",
         "criteria": [],
         "pause_reason": None,
-        "awaiting": awaited if isinstance(awaited := (meta.get("actorMemory") or {}).get("awaited"), dict) else None,
+        "awaiting": awaited if isinstance(awaited := summary["actor_memory"].get("awaited"), dict) else None,
         "moves": dict(moves),
         "created": summary["created_at"],
         "entered": summary["entered_at"],
@@ -274,7 +277,7 @@ class ViewMethods:
         `CARD_READS`: the row columns, and the derived `workable`, `criteria`, `readable` verdicts, pull request `links`
         and `active` session; what it leaves out reads as empty. `readable` reads the whole row, as the rules may. A read
         of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built."""
-        columns = set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["meta"] if "links" in reads else [])}
+        columns = set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["uuid"] if "links" in reads else [])}
         if _VERBATIM.issuperset(reads):
             rows = self._read_model.listed(self._roles.done, self.done_since(), columns)
             return [{**row, "state": lane_id(row["state"])} for row in rows]
@@ -329,7 +332,7 @@ class ViewMethods:
 
     def _pull_links(self, rows: Sequence[Mapping[str, Any]]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, page)` of each pull request each row's task has a `delivers` or `cites` link to, by task id: a task with no UUID has none."""
-        named = {uuid: str(row["id"]) for row in rows if (uuid := str((row.get("meta") or {}).get("uuid") or ""))}
+        named = {uuid: str(row["id"]) for row in rows if (uuid := row["uuid"]) and uuid != row["id"]}
         found: dict[str, list[tuple[str, str]]] = {}
         for uuid, links in self._read_model.linked(list(named), LINKED).items():
             if pages := [(role, url) for role, ref in links if (url := self._change_url(ref))]:

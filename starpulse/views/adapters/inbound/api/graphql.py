@@ -91,7 +91,8 @@ def _reads_record(name: str) -> Callable[[Any], Any]:
 #: key and lane; a list selecting a field this does not name reads every card whole.
 _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("__typename", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
-    **dict.fromkeys(("id", "aliases"), ("meta",)),
+    "id": ("uuid",),
+    "aliases": ("aliases",),
     **dict.fromkeys(("moves", "spend", "interactive", "runs"), ()),
     **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
     "created": ("created_at",),
@@ -105,7 +106,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "skill": ("skill", "substate"),
     "openDependencies": ("open_dependencies",),
     "sessionActivity": ("assignee", "active"),
-    "awaiting": ("meta", "assignee", "active"),
+    "awaiting": ("actor_memory", "assignee", "active"),
 }
 #: What each `tasks` argument filters the cards on, beyond their id and lane.
 _FILTER_READS = {"filter": ("title", "labels"), "source": ("meta",), "milestone": ("milestone",)}

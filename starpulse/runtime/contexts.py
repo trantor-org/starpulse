@@ -348,13 +348,17 @@ def default_starters(
             from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
             from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
             from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
+            from starpulse.event_log.readmodel.projector import Projector
+            from starpulse.event_log.store import EventStore
             from starpulse.runtime.assembly import declared
 
+            board, machines, *_ = declared(config, base)
             events = CloudEventsIngest(
                 {p.name: p for p in config.producers},
                 ingest_tokens(config.producers, os.environ),
                 log,
-                {**declared(config, base)[1], **GITHUB_MACHINES},
+                {**machines, **GITHUB_MACHINES},
+                placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=machines, keys=board.keys).place_through,
             )
         return worker.start(
             config.bridge.port,

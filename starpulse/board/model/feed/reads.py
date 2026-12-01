@@ -28,7 +28,7 @@ class ReadMethods:
     def uuid_of(self, task_id: str) -> str | None:
         """The stored UUID of the Task `task_id` names (its key, an alias or the UUID), archived or not; None when it has none."""
         row = self._row(task_id)
-        return row["meta"].get("uuid") or None if row else None
+        return row["uuid"] or None if row else None
 
     def _row(self, key: str) -> Mapping[str, Any] | None:
         """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included."""
@@ -109,7 +109,7 @@ class ReadMethods:
         changed = self._read_model.since(self._followed, limit)
         archived_today = self._read_model.archived_since(local_midnight(self._clock())) if changed else None
         for summary in changed:
-            for alias in (summary["meta"] or {}).get("aliases") or []:
+            for alias in summary["aliases"]:
                 self.alias(alias, summary["id"])
             task_id, settled = summary["id"], None
             if summary["archived"]:
