@@ -28,6 +28,7 @@ from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable,
 from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
 from starpulse.board.model.feed.keep import Keep
+from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
 from starpulse.board.model.feed.records import LaneRow, RecordsMixin
@@ -109,7 +110,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._threads: list[threading.Thread] = []
         #: Where the Board's Tasks are read from, on each request: the feed holds no board.
         self._read_model = read_model
-        #: The `open_tasks` list this thread's `one_read` built, None outside one.
+        #: The `scheduled_tasks` list this thread's `one_read` took, None outside one.
         self._pinned = threading.local()
         #: The `(read model position, rows by key)` this thread's `pinned_rows` holds, None outside one.
         self._rows = threading.local()
@@ -181,6 +182,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._pulls: dict[str, list[dict]] = {}
         #: What `relinked` tells after a task's link is written or removed (`on_relinked`).
         self._relink_listeners: list[Callable[[str], None]] = []
+        #: The open tasks as the scheduler reads them, kept current from the read model's changes (`scheduled_tasks`).
+        self._open_index = OpenIndex(
+            read_model, lambda only: self.listed(INDEX_READS, only=only), self._roles, self.done_since
+        )
         #: What the pull request projection kept (`PullRequests.answers`), saved so a restart reads warm.
         self._pull_answers: dict = {}
         self._subscribers: list[queue.Queue] = []

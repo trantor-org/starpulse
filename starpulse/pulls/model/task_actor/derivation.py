@@ -33,6 +33,10 @@ from starpulse.github.model.pulls import cited_pull, pull_url
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
+#: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
+DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
+DEFAULT_ASK = "Which?"
+DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
 #: The options a Needs attention ask offers for a task whose session ended with work left.
 RESTART_OR_RESCOPE = ("restart it in a new session", "rescope the task")
 DONE_HELD = "Held from Done:"
@@ -486,9 +490,9 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose `## Needs attention` ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
-    unless its ask ends in the actor's own failing-checks question (`ATTENTION_QUESTION`): a ready delivered pull request settles it."""
+    unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
     reason = needs_attention_reason(agent["description"])
-    if agent["state"] == facts.roles.attention and reason and not reason.endswith(ATTENTION_QUESTION):
+    if agent["state"] == facts.roles.attention and reason and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION)):
         return None
     parts = []
     held = feedback_held(facts, agent)

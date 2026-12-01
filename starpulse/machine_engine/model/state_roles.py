@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -104,11 +105,11 @@ class StateRoles:
         """Where the work is done: the resting State `rests` names, else the final one."""
         return self.rests[0] if self.rests else self.final
 
-    @property
+    @cached_property
     def _resting(self) -> list[str]:
         return [state for state, role in self.roles.items() if role == "resting" and state not in self.rests]
 
-    @property
+    @cached_property
     def working(self) -> str | None:
         """Where a session works a task: the first resting State that is not where the lifecycle ends."""
         return next(iter(self._resting), None)

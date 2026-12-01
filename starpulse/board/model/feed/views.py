@@ -171,6 +171,7 @@ def summary_agent(
         "updated_at": summary["updated_at"],
         "workable": workable,
         "workable_since": summary["entered_at"] if workable else None,
+        **({"resume_held": True} if summary["actor_memory"].get("resume_held") else {}),  # absent keeps an idle snapshot slim
     }
 
 
@@ -282,14 +283,14 @@ class ViewMethods:
         with self._lock:
             return {"dags": self._workflow_rows, "cues": list(self._cues)}
 
-    def listed(self, reads: Collection[str] = CARD_READS) -> list[dict]:
+    def listed(self, reads: Collection[str] = CARD_READS, *, only: Collection[str] | None = None) -> list[dict]:
         """The live Tasks as the page's cards, queried on each call and drawn from only what `reads` names of
         `CARD_READS`: the row columns, and the derived `workable`, `criteria`, `readable` verdicts, pull request `links`
         and `active` session; what it leaves out reads as empty. `readable` reads the whole row, as the rules may. A read
-        of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built."""
+        of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built. With `only`, just those ids."""
         columns = set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["uuid"] if "links" in reads else [])}
         if _VERBATIM.issuperset(reads):
-            rows = self._read_model.listed(self._roles.done, self.done_since(), columns)
+            rows = self._read_model.listed(self._roles.done, self.done_since(), columns, only=only)
             return [{**row, "state": lane_id(row["state"])} for row in rows]
         summaries = [
             _UNREAD | summary
@@ -299,6 +300,7 @@ class ViewMethods:
                 columns,
                 workable="workable" in reads,
                 criteria="criteria" in reads,
+                only=only,
             )
         ]
         pulls = self._pull_links(summaries) if "links" in reads else {}

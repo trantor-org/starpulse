@@ -70,12 +70,20 @@ class ReadModel:
         return [summary | {"criteria": by_task[summary["id"]]} for summary in summaries]
 
     def listed(
-        self, done: str, since: float, columns: Collection[str], *, workable: bool = False, criteria: bool = False
+        self,
+        done: str,
+        since: float,
+        columns: Collection[str],
+        *,
+        workable: bool = False,
+        criteria: bool = False,
+        only: Collection[str] | None = None,
     ) -> list[dict[str, Any]]:
         """The live Tasks as `snapshot` has them, each holding only `columns` of its row (its stored `prs` among them),
-        whether it is `ready` when `workable`, and its `criteria` when asked."""
+        whether it is `ready` when `workable`, and its `criteria` when asked; with `only`, just those of that id set."""
+        bound = {"since": since} if only is None else {"since": since, "ids": sorted(only)}
         with self._reading() as db:
-            return from_json(db.execute(queries.listed(done, frozenset(columns), workable, criteria), {"since": since}).scalar_one())
+            return from_json(db.execute(queries.listed(done, frozenset(columns), workable, criteria, only is not None), bound).scalar_one())
 
     def cards(self, done: str, since: float, shape: queries.Shape) -> list[Any]:
         """The live Tasks as `queries.cards` has them: each card's JSON text of `shape`, and the row parts the feed

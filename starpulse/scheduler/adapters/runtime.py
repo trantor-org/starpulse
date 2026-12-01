@@ -219,8 +219,8 @@ def build(
     sampler = Sampler(
         policy.effective_limits,
         probe or LocalProbe(),
-        sessions=lambda: sessions_held(feed.open_tasks(()), feed.roles.working),
-        review=lambda: review_points(feed.open_tasks({"labels"}), policy.reviewed_lane(feed.roles.review), policy.unsized_points),
+        sessions=lambda: sessions_held(feed.scheduled_tasks(), feed.roles.working),
+        review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review), policy.unsized_points),
         on_crossing=crossed,
         clock=clock,
         remember=remember_sample,

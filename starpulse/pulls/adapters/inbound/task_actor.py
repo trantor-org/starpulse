@@ -96,6 +96,8 @@ from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
 from starpulse.pulls.model.task_actor import TaskTouched, Trigger, derivation
 from starpulse.pulls.model.task_actor.derivation import (
     ATTENTION_QUESTION,
+    DEFAULT_ASK,
+    DEFAULT_OPTIONS,
     DONE_HELD,
     FACTS,
     FAULT,
@@ -263,9 +265,10 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
-#: The facts whose move into In Progress starts no session, so the session cap does not hold it: the operator's own word, or
-#: the task's session resuming a phase; every other move in waits for admission.
-_UNGATED_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
+#: The facts whose move into In Progress starts no session, so the session cap does not hold it: the operator's own word, the
+#: task's session resuming a phase, or a not-green pull request sent back to a holder whose session is running; every other
+#: move in waits for admission.
+_UNGATED_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive"})
 #: The line `backlog-task answer --text` records for an agent's answer, which wakes the holder as an operator's does.
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _ENTER = "enter"
@@ -2385,9 +2388,8 @@ class TaskActor:
                 return
         if not self._admitted(name, "resume"):
             logger.info("task actor: %s has no live session and its resume waits for the scheduler's admission", name)
-            if unreachable:
-                with self._lock:
-                    self._memory.keep(name, unreachable=True)
+            with self._lock:  # held: a reconciler reading the task row leaves it to the gate rather than starting a session past it
+                self._memory.keep(name, resume_held=True, unreachable=True if unreachable else None)
             return
         with self._lock:
             self._memory.keep(name, resumed=True)  # before the start, so a start heard during the hook's wait clears it
@@ -2766,8 +2768,8 @@ class TaskActor:
         name: str,
         why: str,
         what: str,
-        ask: str = "Which?",
-        options: Sequence[str] = ("resume it by hand", "rescope the task"),
+        ask: str = DEFAULT_ASK,
+        options: Sequence[str] = DEFAULT_OPTIONS,
         again: Callable[[], None] | None = None,
         attend: Callable[[], bool] | None = None,
     ) -> bool:
@@ -2820,8 +2822,8 @@ class TaskActor:
         name: str,
         why: str,
         what: str = "was resumed with no progress",
-        ask: str = "Which?",
-        options: Sequence[str] = ("resume it by hand", "rescope the task"),
+        ask: str = DEFAULT_ASK,
+        options: Sequence[str] = DEFAULT_OPTIONS,
         again: Callable[[], None] | None = None,
     ) -> bool:
         """Park `name` in Needs attention; False only when the board's lock held the write up; `again` or the caller's `_rearm` retries it."""

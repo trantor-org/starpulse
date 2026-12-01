@@ -157,10 +157,11 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
 
     def depth(task_id: str, above: frozenset[str]) -> int:
         if task_id not in depths:
-            above = above | {task_id}  # a dependency cycle ends the chain rather than the recursion
-            depths[task_id] = 1 + max(
-                (depth(after, above) for after in dependents.get(task_id, ()) if after not in above), default=0
-            )
+            if waiting := dependents.get(task_id):
+                above = above | {task_id}  # a dependency cycle ends the chain rather than the recursion
+                depths[task_id] = 1 + max((depth(after, above) for after in waiting if after not in above), default=0)
+            else:
+                depths[task_id] = 1
         return depths[task_id]
 
     return {task["id"]: depth(task["id"], frozenset()) for task in tasks}

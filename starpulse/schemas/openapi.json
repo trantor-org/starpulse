@@ -2781,7 +2781,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "The answer",
             "content": {
               "application/json": {
@@ -2868,7 +2868,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "201": {
             "description": "The answer",
             "content": {
               "application/json": {
@@ -9633,6 +9633,18 @@
             ],
             "default": null,
             "description": "The event the task actor awaits for a held In Progress task; null when it awaits none."
+          },
+          "resume_held": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none."
           },
           "labels": {
             "anyOf": [

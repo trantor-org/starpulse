@@ -154,6 +154,7 @@ class Loop:
         end: Callable[[str], None] = lambda task: None,
     ) -> None:
         self._feed = feed
+        self._working = feed.roles.working
         self._policy = policy
         self._toggle = toggle
         self._sampler = sampler
@@ -226,7 +227,7 @@ class Loop:
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
-        if state == self._feed.roles.working:
+        if state == self._working:
             run.claimed = True
             return True
         if state not in self._lanes() or run.claimed:
@@ -245,11 +246,10 @@ class Loop:
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
         task sent back with no live session is Ready work (`_candidate`), not a held one."""
         live = self._live()
-        working = self._feed.roles.working
         return {
             agent["id"]
-            for agent in self._feed.open_tasks({"labels"})
-            if agent["state"] == working
+            for agent in self._feed.scheduled_tasks()
+            if agent["state"] == self._working
             and agent["id"] not in self._running
             and (agent["id"] in live or REGRESSION not in agent["labels"])
         }
@@ -264,9 +264,9 @@ class Loop:
         now = self._clock()
         recent = {seen["id"]: seen for seen in self._feed.machine_tasks(HARNESS.name, since=now - STALE_S)}
         found = {}
-        for agent in self._feed.open_tasks():
+        for agent in self._feed.scheduled_tasks():
             task = agent["id"]
-            if agent["state"] != self._feed.roles.working or task in self._running:
+            if agent["state"] != self._working or task in self._running:
                 continue
             seen = recent.get(task)
             if seen is not None and seen["state"] in states and now - seen["active"] <= STALE_S:
@@ -278,9 +278,9 @@ class Loop:
         `STALE_S`: a session the harness machine keys to the branch it opened on, not the task it claimed since."""
         now = self._clock()
         found = {}
-        for agent in self._feed.open_tasks():
+        for agent in self._feed.scheduled_tasks():
             task = agent["id"]
-            if agent["state"] != self._feed.roles.working or task in self._running or task in seen:
+            if agent["state"] != self._working or task in self._running or task in seen:
                 continue
             written = self._transcript(agent.get("assignee") or "")
             if written is not None and now - written <= STALE_S:
@@ -315,7 +315,7 @@ class Loop:
 
     def _leaves(self, agent: Mapping[str, Any] | None) -> bool:
         """Whether a running task's change takes it out of the eligible lanes and In Progress, which frees its slot."""
-        return agent is None or agent["state"] not in (*self._lanes(), self._feed.roles.working)
+        return agent is None or agent["state"] not in (*self._lanes(), self._working)
 
     def _capacity_event(self) -> bool:
         """A pressure crossing, a session ending or a run's own change: the one kind of event that retries a capacity refusal."""
@@ -331,7 +331,7 @@ class Loop:
         """Whether the task is in an admitted lane, or In Progress with the `regression` label a verify miss sets."""
         if agent["state"] in self._lanes():
             return True
-        return agent["state"] == self._feed.roles.working and REGRESSION in agent.get("labels", ())
+        return agent["state"] == self._working and REGRESSION in agent.get("labels", ())
 
     def wake(self) -> None:
         """Run a tick on the loop's thread: the toggle turned on, or a capacity dimension crossed its limit."""
@@ -339,7 +339,12 @@ class Loop:
             self._events.put(("wake", {}))
 
     def tick(self, admit: bool = True) -> list[str]:
-        """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started."""
+        """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started.
+        The tick reads the open tasks once, as the feed's index stood when it began."""
+        with self._feed.one_read():
+            return self._tick(admit)
+
+    def _tick(self, admit: bool) -> list[str]:
         now = self._clock()
         agents = self._open_agents()
         self._observe()
@@ -363,8 +368,8 @@ class Loop:
         quiet hours gate dispatch, not a session the task already holds, so they do not apply."""
         if self._log is None:
             return
-        open_tasks = self._feed.open_tasks()
-        working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._feed.roles.working}
+        open_tasks = self._feed.scheduled_tasks()
+        working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._working}
         wants = start_requests.wanted(self._log)
         entering = {
             agent["id"]
@@ -518,7 +523,7 @@ class Loop:
 
     def needs_operator(self) -> list[dict[str, str]]:
         """The tasks in the eligible lane that ask the operator for a decision, which admission never starts."""
-        tasks = self._feed.open_tasks()
+        tasks = self._feed.scheduled_tasks()
         return [{"task": t["id"], "title": t["title"]} for t in tasks if t["state"] == self._lane and needs_operator(t)]
 
     def in_flight(self) -> list[dict[str, Any]]:
@@ -636,7 +641,7 @@ class Loop:
 
     def _open_agents(self) -> dict[str, dict[str, Any]]:
         """Every open task by id: one read, where `feed.task` is a read-model query for each task asked of it."""
-        return {agent["id"]: agent for agent in self._feed.open_tasks()}
+        return {agent["id"]: agent for agent in self._feed.scheduled_tasks()}
 
     def _finish(self, now: float, agents: Mapping[str, Mapping[str, Any]]) -> None:
         """Record each run whose task has left the eligible lane and In Progress, or whose session stopped with the task
@@ -647,7 +652,7 @@ class Loop:
             phase = self._feed.machine_task("in-progress", task)
             if phase and phase["state"] == "parked":  # a parked phase waits whatever lane the board still holds
                 state = "waiting"
-            if state not in (*self._lanes(), self._feed.roles.working):
+            if state not in (*self._lanes(), self._working):
                 self._close(task, run, state or "closed", now)
                 continue
             if self._gone(task, run, agents, now):
@@ -729,7 +734,7 @@ class Loop:
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
         live = self._live()
-        tasks = [self._candidate(agent, held, live) for agent in self._feed.open_tasks()]
+        tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
         decisions = decide(
             tasks,
             lane or self._lane,
@@ -747,7 +752,7 @@ class Loop:
         """The eligible-lane tasks a live session still holds: a park wake returns a Waiting task to Ready while the
         session that was parked runs on, and a second session would work the same branch beside it. Only `active` counts:
         a `stopped` session on a Ready task is one that ended its turn, which the start cooldown already covers."""
-        eligible = {agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == self._lane}
+        eligible = {agent["id"] for agent in self._feed.scheduled_tasks() if agent["state"] == self._lane}
         recent = self._feed.machine_tasks(
             HARNESS.name, since=self._clock() - STALE_S
         )  # one indexed read, not one per task
@@ -763,7 +768,7 @@ class Loop:
         Progress (the `regression` label) with no live session in the eligible lane, where it is picked as Ready work."""
         if agent["id"] in held or self._delivered(agent):
             return {**agent, "workable": False}
-        sent_back = agent["state"] == self._feed.roles.working and REGRESSION in agent["labels"]
+        sent_back = agent["state"] == self._working and REGRESSION in agent["labels"]
         return {**agent, "state": self._lane} if sent_back and agent["id"] not in live else agent
 
     def _delivered(self, agent: Mapping[str, Any]) -> bool:
@@ -963,7 +968,7 @@ class Loop:
             agent = agents.get(task)
             if agent is None:
                 continue
-            if agent["state"] == self._feed.roles.working or (
+            if agent["state"] == self._working or (
                 agent["state"] in self._lanes() and self._cooling(task, now)
             ):
                 kept.add(task)

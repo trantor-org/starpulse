@@ -110,6 +110,11 @@ class RawTask(_Api):
     awaiting: Awaiting | None = Field(
         default=None, description="The event the task actor awaits for a held In Progress task; null when it awaits none."
     )
+    resume_held: bool | None = Field(
+        default=None,
+        description="The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; "
+        "null when it holds none.",
+    )
     labels: list[str] | None = None
     dependencies: list[str] | None = Field(default=None, description="A task's dependencies, as task ids.")
     references: list[str] | None = Field(default=None, description="A task's references: the links and paths its record names, a pull request among them.")

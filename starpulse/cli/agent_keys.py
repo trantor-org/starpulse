@@ -57,6 +57,7 @@ TASK_KEYS = (
     "moves",
     "released",
     "frozen",
+    "resume_held",
     "updated_at",
     "members",
     "description",

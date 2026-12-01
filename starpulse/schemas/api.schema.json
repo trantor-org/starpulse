@@ -7233,6 +7233,18 @@
           "default": null,
           "description": "The claim-TTL release a Board task's claim ended in; null when none ended it."
         },
+        "resume_held": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none."
+        },
         "runs": {
           "anyOf": [
             {
