@@ -278,7 +278,7 @@ def _later(delay: float, fn: Callable[..., None], *args: Any) -> None:
     timer.start()
 
 
-def _ignore(_task: str) -> None:
+def _ignore(*_args: str) -> None:
     return None
 
 
@@ -415,15 +415,8 @@ class TaskActor:
         latest_sha: Callable[[str], str | None] | None = None,
         unpublished: Callable[[str], str | None] = lambda _subject: None,
         holds: Callable[[str], Sequence[str]] = _no_holds,
-        parked: Callable[[str], None] = _ignore,
-        released: Callable[[str, str], None] = lambda _task, _lane: None,
-        closed: Callable[[str], None] = _ignore,
-        archived: Callable[[str], None] = _ignore,
-        frozen: Callable[[str], None] = _ignore,
-        halted: Callable[[str, str], None] = lambda _task, _verdict: None,
-        returned: Callable[[str], None] = _ignore,
+        notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         alive: Callable[[str], bool] = lambda _task: False,
-        enqueued: Callable[[str], None] = _ignore,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
         read: TaskReader = lambda _task: None,
@@ -557,15 +550,16 @@ class TaskActor:
         self._reading: set[str] = set()
         self._reads: queue.SimpleQueue[tuple[str, str] | None] = queue.SimpleQueue()
         self._reader: threading.Thread | None = None
-        self._tell = parked
-        self._released = released
-        self._closed = closed
-        self._halted = halted
-        self._archived = archived
-        self._frozen = frozen
-        self._returned = returned
+        #: The board's notice hooks (`Board.notices`); a name `notices` lacks tells no one.
+        self._tell = notices.get("parked", _ignore)
+        self._released = notices.get("released", _ignore)
+        self._closed = notices.get("closed", _ignore)
+        self._halted = notices.get("halted", _ignore)
+        self._archived = notices.get("archived", _ignore)
+        self._frozen = notices.get("frozen", _ignore)
+        self._returned = notices.get("returned", _ignore)
         self._alive = alive
-        self._enqueued = enqueued
+        self._enqueued = notices.get("enqueued", _ignore)
         #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
         self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
         #: The lanes that wait on a task's Start Criteria.

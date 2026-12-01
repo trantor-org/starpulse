@@ -162,7 +162,7 @@ def routes(api: Api) -> list[ApiRoute]:
                     forges,
                     board.read,
                     store,
-                    board.frozen,
+                    board.notices["frozen"],
                 ),
             ),
         ),

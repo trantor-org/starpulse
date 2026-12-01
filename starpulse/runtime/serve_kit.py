@@ -11,7 +11,7 @@ from typing import Any
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Board, Written
+from starpulse.board.model.seam import NOTICES, Board, Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
@@ -85,16 +85,9 @@ def refusing(**fields: Any) -> Board:
             "holds": lambda *_: (),
             "unfinished": lambda *_: (),
             "unpublished": lambda *_: None,
-            "parked": _nothing,
-            "released": _nothing,
+            "notices": dict.fromkeys(NOTICES, _nothing),
             "idle": None,
-            "returned": _nothing,
             "alive": lambda *_: False,
-            "enqueued": _nothing,
-            "closed": _nothing,
-            "archived": _nothing,
-            "frozen": _nothing,
-            "halted": _nothing,
             "faulted": None,
             "entered": _nothing,
             "attach": _nothing,
