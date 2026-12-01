@@ -190,6 +190,12 @@ def who_of(request: _Writer) -> Who:
     return Who((request.actor or (AGENT if session else ANONYMOUS)).strip(), session, (request.harness or "").strip())
 
 
+def is_holder(agent: dict, who: Who) -> bool:
+    """Whether `who` is the agent session that holds `agent`."""
+    holder = agent.get("assignee") or ""
+    return who.actor == AGENT and bool(who.session) and holder not in ("", RELEASED_ASSIGNEE) and same_session(holder, who.session)
+
+
 def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> tuple[int, dict[str, str]] | None:
     """The 409 for an agent session writing a task another session holds In Progress, naming the holder, else None.
 

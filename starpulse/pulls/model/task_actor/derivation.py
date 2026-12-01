@@ -671,6 +671,11 @@ def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return newest, f"{SENT_BACK} {words}"
 
 
+def newest_note(texts: list[str]) -> str:
+    """The task's newest comment not written by the actor, which a request opens."""
+    return next((text.strip() for text in reversed(texts) if not text.startswith(ACTOR_NOTES)), "")
+
+
 def _requested(marker: str) -> Callable[[TaskFacts, Agent], Held]:
     """The fact that the task's newest comment not written by the actor is a request `marker` opens: its words, the
     comment a move makes."""
@@ -679,7 +684,7 @@ def _requested(marker: str) -> Callable[[TaskFacts, Agent], Held]:
         if (texts := facts.comments(agent)) is None:
             facts.unsettled()
             return None
-        newest = next((text.strip() for text in reversed(texts) if not text.startswith(ACTOR_NOTES)), "")
+        newest = newest_note(texts)
         return (newest, newest.removeprefix(marker).strip()) if newest.startswith(marker) else None
 
     return requested

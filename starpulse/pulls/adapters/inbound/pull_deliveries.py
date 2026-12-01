@@ -277,6 +277,10 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                     if entry.delivery.event == "push"
                     else []
                 )
+                if entry.delivery.event == "pull_request" and not store.find(
+                    entry.delivery.repository, json.loads(entry.delivery.body)["pull_request"]["number"]
+                ):
+                    apply(store, entry.delivery, now)  # the write that opens the record never landed: this delivery opens it
                 refresh(store, reads, entry.delivery, clock(), burst)
             except Exception:
                 logger.exception("github pull reads: %s", entry.delivery.delivery_id)
