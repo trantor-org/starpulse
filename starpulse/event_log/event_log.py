@@ -34,7 +34,8 @@ import time
 import uuid
 import weakref
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
@@ -290,6 +291,7 @@ class EventLog:
         self._wakes_child: str | None = None
         self._watching = False
         self._unwatch: Callable[[], object] | None = None
+        self._held = threading.local()  # `holding`'s reads, per thread
 
     def close(self) -> None:
         """Release the database connections the log holds and end its commit watch; the log reopens, and watches
@@ -320,9 +322,32 @@ class EventLog:
         """The table of how far each reader of this database got."""
         return Checkpoints(self.engine)
 
+    @contextmanager
+    def holding(self, keys: Collection[str], states: Collection[str] = ()) -> Iterator[None]:
+        """Within the block, answer `setting` for each of `keys` and `state` for each of `states` on this thread from one
+        read of them all, so a caller of many small reads takes one connection instead of one each: under load each
+        connection and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store
+        and fails as it would have; a write in the block is not seen by its reads."""
+        before = getattr(self._held, "reads", None)
+        try:
+            with self.engine.connect() as db:
+                kept = dict(db.execute(select(settings.c.key, settings.c.value).where(settings.c.key.in_(keys))).all())
+                rows = select(worker_state.c.name, worker_state.c.version, worker_state.c.state)
+                found = {row.name: (row.version, row.state) for row in db.execute(rows.where(worker_state.c.name.in_(states)))}
+            self._held.reads = ({key: kept.get(key) for key in keys}, {name: found.get(name, (0, None)) for name in states})
+        except Exception:
+            logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
+        try:
+            yield
+        finally:
+            self._held.reads = before
+
     def setting(self, key: str) -> Any | None:
         """The value kept under `key`, or None when no row holds one. Raises on a database error, so a caller that
         must fail closed decides what an unreadable setting means."""
+        held = getattr(self._held, "reads", None)
+        if held is not None and key in held[0]:
+            return held[0][key]
         with self.engine.connect() as db:
             return db.execute(select(settings.c.value).where(settings.c.key == key)).scalar()
 
@@ -354,6 +379,9 @@ class EventLog:
     def state(self, name: str) -> tuple[int, Any | None]:
         """The `(version, state)` a worker kept under `name`, version 0 and no state before it kept any. Raises on a
         database error."""
+        held = getattr(self._held, "reads", None)
+        if held is not None and name in held[1]:
+            return held[1][name]
         with self.engine.connect() as db:
             row = db.execute(select(worker_state.c.version, worker_state.c.state).where(worker_state.c.name == name))
             found = row.first()
