@@ -20,6 +20,7 @@ import http.client
 import json
 import logging
 import os
+import re
 import threading
 import urllib.request
 from collections import OrderedDict
@@ -51,19 +52,33 @@ _WEIGHTS = "4, 10, 2, 1, 1, 1, 0, 0"
 #: The indexed text columns in table order, which `snippet` counts from 0: a hit names the first holding a query word.
 _FIELDS = ("task", "title", "description", "criteria", "notes", "comments")
 _MARK = "char(2), char(3)"
-#: The column index of the first field with a match, -1 when none shows one; `snippet` takes it as its column.
-_HIT_COLUMN = (
-    "CASE "
-    + " ".join(f"WHEN instr(snippet({_TABLE}, {at}, {_MARK}, '', 1), char(2)) THEN {at}" for at in range(len(_FIELDS)))
-    + " ELSE -1 END"
+#: Bytes of a field beyond which no `snippet` reads it: `snippet` tokenizes its whole column, which for a comment column
+#: of 1.8 MB took 400 ms a call. Such a field is found to hold a query word by a lookup of its row in a MATCH within
+#: that column alone, and sent whole for `_around` to cut.
+_SNIPPED_AT = 8192
+_IN_FIELD = (
+    f"EXISTS (SELECT 1 FROM {_TABLE} AS held WHERE held.{_TABLE} MATCH '{{name}} : (' || :words || ')' "
+    f"AND held.rowid = {_TABLE}.rowid)"
 )
-_LOCATED = f"{_HIT_COLUMN} AS field, snippet({_TABLE}, {_HIT_COLUMN}, '', '', '…', 16) AS snippet"
+#: Where a query's words sit in a row, as one value evaluated once: the column index of the first field holding one
+#: (-1 when none shows one), char(1), then the snippet around it, or the whole field when it is too long to tokenize.
+_LOCATED = (
+    "CASE "
+    + " ".join(
+        f"WHEN CASE WHEN octet_length({_TABLE}.{name}) > {_SNIPPED_AT} THEN {_IN_FIELD.format(name=name)} "
+        f"ELSE instr(snippet({_TABLE}, {at}, {_MARK}, '', 1), char(2)) END "
+        f"THEN '{at}' || char(1) || CASE WHEN octet_length({_TABLE}.{name}) > {_SNIPPED_AT} THEN {_TABLE}.{name} "
+        f"ELSE snippet({_TABLE}, {at}, '', '', '…', 16) END"
+        for at, name in enumerate(_FIELDS)
+    )
+    + f" ELSE '-1' || char(1) || snippet({_TABLE}, -1, '', '', '…', 16) END AS located"
+)
 _SNIPPET_CHARS = 160
 #: The lexical query: MATCH first into a MATERIALIZED CTE, then `{filtered}` (facets) on those rowids. ANDing the
 #: facets IN onto MATCH makes SQLite look up each facet rowid in FTS (`0:=M`) and cost grows with rows × words. The
 #: CTE holds a match's rowid and rank alone (`{task}` adds the key a `before` filter reads): reading `task`, `title` and
 #: `lane` of every match cost five times its wall time when a word most tasks hold matched thousands. Only the `best` rows are
-#: read and located (`snippet` runs seven times a row).
+#: read and located.
 _BEST = (
     f"WITH matched AS MATERIALIZED ("
     f"SELECT {_TABLE}.rowid AS row{{task}}, bm25({_TABLE}, {_WEIGHTS}) AS rank FROM {_TABLE} WHERE {_TABLE} MATCH :query"
@@ -112,7 +127,7 @@ _LOCATE = text(
 )
 #: Every embedded task, for a query whose meaning (not its words) is what is wanted; `snippet` is the task's opening.
 _EMBEDDED_SELECT = (
-    f"SELECT {_TABLE}.rowid AS row, task, title, lane, substr(description, 1, {_SNIPPET_CHARS}) AS snippet, 2 AS field, "
+    f"SELECT {_TABLE}.rowid AS row, task, title, lane, substr(description, 1, {_SNIPPET_CHARS}) AS snippet, 'description' AS field, "
     f"{_VECTORS}.vector AS vector FROM {_TABLE} JOIN {_VECTORS} "
     f"ON {_VECTORS}.task_row = {_TABLE}.rowid AND {_VECTORS}.model = :model"
 )
@@ -263,10 +278,31 @@ def _ids_grow(connection: Connection) -> None:
     connection.exec_driver_sql(f"DROP TABLE {_VECTORS}_old")
 
 
-def _named(hit: dict) -> dict:
-    """`hit` with its `field` column index as the field's name; a match in no one column (-1) is the title's."""
-    hit["field"] = _FIELDS[hit["field"] if hit["field"] >= 0 else 1]
+def _named(hit: dict, query: str) -> dict:
+    """`hit` with its `located` value (`_LOCATED`) as the name of the field that matched, a match in no one column the
+    title's, and the snippet around it: a field sent whole, or a snippet longer than two of `_SNIPPET_CHARS`, is cut to
+    the words around the first of `query`'s."""
+    at, _, snippet = hit.pop("located").partition("\x01")
+    hit["field"] = _FIELDS[int(at) if int(at) >= 0 else 1]
+    hit["snippet"] = _around(snippet, query) if len(snippet) > 2 * _SNIPPET_CHARS else snippet
     return hit
+
+
+def _around(text: str, query: str) -> str:
+    """About `_SNIPPET_CHARS` of `text` around the first word starting with one of `query`'s, else its opening."""
+    found = (
+        match.start() for word in query.split() if (match := re.search(rf"(?<!\w){re.escape(word)}", text, re.IGNORECASE))
+    )
+    at = min(found, default=0)
+    start, end = max(0, at - _SNIPPET_CHARS // 3), at + _SNIPPET_CHARS * 2 // 3
+    start = text.find(" ", start) + 1 if start and " " in text[start:at] else start
+    end = text.rfind(" ", at, end) if " " in text[at:end] else end
+    return ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+
+
+def _any(query: str) -> str:
+    """`query` as an FTS5 expression any one of whose words a column may hold."""
+    return " OR ".join(_match(query).split(" "))
 
 
 def _match(query: str) -> str:
@@ -456,9 +492,10 @@ class SearchIndex:
         with self._engine.connect() as connection:
             if vector is None:
                 rows = connection.execute(
-                    text(_SEARCH.format(filtered=filtered, task=task)), {"query": match, "limit": limit, **narrowing}
+                    text(_SEARCH.format(filtered=filtered, task=task)),
+                    {"query": match, "words": _any(query), "limit": limit, **narrowing},
                 )
-                return [_named(dict(row._mapping)) for row in rows]
+                return [_named(dict(row._mapping), query) for row in rows]
             rows = connection.execute(
                 text(_RANKED.format(filtered=filtered, task=task)),
                 {"query": match, "limit": max(limit, _POOL), **narrowing},
@@ -496,9 +533,10 @@ class SearchIndex:
                 hits.append({**near.hits[at], "score": (1 - _LEXICAL_WEIGHT) * float(similarities[at])})
             best = sorted(hits, key=lambda hit: -hit["score"])[:limit]
             located = {
-                row.row: _named({"field": row.field, "snippet": row.snippet})
+                row.row: _named({"located": row.located}, query)
                 for row in connection.execute(
-                    _LOCATE, {"query": match, "rows": json.dumps([hit["row"] for hit in best if "row" in hit])}
+                    _LOCATE,
+                    {"query": match, "words": _any(query), "rows": json.dumps([hit["row"] for hit in best if "row" in hit])},
                 )
             }
         return [{k: v for k, v in hit.items() if k != "row"} | located.get(hit.get("row"), {}) for hit in best]
@@ -535,7 +573,7 @@ class SearchIndex:
         query = _EMBEDDED if held is None else _EMBEDDED_ROWS
         with self._engine.connect() as connection:
             result = connection.execute(query, {"model": self._recipe, "rows": list(changed)})
-            fresh = [_named(dict(row._mapping)) for row in result if len(row.vector) == dimension * 4]
+            fresh = [dict(row._mapping) for row in result if len(row.vector) == dimension * 4]
         blobs = b"".join(row.pop("vector") for row in fresh)
         rows = [row.pop("row") for row in fresh]
         matrix = _unit(np.frombuffer(blobs, dtype=np.float32).reshape(-1, dimension))
