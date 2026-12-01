@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import TypeAdapter, ValidationError
 
 from starpulse.contracts import Dag
+from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -88,6 +89,10 @@ class _Sink:
     @property
     def tied(self) -> frozenset[str]:
         return getattr(self._inner, "tied", frozenset())
+
+    @property
+    def keys(self) -> TaskKeys | None:
+        return getattr(self._inner, "keys", None)
 
     def set_dags(
         self,

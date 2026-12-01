@@ -16,9 +16,10 @@ from datetime import UTC, datetime
 import yaml
 
 from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import Unreported, node
+from starpulse.runs.adapters.outbound import Unreported, keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: The pipeline events shown first, in the order the page lists them; any other event the server reports follows.
@@ -30,7 +31,6 @@ WORKER = "woodpecker"
 #: How many of the repository's newest pipelines each listing asks for.
 PIPELINE_LIMIT = 60
 _TIMEOUT = 10.0
-_TASK = re.compile(r"TASK-\d+", re.IGNORECASE)
 _PULL = re.compile(r"^refs/pull/(\d+)/")
 _STATUS: dict[str, RunStatus] = {
     "running": "running",
@@ -67,9 +67,9 @@ def _status(name: str) -> RunStatus:
     return _STATUS.get(name, "failed")
 
 
-def _task(pipe: dict) -> str | None:
-    found = _TASK.search(f"{pipe.get('refspec', '')} {pipe.get('title', '')}")
-    return found[0].upper() if found else None
+def _task(pipe: dict, keys: TaskKeys) -> str | None:
+    found = keys.key.search(f"{pipe.get('refspec', '')} {pipe.get('title', '')}")
+    return keys.canonical(found[0]) if found else None
 
 
 def _pull(pipe: dict) -> int | None:
@@ -116,8 +116,8 @@ def _nodes(workflows: list[dict], needs: dict[str, list[str]]) -> list[dict]:
 class Poller:
     """Reads the server into `Dag` records, remembering what a closed pipeline's detail said."""
 
-    def __init__(self, sink: RunsSink, fetch: Callable[[str], object], url: str) -> None:
-        self.sink, self.fetch = sink, fetch
+    def __init__(self, sink: RunsSink, fetch: Callable[[str], object], url: str, keys: TaskKeys) -> None:
+        self.sink, self.fetch, self.keys = sink, fetch, keys
         self.server, self.repo = _split(url)
         self.repo_id: int | None = None
         self._reading = threading.Lock()
@@ -175,7 +175,7 @@ class Poller:
         number = pipe["number"]
         return {
             "runId": str(number),
-            "task": _task(pipe),
+            "task": _task(pipe, self.keys),
             "pr": _pull(pipe),
             "commit": pipe.get("commit") or None,
             "url": f"{self.server}/repos/{self._id()}/pipeline/{number}",
@@ -259,14 +259,14 @@ class Poller:
                 self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
 
 
-def read(url: str) -> list[dict]:
+def read(url: str, keys: TaskKeys | None = None) -> list[dict]:
     """The workflows of the repository at `url`, as the sweeper's `runs` kind compares them with the projection."""
-    return Poller(Unreported(), get, url).listing()
+    return Poller(Unreported(), get, url, keys or native_keys()).listing()
 
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the pipelines of the repository at `url` on `runs`: listed once now, then again for each `runs:resync` entry
     naming the instance (`follow_resync`), which a commit status Woodpecker posts writes (`runs.adapters.inbound.status_resync`)."""
-    poller = Poller(runs, get, url)
+    poller = Poller(runs, get, url, keys_of(runs))
     follow_resync(log, getattr(runs, "instance", None) or "", poller.read, stop or StopEvent())
     threading.Thread(target=poller.read, name="woodpecker-runs", daemon=True).start()

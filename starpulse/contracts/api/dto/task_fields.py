@@ -9,6 +9,7 @@ from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
+from starpulse.contracts.task_keys import native_keys
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -21,7 +22,7 @@ DocLink = Annotated[
 
 
 #: The task key a title may not name when the validation context gives no board's `keys`: a native board's default.
-_DEFAULT_KEY = re.compile(r"task-\d+(?:\.\d+)*", re.I)
+_DEFAULT_KEY = native_keys().key
 
 
 def _title(value: str, info: ValidationInfo) -> str:
@@ -35,7 +36,7 @@ def _title(value: str, info: ValidationInfo) -> str:
     return value
 
 
-#: A task title: one to 80 characters naming the outcome, with no key of the board's tasks (`TASK-N` on a native board,
+#: A task title: one to 80 characters naming the outcome, with no key of the board's tasks (`<prefix>-N` on a native board,
 #: else the prefix of the `keys` the validation context names) and no `<placeholder>`.
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(_title)]
 

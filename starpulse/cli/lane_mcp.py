@@ -24,12 +24,10 @@ lazy from starpulse.cli.lane_api import ApiTool, api_tools, send
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.board.model.policy_diff import policy_of
+lazy from starpulse.contracts.task_keys import native_keys
 
-__all__ = ["LaneTools", "lane_argv", "main", "serve", "served_lanes", "task_of_branch"]
+__all__ = ["LaneTools", "lane_argv", "main", "serve", "served_lanes"]
 
-_BRANCH = re.compile(r"^claude/task-(\d+)-")
-_TASK = re.compile(r"^TASK-\d+$")
-_TASK_REF = re.compile(r"^TASK-\d+(#\d+)?$")
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 _PROTOCOL = "2025-03-26"
 
@@ -159,7 +157,7 @@ def lane_argv(tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any]) 
     match tool["name"]:
         case "board_park":
             until = arguments.get("until", "")
-            flag = "--until-task" if _TASK_REF.match(until) else "--until"
+            flag = "--until-task" if _task_ref(task, until) else "--until"
             return ["task", "park", task, f"--comment={arguments['reason']}", *([f"{flag}={until}"] if until else [])]
         case "board_defer":
             return ["task", "park", task, f"--operator={arguments['question']}"]
@@ -167,10 +165,9 @@ def lane_argv(tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any]) 
             return ["task", "move", task, tool["to"]]
 
 
-def task_of_branch(branch: str) -> str | None:
-    """The task a `claude/task-<n>-…` branch is for."""
-    found = _BRANCH.match(branch)
-    return f"TASK-{found.group(1)}" if found else None
+def _task_ref(task: str, until: str) -> bool:
+    """Whether `until` is a task of `task`'s board, whole or one of its criteria (`<key>#<n>`): it names the prefix `task` does."""
+    return re.fullmatch(rf"{re.escape(task.rpartition('-')[0])}-\d+(\.\d+)*(#\d+)?", until) is not None
 
 
 def lane_of(task: str) -> str | None:
@@ -237,11 +234,18 @@ def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout
     branch = subprocess.run(  # noqa: S603 - a fixed argv
         ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, cwd=root, check=False  # noqa: S607
     ).stdout.strip()
-    task = os.environ.get("STARPULSE_TASK") or task_of_branch(branch)
-    if task is None or not _TASK.match(task):
-        print(f"starpulse mcp: {task or branch!r} names no task; set STARPULSE_TASK to TASK-<n>", file=sys.stderr)
-        return 2
     base = agent_wire.server_url(None, os.environ)
+    try:
+        prefix = agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
+    except agent_wire.CliError as refused:
+        print(f"starpulse mcp: the board's task prefix is unread: {refused}", file=sys.stderr)
+        return 2
+    keys = native_keys(prefix)
+    task = os.environ.get("STARPULSE_TASK") or keys.for_branch(branch)
+    if task is None or not keys.matches(task):
+        print(f"starpulse mcp: {task or branch!r} names no task; set STARPULSE_TASK to {prefix}-<n>", file=sys.stderr)
+        return 2
+    task = keys.canonical(task)
 
     document: dict[str, Any] = {}
 

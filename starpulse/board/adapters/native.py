@@ -46,6 +46,7 @@ from starpulse.board.adapters.native_scan import (
     canonical_key,
     lane_id,
     project_board,
+    read_config,
 )
 from starpulse.board.adapters.native_scan import (
     _profile as _profile_of,
@@ -80,6 +81,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.doc_links import upcast
+from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
@@ -1670,6 +1672,11 @@ def _owner(command: object, base: Path) -> Callable[[str, str], str] | None:
         return printed
 
     return owner
+
+
+def task_keys(settings: Mapping[str, Any], base: Path) -> TaskKeys:
+    """The task keys of the native board at `settings["path"]`, named by the `task_prefix` its `config.yml` sets."""
+    return native_keys(read_config(base / str(settings.get("path", DEFAULT_PATH))).prefix)
 
 
 def board(settings: Mapping[str, Any], base: Path) -> Board:

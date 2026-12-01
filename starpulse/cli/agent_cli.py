@@ -116,8 +116,8 @@ from starpulse.cli.agent_keys import (
 if TYPE_CHECKING:
     from starpulse.runtime.config import Config
 lazy from starpulse.board.adapters import project_machines
+lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import doctor, skill_install
-lazy from starpulse.contracts.adapters import TaskKeys
 lazy from starpulse.contracts.analytics import Analytics
 lazy from starpulse.event_log.opening import open_event_log
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
@@ -515,8 +515,7 @@ def _session_records(args: argparse.Namespace, environ: Mapping[str, str]) -> di
     records = session_records(root, args.session)
     if records is None:
         raise agent_wire.CliError("not_found", f"no transcript of session {args.session} under {root}")
-    settings = config.claude_code or ClaudeCode()
-    keys = TaskKeys(key=re.compile(settings.key), branch=re.compile(settings.branch), key_format=settings.key_format)
+    keys = (config.claude_code or ClaudeCode()).keys(task_keys(config.board, path.parent if path else Path.cwd()))
     groups = records_by_task(records, keys, config.analytics or Analytics())
     return {
         "session": args.session,
@@ -585,7 +584,7 @@ def _manifest(parser: argparse.ArgumentParser) -> dict[str, Any]:
             for verb, leaf in _leaves(parser)
             if leaf.get_default(
                 "run"
-            )  # `serve`, `worker`, `import-history`, `import-board`, `conform` and `reload` are listed for `--help` but read no running server
+            )  # `serve`, `worker`, `import-history`, `convert-history`, `import-board`, `conform` and `reload` are listed for `--help` but read no running server
         ],
     }
 
@@ -607,6 +606,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     verbs.add_parser(
         "import-history", help="add a board's earlier lane changes to the store, once each", add_help=False
+    )
+    verbs.add_parser(
+        "convert-history", help="give every task's earlier history its path, Stays, Traces and PR links, once", add_help=False
     )
     verbs.add_parser("import-board", help="import the board and its recorded runs, verified by replay", add_help=False)
     verbs.add_parser(

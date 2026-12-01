@@ -81,7 +81,7 @@ class Subscriber:
 
     def change(self, session: str, subjects: list[str], add: bool) -> tuple[bool, list[str]]:
         """Add the explicit `subjects` to `session`'s subscription, or remove them; whether it changed, and its filters.
-        A subject of a task named by its key (`task.TASK-1.>`) is the one of its UUID, the token its events publish on."""
+        A subject of a task named by its key (`task.<key>.>`) is the one of its UUID, the token its events publish on."""
         subjects = [self._by_uuid(subject) for subject in subjects]
         with self._lock:
             subscription = self._store.get(session)

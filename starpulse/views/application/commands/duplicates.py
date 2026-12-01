@@ -5,9 +5,11 @@ import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from typing import Any, NamedTuple
 
 from starpulse.board.adapters.search import EmbeddingError, SearchIndex
+from starpulse.contracts.task_keys import TaskKeys
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["Duplicates", "Linked", "duplicate_search"]
@@ -23,7 +25,6 @@ _ASKS = 3
 _FINISHED_DAYS = 30
 _OPEN_DAYS = 1
 _CHARS = 2000
-_CITATION = re.compile(r"\bTASK-(\d+(?:\.\d+)*)\b|(?:(?<![\w&])#|/pull/)(\d+)\b", re.IGNORECASE)
 _ARCHIVED = "archived"
 
 
@@ -32,15 +33,22 @@ class Linked(Exception):
 
 
 class Duplicates(NamedTuple):
-    """What a create's duplicate search needs: the search index, the board's roles and its task reader."""
+    """What a create's duplicate search needs: the search index, the board's roles, its task reader and the keys its
+    tasks are named by."""
 
     search: SearchIndex
     roles: StateRoles
     read: Callable[[str], dict[str, Any] | None]
+    keys: TaskKeys
 
 
-def _citations(text: str) -> set[str]:
-    return {f"TASK-{task}" if task else f"#{pull}" for task, pull in _CITATION.findall(text)}
+@cache
+def _citation(keys: TaskKeys) -> re.Pattern[str]:
+    return re.compile(rf"\b(?P<task>{keys.key.pattern})\b|(?:(?<![\w&])#|/pull/)(?P<pull>\d+)\b", re.IGNORECASE)
+
+
+def _citations(keys: TaskKeys, text: str) -> set[str]:
+    return {keys.canonical(cite["task"]) if cite["task"] else f"#{cite['pull']}" for cite in _citation(keys).finditer(text)}
 
 
 def _days(days: int) -> float:
@@ -81,7 +89,7 @@ def _description(found: Duplicates, task: str) -> str | None:
 def _cited(found: Duplicates, text: str) -> list[dict[str, str]]:
     """The open tasks that duplicate `text`, whose first line is the new title: same title, and the description cites a
     task or pull request `text` cites. A shared citation alone is no duplicate, since slices of one spec share them."""
-    cites = _citations(text)
+    cites = _citations(found.keys, text)
     title = tuple(text.split("\n", 1)[0].casefold().split())
     hits: dict[str, dict[str, str]] = {}
     for cite in sorted(cites):
@@ -91,7 +99,7 @@ def _cited(found: Duplicates, text: str) -> list[dict[str, str]]:
     opened = [hit for hit in hits.values() if not _terminal(found, hit)]
     with ThreadPoolExecutor() as readers:
         bodies = list(readers.map(lambda hit: _description(found, hit["task"]), opened))
-    cited = [hit for hit, body in zip(opened, bodies, strict=True) if body and _citations(body) & cites]
+    cited = [hit for hit, body in zip(opened, bodies, strict=True) if body and _citations(found.keys, body) & cites]
     return sorted(cited, key=lambda hit: hit["task"])
 
 
@@ -122,10 +130,10 @@ def _semantic(found: Duplicates, text: str) -> list[dict[str, str]]:
     return kept + [item for item in nearest_open if item not in kept]
 
 
-def _masked(text: str) -> str:
+def _masked(keys: TaskKeys, text: str) -> str:
     """`text` with each task id read as plain words (`TASK-5` as `task 5`): the guard reads a bare id in the record as an
     open candidate the resolution must name, so free text there names none."""
-    return re.sub(r"\bTASK-(?=\d)", "task ", text, flags=re.IGNORECASE)
+    return re.sub(rf"\b(?:{keys.key.pattern})\b", lambda found: found[0].replace("-", " ", 1).lower(), text, flags=re.IGNORECASE)
 
 
 def _listed(candidates: list[dict[str, str]]) -> str:
@@ -156,15 +164,15 @@ def duplicate_search(
         try:
             nearest = _semantic(found, text)
         except EmbeddingError as exc:
-            error = _masked(f"{type(exc).__name__}: {exc}")
+            error = _masked(found.keys, f"{type(exc).__name__}: {exc}")
     for item in [*cited, *nearest]:
         candidates.setdefault(item["task"], item)
     ordered = sorted(candidates.values(), key=lambda item: item["task"])
     terminal = [item for item in ordered if _terminal(found, item)]
     opened = [item for item in ordered if not _terminal(found, item)]
-    head = "; ".join(_masked(query.strip()) for query in queries if query.strip())
+    head = "; ".join(_masked(found.keys, query.strip()) for query in queries if query.strip())
     if source:
-        head = head or f"Source `{_masked(source)}`: no open task on the board carries it."
+        head = head or f"Source `{_masked(found.keys, source)}`: no open task on the board carries it."
     parts = [head]
     if terminal:
         parts.append(f"Terminal candidates: {_listed(terminal)}")

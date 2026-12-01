@@ -116,7 +116,7 @@ def explicit_subject(board: str, subject: str) -> str:
         relative = subject.removeprefix(INCIDENT)
     if relative == subject or not _SUBJECT.fullmatch(relative):
         raise ValueError(
-            f"{subject!r} is not a subject of the {board} board or an incident; it starts {prefix} (`{prefix}task.TASK-1.>`) or `incident.`"
+            f"{subject!r} is not a subject of the {board} board or an incident; it starts {prefix} (`{prefix}task.<key>.>`) or `incident.`"
         )
     return subject
 

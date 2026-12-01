@@ -141,7 +141,9 @@ HOLDER_RESUME = "HOLDER_RESUME"
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention.
 _ONE_TRY = 1
-RESTART_CHECKPOINT = "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
+RESTART_CHECKPOINT = (
+    "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
+)
 #: Nudges an idle holder with an open criterion gets before the next idle moves its task to Needs attention.
 _NUDGES = 3
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
@@ -332,7 +334,16 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 
 def _view(
     agent: Mapping[str, Any],
-) -> tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...], str, tuple[tuple[str, str], ...], tuple[str, ...], tuple[str, ...]]:
+) -> tuple[
+    str,
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[bool, ...],
+    str,
+    tuple[tuple[str, str], ...],
+    tuple[str, ...],
+    tuple[str, ...],
+]:
     """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
     a digest of its final summary, its freeze, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
     ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
@@ -492,6 +503,8 @@ class TaskActor:
         self._entered_end: dict[str, str] = {}
         #: The failed ends each closed-lane task's `reap:` deadline has run again, cleared by an end that succeeds.
         self._end_retries: dict[str, int] = {}
+        #: Per task, how often it left its closed lane: an end queued before one is skipped when it runs.
+        self._end_cancelled: Counter[str] = Counter()
         #: The ends waiting for the one thread that runs them: an end waits for its reap, which holds the host's reap lock
         #: for seconds to minutes, so it never holds a hook thread, and a burst of ends queues here rather than in processes.
         self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
@@ -537,7 +550,9 @@ class TaskActor:
         self._latest = latest
         self._latest_sha = latest_sha
         self._commits: dict[str, dict[str, str]] = {}  # a task -> the commit each subject it waits on must contain
-        self._accepts: dict[str, frozenset[str]] = {}  # a task -> the subjects whose park accepts an event recorded before it
+        self._accepts: dict[
+            str, frozenset[str]
+        ] = {}  # a task -> the subjects whose park accepts an event recorded before it
         self._unpublished = unpublished
         self._publisher: dict[str, tuple[str | None, float]] = {}
         self._holds = holds
@@ -964,7 +979,9 @@ class TaskActor:
                         continue
                     if awaited := self._awaits(agent):
                         self._memory.keep(agent["id"], awaited=awaited)
-                    self._settle_graced(agent["id"])  # a busy hold, its grace deadline lost with the stop, settles again
+                    self._settle_graced(
+                        agent["id"]
+                    )  # a busy hold, its grace deadline lost with the stop, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
             self._derived_moved.set()
@@ -1248,11 +1265,19 @@ class TaskActor:
             if before is None or before[0] != now[0]:
                 self._tried.pop(name, None)
                 working = self._feed.roles.working
-                if not (now[0] == working and self._wanted_verb(name) == _START):  # an operator start waits for its launch
-                    self._unwant(name)  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
+                if not (
+                    now[0] == working and self._wanted_verb(name) == _START
+                ):  # an operator start waits for its launch
+                    self._unwant(
+                        name
+                    )  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
-                answered = before and before[0] == self._feed.roles.attention and operator_answered(agent["description"])
-                if before and (before[0] == self._review or answered) and now[0] == working:  # the answer asks for rework
+                answered = (
+                    before and before[0] == self._feed.roles.attention and operator_answered(agent["description"])
+                )
+                if (
+                    before and (before[0] == self._review or answered) and now[0] == working
+                ):  # the answer asks for rework
                     own = self._memory.has(name, "own_send_back")
                     held = self._memory.of(name).get("sent_back")  # the baseline the actor's feedback move recorded
                     kept |= {
@@ -1266,7 +1291,11 @@ class TaskActor:
                 roles = self._feed.roles
                 sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (
-                    True if before and now[0] == roles.waiting and (sent_back or before[0] in (self._review, roles.attention)) else None
+                    True
+                    if before
+                    and now[0] == roles.waiting
+                    and (sent_back or before[0] in (self._review, roles.attention))
+                    else None
                 )  # a park out of Review or Needs attention, or of a send-back: its release resumes the work, not the pull request
                 kept["reviewed"] = self._heads(agent) if "phase_resumed" in self._waits.get(now[0], {}) else None
                 self._memory.keep(name, **kept)
@@ -1285,7 +1314,9 @@ class TaskActor:
             agent = self._feed.task(other, lean=True)
             if not (agent and cited.search(needs_attention_text(agent["description"]))):
                 continue
-            why = f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
+            why = (
+                f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
+            )
             if not self._wake_holder(other, "FEEDBACK", why):
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
@@ -1531,7 +1562,12 @@ class TaskActor:
 
     def _record(self, url: str) -> dict[str, Any] | None:
         record = pull_record(self._store, url)
-        if record and self._checks and self._unrolled(record) and self._check_due(key := (url, record["headRefOid"]), record):
+        if (
+            record
+            and self._checks
+            and self._unrolled(record)
+            and self._check_due(key := (url, record["headRefOid"]), record)
+        ):
             self._checked[key] = None
             threading.Thread(
                 target=self._settle_checks, args=(url, record, self._checks), name="task-actor-checks", daemon=True
@@ -1541,7 +1577,11 @@ class TaskActor:
             version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
             settled = self._settled.get(url, ((), None, 0.0))
             if detail.get("mergeableAt") == list(version) and record["mergeable"] in _JUDGED:
-                self._settled[url] = (version, record["mergeable"], settled[2])  # GitHub's answer for this version, read once
+                self._settled[url] = (
+                    version,
+                    record["mergeable"],
+                    settled[2],
+                )  # GitHub's answer for this version, read once
                 return record
             judging = detail.get("judgingAt") == list(version)  # a base push, whose answer `pull_deliveries` reads
             if settled[0] != version:
@@ -1550,7 +1590,10 @@ class TaskActor:
                     _later(_JUDGE_WAIT_S, self._hand_in, url, "mergeable unjudged")
                 else:
                     self._read_mergeable(url, version, record["repo"], record["number"])
-                return {**record, "mergeable": "UNKNOWN"}  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
+                return {
+                    **record,
+                    "mergeable": "UNKNOWN",
+                }  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
             if settled[1] is None and self._clock() >= settled[2]:
                 self._read_mergeable(url, version, record["repo"], record["number"])
             if settled[1] in _JUDGED:
@@ -1658,7 +1701,9 @@ class TaskActor:
                 return None
             if (current["mergeable"], detail.get("mergeableAt")) == (answer, list(version)):
                 return None
-            judged = {"detail": detail | {"mergeableAt": list(version)}} if detail else {}  # a bare record gains no partial detail
+            judged = (
+                {"detail": detail | {"mergeableAt": list(version)}} if detail else {}
+            )  # a bare record gains no partial detail
             return current | {"mergeable": answer} | judged
 
         try:
@@ -1794,13 +1839,17 @@ class TaskActor:
             if name not in self._catching_up:  # a feed still behind after the catch-up re-derives on its next event
                 self._catching_up.add(name)
                 try:
-                    self._changed({"id": name, "agent": agent})  # its change event, still queued behind the lock's other work
+                    self._changed(
+                        {"id": name, "agent": agent}
+                    )  # its change event, still queued behind the lock's other work
                 finally:
                     self._catching_up.discard(name)
             return False
         digest = self._digest(agent)
         self._hooked = self._unsettled = False
-        if self._memory.of(name).get("sent_back") == derivation.UNREAD:  # a send-back whose baseline the move could not read
+        if (
+            self._memory.of(name).get("sent_back") == derivation.UNREAD
+        ):  # a send-back whose baseline the move could not read
             if (count := self._replies(agent)) is None:
                 self._unsettled = True
             else:
@@ -1914,7 +1963,9 @@ class TaskActor:
                 feedback=feedback,
                 start=start,
             ):
-                if feedback and not self._wake_holder(name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()):
+                if feedback and not self._wake_holder(
+                    name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
+                ):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 if fact == "pr_unfinished_restart":  # these heads had their restart: one ending unfinished again asks
                     self._memory.keep(name, **{derivation.UNFINISHED_RESTART: evidence})
@@ -1952,6 +2003,7 @@ class TaskActor:
             logger.warning("task actor: the dead dependency of %s was not dropped: %s", name, written.output)
             self._refused_by(written)
             if written.transient:
+                self._unsettled = True
                 self._tried.pop(name, None)  # tried again on the next derivation
         return written.ok
 
@@ -2174,6 +2226,7 @@ class TaskActor:
         if lane not in self._end_lanes:
             self._entered_end.pop(name, None)
             self._end_retries.pop(name, None)
+            self._end_cancelled[name] += 1
         elif self._entered_end.get(name) != lane:
             self._entered_end[name] = lane
             self._end_session(name, lane)
@@ -2184,14 +2237,19 @@ class TaskActor:
             self._end_session(name, lane)
         else:
             self._end_retries.pop(name, None)
+            self._end_cancelled[name] += 1
 
     def _end_session(self, name: str, lane: str) -> None:
         """Run the end hook, given the lane the task sits in so a reap that cannot read it ends the session all the same."""
         end = self._end
         if end is None:
             return
+        cancelled = self._end_cancelled[name]
 
         def run() -> None:
+            with self._lock:
+                if self._end_cancelled[name] != cancelled:
+                    return  # the task left its closed lane since this end was queued: its session is not the lane's to end
             at = time.time()  # a settle after the launch is the kept session's next one, which ends it then
             try:
                 ended = end(name, lane)
@@ -2217,7 +2275,9 @@ class TaskActor:
                 return
             tries = self._end_retries.get(name, 0)
             if tries >= len(END_RETRY_S):
-                logger.warning("task actor: %s's closed-lane end failed %d times; its next settle runs it", name, tries + 1)
+                logger.warning(
+                    "task actor: %s's closed-lane end failed %d times; its next settle runs it", name, tries + 1
+                )
                 self._end_retries.pop(name, None)
                 return
             self._end_retries[name] = tries + 1
@@ -2262,6 +2322,7 @@ class TaskActor:
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
         by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
         The stop of a restart (a `Restart checkpoint` the task's latest comment) is dropped the same way.
+        An `unreachable` nudge after the one resume parks the task on the fault, never drops it.
         A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
         resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
         with self._lock:
@@ -2281,6 +2342,9 @@ class TaskActor:
                 return
             reentered = parked and entered
             if self._memory.has(name, "resumed") and not reentered:
+                if unreachable and not parked:
+                    logger.warning("task actor: %s holder unreachable after its one resume", name)
+                    self._park_on_fault(name, "its holder is unreachable after its one resume", "has no holder route")
                 return
             items = agent.get("criteria", ())
             opened = open_criteria(items)
@@ -2306,7 +2370,9 @@ class TaskActor:
             if count >= _ONE_TRY and not reentered:
                 if parked:
                     return
-                if self._restart_stopped(agent):  # the restart's own start answers it, and the session has its one resume anew
+                if self._restart_stopped(
+                    agent
+                ):  # the restart's own start answers it, and the session has its one resume anew
                     self._memory.keep(name, resumes=None, resumed=True)
                     return
                 self._memory.keep(name, resumes=None)
@@ -2446,7 +2512,9 @@ class TaskActor:
             return
         self._hold(name, session)
         if answered and not self._wake_holder(
-            name, HOLDER_RESUME, f"Operator answer recorded: read it with `starpulse task show {name} --text` and act on it"
+            name,
+            HOLDER_RESUME,
+            f"Operator answer recorded: read it with `starpulse task show {name} --text` and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
 
@@ -2517,7 +2585,9 @@ class TaskActor:
         return False
 
     def _want(self, name: str, verb: str, session: str = "") -> None:
-        self._refused_at.pop(name, None)  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
+        self._refused_at.pop(
+            name, None
+        )  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
         if self._log is not None:
             start_requests.want(self._log, name, verb, session)
 
@@ -2845,7 +2915,10 @@ class TaskActor:
             if not state or state == "OPEN" and checks == "pending" and mergeable != "CONFLICTING":
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks
                 found = PULL_URL.fullmatch(url)
-                return {"event": "checks" if state else "pull request record", **({"pr": int(found[2])} if found else {})}
+                return {
+                    "event": "checks" if state else "pull request record",
+                    **({"pr": int(found[2])} if found else {}),
+                }
         delivery = self._feed.machine_task("deliver", name)
         if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
             return {"event": "deliver machine"}
@@ -2951,7 +3024,9 @@ class TaskActor:
                     "was released but its holder was not told",
                     on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
                 )
-            if start and self._log is not None:  # the operator moved an unheld task in: the scheduler starts its session
+            if (
+                start and self._log is not None
+            ):  # the operator moved an unheld task in: the scheduler starts its session
                 start_requests.want(self._log, name, _START)
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(

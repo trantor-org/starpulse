@@ -9,6 +9,7 @@ from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.contracts.task_keys import TaskKeys
     from starpulse.event_log.event_log import EventLog
 
 
@@ -18,6 +19,11 @@ class InstanceRuns:
     def __init__(self, feed: BoardFeed, instance: str) -> None:
         self._feed = feed
         self._instance = instance
+
+    @property
+    def keys(self) -> TaskKeys | None:
+        """How the board names its tasks, which the adapter reads out of a workflow id, branch or title; None takes every key."""
+        return self._feed.keys
 
     @property
     def tied(self) -> frozenset[str]:

@@ -1001,6 +1001,10 @@ export interface GraphBoard {
    */
   machines: GraphMachine[];
   roles: Roles;
+  /**
+   * The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.
+   */
+  taskPrefix: string;
   [k: string]: unknown;
 }
 export interface MachineState {

@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Mapping, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -126,16 +127,18 @@ def _cold_done(base: str, milestone: str | None, limit: int | None = None) -> It
 
 # Code, an existing link or a bare URL is kept as written; only a bare id outside them is linked.
 # A three-digit floor and the `] ` guard keep a criterion's `- [ ] #N` index unlinked.
-_LINKABLE = re.compile(
-    r"(?P<kept>```.*?```|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|https?://\S+)"
-    r"|\b(?P<task>TASK-\d+)\b|(?<![\w/&])(?<!\] )#(?P<pull>\d{3,})\b",
-    re.DOTALL,
-)
+@cache
+def _linkable(prefix: str) -> re.Pattern[str]:
+    return re.compile(
+        r"(?P<kept>```.*?```|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|https?://\S+)"
+        rf"|\b(?P<task>{re.escape(prefix)}-\d+)\b|(?<![\w/&])(?<!\] )#(?P<pull>\d{{3,}})\b",
+        re.DOTALL,
+    )
 
 
-def linkify(text: str, base: str, pulls: Sequence[Mapping[str, Any]] = ()) -> str:
-    """`text` with each bare `TASK-N` linked to its card on the Board at `base`, and each `#N` to the task's pull
-    request whose link ends `/pull/N`. A `#N` no pull request of the task has is left bare."""
+def linkify(text: str, base: str, prefix: str, pulls: Sequence[Mapping[str, Any]] = ()) -> str:
+    """`text` with each bare `<prefix>-N` (the board's task prefix) linked to its card on the Board at `base`, and each
+    `#N` to the task's pull request whose link ends `/pull/N`. A `#N` no pull request of the task has is left bare."""
     urls = {url.rsplit("/", 1)[-1]: url for url in (pull["url"] for pull in pulls)}
 
     def link(match: re.Match[str]) -> str:
@@ -145,7 +148,7 @@ def linkify(text: str, base: str, pulls: Sequence[Mapping[str, Any]] = ()) -> st
             return f"[#{pull}]({urls[pull]})"
         return match[0]
 
-    return _LINKABLE.sub(link, text)
+    return _linkable(prefix).sub(link, text)
 
 
 def _keyed(view: dict[str, Any], document: dict[str, Any]) -> dict[str, Any]:
@@ -153,21 +156,26 @@ def _keyed(view: dict[str, Any], document: dict[str, Any]) -> dict[str, Any]:
     return {**view, "id": document.get("id", ""), "key": view["id"]}
 
 
-def _described(view: dict[str, Any], description: str, base: str) -> dict[str, Any]:
+def _described(view: dict[str, Any], description: str, base: str, prefix: str) -> dict[str, Any]:
     """`view` with the task's `description`, its ids linked."""
-    return {**view, "description": linkify(description, base, view["prs"])}
+    return {**view, "description": linkify(description, base, prefix, view["prs"])}
 
 
-_RECORD = "query($id: ID!) { task(id: $id) { record archived entered } board { roles { done } } }"
+_RECORD = "query($id: ID!) { task(id: $id) { record archived entered } board { taskPrefix roles { done } } }"
 
 
 def _document(base: str, task_id: str) -> dict[str, Any] | None:
     """The task query's answer for `task_id`: its stored `record`, whether it is `archived`, when it `entered` its lane,
-    its UUID as `id` and the board's `done` lane; None when the board holds no record of it."""
+    its UUID as `id`, the board's `done` lane and task `prefix`; None when the board holds no record of it."""
     data = agent_wire.graphql(base, _RECORD, {"id": task_id}, whole=True)
     if (task := data.get("task")) is None:
         return None
-    return {**task, "id": task["record"].get("uuid") or "", "done": data["board"]["roles"]["done"]}
+    return {**task, "id": task["record"].get("uuid") or "", "done": data["board"]["roles"]["done"], "prefix": data["board"]["taskPrefix"]}
+
+
+def _prefix(base: str) -> str:
+    """The prefix of the board's task keys, which its tasks' ids in text carry."""
+    return agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
 
 
 def _carrier(base: str, task_id: str) -> str | None:
@@ -234,7 +242,7 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
             ],
         }
     (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
-    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base)
+    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base, document.get("prefix") or _prefix(base))
     return {**shown, "members": record.get("members") or {}}
 
 
@@ -268,10 +276,10 @@ def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, A
     state = lane if lane == done or not document.get("archived") else ARCHIVED
     agent = cold_agent(record["id"], record, state, document.get("entered"))
     (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
-    described = _described(_keyed(view, document), agent["description"], base)
+    described = _described(_keyed(view, document), agent["description"], base, document["prefix"])
     return {
         **described,
-        "final_summary": linkify(record.get("finalSummary", ""), base, view["prs"]),
+        "final_summary": linkify(record.get("finalSummary", ""), base, document["prefix"], view["prs"]),
         "members": record.get("members") or {},
     }
 

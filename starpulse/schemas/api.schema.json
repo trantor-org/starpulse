@@ -3409,11 +3409,16 @@
         },
         "roles": {
           "$ref": "#/$defs/Roles"
+        },
+        "taskPrefix": {
+          "description": "The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.",
+          "type": "string"
         }
       },
       "required": [
         "columns",
         "roles",
+        "taskPrefix",
         "machines",
         "dags"
       ],

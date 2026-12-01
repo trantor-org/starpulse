@@ -79,6 +79,13 @@ _WAL_TRUNCATE_WAIT_MS = 1000
 #: How long, in seconds, a truncate that found a reader still on the log leaves the next one.
 _WAL_TRUNCATE_RETRY_S = 5.0
 
+#: A run of failed truncates logs its first try and every this many after (5 min at `_WAL_TRUNCATE_RETRY_S`).
+_WAL_FAILURE_LOG_EVERY = 60
+
+#: The -shm byte offsets SQLite locks for WAL read marks 1-4 (`WAL_READ_LOCK(1)` to `(4)`); mark 0 reads the database
+#: file alone and never holds the log.
+_WAL_READ_MARK_LOCKS = (124, 127)
+
 #: How many times the log tries to switch its SQLite database to WAL, which fails at once, without waiting on the busy
 #: timeout, while another connection opens or closes the database.
 _PRAGMA_ATTEMPTS = 20
@@ -224,6 +231,10 @@ def bound_wal(engine: Engine, stop: threading.Event) -> None:
     moment, so the file grows without bound while every checkpoint backfills it. A `TRUNCATE` checkpoint holds writers off
     until the readers on old frames end, and readers that begin meanwhile read the backfilled database file, so it
     ends the overlap; it gives up after `_WAL_TRUNCATE_WAIT_MS` and is not tried again for `_WAL_TRUNCATE_RETRY_S`.
+
+    A try that leaves the file oversized is logged as a warning on the first try and every `_WAL_FAILURE_LOG_EVERY`
+    tries after, naming the frames it could not backfill and the processes reading the log; the try that ends the run
+    of failures logs how many there were.
     """
     database = engine.url.database
     if database in (None, "", ":memory:"):
@@ -231,18 +242,71 @@ def bound_wal(engine: Engine, stop: threading.Event) -> None:
     wal = Path(f"{database}-wal")
     unpooled = unpooled_engine(engine)
 
+    def checkpoint() -> str | None:
+        try:
+            if wal.stat().st_size <= WAL_SIZE_LIMIT:
+                return None
+            with unpooled.connect() as db:
+                raw = db.connection.dbapi_connection
+                raw.execute(f"PRAGMA busy_timeout={_WAL_TRUNCATE_WAIT_MS}")
+                busy, frames, backfilled = raw.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        except FileNotFoundError:  # no -wal file yet
+            return None
+        except (OSError, SQLAlchemyError, sqlite3.Error) as exc:
+            return str(exc)
+        return f"busy={busy}, {backfilled} of {frames} frames backfilled" if busy else None
+
     def truncate() -> None:
+        failures = 0
         while not stop.wait(_WAL_TRUNCATE_RETRY_S):
-            try:
-                if wal.stat().st_size > WAL_SIZE_LIMIT:
-                    with unpooled.connect() as db:
-                        raw = db.connection.dbapi_connection
-                        raw.execute(f"PRAGMA busy_timeout={_WAL_TRUNCATE_WAIT_MS}")
-                        raw.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except (OSError, SQLAlchemyError, sqlite3.OperationalError):  # no -wal file yet, or the database is busy: next round
-                pass
+            if (failure := checkpoint()) is None:
+                if failures:
+                    logger.info("wal-truncate: the -wal is back under its bound after %d failed tries", failures)
+                failures = 0
+                continue
+            if failures % _WAL_FAILURE_LOG_EVERY == 0:
+                logger.warning(
+                    "wal-truncate: the %s-byte -wal stays past its bound (try %d: %s); log readers: %s",
+                    _size_or_none(wal), failures + 1, failure, ", ".join(_wal_readers(database)) or "none seen",
+                )
+            failures += 1
 
     threading.Thread(target=truncate, name="wal-truncate", daemon=True).start()
+
+
+def _size_or_none(path: Path) -> int | None:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
+
+
+def _wal_readers(database: str) -> list[str]:
+    """Each process holding a WAL read mark on `database` (SQLite's read-lock bytes 1-4 of the -shm file, from
+    /proc/locks), as `pid N (command)`; empty where /proc/locks is absent."""
+    try:
+        info = os.stat(f"{database}-shm")
+        with open("/proc/locks") as locks:
+            lines = locks.read().splitlines()
+    except OSError:
+        return []
+    key = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    pids = set()
+    for line in lines:
+        fields = line.split()
+        if "->" in fields or len(fields) < 8 or fields[5] != key:  # a waiter, not a holder
+            continue
+        start, end = int(fields[6]), fields[7]
+        if start <= _WAL_READ_MARK_LOCKS[-1] and (end == "EOF" or int(end) >= _WAL_READ_MARK_LOCKS[0]):
+            pids.add(int(fields[4]))
+    return [f"pid {pid} ({_command(pid)})" for pid in sorted(pids)]
+
+
+def _command(pid: int) -> str:
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()[:120]
+    except OSError:
+        return "gone"
 
 
 #: `keep_wakes` keeps the counts again each time the wakes of this process reach another multiple, never on a timer.

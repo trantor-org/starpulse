@@ -6072,6 +6072,10 @@
           "roles": {
             "$ref": "#/components/schemas/Roles"
           },
+          "taskPrefix": {
+            "description": "The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.",
+            "type": "string"
+          },
           "machines": {
             "description": "Every machine the page draws, the board's first.",
             "items": {
@@ -6102,6 +6106,7 @@
         "required": [
           "columns",
           "roles",
+          "taskPrefix",
           "machines",
           "dags"
         ],

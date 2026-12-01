@@ -19,9 +19,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import Unreported, node
+from starpulse.runs.adapters.outbound import Unreported, keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: The workflow types shown, in the order the page lists them.
@@ -39,7 +40,7 @@ _GRAPH_EVENTS = 500
 _GRAPH_NODES = 60
 _TIMEOUT = 10.0
 _NAMESPACE = "/api/v1/namespaces/default"
-_TASK = re.compile(r"TASK-\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _STATUS: dict[str, RunStatus] = {
     "RUNNING": "running",
     "COMPLETED": "succeeded",
@@ -80,11 +81,11 @@ def get(url: str) -> dict:
     raise OSError(str(failure)) from failure
 
 
-def task_of(workflow_id: str) -> str | None:
-    """The Board task a workflow id names, else None: `TASK-N` for `task-lifecycle/TASK-10434/org/repo` or `TASK-9708`,
-    the lowercase UUID for `task-lifecycle/<uuid>/org/repo`."""
-    found = _TASK.search(workflow_id)
-    return None if not found else found[0].upper() if found[0][:5].upper() == "TASK-" else found[0].lower()
+def task_of(workflow_id: str, keys: TaskKeys) -> str | None:
+    """The Board task a workflow id names, else None: the board's key for `task-lifecycle/<key>/org/repo` or a bare
+    key, the lowercase UUID for `task-lifecycle/<uuid>/org/repo`."""
+    found = re.search(f"{keys.key.pattern}|{_UUID}", workflow_id, re.IGNORECASE)
+    return None if not found else keys.canonical(found[0]) if keys.matches(found[0]) else found[0].lower()
 
 
 def _iso(timestamp: str | None) -> str:
@@ -189,8 +190,8 @@ def _nodes(events: list[dict], started: set[str]) -> list[dict]:
 class Poller:
     """Reads the server into `Dag` records, remembering what a closed run's history said."""
 
-    def __init__(self, sink: RunsSink, fetch: Callable[[str], dict], url: str) -> None:
-        self.sink, self.fetch, self.base = sink, fetch, url.rstrip("/")
+    def __init__(self, sink: RunsSink, fetch: Callable[[str], dict], url: str, keys: TaskKeys) -> None:
+        self.sink, self.fetch, self.base, self.keys = sink, fetch, url.rstrip("/"), keys
         self.closed: dict[str, dict] = {}  # run id -> the failure details of a closed run, which never change
         self.drawn: dict[str, list[dict]] = {}  # run id -> the nodes of a closed run, which never change
         self.started: dict[str, set[str]] = {}  # run id -> the ids of the activities a running run has executing now
@@ -254,7 +255,7 @@ class Poller:
             "step": current.get("activityType", {}).get("name", ""),
             "stepStartedAt": _iso(current.get("lastStartedTime")),
             "steps": {a["activityType"]["name"]: "running" for a in entered},
-            "task": task_of(workflow_id),
+            "task": task_of(workflow_id, self.keys),
             "attempt": current.get("attempt"),
             "failure": _message(current.get("lastFailure")),
         }
@@ -265,7 +266,7 @@ class Poller:
         quoted = urllib.parse.quote(workflow_id, safe="")
         return {
             "runId": run_id,
-            "task": task_of(workflow_id),
+            "task": task_of(workflow_id, self.keys),
             "url": f"{self.base}/namespaces/default/workflows/{quoted}/{run_id}",
             "status": _status(execution),
             "raw": _short(execution["status"]),
@@ -353,16 +354,16 @@ def _failure_of(events: list[dict]) -> dict:
     return details
 
 
-def read(url: str) -> list[dict]:
+def read(url: str, keys: TaskKeys | None = None) -> list[dict]:
     """The workflows of the server at `url`, as the sweeper's `runs` kind compares them with the projection."""
-    return Poller(Unreported(), get, url).listing(datetime.now(UTC))
+    return Poller(Unreported(), get, url, keys or native_keys()).listing(datetime.now(UTC))
 
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the workflows of the server at `url` on `runs`: listed once now, then again for each `runs:resync` entry
     naming the instance (`follow_resync`), which every run event pushed under the instance's name writes
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
-    poller = Poller(runs, get, url)
+    poller = Poller(runs, get, url, keys_of(runs))
     one_read = threading.Lock()
 
     def relist() -> None:
