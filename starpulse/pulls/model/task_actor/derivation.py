@@ -36,6 +36,8 @@ ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
 #: The options a Needs attention ask offers for a task whose session ended with work left.
 RESTART_OR_RESCOPE = ("restart it in a new session", "rescope the task")
 DONE_HELD = "Held from Done:"
+#: The opening of the comment that answers an archive request whose pull request merged.
+ARCHIVE_DROPPED = "Archive request dropped:"
 #: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
 ACTOR_NOTES = (DONE_HELD,)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
@@ -688,11 +690,26 @@ ask_requested = _requested(ASK_REQUEST)
 _archive_comment = _requested(ARCHIVE_REQUEST)
 
 
+def _own_pull_states(facts: TaskFacts, agent: Agent) -> set[str]:
+    return {record["state"] for url in facts.own_prs(agent) if (record := facts.record(url))}
+
+
+def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
+    """The comment that answers the task's newest `ARCHIVE_REQUEST` when an own pull request merged: the request
+    abandons work that landed, so it is never carried out and its requester is told."""
+    if _archive_comment(facts, agent) is None or "MERGED" not in _own_pull_states(facts, agent):
+        return None
+    return f"{ARCHIVE_DROPPED} a pull request of the task merged, so it is not abandoned"
+
+
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     """The task's newest `ARCHIVE_REQUEST` comment, else at its session's settle the answer that chose archive to the
-    closed-unmerged ask, so the choice archives whether or not the session wrote the request."""
-    if (held := _archive_comment(facts, agent)) or not facts.settling(agent["id"]):
-        return held
+    closed-unmerged ask, so the choice archives whether or not the session wrote the request. The comment waits while an
+    own pull request is open or merged: the pull request's closed event carries it out, its merge drops it."""
+    if held := _archive_comment(facts, agent):
+        return None if _own_pull_states(facts, agent) & {"OPEN", "MERGED"} else held
+    if not facts.settling(agent["id"]):
+        return None
     if (closed := closed_unmerged(facts, agent)) is None:
         return None
     if (texts := facts.comments(agent)) is None:

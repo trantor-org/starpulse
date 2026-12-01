@@ -164,7 +164,7 @@ def duplicate_search(
     opened = [item for item in ordered if not _terminal(found, item)]
     head = "; ".join(_masked(query.strip()) for query in queries if query.strip())
     if source:
-        head = head or f"Source `{source}`: no open task on the board carries it."
+        head = head or f"Source `{_masked(source)}`: no open task on the board carries it."
     parts = [head]
     if terminal:
         parts.append(f"Terminal candidates: {_listed(terminal)}")

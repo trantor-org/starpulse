@@ -38,13 +38,17 @@ class TaskMemory:
     def has(self, name: str, flag: str) -> bool:
         return flag in self.of(name)
 
-    def keep(self, name: str, **changes: Any) -> None:
-        """Set each change of `name`'s memory, a `None` removing its key, in one write that a no-change leaves out."""
+    def kept(self, name: str, **changes: Any) -> dict[str, Any] | None:
+        """`name`'s memory with each change set, a `None` removing its key; None when it is unread or would not change."""
         if (record := self._record(name)) is None:
-            return
+            return None
         memory = record.get("actorMemory") or {}
         kept = {key: copy.deepcopy(value) for key, value in {**memory, **changes}.items() if value is not None}
-        if kept == memory:
+        return None if kept == memory else kept
+
+    def keep(self, name: str, **changes: Any) -> None:
+        """Set each change of `name`'s memory in one write that a no-change leaves out."""
+        if (kept := self.kept(name, **changes)) is None:
             return
         written = self._write(name, kept)
         if not written.ok:
