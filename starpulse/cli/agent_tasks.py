@@ -412,6 +412,24 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
 
+def task_start(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
+    """Ask the board to start a session on the task through `POST /api/start`, without claiming it: the session the
+    service opens is the one that dispatches. A refusal is `ok: false` with its reason."""
+    base = agent_wire.server_url(args.server, environ)
+    body = {"task": args.task, "profile": args.profile, "harness": args.harness, "mode": args.mode}
+    status, reply = agent_wire.post(base, "/api/start", {**body, "actor": AGENT})
+    message = reply.get("error") or f"{base} answered {status} for /api/start"
+    if status == 200:
+        return {"ok": True, "task": args.task, "url": reply.get("url", ""), "reason": "", "skill": ""}
+    if status == 409:
+        return {"ok": False, "task": args.task, "url": "", "reason": message, "skill": reply.get("skill", "")}
+    if status == 404 and any(text in message for text in _TASK_MISSING):
+        raise agent_wire.CliError("not_found", message)
+    if status in (400, 403, 404, 501):
+        raise agent_wire.CliError("refused", message)
+    raise agent_wire.CliError("unavailable", f"{base}: {message}")
+
+
 def task_park(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Park the task on one reason: `--until-task` (`TASK` or `TASK#K`) and `--until` wait, `--operator` needs attention; the server picks the lane."""
     reasons = {"untilTask": args.until_task, "until": list(args.until), "operator": args.operator}

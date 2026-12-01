@@ -66,6 +66,7 @@ TASK_KEYS = (
 MOVE_KEYS = ("ok", "task", "to", "reason", "skill", "advice")
 
 
+START_KEYS = ("ok", "task", "url", "reason", "skill")
 DISPATCH_KEYS = ("ok", "task", "session", "reason", "skill", "not_live")
 
 
