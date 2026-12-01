@@ -283,6 +283,9 @@ def record_of(sessions: Path, session: str) -> dict[str, Any] | None:
 
 def live_session(sessions: Path, session: str) -> bool:
     """Whether the process registered under `sessions` for `session` (its session id, bridge id or Remote Control URL) is still running."""
+    if record_of(sessions, session) is not None:
+        return True
+    _SNAPSHOTS.pop(sessions, None)  # a session that just started registers after the shared snapshot was taken
     return record_of(sessions, session) is not None
 
 

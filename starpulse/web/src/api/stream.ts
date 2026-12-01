@@ -375,9 +375,11 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
       const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
       const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
       late.catch(() => {});
+      const jobsRead = readJobs(post);
+      jobsRead.catch(() => {});
       const resp = await (early ? Promise.race([early.read, late]) : post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: limit }));
       read = resp.ok ? ((await resp.json()) as { data?: Read }).data : undefined;
-      jobs = await readJobs(post);
+      jobs = await jobsRead;
       if (!read || !jobs) throw new Error("the board's reads failed");
     } catch {
       return end();

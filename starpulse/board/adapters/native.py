@@ -961,11 +961,12 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
 
 
 def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of `record` the lane rules judge beyond its front matter: its plan, ask text, criteria (all, checked and
+    """The fields of `record` the lane rules judge beyond its front matter: its plan, notes, ask text, criteria (all, checked and
     unchecked) and comments as the record holds them, never as a file renders them."""
     items = record.get("acceptanceCriteria") or []
     return {
         "plan": record.get("plan") or "",
+        "notes": record.get("notes") or "",
         "needs_attention": record.get("needsAttention") or "",
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
