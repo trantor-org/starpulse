@@ -21,6 +21,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
+from starpulse.scheduler.model import capacity_limits, harness_setting, quiet_hours, session_caps, toggle
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.harness_setting import HarnessSetting
@@ -33,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 STATUS = "scheduler.status"
 WAKE = "scheduler.wake"
+#: The settings `Remote.served_status` lays over the worker's status, read together.
+SETTINGS = (toggle.KEY, harness_setting.KEY, quiet_hours.KEY, session_caps.KEY, capacity_limits.KEY)
 
 
 def publisher(log: EventLog, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
@@ -113,7 +116,12 @@ class Remote:
         return admin_settings(self._toggle, self._harness, self._quiet_hours, self._session_caps, self._capacity_limits)
 
     def served_status(self) -> dict[str, Any]:
-        """The worker's last status, none before it has sampled, over the settings as the store holds them now."""
+        """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read
+        over one connection."""
+        with self._log.holding(SETTINGS, (STATUS,)):
+            return self._served()
+
+    def _served(self) -> dict[str, Any]:
         kept = _kept(self._log)
         harness = self._harness.get()
         body = {
