@@ -8,6 +8,7 @@ reply, the shape any client of the board reads.
 
 import json
 import tempfile
+import uuid
 from collections.abc import Generator, Iterable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -74,7 +75,7 @@ def _read(instance: WriteInstance, task: str) -> dict:
 
 
 def _open(instance: WriteInstance, seed: TaskSeed, scratch: Path) -> dict:
-    brief = scratch / f"brief-{seed.title}.json"
+    brief = scratch / f"brief-{uuid.uuid4().hex}.json"
     brief.write_text(json.dumps(seed.brief or DEFAULT_BRIEF))
     created = instance.run(*seed.argv(brief))
     if created.returncode != 0:

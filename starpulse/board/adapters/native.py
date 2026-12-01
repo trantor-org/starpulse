@@ -1067,14 +1067,11 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
         front = _split(shelf.text(row))[0]
         if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": ARCHIVED}, actor):
             return Written(False, refusal)
-        if (
-            reason.strip()
-            and not (
-                noted := _update(
-                    shelf, task, lambda _, body: _comment(body, f"Archived: {reason.strip()}", actor), guard, actor
-                )
-            ).ok
-        ):
+        noted = Written(True, "")
+        if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
+            comment = f"Archived: {reason.strip()}"
+            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=not reason.strip())
+        if not noted.ok:
             return noted
         names = shelf.names(task)
         dependents = shelf.dependents(names)
@@ -1257,11 +1254,12 @@ class _Retired:
                 )
         return None if held in (None, text) else f"{task} is already retired with other text"
 
-    def take(self, task: str) -> Written | None:
-        """Return the retired `task` to the board, its History rehydrated, and drop its row; None when it is not retired."""
+    def take(self, task: str, lane: str) -> Written | None:
+        """Return the retired `task` to the board in `lane`, its History rehydrated, and drop its row; None when it is not
+        retired."""
         if not (kept := self.rows(task)):
             return None
-        appended(kept[0]["task"], _record_of(kept[0]["text"]), OPERATOR, rehydrates=True)
+        appended(kept[0]["task"], {**_record_of(kept[0]["text"]), "status": lane}, OPERATOR, rehydrates=True)
         assert self.engine is not None  # rows found one
         with self.engine.begin() as db:
             db.execute(delete(retired_tasks).where(retired_tasks.c.task == kept[0]["task"]))
@@ -1303,28 +1301,36 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
     When the active definition lacks that State, the task lands in the State its `migrations` entry names, and a State
     with no entry refuses the restore. A task on the board, or archived Done, which the board keeps readable, is refused."""
 
+    def landing(held: str) -> str | None:
+        return held if lane_id(held) in shelf.spelled else shelf.spelled.get(migrations.get(lane_id(held), ""))
+
+    def lacked(task: str, held: str) -> Written:
+        return Written(
+            False, f"{task} was archived in {held}, which the active definition lacks and no migrations entry names"
+        )
+
     def restore(task: str, /) -> Written:
-        if retired.rows(task):
-            return retired.take(task) or Written(False, f"{task} is not retired")
+        if kept := retired.rows(task):
+            held = str(_split(kept[0]["text"])[0].get("status") or "")
+            if (lane := landing(held)) is None:
+                return lacked(task, held)
+            return retired.take(task, lane) or Written(False, f"{task} is not retired")
         if (row := shelf.view.row(task)) is None:
             return Written(False, f"{task} has no History and is not retired")
         held = str(row["state"] or "")
         if not row["archived"] or lane_id(held) == shelf.done:
             return Written(False, f"{task} is already on the board")
-        landing = held if lane_id(held) in shelf.spelled else shelf.spelled.get(migrations.get(lane_id(held), ""))
-        if landing is None:
-            return Written(
-                False, f"{task} was archived in {held}, which the active definition lacks and no migrations entry names"
-            )
-        appended(str(row["id"]), _record_of(shelf.text(row)), OPERATOR, rehydrates=True, head=row["version"])
-        if landing == held:
+        if (lane := landing(held)) is None:
+            return lacked(task, held)
+        text = shelf.text(row)
+        if lane == held:
+            appended(str(row["id"]), _record_of(text), OPERATOR, rehydrates=True, head=row["version"])
             return Written(True, f"Restored task {task}")
-
-        def land(frontmatter: dict, body: str) -> str:
-            frontmatter["status"] = landing
-            return body
-
-        return _update(shelf, task, land, guard)
+        frontmatter, body = _split(text)
+        landed = _land(
+            shelf, str(row["id"]), text, row["version"], _stamped(shelf, frontmatter | {"status": lane}), body, guard, OPERATOR
+        )
+        return Written(True, f"Restored task {task}", warnings=landed.warnings) if landed.ok else landed
 
     return restore
 
@@ -1359,15 +1365,17 @@ class _Unheld(Exception):
     """The task file no longer holds the State a write judged."""
 
 
-def _reopener(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> TaskReopener:
+def _reopener(shelf: _Shelf, roles: StateRoles, retired: _Retired, guard: Guard = Guard()) -> TaskReopener:
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
     as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
-    Done is refused untouched."""
+    Done, or is retired (restore returns it), is refused untouched."""
     working = shelf.spelled.get(roles.working or "", "")
     ready_lane = shelf.spelled.get(roles.ready or "", "")
 
     def reopen(task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
         landing = ready_lane if ready else working
+        if retired.text(task) is not None:
+            return Written(False, f"{task} is retired; restore it before reopening it")
 
         def edit(frontmatter: dict, body: str) -> str:
             held = str(frontmatter.get("status") or "")
@@ -1742,7 +1750,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "archive": _archiver(shelf, gate),
             "restore": _restorer(shelf, retired, migrations, gate),
             "complete": _completer(shelf, roles, settings.get("complete_keep_labels"), gate),
-            "reopen": _reopener(shelf, roles, gate),
+            "reopen": _reopener(shelf, roles, retired, gate),
             "retire": _retirer(shelf, retired, roles, config.prefix),
             "retired": _retired_reader(retired),
             "retired_projected": retired.projected,
