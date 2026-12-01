@@ -66,7 +66,10 @@ def _parsed(path: Path, mtime_ns: int, size: int) -> tuple[str, dict, str] | Non
 
     Keyed by the file's modification time and size, so a file read twice unchanged is parsed once and a rewrite is read anew.
     """
-    parts = _parts(path.read_text())
+    try:
+        parts = _parts(path.read_text())
+    except UnicodeDecodeError:
+        return None  # not text, so not a doc
     if parts is None:
         return None
     try:
@@ -213,10 +216,13 @@ def _kind(value: Any) -> str:
     return value
 
 
-def _write(path: Path, text: str) -> None:
+def _write(path: Path, data: str | bytes) -> None:
     # Unique per write, so concurrent writers never share a scratch file; not a `.md` file, so a scan never reads it half written.
     scratch = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
-    scratch.write_text(text)
+    if isinstance(data, bytes):
+        scratch.write_bytes(data)
+    else:
+        scratch.write_text(data)
     os.replace(scratch, path)
 
 
@@ -226,6 +232,17 @@ _UNSTORED = (OSError, SQLAlchemyError)
 
 def _rel(root: Path, path: Path) -> str:
     return str(path.relative_to(root))
+
+
+def _on_disk(root: Path) -> int:
+    """The highest doc number any file under `docs/` or `archive/docs/` carries, indexed or not."""
+    numbers = (
+        int(found[1])
+        for folder in (root / "docs", root / "archive" / "docs")
+        for path in folder.rglob("doc-*")
+        if (found := re.match(r"doc-(\d+) - ", path.name))
+    )
+    return max(numbers, default=0)
 
 
 def creator(root: Path, index: DocIndex) -> DocCreator:
@@ -248,7 +265,7 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock:
-            doc, now = f"doc-{index.highest() + 1}", _stamp()
+            doc, now = f"doc-{max(index.highest(), _on_disk(root)) + 1}", _stamp()
             path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
             head = (
                 f"id: {doc}\nuuid: {item_uuid.mint()}\n{_line('title', title.strip())}type: {kind}\n"
@@ -303,13 +320,24 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
                 head = _set(head, "type", f"type: {kind}\n")
             head = _set(head, "updated_date", f"updated_date: '{_stamp()}'\n")
         target = path.with_name(f"{entry.id} - {_slug(title)}{path.suffix}")
+        renamed = target != path
         try:
+            original = None if renamed else path.read_bytes()
             if markdown:
                 _write(target, f"---\n{head}---\n{body}")
-            elif body != text or target != path:
+            elif body != text:
                 _write(target, body)
-            index.put([Entry(_rel(root, target), entry.id, title, kind)], replacing=entry.path)
-            if target != path:
+            elif renamed:
+                os.link(path, target)  # a title alone leaves the bytes as they are, a file that is not text included
+            try:
+                index.put([Entry(_rel(root, target), entry.id, title, kind)], replacing=entry.path)
+            except _UNSTORED:
+                if original is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    _write(path, original)
+                raise
+            if renamed:
                 path.unlink()
         except _UNSTORED as error:
             return Written(False, f"{path}: {error}")
@@ -328,7 +356,11 @@ def archiver(root: Path, index: DocIndex) -> DocArchiver:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(found.path, target)
-            index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
+            try:
+                index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
+            except _UNSTORED:
+                os.replace(target, found.path)
+                raise
         except _UNSTORED as error:
             return Written(False, f"{found.path}: {error}")
         return Written(True, f"Archived doc {doc}")
@@ -341,8 +373,12 @@ def _relink(root: Path, index: DocIndex, found: _Doc, target: Path) -> Written |
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(found.path, target)
+        try:
+            index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
+        except _UNSTORED:
+            target.unlink()
+            raise
         found.path.unlink()
-        index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
     except FileExistsError:
         return Written(False, f"{found.entry.id}: {target} already exists")
     except _UNSTORED as error:
