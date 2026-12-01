@@ -34,8 +34,9 @@ def documents(base: Path, board_file: Path | None) -> dict[str, Mapping[str, Any
 
 
 def _files(base: Path, board_file: Path | None) -> list[Path]:
-    board = board_file.resolve() if board_file else None
-    return [path for path in sorted((base / DIRECTORY).glob("*.yaml")) if path.resolve() != board]
+    return [
+        path for path in sorted((base / DIRECTORY).glob("*.yaml")) if not (board_file and board_file.samefile(path))
+    ]
 
 
 def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[str]) -> dict[str, dict]:

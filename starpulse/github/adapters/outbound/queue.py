@@ -6,6 +6,7 @@ deliveries above the consumer's oldest row. A consumer with no row starts at the
 row as its anchor, or at the newest `backfill` deliveries when it declares a cap.
 """
 
+import json
 import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
@@ -128,16 +129,26 @@ class SqlQueue:
         self._sqlite = engine.dialect.name == "sqlite"
         self._seeded = 0  # the newest inbox id this queue has seeded: a claim looks only past it
         self._floor: int | None = None  # the newest inbox id the consumer holds a row for: a claim seeds only past it
-        self._urgent = or_(*(and_(inbox.c.event == event, inbox.c.action == action) for event, action in urgent)) if urgent else None
+        self._urgent = (
+            or_(*(and_(inbox.c.event == event, inbox.c.action == action) for event, action in urgent))
+            if urgent
+            else None
+        )
         self._only = (
             or_(
                 inbox.c.event.in_([name for name in only if isinstance(name, str)]),
-                *(and_(inbox.c.event == name[0], inbox.c.action == name[1]) for name in only if not isinstance(name, str)),
+                *(
+                    and_(inbox.c.event == name[0], inbox.c.action == name[1])
+                    for name in only
+                    if not isinstance(name, str)
+                ),
             )
             if only
             else true()
         )
-        self._held_outcomes: dict[tuple[str, str | None], list[str]] | None = None  # `batch`'s: (status, error) to delivery ids
+        self._held_outcomes: dict[tuple[str, str | None], list[str]] | None = (
+            None  # `batch`'s: (status, error) to delivery ids
+        )
         self._held = exists().where(state.delivery_id == inbox.c.delivery_id, state.consumer == consumer)
         self._narrowed = bool(only)  # a row an earlier, wider `only` seeded may be pending: the first claim skips it
 
@@ -251,7 +262,9 @@ class SqlQueue:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
             head = db.execute(select(func.coalesce(func.max(inbox.c.id), 0))).scalar_one()
             earliest = db.execute(
-                select(func.min(state.next_attempt_at)).where(state.consumer == self._consumer, state.status == "pending")
+                select(func.min(state.next_attempt_at)).where(
+                    state.consumer == self._consumer, state.status == "pending"
+                )
             ).scalar_one()
         return head, None if earliest is None else max(0.0, earliest - self._clock())
 
@@ -332,6 +345,34 @@ class SqlQueue:
                 ).rowcount
                 == 1
             )
+
+    def replay(self, repository: str, number: int) -> list[str]:
+        """Make this consumer's rows for the newest 20 deliveries of pull request `number` pending again with attempts
+        spent anew, whatever their status, and return their ids: a consumer that dropped one reads it again. A delivery
+        the consumer holds no row for is left alone."""
+        names = (
+            inbox.c.repository == repository,
+            or_(inbox.c.event.like("pull_request%"), inbox.c.event.in_(("check_run", "check_suite"))),
+            func.length(inbox.c.body) > 0,  # a purge empties a skipped delivery's body
+        )
+        found: list[str] = []
+        with self._engine.begin() as db:
+            for row in db.execute(select(inbox.c.delivery_id, inbox.c.body).where(*names).order_by(inbox.c.id.desc())):
+                if len(found) == 20:
+                    break
+                payload = json.loads(row.body)
+                body = payload.get("check_run") or payload.get("check_suite") or {}
+                named = {payload.get("number"), (payload.get("pull_request") or {}).get("number")}
+                if number in named | {pull["number"] for pull in body.get("pull_requests", [])}:
+                    found.append(row.delivery_id)
+            now = self._clock()
+            replayed = db.execute(
+                update(github_inbox_state)
+                .where(state.consumer == self._consumer, state.delivery_id.in_(found), state.status != "pending")
+                .values(status="pending", attempts=0, next_attempt_at=now, last_error=None, updated_at=now)
+                .returning(state.delivery_id)
+            )
+            return [row.delivery_id for row in replayed]
 
     def dismiss(self, delivery_id: str) -> bool:
         """Skip a dead row for good, keeping its last error; `False` for a row that is not dead."""

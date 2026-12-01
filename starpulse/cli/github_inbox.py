@@ -6,12 +6,17 @@ clears it from `starpulse_github_dead_rows`. A delivery that is not dead is left
 
 `starpulse github purge` takes no delivery and no consumer: it empties the bodies every consumer skipped, deletes the
 deliveries past their retention that none has pending and archives the ones a dead row names, which a daily command job runs.
+`replay <owner/name#N>` makes the `pulls` consumer (`--consumer` names another) read again the newest 20 deliveries of that pull request, whatever their status, so a
+record that missed one is written from it; the record's own newer fields win (an older delivery writes nothing), and the
+command prints who asked to stderr.
 `restore <delivery_id>` puts an archived delivery back so `requeue` can retry it.
 `starpulse github retire --before <epoch seconds>` skips the consumer's pending deliveries never tried and saved before
 then, but a `pulls` merge: a backlog it would only claim to re-read pull requests.
 """
 
 import argparse
+import getpass
+import re
 import sys
 import time
 from pathlib import Path
@@ -27,18 +32,26 @@ __all__ = ["main"]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="starpulse github", description=__doc__)
-    parser.add_argument("action", choices=["requeue", "dismiss", "restore", "purge", "retire"])
+    parser.add_argument("action", choices=["requeue", "dismiss", "restore", "purge", "retire", "replay"])
     parser.add_argument("delivery_id", nargs="?", help="the X-GitHub-Delivery id of the dead delivery")
     parser.add_argument("--config", type=Path, help="the starpulse.toml with the [github] table, as `serve` reads it")
-    parser.add_argument("--consumer", default="events", help="the inbox consumer whose dead delivery to settle")
-    parser.add_argument("--before", type=float, help="retire: the epoch seconds the retired deliveries were saved before")
+    parser.add_argument(
+        "--consumer",
+        help="the inbox consumer whose dead delivery to settle (`events`), or whose deliveries to replay (`pulls`)",
+    )
+    parser.add_argument(
+        "--before", type=float, help="retire: the epoch seconds the retired deliveries were saved before"
+    )
     args = parser.parse_args(argv)
+    args.consumer = args.consumer or ("pulls" if args.action == "replay" else "events")
+    pull = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", args.delivery_id or "") if args.action == "replay" else None
+    if args.action == "replay" and not pull:
+        parser.error("replay needs a pull request as owner/name#N")
     whole = args.action in ("purge", "retire")
     if whole == bool(args.delivery_id):
         parser.error("purge and retire take no delivery_id; requeue, dismiss and restore need one")
     if (args.action == "retire") != (args.before is not None):
         parser.error("--before goes with retire alone, which needs it")
-
 
     try:
         path = discover(args.config)
@@ -66,11 +79,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "retire":
             print(f"retire: {queue.retire(args.before)} deliveries of {args.consumer}")
             return 0
+        if pull:
+            replayed = queue.replay(pull[1], int(pull[2]))
+            print(f"replay: {getpass.getuser()} asked for {args.delivery_id} on {args.consumer}", file=sys.stderr)
+            print(f"replay: {len(replayed)} deliveries of {args.delivery_id} to {args.consumer}")
+            return 0
         settled = getattr(queue, args.action)(args.delivery_id)
     finally:
         log.close()
     if not settled:
-        print(f"github: {args.delivery_id} is not a dead delivery with its body in the inbox (`restore` an archived one first)", file=sys.stderr)
+        print(
+            f"github: {args.delivery_id} is not a dead delivery with its body in the inbox (`restore` an archived one first)",
+            file=sys.stderr,
+        )
         return 1
     print(f"{args.action}: {args.delivery_id}")
     return 0
