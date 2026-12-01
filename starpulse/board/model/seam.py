@@ -38,6 +38,7 @@ __all__ = [
     "MilestoneLister",
     "MilestoneReader",
     "MoveWriter",
+    "NOTICES",
     "OPERATOR",
     "RETRO_MARKER",
     "RetiredProjector",
@@ -217,6 +218,10 @@ class Attacher(Protocol):
     ) -> None: ...
 
 
+NOTICES = ("parked", "released", "returned", "enqueued", "closed", "archived", "frozen", "halted")
+"""The names of the board's notice hooks (`Board.notices`), each run by the config command of the same name."""
+
+
 @dataclass(frozen=True)
 class Board:
     """What the server reads and writes of a board."""
@@ -306,43 +311,34 @@ class Board:
     unpublished: Callable[[str], str | None]
     """Why no component publishes an event subject, so a wait on it never ends, given the subject; None when one does
     or the board cannot judge. An exception counts as None."""
-    parked: Callable[[str], None]
-    """Tells whoever works a task that the task actor moved it from the working lane to Waiting, given its id; a raise is
-    logged and the move stands."""
-    released: Callable[[str], None]
-    """Tells whoever held a task that the task actor moved it from Waiting to Ready, given its id, so a task that was
-    parked mid-work is resumed whatever admits Ready tasks; a raise is logged and the move stands."""
+    notices: Mapping[str, Callable[..., None]]
+    """The hooks that tell the board what the task actor did to a task, each given the task's id, one for every name in
+    `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.
+
+    - `parked`: moved it from the working lane to Waiting, telling whoever works it.
+    - `released`: moved it from Waiting to Ready, given also the lane it entered, so whoever held a task parked mid-work
+      is resumed whatever admits Ready tasks.
+    - `returned`: sent it from Review back to the working lane, so the session that delivered it fixes the pull request
+      that turned draft or conflicting.
+    - `enqueued`: read its ready pull request in Review, to put it in the merge queue; the task stays in Review.
+    - `closed`: moved it to Done, so the board can file what follows the close.
+    - `archived`: archived it, so the board can close the pull requests the task leaves open.
+    - `frozen`: froze or unfroze it, or stored a link on a frozen task, so the board can post the freeze on the pull
+      requests the task references.
+    - `halted`: wrote or cleared its `frozen` fact, given also `freeze` or `thaw`, so the holder session is halted in
+      place or resumed."""
     idle: Callable[[str, str], None] | None
     """Tells the session holding a task In Progress that it went idle, given the task's id and `checkpoint` (the first
     idle: resume the holder to checkpoint) or `confirm` (the second); a raise says the holder is busy or was not reached,
     and that idle is not counted. None when the config sets no idle command, so the task actor tracks no idle."""
-    returned: Callable[[str], None]
-    """Tells whoever held a task that the task actor moved it from Review back to the working lane, given its id, so the
-    session that delivered it fixes the pull request that turned draft or conflicting; a raise is logged and the move
-    stands."""
     alive: Callable[[str], bool]
     """Whether the session holding a task is running, given its id, so a Review task whose pull request is not green goes
     back to that session when it is and to the queue when it is not."""
-    enqueued: Callable[[str], None]
-    """Puts a Review task's ready pull request in the merge queue, given the task's id, when the task actor reads
-    `pr_ready` in Review; the task stays in Review and a raise is logged."""
-    closed: Callable[[str], None]
-    """Tells the board that the task actor moved a task to Done, given its id, so it can file what follows the close; a
-    raise is logged and the close stands."""
     entered: Callable[[str], None]
     """Tells the board that a task entered a lane, given its id, for every lane change `board:lanes` records whoever
     wrote it; a raise is logged and the move stands."""
     attach: Attacher
     """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction."""
-    archived: Callable[[str], None]
-    """Tells the board that the task actor archived a task, given its id, so it can close the pull requests the task
-    leaves open; a raise is logged and the archive stands."""
-    frozen: Callable[[str], None]
-    """Tells the board that the task actor froze or unfroze a task, given its id, so it can post the freeze on the pull
-    requests the task references; a raise is logged and the write stands."""
-    halted: Callable[[str, str], None]
-    """Tells the board that the task actor wrote or cleared a task's `frozen` fact, given its id and `freeze` or `thaw`, so
-    the holder session is halted in place or resumed; a raise is logged and the fact stands."""
     faulted: Callable[[str, str], str] | None = None
     """The open task that owns a fault the task actor met working a task, given the task's id and the fault, filed when
     none does, so the task parks in Waiting on it; a raise leaves the task with the operator. None when the config sets
