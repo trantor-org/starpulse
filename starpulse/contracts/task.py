@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "META", "Comment", "Task"]
@@ -39,6 +40,7 @@ class Task(BaseModel):
     notes: str
     final_summary: str
     needs_attention: str
+    ask: OperatorAsk | None
     status: str
     assignee: str
     profile: str

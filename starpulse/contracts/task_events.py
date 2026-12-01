@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.tiers import Tier
 
@@ -135,6 +136,7 @@ class TaskFields(TypedDict, total=False):
     size: Size | None
     mode: Mode | None
     start_criteria: StartCriteria
+    ask: OperatorAsk | None
     profile: str | None
     impact: Level | None
     urgency: Level | None

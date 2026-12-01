@@ -688,6 +688,16 @@
         "appendNotes": {
           "type": "string"
         },
+        "ask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperatorAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "assignee": {
           "type": "string"
         },
@@ -2852,6 +2862,16 @@
         },
         "adrNeeded": {
           "type": "string"
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperatorAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "assignee": {
           "type": "string"
@@ -6326,6 +6346,41 @@
       "title": "OccurrencePull",
       "type": "object"
     },
+    "OperatorAsk": {
+      "additionalProperties": false,
+      "description": "What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five\noptions (the first is the recommendation) and the one question only the operator can answer.",
+      "properties": {
+        "blocker": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "happened": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 2,
+          "type": "array"
+        },
+        "question": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "happened",
+        "blocker",
+        "options",
+        "question"
+      ],
+      "title": "OperatorAsk",
+      "type": "object"
+    },
     "Outlier": {
       "properties": {
         "distance": {
@@ -6866,6 +6921,18 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperatorAsk"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What a park for the operator asks, as four fields; absent until a park asks."
         },
         "assignee": {
           "anyOf": [

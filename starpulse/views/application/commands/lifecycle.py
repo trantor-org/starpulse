@@ -6,12 +6,14 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import yaml
+from pydantic import ValidationError
 
+from starpulse.board.model.ask_rules import refusal as ask_refusal
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import (
+    ANSWER_COMMENT,
     ASK_REQUEST,
     WAIT_REQUEST,
-    needs_attention_text,
     section_drop,
     section_set,
 )
@@ -23,6 +25,8 @@ from starpulse.bridge.last_event import readable
 from starpulse.contracts.api.dto.requests import (
     Park,
 )
+from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
+from starpulse.contracts.operator_ask import from_text as ask_fields
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -300,43 +304,64 @@ def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
     return {"needsAttention": ""} if str(current.get("needsAttention") or "").strip() else {}
 
 
-def _wait_on_operator(reason: Any, *, parked: bool) -> str:
-    """The request comment that asks the task actor to put the task in front of the operator with `reason` as the question.
+def _wait_on_operator(reason: Any, *, parked: bool) -> tuple[str, OperatorAsk]:
+    """The request comment that asks the task actor to put the task in front of the operator with `reason` as the question,
+    and the four-field ask `reason` is; one outside the ask's shape is refused naming the field it lacks.
 
     A task already `parked` in Needs attention takes the bare question, as the actor's move would have written it: a
     request left standing would park the task again once the operator returns it to work."""
     if not _nonblank(reason):
         raise _RefusalError(400, {"error": "operator needs the reason, in text, that only the operator can clear"})
-    return reason.strip() if parked else f"{ASK_REQUEST} {reason.strip()}"
-
-
-def _ask_key(reason: str) -> str:
-    """What an ask asks, from its blocker on: the leading account of what happened varies between identical asks."""
-    blocker = reason.find("Blocker:")
-    return " ".join(reason[blocker:].split()).casefold()
-
-
-def _without_repeat(reason: str, current: dict[str, Any]) -> dict[str, Any]:
-    """The edit a park for the operator makes, refused when the operator already answered the task's standing
-    `## Needs attention` ask and this is that ask; the refusal cites the newest answer.
-
-    An unanswered ask is asked again: an In Progress task holding one left the lane unanswered (a redispatch), and
-    the re-park returns it there."""
-    paragraphs = [p.strip() for p in needs_attention_text(current["description"]).split("\n\n") if p.strip()]
-    if not paragraphs or _ask_key(paragraphs[0]) != _ask_key(reason):
-        return {}
-    if answers := [p for p in paragraphs[1:] if p.startswith("Operator answer")]:
+    try:
+        ask = ASK.validate_python(ask_fields(reason))
+    except ValidationError as error:
+        fault = error.errors()[0]
+        where = ".".join(["operator", *(str(part) for part in fault["loc"])])
         raise _RefusalError(
-            409,
-            {"error": f"this ask is already recorded in the task's `## Needs attention` section; act on its answer: {answers[-1]}"},
+            400, {"error": f"invalid request: {where}: {fault['msg']}", "schema": ASK.json_schema()}
+        ) from error
+    text = render(ask)
+    return (text if parked else f"{ASK_REQUEST} {text}"), ask
+
+
+def _ask_key(ask: OperatorAsk) -> tuple[str, tuple[str, ...]]:
+    """What an ask asks: its blocker and options, whatever the case or spacing; the account of what happened varies
+    between identical asks."""
+
+    def squash(text: str) -> str:
+        return " ".join(text.split()).casefold()
+
+    return squash(ask["blocker"]), tuple(squash(option) for option in ask["options"])
+
+
+def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
+    """Refuse `ask` when the task may not make it, or when it repeats the ask the task stores and the operator answered
+    since, citing the newest answer. An unanswered ask is asked again: an In Progress task holding one left the lane
+    unanswered (a redispatch), and the re-park returns it there."""
+    if (broken := ask_refusal(ask, current)) is not None:
+        raise _RefusalError(
+            400,
+            {"error": f"invalid request: operator.{broken.field}: {broken.message}", "rule": broken.rule},
         )
-    return {}
+    stored = current.get("ask")
+    if not stored or _ask_key(stored) != _ask_key(ask):
+        return
+    texts = [str(item.get("text") or "").strip() for item in current.get("comments") or []]
+    asked = [i for i, text in enumerate(texts) if render(stored) in text]
+    answers = [text for text in texts[asked[-1] + 1 if asked else 0 :] if ANSWER_COMMENT.match(text)]
+    if answers:
+        raise _RefusalError(
+            409, {"error": f"this ask is already recorded on the task; act on its answer: {answers[-1]}"}
+        )
 
 
-def _holders_ask(current: dict[str, Any], reason: str, parked: bool) -> dict[str, Any]:
-    """The edit that makes the holder's own ask the `## Needs attention` question of a task the actor already parked:
-    a park the actor's no-progress park beat replaces its generic reason, so the operator reads the holder's."""
-    return {"description": section_set(current["description"], "Needs attention", reason.strip())} if parked else {}
+def _operators_ask(current: dict[str, Any], ask: OperatorAsk, parked: bool) -> dict[str, Any]:
+    """The edit that stores the holder's own ask, and makes it the `## Needs attention` question of a task the actor
+    already parked: a park the actor's no-progress park beat replaces its generic reason, so the operator reads the
+    holder's. The board's rules judge the ask first."""
+    _refused_ask(ask, current)
+    shown = {"description": section_set(current["description"], "Needs attention", render(ask))} if parked else {}
+    return {"ask": ask} | shown
 
 
 def _nonblank(value: Any) -> bool:
@@ -407,18 +432,22 @@ def park_task(
     if column is None:
         return 409, {"error": f"this board's machine has no lane to park {task} in for {reason}"}
     requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
+    ask: OperatorAsk | None = None
     try:
-        asked = {
-            "untilTask": lambda: comment,
-            "until": lambda: f"{WAIT_REQUEST} {comment or 'its start criteria'}" if requested else comment,
-            "operator": lambda: _wait_on_operator(value, parked=parked),
-        }[reason]()
+        if reason == "operator":
+            asked, ask = _wait_on_operator(value, parked=parked)
+        else:
+            asked = (
+                comment
+                if reason == "untilTask"
+                else (f"{WAIT_REQUEST} {comment or 'its start criteria'}" if requested else comment)
+            )
     except _RefusalError as refusal:
         return refusal.answer
     plans = {
         "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_on_task(current),
         "until": lambda current: _without_question(current) | _wait_on_events(feed, task, current, value),
-        "operator": lambda current: _without_repeat(value, current) | _holders_ask(current, value, parked),
+        "operator": lambda current: _operators_ask(current, ask, parked),
     }
     return _lifecycle_edit(
         feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready

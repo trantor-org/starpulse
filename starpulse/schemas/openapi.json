@@ -3628,6 +3628,16 @@
             },
             "type": "array"
           },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorAsk"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "milestone": {
             "type": "string"
           },
@@ -5748,6 +5758,16 @@
               "$ref": "#/components/schemas/StartCriterion"
             },
             "type": "array"
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorAsk"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "milestone": {
             "type": "string"
@@ -9046,6 +9066,41 @@
         "title": "OccurrencePull",
         "type": "object"
       },
+      "OperatorAsk": {
+        "additionalProperties": false,
+        "description": "What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five\noptions (the first is the recommendation) and the one question only the operator can answer.",
+        "properties": {
+          "happened": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "blocker": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 2,
+            "type": "array"
+          },
+          "question": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "happened",
+          "blocker",
+          "options",
+          "question"
+        ],
+        "title": "OperatorAsk",
+        "type": "object"
+      },
       "Pack": {
         "additionalProperties": false,
         "description": "A color pack as the page builds it: `c` the role colors, `r` each role's derivation (a color, or a mix of two derivations), `x` any extra tokens.",
@@ -9974,6 +10029,18 @@
             ],
             "default": null,
             "description": "The events a Waiting Board task waits on, or an operator answer; absent off the Board."
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorAsk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What a park for the operator asks, as four fields; absent until a park asks."
           },
           "source": {
             "anyOf": [

@@ -63,6 +63,7 @@ _OWN = {
     "documentation": "documentation",
     "modifiedFiles": "modified_files",
     "startCriteria": "start_criteria",
+    "ask": "ask",
     **{field: field for field in ALLOWED},
 }
 #: The creation answers a task's History holds as fields and, until the `meta` bag goes, in `meta`.
@@ -156,6 +157,8 @@ def _column(record: Record, key: str) -> Any:
         return list(value or [])
     if key in _MAPS:
         return dict(value or {})
+    if key == "ask":
+        return dict(value) if value else None
     return value if key in ALLOWED else value or ""
 
 

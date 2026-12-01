@@ -8,6 +8,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
+from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 
@@ -67,6 +68,8 @@ class _Fields(TypedDict, total=False):
     mode: Mode | None
     #: The events a Waiting task waits on, or an operator answer; an empty list clears them.
     startCriteria: StartCriteria
+    #: What a park for the operator asks: what happened, the blocker, two to five options and the question.
+    ask: OperatorAsk | None
     milestone: str
     source: str
     adrNeeded: str
