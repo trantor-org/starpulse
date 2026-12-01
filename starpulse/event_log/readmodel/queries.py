@@ -14,17 +14,20 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     Float,
+    Integer,
     Select,
     String,
     and_,
     bindparam,
     case,
+    cast,
     column,
     exists,
     false,
     func,
     literal,
     literal_column,
+    null,
     or_,
     select,
     true,
@@ -298,6 +301,35 @@ def _card_frozen(shape: Shape) -> ColumnElement[Any]:
     return case((held, _keyed(shape, lambda name: _at(frozen, f"$.{name}"))), else_=None)
 
 
+def _card_ref(key: ColumnElement[Any], shape: Shape) -> ColumnElement[Any]:
+    """The item `key` names as a `Ref`: its UUID the task's meta stamped, else its key."""
+    uuid = type_coerce(tasks.c.meta, String).op("->>")(func.printf('$.uuids."%s"', key))
+    return _keyed(shape, {"id": func.coalesce(func.nullif(uuid, ""), key), "key": key}.__getitem__)
+
+
+def _card_milestone(shape: Shape) -> ColumnElement[Any]:
+    return case((func.coalesce(tasks.c.milestone, "") == "", None), else_=_card_ref(tasks.c.milestone, shape))
+
+
+def _card_dependencies(shape: Shape) -> ColumnElement[Any]:
+    entry = (
+        func.json_each(func.coalesce(type_coerce(tasks.c.dependencies, String), "[]"))
+        .table_valued("key", "value")
+        .alias("dependency")
+    )
+    text = type_coerce(entry.c.value, String)
+    mark = func.instr(text + literal("#"), "#")
+    after = func.substr(text, mark + 1)
+    criterion = case((and_(after != "", after.op("NOT GLOB")(literal("*[^0-9]*"))), cast(after, Integer)), else_=None)
+    fixed = {"kind": literal("TASK"), "criterion": criterion, "question": null()}
+
+    def part(name: str, sub: Shape | None) -> ColumnElement[Any]:
+        return _card_ref(func.trim(func.substr(text, 1, mark - 1)), sub or ()) if name == "task" else fixed[name]
+
+    item = func.json_object(*(piece for key, name, sub in shape for piece in (literal(key), part(name, sub))))
+    return func.json(select(func.json_group_array(item).aggregate_order_by(entry.c.key)).scalar_subquery())
+
+
 #: The SQL of each scalar card field as JSON, given the done lane, read as `summary_agent`, `read_model_detail` and the
 #: `Task` resolvers draw it.
 _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
@@ -312,8 +344,6 @@ _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
     "tier": lambda _: func.coalesce(func.nullif(_at(tasks.c.meta, "$.tier", text=True), ""), DEFAULT_TIER),
     "assignee": lambda _: tasks.c.assignee,
     "labels": lambda _: func.json(type_coerce(tasks.c.labels, String)),
-    "dependencies": lambda _: func.json(type_coerce(tasks.c.dependencies, String)),
-    "milestone": lambda _: tasks.c.milestone,
     "type": lambda _: tasks.c.type,
     "workable": lambda done: func.json(case((unblocked(done), "true"), else_="false")),
     "created": lambda _: _json_value(tasks.c.created_at),
@@ -328,6 +358,8 @@ _OBJECTS: dict[str, Callable[[Shape], ColumnElement[Any]]] = {
     "criteria": _card_criteria,
     "prs": _card_prs,
     "frozen": _card_frozen,
+    "milestone": _card_milestone,
+    "dependencies": _card_dependencies,
 }
 #: Every card field `cards` writes; an object one takes a selection of fields its stored JSON holds.
 CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})

@@ -14,6 +14,7 @@ from graphql import (
     OperationType,
     build_schema,
     parse,
+    print_type,
     validate,
 )
 
@@ -28,6 +29,18 @@ def type_defs() -> str:
 @cache
 def schema() -> GraphQLSchema:
     return build_schema(type_defs())
+
+
+def outline(*names: str) -> str:
+    """The named object types as `/graphql` serves them, in SDL without their descriptions."""
+    kinds = [build_schema(type_defs()).type_map[name] for name in names]
+    for kind in kinds:
+        kind.description = None
+        for field in kind.fields.values():  # type: ignore[attr-defined]
+            field.description = None
+            for argument in field.args.values():
+                argument.description = None
+    return "\n\n".join(print_type(kind) for kind in kinds)
 
 
 def _named(parsed: DocumentNode) -> list[OperationDefinitionNode]:

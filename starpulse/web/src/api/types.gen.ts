@@ -752,6 +752,12 @@ export interface RawTask {
    */
   uuid?: string;
   /**
+   * The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.
+   */
+  uuids?: {
+    [k: string]: string;
+  };
+  /**
    * Whether a Board task can be worked now.
    */
   workable?: boolean | null;

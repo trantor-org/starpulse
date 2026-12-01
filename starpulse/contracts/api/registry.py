@@ -16,6 +16,7 @@ from starpulse.contracts.api.dto.errors import (
     UnrecognisedUrl,
     WindowTooLong,
 )
+from starpulse.contracts import task_graphql
 from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
@@ -184,7 +185,8 @@ class Op(NamedTuple):
     """One method of one route: what it does, the model of the request body (a media type for a body no model
     describes), the models of its answer and its query names; `media` is the type of the answer, `headers` the request
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
-    success with, and `extra` the answers beside those, each a status, a media type and what the answer means."""
+    success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
+    `description` what the route's document shows beyond its summary."""
 
     summary: str
     body: Any = None
@@ -195,6 +197,7 @@ class Op(NamedTuple):
     required: tuple[str, ...] = ()
     status: tuple[str, ...] = ("200",)
     extra: tuple[tuple[str, str, str], ...] = ()
+    description: str = ""
 
 
 def _read(summary: str, kind: str | None = None, *query: str, media: str = "application/json") -> Op:
@@ -298,6 +301,7 @@ ROUTES: dict[tuple[str, str], Op] = {
                 "The `from` position is no longer held: the error code is `REREAD`, and the client reads the task list again",
             ),
         ),
+        description=f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```",
     ),
     ("GET", "/metrics"): _read("Prometheus metrics", media="text/plain"),
     ("POST", "/intake/grafana"): _write("Ingest a Grafana alert", "ingest", "application/json"),

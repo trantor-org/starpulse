@@ -136,6 +136,7 @@ def summary_agent(
     return {
         "id": summary["id"],
         "uuid": "" if summary["uuid"] == summary["id"] else summary["uuid"],
+        "uuids": dict(meta.get("uuids") or {}),
         "aliases": list(summary["aliases"]),
         "title": summary["title"],
         "state": lane_id(summary["state"]),
