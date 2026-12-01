@@ -208,6 +208,14 @@ def running(harness: SessionHarness) -> Callable[[str], bool]:
     return lambda name: harness.process(harness.consumer_id(name) or name) is not None
 
 
+
+def session_gone(harness: SessionHarness) -> Callable[[str], bool]:
+    """Whether `name` names a session the harness wrote a transcript for whose process no longer runs: a person's name,
+    with no transcript, is never gone."""
+    alive = running(harness)
+    return lambda name: harness.transcript_written(name) is not None and not alive(name)
+
+
 def route(
     registry: Registry,
     notifier: Notifier,

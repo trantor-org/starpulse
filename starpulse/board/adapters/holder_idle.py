@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import Engine, select
 
+from starpulse.event_log import events
 from starpulse.event_log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel import task_uuid
@@ -58,7 +59,6 @@ def _session_of(entry: Entry, key: str = "session") -> str:
 def dispatcher(log: EventLog) -> Callable[[str, str, str], bool]:
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead,
     and says whether the log appended it."""
-    from starpulse.event_log import events  # the server imports no database stack until a store opens
 
     def dispatch(task: str, session: str, replaces: str) -> bool:
         data = {"session": session, **({"replaces": replaces} if replaces else {})}
@@ -129,6 +129,7 @@ def follow_holder_idle(
     covered: Callable[[str, float], bool] = lambda _task, _at: False,
     parked: Callable[[], list[str]] = list,
     session: Callable[[str, str], None] = lambda _task, _event: None,
+    gone: Callable[[str], str] = lambda _task: "",
 ) -> threading.Thread:
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
@@ -147,7 +148,10 @@ def follow_holder_idle(
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
     `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
     dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
-    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. Nothing is called before `ready`, and the live tail's rows wait for it."""
+    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. A task of
+    `working` whose newest such event is a session's own (no end or dispatch, and not none), and whose holder `gone` names (its process died
+    while the actor was down, so no exit watch saw it end), gets a `SESSION_ENDED` for that holder, logged, in place of
+    any settle: the live tail then ends its lease and its task as for any end. Nothing is called before `ready`, and the live tail's rows wait for it."""
     from starpulse.event_log.event_log import Tail  # the server imports no database stack until a store opens
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
@@ -208,7 +212,8 @@ def follow_holder_idle(
                 if replaces := str(data.get("replaces") or ""):
                     lease_ended(task, replaces)
                 dispatched(task, str(data.get("session") or ""))
-            for task in [task for task in tasks if newest[task][0] == SETTLED]:
+            holders = {task: holder for task in tasks if newest[task][0] not in ("", ENDED, DISPATCHED) and (holder := gone(task))}
+            for task in [task for task in tasks if newest[task][0] == SETTLED and task not in holders]:
                 settled(task)
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
             ending = sorted((task for task in shut if newest[task][0] not in ("", ENDED)), key=lambda task: -newest[task][2])
@@ -219,6 +224,13 @@ def follow_holder_idle(
             for task in [task for task in tasks if newest[task][0] == ENDED]:
                 lease_ended(task, str(newest[task][1].get("session") or ""))
                 ended(task)
+            for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
+                once = f"gone-at-start:{task}:{holder}:{started}"
+                data = {"session": holder}
+                if events.publish(HARNESS_MACHINE, ENDED, actor="starpulse", task=task, event_id=once, data=data, log=log) is None:
+                    logger.warning("holder idle: cannot end %s, the gone holder of %s, at the start", holder, task)
+                    continue
+                logger.info("holder idle: ended %s, the holder of %s, at the start: its process is gone", holder, task)
             behind.caught_up()
             tail.run(handle, stop)
 

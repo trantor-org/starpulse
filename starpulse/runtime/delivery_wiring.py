@@ -31,6 +31,7 @@ from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.runtime.config import Config
+from starpulse.runtime.session_delivery import session_gone
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.model.board_feed import BoardFeed
@@ -141,6 +142,7 @@ def start_delivery(
             released=board.released,
             idle=board.idle,
             end=config.session_harness().end_with(config.bridge.end),
+            session_gone=session_gone(config.session_harness()),
             end_lanes=frozenset(config.bridge.end_lanes),
             returned=board.returned,
             alive=board.alive,
@@ -182,6 +184,7 @@ def start_delivery(
             covered=actor.nudged_since,
             parked=actor.parked,
             session=actor.session_moved,
+            gone=actor.gone_holder,
         )
         follow_admitted(actor.admitted, log, stop)
         follow_failed(actor.start_failed, log, stop)
