@@ -119,11 +119,16 @@ class Projector:
         return sorted(replaced)
 
     def restate_all(self) -> None:
-        """Restate every task's card fields: what a store folded before they were kept holds none until its task changes."""
-        with self._engine.begin() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")
+        """Restate every task's card fields: what a store folded before they were kept holds none until its task changes.
+
+        Each batch commits on its own, so the pulls consumer or a fold waits one batch for the write lock, never the whole
+        store's restate past its busy wait. A restate rereads the rows it derives from, so a fold between batches loses nothing.
+        """
+        with self._engine.connect() as db:
             ids = list(db.execute(select(tasks.c.id)).scalars())
-            for start in range(0, len(ids), BATCH):
+        for start in range(0, len(ids), BATCH):
+            with self._engine.begin() as db:
+                db.exec_driver_sql("BEGIN IMMEDIATE")
                 self._restate(db, ids[start : start + BATCH])
 
     def _restate(self, db: Connection, folded: Collection[str]) -> None:
