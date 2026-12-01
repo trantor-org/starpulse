@@ -138,7 +138,7 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
     return board, machines, domains, rows
 
 
-def documents(config: Config, base: Path) -> dict[str, dict[str, Any]]:
+def documents(config: Config, base: Path) -> dict[str, Mapping[str, Any]]:
     """Each machine document `declared` draws by name: the Board's under `board`, the project's files, the session table
     unless the board declares a machine of its name, and the CI machine when `[ci]` attaches it."""
     board = base / str(config.board["machine"]) if "machine" in config.board else None

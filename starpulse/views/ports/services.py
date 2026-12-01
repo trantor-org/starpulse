@@ -55,7 +55,7 @@ class Services:
     policies: Callable[[], dict[str, Any]] | None = None
     #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's
     #: active definitions overlay.
-    documents: Callable[[], dict[str, dict[str, Any]]] | None = None
+    documents: Callable[[], dict[str, Mapping[str, Any]]] | None = None
     #: The machines the store holds, which the machine write routes change; None refuses them.
     machines: MachineStore | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.

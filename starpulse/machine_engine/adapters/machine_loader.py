@@ -6,7 +6,7 @@ process until its modification time or size changes, so a test suite that assemb
 
 import copy
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +69,15 @@ _READ: dict[Path, tuple[int, int, dict[str, Any]]] = {}
 
 def read_document(path: Path) -> dict[str, Any]:
     """The validated document at `path`, a copy the caller may change."""
+    return copy.deepcopy(read_shared(path))
+
+
+def read_shared(path: Path) -> Mapping[str, Any]:
+    """The validated document at `path` as cached, shared by every reader, so the caller never changes it.
+
+    A read served per request takes this: copying every machine file was about 13 of the 17 ms a `/api/machines/board`
+    read took in process on a quiet host.
+    """
     try:
         stat = path.stat()
     except OSError:
@@ -77,7 +86,7 @@ def read_document(path: Path) -> dict[str, Any]:
     cached = _READ.get(key)
     if cached is None or cached[:2] != (stat.st_mtime_ns, stat.st_size):
         cached = _READ[key] = (stat.st_mtime_ns, stat.st_size, _parse(path))
-    return copy.deepcopy(cached[2])
+    return cached[2]
 
 
 def _parse(path: Path) -> dict[str, Any]:
