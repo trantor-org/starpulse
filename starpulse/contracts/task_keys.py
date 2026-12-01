@@ -15,6 +15,8 @@ class TaskKeys:
     branch: re.Pattern[str]
     #: Wraps group 1 of `branch` into the key: `PROJ-{}` turns the `45` of `feature/proj-45-x` into `PROJ-45`.
     key_format: str = "{}"
+    #: The board's `task_prefix` when the scheme is a native board's (`TASK` in `TASK-45`); empty for another adapter's.
+    prefix: str = ""
 
     def matches(self, task: str) -> bool:
         """Whether `task` is a whole key of this scheme."""
@@ -29,3 +31,20 @@ class TaskKeys:
         """`task` spelled as this scheme names it (`task-45` is `TASK-45` under a `TASK-{}` format); text that is no
         key, or that no branch pattern reads, comes back as it was."""
         return self.for_branch(task) or task
+
+
+#: The prefix a native board without a `task_prefix` names its tasks by.
+DEFAULT_PREFIX = "task"
+
+
+def native_keys(prefix: str = DEFAULT_PREFIX) -> TaskKeys:
+    """Task keys `<prefix>-N` (and subtasks `<prefix>-N.M`) and the branches that name them, read in any case and
+    named in the case of `prefix`."""
+    number = r"\d+(?:\.\d+)*"
+    head = re.escape(prefix)
+    return TaskKeys(
+        key=re.compile(rf"{head}-{number}", re.I),
+        branch=re.compile(rf"(?:refs/heads/)?(?:[^/]+/)*?{head}-({number})(?=$|[-_/])", re.I),
+        key_format=prefix.replace("{", "{{").replace("}", "}}") + "-{}",
+        prefix=prefix,
+    )

@@ -11,8 +11,8 @@ from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.board_lanes import lane_id
 
-#: The `starpulse_tasks` columns a fold neither reads nor writes: derived, or (`open_dependencies`) no longer written and awaiting its drop.
-STORED = ("phase", "substate", "skill", "prs", "open_dependencies")
+#: The `starpulse_tasks` columns a fold neither reads nor writes: derived.
+STORED = ("phase", "substate", "skill", "prs")
 
 
 def restate_phase(db: Connection, touched: Collection[str], drawn: Mapping[str, dict] | None, roles: StateRoles | None) -> None:

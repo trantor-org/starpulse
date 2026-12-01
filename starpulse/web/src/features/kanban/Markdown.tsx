@@ -2,12 +2,13 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token } from "marked";
 import { createContext, useContext, useState } from "react";
+import { taskIdPattern } from "../../api/taskPrefix";
 import { Diagram } from "./Diagram";
 import { CRITERIA_POINTER, opensByDefault, repoPath } from "./taskViewModel";
 
-/** Text with each TASK-N or PROP-N id drawn as a link that opens that task in this dialog. */
+/** Text with each task id (the board's prefix or PROP, then a number) drawn as a link that opens that task in this dialog. */
 export function Linked({ text, open }: { text: string; open: (id: string) => void }) {
-  return <>{text.split(/((?:TASK|PROP)-\d+)/).map((part, i) => i % 2 ? (
+  return <>{text.split(new RegExp(`(${taskIdPattern().source})`)).map((part, i) => i % 2 ? (
     <a key={i} className="tl" href={`?view=kanban&task=${part}`} onClick={(e) => { e.preventDefault(); open(part); }}>{part}</a>
   ) : part)}</>;
 }
@@ -15,7 +16,7 @@ export function Linked({ text, open }: { text: string; open: (id: string) => voi
 /** The repository page the dialog's file paths link into (its task's first pull request's), or null for none. */
 export const RepoBase = createContext<string | null>(null);
 
-/** Text with the inline Markdown a task row, section or doc body draws: `code`, **bold**, ~~struck~~, [links](url) and TASK-N ids. */
+/** Text with the inline Markdown a task row, section or doc body draws: `code`, **bold**, ~~struck~~, [links](url) and task ids. */
 export function Inline({ text, open }: { text: string; open: (id: string) => void }) {
   const base = useContext(RepoBase);
   return <>{text.split(/(`[^`]+`|~~.+?~~|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:[^)]+\))/).map((part, i) => {
@@ -65,12 +66,12 @@ function Section({ name, gist, children, open }: { name: string; gist: string; c
   );
 }
 
-/** A TASK-N or PROP-N id in running text as a link the dialog opens (`Md` handles the click). */
+/** A task id in running text as a link the dialog opens (`Md` handles the click). */
 const taskLink = {
   name: "task",
   level: "inline" as const,
-  start: (src: string) => src.search(/(?:TASK|PROP)-\d+/),
-  tokenizer: (src: string) => { const id = /^(?:TASK|PROP)-\d+/.exec(src)?.[0]; return id ? { type: "task", raw: id, id } : undefined; },
+  start: (src: string) => src.search(taskIdPattern()),
+  tokenizer: (src: string) => { const id = new RegExp(`^${taskIdPattern().source}`).exec(src)?.[0]; return id ? { type: "task", raw: id, id } : undefined; },
   renderer: ({ id }: { id?: string }) => `<a class="tl" href="?view=kanban&task=${id}" data-task="${id}">${id}</a>`,
 };
 

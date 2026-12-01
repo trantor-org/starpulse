@@ -7,6 +7,7 @@ import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
 import { openLedger, type LedgerMarks } from "./ledgerStream";
 import { LOST_MS, retryWait } from "./retry";
 import { keep, same } from "./same";
+import { setTaskPrefix } from "./taskPrefix";
 import { follow, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 
@@ -46,7 +47,7 @@ const MACHINE =
   "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers";
 const READ =
   `query { tasks { position items { ${TASK} } settled { ${SETTLED} } milestoneDone { milestone done } archivedToday machineTasks { ${MACHINE_TASK} } } ` +
-  `board { roles { initial final done working ready waiting review verifying attention startable lanes } machines { ${MACHINE} } } }`;
+  `board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ${MACHINE} } } }`;
 const TASK_CHANGES = `subscription ($from: Int!) { tasks(from: $from) { id machine task { ${TASK} } settled { ${SETTLED} } machineTask { ${MACHINE_TASK} } } }`;
 
 interface GqlPull {
@@ -81,7 +82,7 @@ interface GqlChange {
 }
 interface Read {
   tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks: (GqlMachineTask & { machine: string })[] };
-  board: { roles: Roles; machines: Machine[] & { name: string }[] };
+  board: { taskPrefix: string; roles: Roles; machines: Machine[] & { name: string }[] };
 }
 
 const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
@@ -149,6 +150,7 @@ interface Held {
 }
 
 const hold = (read: Read, jobs: Jobs): Held => {
+  setTaskPrefix(read.board.taskPrefix);
   const runs = runsByTask(jobs.items);
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),

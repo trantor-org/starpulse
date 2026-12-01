@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTaskPrefix } from "../../api/taskPrefix";
 import { Md, RepoBase } from "./Markdown";
 import { CRITERIA_POINTER } from "./taskViewModel";
 
@@ -17,6 +18,8 @@ const texts = (host: Element, selector: string) => [...host.querySelectorAll(sel
 beforeEach(() => localStorage.clear());
 
 describe("Md", () => {
+  afterEach(() => setTaskPrefix("TASK"));
+
   it("links each TASK-N id to its task and opens it in the dialog on a click", async () => {
     const open = vi.fn();
     const host = document.createElement("div");
@@ -32,6 +35,14 @@ describe("Md", () => {
     expect(texts(host, "a.tl")).toEqual(["TASK-12", "PROP-4"]);
     expect(click.defaultPrevented).toBe(true);
     expect(open).toHaveBeenCalledWith("TASK-12");
+  });
+
+  it("links the id of the board's own task prefix and none of another's", () => {
+    setTaskPrefix("CAP");
+    const host = dom("see CAP-12 and TASK-3, `CAP-13`");
+
+    expect(texts(host, "a.tl")).toEqual(["CAP-12"]);
+    expect(host.querySelector("a.tl")!.getAttribute("href")).toBe("?view=kanban&task=CAP-12");
   });
 
   it("draws a fence with its language, a pipe table with right-aligned cells and a list", () => {

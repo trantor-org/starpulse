@@ -16,7 +16,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import stays
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["enter", "of_task", "spend"]
+__all__ = ["added", "enter", "of_task", "spend"]
 
 def enter(db: Connection, task: str, machine: str, state: str, at: float, last: tuple[float, str] | None) -> None:
     """Close the Stay `task` holds on `machine` with its length at `at`, and open one in `state` from `at`.
@@ -50,7 +50,7 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
         )
         for uuid, machine, entered_at, pairs in held:
             key = uuid, machine, entered_at
-            changed[key] = _added(changed.get(key, pairs), step)
+            changed[key] = added(changed.get(key, pairs), step)
     for (uuid, machine, entered_at), pairs in changed.items():
         db.execute(
             update(stays).where(c.task_uuid == uuid, c.machine == machine, c.entered_at == entered_at).values(spend=pairs)
@@ -79,7 +79,8 @@ def _camel(pair: dict[str, Any]) -> dict[str, Any]:
 _CAMEL = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 
 
-def _added(pairs: list[dict[str, Any]], step: Mapping[str, Any]) -> list[dict[str, Any]]:
+def added(pairs: list[dict[str, Any]], step: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A Stay's model and effort `pairs` with `step` counted in its pair; the pair a new one, in order, when absent."""
     model, effort, tokens = step["model"], step["effort"] or None, step["tokens"]
     pair = next((p for p in pairs if p["model"] == model and p["effort"] == effort), None)
     if pair is None:

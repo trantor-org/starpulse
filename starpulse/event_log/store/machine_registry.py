@@ -50,6 +50,12 @@ def recorded_version(db: Connection, history_id: str) -> str | None:
     ).scalar()
 
 
+def versions(db: Connection) -> list[tuple[str, str, float]]:
+    """Every registered version as its machine's name, hash and creation time, oldest first."""
+    c = machine_versions.c
+    return [tuple(row) for row in db.execute(select(c.machine, c.hash, c.created_at).order_by(c.created_at))]
+
+
 #: The payload field of each Event that names a State.
 _STATE_FIELD = {"TaskCreated": "state", "TaskImported": "state", "Transitioned": "to"}
 

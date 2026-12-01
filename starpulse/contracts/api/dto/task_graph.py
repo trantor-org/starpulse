@@ -525,6 +525,7 @@ class GraphBoard(_Api):
         ..., description="The board machine's states, in the order its columns are drawn."
     )
     roles: Roles
+    taskPrefix: str = Field(..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.")
     machines: list[GraphMachine] = Field(..., description="Every machine the page draws, the board's first.")
     dags: list[DagBody] = Field(..., description="Every runs workflow, as `POST /api/jobs` lists it.")
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")

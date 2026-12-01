@@ -12,7 +12,7 @@ const task = (id: string, state: string) => ({
 });
 const READ = {
   tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
-  board: { columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
+  board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
 };
 const JOBS = { items: [], domains: [], cues: [], pools: [], error: null, position: 3 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };

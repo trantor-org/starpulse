@@ -53,7 +53,7 @@ from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_trac
 from starpulse.machine_engine.model.transitions import Table as Transitions
 from starpulse.machine_engine.model.board_lanes import lane_id
 
-__all__ = ["HistoryStore", "machine_steps"]
+__all__ = ["HistoryStore", "machine_row", "machine_steps"]
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +170,19 @@ def machine_steps(
     return path, len(path)
 
 
+def machine_row(entry_id: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The store row of the machine event whose stream entry `entry_id` holds `fields`."""
+    return {
+        "event_id": fields.get("event_id") or entry_id,
+        "run": fields.get("run"),
+        "machine": fields["machine"],
+        "event": fields["event"],
+        "actor": fields.get("actor"),
+        "occurred_at": float(fields["time"]),
+        "sha": (fields.get("data") or {}).get("sha"),
+    }
+
+
 def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
     """Bound the -wal file and refresh the planner statistics, as each pooled connection opens.
 
@@ -212,15 +225,7 @@ class HistoryStore:
         fixture's, not a run: it is not written, and its cursor still passes.
         """
         task = fields.get("task")
-        row = {
-            "event_id": fields.get("event_id") or entry_id,
-            "run": fields.get("run"),
-            "machine": fields["machine"],
-            "event": fields["event"],
-            "actor": fields.get("actor"),
-            "occurred_at": float(fields["time"]),
-            "sha": (fields.get("data") or {}).get("sha"),
-        }
+        row = machine_row(entry_id, fields)
         with self.engine.begin() as db:
             if row["occurred_at"] < machine_events.EARLIEST_TIME:
                 logger.warning(

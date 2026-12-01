@@ -25,7 +25,7 @@ from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.board.model.policy import waits_of
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves, lane_id
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PREFIX = "task"
 #: Where a task file sits decides whether it is in a lane or has left them; subtasks are ids like `task-1.1`.
 _FOLDERS: tuple[tuple[str, Literal["completed", "archived"] | None], ...] = (
     ("tasks", None),
@@ -89,18 +88,6 @@ def require_project(root: Path, config: BacklogConfig) -> str:
             f"board: {root / 'config.yml'} sets no project_name, so its tasks belong to no team; name the project there"
         )
     return config.project
-
-
-def native_keys(prefix: str = DEFAULT_PREFIX) -> TaskKeys:
-    """Task keys `<prefix>-N` (and subtasks `<prefix>-N.M`) and the branches that name them, read in any case and
-    named in the case of `prefix`."""
-    number = r"\d+(?:\.\d+)*"
-    head = re.escape(prefix)
-    return TaskKeys(
-        key=re.compile(rf"{head}-{number}", re.I),
-        branch=re.compile(rf"(?:refs/heads/)?(?:[^/]+/)*?{head}-({number})(?=$|[-_/])", re.I),
-        key_format=prefix.replace("{", "{{").replace("}", "}}") + "-{}",
-    )
 
 
 def canonical_key(prefix: str, key: str) -> str:

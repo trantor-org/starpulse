@@ -28,6 +28,11 @@ type Board {
   columns: [MachineState!]!
   roles: StateRoles!
 
+  """
+  The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.
+  """
+  taskPrefix: String!
+
   """Every machine the page draws, the board's first."""
   machines: [Machine!]!
 

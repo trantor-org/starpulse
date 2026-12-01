@@ -70,12 +70,11 @@ tasks = Table(
     Column("uuid", String, primary_key=True),
     #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
     #: and skill flow a working task holds in the machines (null off the working lane), its pull requests as `[{repo, number,
-    #: state}]`, and how many of its dependencies are not done.
+    #: state}]`.
     Column("phase", String),
     Column("substate", String),
     Column("skill", String),
     Column("prs", JSON, nullable=False, server_default="[]"),
-    Column("open_dependencies", Integer, nullable=False, server_default="0"),
     Index("ux_starpulse_tasks_id", "id", unique=True),
     Index("ix_starpulse_tasks_seq", "seq"),
     Index("ix_starpulse_tasks_lower_id", text("lower(id)")),

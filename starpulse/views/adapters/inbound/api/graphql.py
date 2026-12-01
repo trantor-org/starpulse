@@ -58,6 +58,7 @@ from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
+from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.contracts.api.dto.task_graph import (
     ID,
     GraphBoard,
@@ -514,6 +515,12 @@ def _columns(info: strawberry.Info) -> list[dict]:
 @board("roles")
 def _roles(info: strawberry.Info) -> dict:
     return info.context["feed"].roles.wire()
+
+
+@board("taskPrefix")
+def _task_prefix(info: strawberry.Info) -> str:
+    keys = info.context["feed"].keys
+    return (keys.prefix if keys else "") or DEFAULT_PREFIX
 
 
 def _link(link: dict) -> dict:

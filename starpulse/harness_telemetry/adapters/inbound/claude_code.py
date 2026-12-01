@@ -30,7 +30,6 @@ The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.m
 """
 
 import argparse
-import re
 import socket
 import threading
 from collections.abc import Callable, Iterable
@@ -43,6 +42,7 @@ from typing import Any
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.signals import CLAUDE_CODE, Signal
+from starpulse.contracts.task_keys import native_keys
 from starpulse.event_log import claude_sessions, events as machine_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import open_event_log
@@ -181,12 +181,16 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
 
 
 def bind(
-    settings: ClaudeCode, config: Any, log: EventLog, listening: socket.socket | None = None
+    settings: ClaudeCode,
+    config: Any,
+    log: EventLog,
+    listening: socket.socket | None = None,
+    board: TaskKeys | None = None,
 ) -> ThreadingHTTPServer:
     """The receiver listening on `listening`, the socket `serve` keeps open across a worker replacement, else on
-    `settings`' address, appending to `log`. Raises `ValueError` for a redactor that cannot be loaded and `OSError` for
-    an address that cannot be bound."""
-    keys = TaskKeys(key=re.compile(settings.key), branch=re.compile(settings.branch), key_format=settings.key_format)
+    `settings`' address, appending to `log`, naming tasks as `settings` says and else as the `board` does. Raises
+    `ValueError` for a redactor that cannot be loaded and `OSError` for an address that cannot be bound."""
+    keys = settings.keys(board or native_keys())
     redact = redactor(settings.redactor) if settings.redactor else None
     telemetry = telemetry_log(log, keys, config.analytics)
 
@@ -224,7 +228,7 @@ def bind(
 
 
 def start(
-    config: Any, log: EventLog, stop: StopEvent, listening: socket.socket | None = None
+    config: Any, log: EventLog, stop: StopEvent, listening: socket.socket | None = None, board: TaskKeys | None = None
 ) -> Callable[[], None]:
     """The `claude-code` context: serve `[claude_code]` on threads, on `listening` when `serve` holds the socket, until
     `stop` is set, which closes the listener.
@@ -234,7 +238,7 @@ def start(
     re-read: the table is a restart block."""
     if config.claude_code is None:
         raise ValueError("the claude-code context needs a [claude_code] table")
-    server = bind(config.claude_code, config, log, listening)
+    server = bind(config.claude_code, config, log, listening, board)
 
     def close() -> None:
         stop.wait()
@@ -251,17 +255,17 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], Any],
+    board_keys: Callable[[Any, Path], TaskKeys],
 ) -> None:
-    """Serve the receiver; `discover` and `load` read the root config, which the runtime owns and passes in."""
+    """Serve the receiver; `discover` and `load` read the root config, and `board_keys` the task keys of the board it
+    names, which the runtime owns and passes in."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--config", type=Path, help="the TOML config whose database holds the event log")
-    parser.add_argument("--key", default=r"TASK-\d+", help="a whole task key")
-    parser.add_argument(
-        "--branch", default=r"(?i)(?:refs/heads/)?(?:[\w.-]+/)*task-(\d+)", help="group 1 names the key"
-    )
-    parser.add_argument("--key-format", default="TASK-{}", help="wraps the branch's group 1 into the key")
+    parser.add_argument("--key", help="a whole task key; the board's when unset")
+    parser.add_argument("--branch", help="group 1 names the key; the board's when unset")
+    parser.add_argument("--key-format", help="wraps the branch's group 1 into the key; the board's when unset")
     parser.add_argument(
         "--redactor",
         metavar="MODULE:FUNCTION",
@@ -278,7 +282,7 @@ def main(
         parser.error(f"{args.config or 'starpulse.toml'}: {exc}")
 
     try:
-        server = bind(settings, config, log)
+        server = bind(settings, config, log, board=board_keys(config.board, path.parent if path else Path.cwd()))
     except ValueError as exc:
         parser.error(str(exc))
 

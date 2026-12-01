@@ -1,6 +1,12 @@
 """Outbound runs adapters, one module per scheduler."""
 
 from starpulse.contracts.adapters import RunStatus
+from starpulse.contracts.task_keys import TaskKeys, native_keys
+
+
+def keys_of(runs: object) -> TaskKeys:
+    """How the board `runs` reports to names its tasks, else a native board's default."""
+    return getattr(runs, "keys", None) or native_keys()
 
 
 def node(name: str, depends: list[str], status: RunStatus, raw: str | None = None) -> dict:

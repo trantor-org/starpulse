@@ -23,6 +23,7 @@ from starlette.responses import Response, StreamingResponse
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.contracts.api.dto.milestones import RetiredTask
+from starpulse.contracts.task_keys import native_keys
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
@@ -111,7 +112,7 @@ def retired(request: Request) -> Response:
 def routes(api: Api) -> list[ApiRoute]:
     feed, board, services = api.feed, api.board, api.services
     assign, create = board.assign, board.create
-    duplicates = Duplicates(services.search, feed.roles, board.read) if services.search else None
+    duplicates = Duplicates(services.search, feed.roles, board.read, feed.keys or native_keys()) if services.search else None
 
     def cited(task: str) -> list[dict[str, Any]]:
         return stored_record(api, task)[1].get("record", {}).get("pulls", [])
