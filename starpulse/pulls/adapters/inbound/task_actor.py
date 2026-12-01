@@ -136,6 +136,7 @@ HOLDER_RESUME = "HOLDER_RESUME"
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention.
 _ONE_TRY = 1
+RESTART_CHECKPOINT = "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
 #: Nudges an idle holder with an open criterion gets before the next idle moves its task to Needs attention.
 _NUDGES = 3
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
@@ -2214,6 +2215,7 @@ class TaskActor:
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
         by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
+        The stop of a restart (a `Restart checkpoint` the task's latest comment) is dropped the same way.
         A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
         resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
         with self._lock:
@@ -2258,6 +2260,9 @@ class TaskActor:
             if count >= _ONE_TRY and not reentered:
                 if parked:
                     return
+                if self._restart_stopped(agent):  # the restart's own start answers it, and the session has its one resume anew
+                    self._memory.keep(name, resumes=None, resumed=True)
+                    return
                 self._memory.keep(name, resumes=None)
                 self._park_on_fault(
                     name, "its session ended again after its one resume with no progress", "keeps ending"
@@ -2274,6 +2279,11 @@ class TaskActor:
         if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable)):
             with self._lock:
                 self._memory.count(name, key, count + 1)
+
+    def _restart_stopped(self, agent: dict[str, Any]) -> bool:
+        """Whether the end heard is the stop of a restart, whose checkpoint is the task's latest comment: the client
+        resumes the same session itself, so the end is no loss of the holder."""
+        return (self._comments(agent) or [""])[-1].startswith(RESTART_CHECKPOINT)
 
     def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
         """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume

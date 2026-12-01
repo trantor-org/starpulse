@@ -463,6 +463,21 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def _distinct_listeners(config: Config) -> None:
+    """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included."""
+    listeners = {"top level": (config.host, config.port)}
+    if config.github:
+        listeners["[github]"] = (config.github.host, config.github.port)
+    if config.claude_code:
+        listeners["[claude_code]"] = (config.claude_code.host, config.claude_code.port)
+    if config.bridge.enabled:
+        listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
+    seen: dict[tuple[str, int], str] = {}
+    for table, address in listeners.items():
+        if (first := seen.setdefault(address, table)) != table:
+            raise ConfigError(f"{first} and {table} both listen on {address[0]}:{address[1]}; give one another port")
+
+
 def load(path: Path | None) -> Config:
     """The config in `path`, or the defaults when there is none; under `REHEARSE_ENV` as `rehearsal` reshapes it."""
     raw = tomllib.loads(path.read_text()) if path else {}
@@ -477,7 +492,7 @@ def load(path: Path | None) -> Config:
     if file.harness not in ADAPTERS:
         raise ConfigError(f"harness {file.harness} is not an adapter: use one of {', '.join(ADAPTERS)}", ["harness"])
     kind, board = _board(file.board)
-    return Config(
+    config = Config(
         file.mode,
         tuple(_instance(table) for table in file.runs),
         _harnesses(file, path),
@@ -538,3 +553,5 @@ def load(path: Path | None) -> Config:
         port=file.port,
         harness=file.harness,
     )
+    _distinct_listeners(config)
+    return config

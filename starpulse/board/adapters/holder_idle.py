@@ -92,6 +92,27 @@ def _newest(engine: Engine, task: str, until: float) -> tuple[str, dict[str, str
     return None if row is None else (row.event, (row.fields or {}).get("data") or {}, row.occurred_at)
 
 
+def _unended_dispatch(engine: Engine, task: str, until: float) -> dict[str, str] | None:
+    """The data of the newest dispatch of `task` up to `until` whose session no later end names, whatever harness events
+    its session sent since: one indexed lookup."""
+    c = machine_events.c
+    trail = (
+        select(c.event, log_events.c.fields)
+        .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == c.event_id))
+        .where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event.in_((DISPATCHED, ENDED)), c.occurred_at <= until)
+        .order_by(c.occurred_at.desc(), c.id.desc())
+    )
+    ends: list[str] = []
+    with engine.connect() as db:
+        for event, fields in db.execute(trail):
+            session = str(((fields or {}).get("data") or {}).get("session") or "")
+            if event == ENDED:
+                ends.append(session)
+            else:
+                return None if any(end in (session, "") for end in ends) else (fields or {}).get("data") or {}
+    return None
+
+
 def follow_holder_idle(
     settled: Callable[[str], None],
     log: EventLog,
@@ -124,7 +145,9 @@ def follow_holder_idle(
     second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
     event but an end, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
-    `unstarted` whose newest such event is a dispatch: the actor was down for it and pinned no session since. Nothing is called before `ready`, and the live tail's rows wait for it."""
+    `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
+    dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
+    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. Nothing is called before `ready`, and the live tail's rows wait for it."""
     from starpulse.event_log.event_log import Tail  # the server imports no database stack until a store opens
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
@@ -167,12 +190,24 @@ def follow_holder_idle(
 
         def follow() -> None:
             # a failed pass raises, and `run_on_wake` reads again before any settle is called
-            tasks, shut = working(), closed()
-            for task in parked():
+            tasks, shut, ready_tasks, attention = working(), closed(), unstarted(), parked()
+            for task in attention:
                 lanes.setdefault(task, "needs_attention")
-            newest = {task: _newest(log.engine, task, started) or ("", {}, 0.0) for task in [*tasks, *shut, *unstarted()]}
+            newest = {task: _newest(log.engine, task, started) or ("", {}, 0.0) for task in [*tasks, *shut, *ready_tasks]}
             for task, (event, *_) in newest.items():
                 session(task, event)  # a session at work before this call reads awake until its next harness event
+            # pinned before any settle, so the settle is judged against the holder the dispatch named
+            in_progress = set(tasks) - set(attention)  # a Ready task may be one released with its session alive: no pin
+            for task, (event, newest_data, _at) in newest.items():
+                if event == DISPATCHED:
+                    data: dict[str, str] | None = newest_data
+                else:
+                    data = _unended_dispatch(log.engine, task, started) if task in in_progress and event != ENDED else None
+                if data is None:
+                    continue
+                if replaces := str(data.get("replaces") or ""):
+                    lease_ended(task, replaces)
+                dispatched(task, str(data.get("session") or ""))
             for task in [task for task in tasks if newest[task][0] == SETTLED]:
                 settled(task)
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
@@ -184,11 +219,6 @@ def follow_holder_idle(
             for task in [task for task in tasks if newest[task][0] == ENDED]:
                 lease_ended(task, str(newest[task][1].get("session") or ""))
                 ended(task)
-            for task in [task for task, (event, *_) in newest.items() if event == DISPATCHED]:
-                data = newest[task][1]
-                if replaces := str(data.get("replaces") or ""):
-                    lease_ended(task, replaces)
-                dispatched(task, str(data.get("session") or ""))
             behind.caught_up()
             tail.run(handle, stop)
 
