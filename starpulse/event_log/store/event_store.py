@@ -21,6 +21,7 @@ _OF_STREAM = (
 #: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
 _STREAM = select(stream_events).where(*_OF_STREAM, stream_events.c.version > bindparam("after")).order_by(stream_events.c.version)
 _HEAD = select(func.coalesce(func.max(stream_events.c.version), 0)).where(*_OF_STREAM)
+_OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 #: The key a `TaskKeyed` Event carries, spelled as `ix_starpulse_stream_events_task_key` indexes it.
 _KEY = literal_column("json_extract(payload, '$.key')")
@@ -278,6 +279,12 @@ class EventStore:
         for event in self.read(subject_kind, subject_id):
             reason = "" if event.type == MIGRATED else event.legacy or reason
         return reason
+
+    def count(self, subject_kind: str, subject_id: str, type: str) -> int:
+        """How many of the stream's Events are of `type`, counted without reading them: an upcast never changes a type."""
+        with self._engine.connect() as db:
+            subject = stream_of(db, subject_kind, subject_id)
+            return db.execute(_OF_TYPE, {"kind": subject_kind, "subject": subject, "type": type}).scalar_one()
 
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The stream's newest version, 0 when it has none."""

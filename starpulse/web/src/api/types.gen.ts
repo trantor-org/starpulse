@@ -3021,7 +3021,7 @@ export interface DocCreateRequest {
   type?: string | null;
 }
 /**
- * `POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left
+ * `POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left
  * out.
  */
 export interface DocListRequest {
@@ -3030,10 +3030,12 @@ export interface DocListRequest {
   offset?: number;
 }
 /**
- * The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted.
+ * The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of
+ * that type, an open one before an archived one; name one of the two.
  */
 export interface DocFilter {
-  ids: string[];
+  ids?: string[] | null;
+  type?: string | null;
 }
 /**
  * `POST /api/daily-reports`: one machine's counts and summed durations over a range of days, read from the daily

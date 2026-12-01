@@ -5297,24 +5297,40 @@
       },
       "DocFilter": {
         "additionalProperties": false,
-        "description": "The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted.",
+        "description": "The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of\nthat type, an open one before an archived one; name one of the two.",
         "properties": {
           "ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
-        "required": [
-          "ids"
-        ],
         "title": "DocFilter",
         "type": "object"
       },
       "DocListRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left\nout.",
+        "description": "`POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left\nout.",
         "properties": {
           "offset": {
             "default": 0,

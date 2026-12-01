@@ -28,6 +28,7 @@ __all__ = [
     "DocArchiver",
     "DocCreator",
     "DocEditor",
+    "DocLister",
     "DocReader",
     "DocMover",
     "DocRestorer",
@@ -188,6 +189,9 @@ MilestoneArchiver = Callable[[str], Written]
 MilestoneRestorer = Callable[[str], Written]
 #: One doc's record with its `body`, or None when the board has no open doc with that id.
 DocReader = Callable[[str], Mapping[str, Any] | None]
+#: The page from `offset`, at most `limit` long, of the records of the docs whose `type` is this, an open one before an
+#: archived one, each without its `body`, and how many docs have that type.
+DocLister = Callable[[str, int, int], tuple[list[Mapping[str, Any]], int]]
 #: File a doc with this title and details (`type`: `specification`, `guide`, `readme`, `postmortem` or `other`, the default; `folder`
 #: under the board's `docs/`; `body`, each optional); a successful `Written.output` is the new doc's id.
 DocCreator = Callable[[str, Mapping[str, Any]], Written]
@@ -292,6 +296,8 @@ class Board:
     """Returns an archived milestone to the open milestones."""
     read_doc: DocReader
     """Reads one doc's record."""
+    docs: DocLister
+    """Lists the docs of one type."""
     create_doc: DocCreator
     """Files a doc."""
     edit_doc: DocEditor

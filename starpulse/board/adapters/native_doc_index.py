@@ -53,6 +53,10 @@ class DocIndex:
     def entries(self) -> list[Entry]:
         return self._rows()
 
+    def of_type(self, kind: str) -> list[Entry]:
+        """The docs of type `kind`, an open one before an archived one, then by path."""
+        return self._rows(doc_index.c.type == kind, ordered=True)
+
     def counts(self) -> Counter[str]:
         """The open docs by type."""
         return Counter(entry.type for entry in self._rows(doc_index.c.path.like("docs/%")))

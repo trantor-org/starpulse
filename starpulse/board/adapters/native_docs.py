@@ -33,6 +33,7 @@ from starpulse.board.model.seam import (
     DocArchiver,
     DocCreator,
     DocEditor,
+    DocLister,
     DocMover,
     DocReader,
     DocRestorer,
@@ -121,6 +122,10 @@ def _load(root: Path, index: DocIndex, doc: str, archived: bool = False) -> _Doc
     """
     if (entry := index.find(doc, archived) or _aliased(root, index, doc, archived)) is None:
         return None
+    return _read(root, entry)
+
+
+def _read(root: Path, entry: Entry) -> _Doc | None:
     path = root / entry.path
     try:
         stat = path.stat()
@@ -186,6 +191,22 @@ def reader(root: Path, index: DocIndex) -> DocReader:
         return None
 
     return read
+
+
+def lister(root: Path, index: DocIndex) -> DocLister:
+    """A board reader of a page of the docs of one type, an open one before an archived one, bodies left out, and how
+    many docs have that type; only the page's files are read."""
+
+    def listed(kind: str, offset: int, limit: int, /) -> tuple[list[dict[str, Any]], int]:
+        entries = index.of_type(kind)
+        records = []
+        for entry in entries[offset : offset + limit]:
+            if found := _read(root, entry):
+                archived = entry.path.startswith(ARCHIVE)
+                records.append(_record(f"{root}/{ARCHIVE if archived else 'docs/'}", found.path, found.front, archived))
+        return records, len(entries)
+
+    return listed
 
 
 def _slug(title: str) -> str:

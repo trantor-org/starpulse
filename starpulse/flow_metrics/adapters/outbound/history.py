@@ -440,7 +440,7 @@ class HistoryStore:
 
     def plan_revisions(self, task: str) -> int:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""
-        return sum(1 for event in EventStore(self.engine).read("task", task) if event.type == "PlanRevised")
+        return EventStore(self.engine).count("task", task, "PlanRevised")
 
     def sessions(self, task: str) -> list[dict]:
         """`{session, pinned_at}` for each session a `Claimed` Event pinned to the task, once, at its first pin, oldest first."""

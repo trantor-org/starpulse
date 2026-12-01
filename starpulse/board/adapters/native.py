@@ -1763,6 +1763,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "retired_projected": retired.projected,
             "retired_page": retired.page,
             "read_doc": native_docs.reader(root, docs_index),
+            "docs": native_docs.lister(root, docs_index),
             "create_doc": native_docs.creator(root, docs_index),
             "edit_doc": native_docs.editor(root, docs_index),
             "archive_doc": native_docs.archiver(root, docs_index),
