@@ -652,6 +652,7 @@ body.drilling #crumb { visibility: hidden; }
 #kbm .tv .cancelbtn:hover, #kbm .tv .savebtn:hover, #kbm .ask .afoot .manual:hover, #kbm .ask .afoot .cancel:hover, #kbm .ask .afoot .manual:focus-visible, #kbm .ask .afoot .cancel:focus-visible { background: color-mix(in srgb, var(--slate) 12%, transparent); }
 #kbm .tv .savebtn:disabled { opacity: .4; }
 #kbm .tv kbd { margin-left: 4px; color: var(--dim); font: calc(9px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; }
+#kbm .tvnote { padding: 12px 26px 0; }
 #kbm .tv .editrefusal { padding: 8px 10px; border-radius: 7px; font-size: calc(11px * var(--fs)); }
 #kbm .tv .editrefusal { border: 1px solid color-mix(in srgb, var(--fail) 40%, transparent); background: color-mix(in srgb, var(--fail-bg) 65%, transparent); color: var(--fail-hi); }
 #kbm .tv .editrefusal code { color: var(--agent-text); }
@@ -1173,7 +1174,7 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 
   
   #kbm .modal.tv:not(.dgm) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border-inline: 0; }
-  #kbm .modal.tv:not(.dgm) :is(.tvhead, .tvcol) { padding-inline: 14px; }
+  #kbm .modal.tv:not(.dgm) :is(.tvhead, .tvnote, .tvcol) { padding-inline: 14px; }
   
   #kbm .modal.tv:not(.dgm) .tvhead { position: relative; }
   #kbm .modal.tv:not(.dgm) .tvhead .mv { position: static; }
