@@ -5,11 +5,11 @@ from this endpoint, not Strawberry's ASGI app. A resolver reads the feed on a re
 histogram carries the operation name when a view's stored document declares it, else the `root.child` fields it selects,
 else `other`.
 
-A list answers with the stream position it was read at. A `taskChanges`, `jobChanges` or `schedulerChanges` subscription from a position is
+A list answers with the stream position it was read at. A `tasks`, `jobs` or `scheduler` subscription from a position is
 answered with an event stream (graphql-sse's distinct connections mode): one `next` event for each change after it, the
 document's selection run on the change. A position the store no longer holds is answered with a 410 whose error code is `REREAD`.
 
-An `occurrenceChanges` subscription holds one event's ledger: its first `next` event is the newest page (`head: true`),
+An `occurrences` subscription holds one event's ledger: its first `next` event is the newest page (`head: true`),
 each later one the rows that changed, with the merge ledger's strip and pins whole. An event no workflow is tied to is answered with a 404.
 
 A `health` subscription takes no position: its first `next` event is the server's readiness components, build id, restarting
@@ -144,8 +144,20 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "sessionActivity": ("assignee", "active"),
     "awaiting": ("actor_memory", "assignee", "active"),
 }
-#: What each `tasks` argument filters the cards on, beyond their id and lane.
-_FILTER_READS = {"filter": ("title", "labels"), "source": ("meta",), "milestone": ("milestone",)}
+#: What each `TaskFilter` field narrows the cards on, beyond their id and lane.
+_FILTER_READS = {
+    "q": ("title", "labels"),
+    "label": ("labels",),
+    "source": ("meta",),
+    "milestone": ("milestone",),
+    "assignee": ("assignee",),
+    "finishedWithinDays": ("entered_at",),
+}
+#: The `TaskFilter` fields a subscription refuses, as no change carries what they narrow on.
+_UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo")
+#: The most tasks a `similarTo` filter ranks.
+_SIMILAR = 100
+_DAY = 86400.0
 
 
 async def _worker(info: strawberry.Info, call: Any, *args: Any) -> Any:
@@ -157,40 +169,129 @@ def _holds(agent: dict, text: str) -> bool:
     return any(needle in field.lower() for field in (agent["id"], agent["title"], *agent["labels"]))
 
 
+@strawberry.input(
+    name="TaskFilter",
+    description="Which tasks a `tasks` read or subscription keeps: every field it names must hold, and a null field is one it does not name.",
+)
+class TaskFilter:
+    ids: list[strawberry.ID] | None = strawberry.field(default=None, description="The tasks with these ids.")
+    status: list[str] | None = strawberry.field(
+        default=None, description="The tasks in one of these lanes, by name or id (`In Progress`, `in_progress`)."
+    )
+    archived: bool | None = strawberry.field(
+        default=None,
+        description="True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open\n"
+        "tasks and the Done ones it still draws, and archived tasks too when `ids`, `finishedWithinDays` or `similarTo` names them.",
+    )
+    q: str | None = strawberry.field(default=None, description="The tasks whose id, title or a label holds it, case aside.")
+    label: str | None = strawberry.field(default=None, description="The tasks carrying this label.")
+    milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
+    assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
+    finishedWithinDays: int | None = strawberry.field(
+        default=None, description="The tasks in a done lane that entered it in the last this many days."
+    )
+    similarTo: str | None = strawberry.field(
+        default=None,
+        description="The 100 tasks the search index ranks most like this text, in its order; a server with no index refuses it.",
+    )
+    source: str | None = strawberry.field(
+        default=None, description="The tasks filed under this source: an incident or alert source's tasks."
+    )
+    machine: str | None = strawberry.field(
+        default=None, description="The tasks this machine holds (`board` for every board task)."
+    )
+    machineState: str | None = strawberry.field(default=None, description="With `machine`: the tasks in this state of it.")
+
+
+def _named(narrowing: Any) -> dict[str, Any]:
+    """The `TaskFilter` fields a filter names, a null one naming nothing, with `machineState` as a state id."""
+    fields = narrowing if isinstance(narrowing, Mapping) else vars(narrowing) if narrowing is not None else {}
+    named = {name: value for name, value in fields.items() if value is not None}
+    if "machineState" in named:
+        named["machineState"] = lane_id(named["machineState"])
+    return named
+
+
+def _keeps(agent: dict, narrowing: Mapping[str, Any], placed: Mapping[str, str] | None, finished: tuple[str, float]) -> bool:
+    """Whether `agent` holds every field `narrowing` names: `placed` is each task's state on the filter's machine, and
+    `finished` the done lane and the time a task must have entered it at or after."""
+    state = placed.get(agent["id"]) if placed is not None else None
+    return (
+        ("ids" not in narrowing or agent["id"] in narrowing["ids"])
+        and ("status" not in narrowing or agent["state"] in {lane_id(status) for status in narrowing["status"]})
+        and ("q" not in narrowing or _holds(agent, narrowing["q"]))
+        and ("label" not in narrowing or narrowing["label"] in agent["labels"])
+        and all(agent[name] == narrowing[name] for name in ("milestone", "assignee", "source") if name in narrowing)
+        and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
+        and ("finishedWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
+    )
+
+
+def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
+    """The cards `narrowing` picks from before it narrows them: the archived ones, the board's, or both when it names
+    tasks by id or finish, the board's first."""
+    archived, ids = narrowing.get("archived"), narrowing.get("ids")
+    if archived:
+        return feed.archived_cards(ids, since)
+    board = feed.listed(*reads)
+    if archived is False:
+        done = lane_id(feed.roles.done)
+        settled = {card["id"] for card in feed.archived_cards([a["id"] for a in board if a["state"] == done])}
+        return [agent for agent in board if agent["id"] not in settled]
+    if ids is None and since is None:
+        return board
+    held = {agent["id"] for agent in board}
+    return board + [card for card in feed.archived_cards(ids, since) if card["id"] not in held]
+
+
+def _placed(feed: Any, narrowing: Mapping[str, Any], cards: list[dict]) -> dict[str, str] | None:
+    """Each task's state on the filter's machine (`board`: its lane), or None when it names no machine."""
+    machine = narrowing.get("machine")
+    if machine is None:
+        return None
+    if machine not in feed.machines:
+        raise GraphQLError(f"unknown machine {machine}")
+    placed = cards if machine == "board" else [agent for name, agent in feed.machine_agents() if name == machine]
+    return {agent["id"]: lane_id(agent["state"]) for agent in placed}
+
+
+def _similar(info: strawberry.Info, text: str) -> list[str]:
+    index = info.context["api"].services.search
+    if index is None:
+        raise GraphQLError("similarTo needs the search index, which this server does not run")
+    return [hit["task"] for hit in index.search(text, _SIMILAR, wait=True)]
+
+
 @query("tasks")
 async def _tasks(
-    info: strawberry.Info,
-    filter: str | None = None,
-    source: str | None = None,
-    lane: str | None = None,
-    milestone: str | None = None,
-    offset: int = 0,
-    limit: int | None = None,
+    info: strawberry.Info, filter: TaskFilter | None = None, offset: int = 0, limit: int | None = None
 ) -> dict:
     if offset < 0 or limit is not None and limit < 1:
         raise GraphQLError("tasks takes an offset of 0 or more and a limit of 1 or more")
     position = info.context[
         "api"
     ].snapshots.position()  # before the read: a change after it is replayed, none is missed
+    narrowing = _named(filter)
     spliced = info.context.get("spliced")
-    whole = (filter, source, lane, milestone, limit) == (None,) * 5 and offset == 0
+    whole = not narrowing and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
         array, total = await _worker(info, info.context["feed"].cards, shape)
         token = f"spliced-{uuid4().hex}"
         spliced[token] = array
         return {"position": position, "items": _Spliced([token]), "total": total}
-    filters = [
-        name for name, value in (("filter", filter), ("source", source), ("milestone", milestone)) if value is not None
-    ]
-    agents = await _worker(info, info.context["feed"].listed, *_card_reads(info._raw_info, filters))
-    found = [
-        agent
-        for agent in agents
-        if (filter is None or _holds(agent, filter))
-        and (source is None or agent["source"] == source)
-        and (lane is None or agent["state"] == lane_id(lane))
-        and (milestone is None or agent["milestone"] == milestone)
-    ]
+    feed = info.context["feed"]
+    ranked = None
+    if "similarTo" in narrowing:
+        ranked = await _worker(info, _similar, info, narrowing["similarTo"])
+        narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
+    days = narrowing.get("finishedWithinDays")
+    since = None if days is None else info.context["api"].clock() - days * _DAY
+    agents = await _worker(info, _candidates, feed, _card_reads(info._raw_info, narrowing), narrowing, since)
+    placed = await _worker(info, _placed, feed, narrowing, agents)
+    finished = (lane_id(feed.roles.done), since or 0.0)
+    found = [agent for agent in agents if _keeps(agent, narrowing, placed, finished)]
+    if ranked is not None:
+        found.sort(key=lambda agent: ranked.index(agent["id"]))
     items = found[offset : None if limit is None else offset + limit]
     listed = {agent["id"]: agent for agent in items}
     info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
@@ -265,7 +366,7 @@ def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[st
         return []
     return [
         {read for name in names for read in _CARD_READS[name]}
-        | {read for name in filters for read in _FILTER_READS[name]}
+        | {read for name in filters for read in _FILTER_READS.get(name, ())}
     ]
 
 
@@ -769,6 +870,13 @@ async def _changes_from(from_: Annotated[int, strawberry.argument(name="from")])
     raise NotImplementedError  # a subscription is answered by the route's event stream, which reads only this signature
 
 
+async def _tasks_from(
+    from_: Annotated[int, strawberry.argument(name="from")],
+    filter: TaskFilter | None = None,  # noqa: A002
+) -> Any:
+    raise NotImplementedError  # as `_changes_from`
+
+
 async def _changes_of(event: str) -> Any:
     raise NotImplementedError  # as `_changes_from`
 
@@ -778,15 +886,15 @@ async def _health() -> Any:
 
 
 _types = Types(_RESOLVERS)
-_FROM_RESOLVERS = {name: _changes_from for name in ("taskChanges", "jobChanges", "schedulerChanges")}
+_FROM_RESOLVERS = {name: _changes_from for name in ("jobs", "scheduler")}
 
 _Query = _types.object(
     "Query",
     {
         "tasks": (
             TaskPage,
-            "A page of the open tasks: `limit` of them (every one when null) after the first `offset`. `filter` keeps those whose\n"
-            "id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.",
+            "A page of the tasks `filter` keeps (the board's open tasks and the Done ones it still draws when null): `limit` of\n"
+            "them (every one when null) after the first `offset`, in id order, or the order `archived` or `similarTo` names.",
         ),
         "task": (
             GraphTask | None,
@@ -809,7 +917,7 @@ _Query = _types.object(
         ),
         "doneWithSource": (
             list[ID],
-            "The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones.",
+            "The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(filter: {source:})` lists only open ones.",
         ),
         "board": (
             GraphBoard,
@@ -817,7 +925,7 @@ _Query = _types.object(
         ),
         "scheduler": (
             SchedulerRead,
-            "The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position\n"
+            "The scheduler's status and the stream position it was read at: a `scheduler` subscription from that position\n"
             "misses no change. An error on an instance that runs no scheduler.",
         ),
     },
@@ -826,22 +934,22 @@ _Query = _types.object(
 _Subscription = _types.object(
     "Subscription",
     {
-        "taskChanges": (
+        "tasks": (
             TaskChange,
             "Each task change after stream position `from`, one `next` event each. A `from` the server no longer holds is answered\n"
             "with HTTP 410 and the error code `REREAD`: read the list again.",
         ),
-        "occurrenceChanges": (
+        "occurrences": (
             OccurrenceChange,
             "An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is\n"
             "tied to `event`.",
         ),
-        "jobChanges": (
+        "jobs": (
             JobChange,
             "Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`\n"
             "the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.",
         ),
-        "schedulerChanges": (
+        "scheduler": (
             SchedulerChange,
             "Each scheduler status after stream position `from`, one `next` event each: the position `GET /api/admin` answered. A `from`\n"
             "the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the status again.",
@@ -851,7 +959,7 @@ _Subscription = _types.object(
             "The server's health, sent when the subscription connects and again each time its components, build or restarting change.",
         ),
     },
-    {**_FROM_RESOLVERS, "occurrenceChanges": _changes_of, "health": _health},
+    {**_FROM_RESOLVERS, "tasks": _tasks_from, "occurrences": _changes_of, "health": _health},
     subscription=True,
 )
 
@@ -871,7 +979,7 @@ def _change(change: Any, _info: Any, **_: Any) -> Any:
 
 for _field in SCHEMA.subscription_type.fields.values():  # type: ignore[union-attr]
     _field.resolve = (
-        _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrenceChanges`
+        _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrences`
     )
 
 
@@ -960,18 +1068,41 @@ async def _follow(
     name = selected.name.value
     args = get_argument_values(SCHEMA.subscription_type.fields[name], selected, variables)  # type: ignore[union-attr,arg-type]
 
+    narrowing = _named(args.get("filter"))
+    if unfollowed := [field for field in _UNFOLLOWED if field in narrowing]:
+        message = f"a tasks subscription filters on what a change carries, not {', '.join(unfollowed)}"
+        return _failed(request, 400, message)
+    if narrowing.get("machine", "board") not in context["feed"].machines:
+        return _failed(request, 400, f"unknown machine {narrowing['machine']}")
+
     def render(change: dict) -> str:
-        return from_thread.run(_render, document, payload, context, name, change).decode()
+        kept = _kept(context["feed"], change, narrowing) if narrowing else change
+        return from_thread.run(_render, document, payload, context, name, kept).decode()
 
     streams = seams(request).streams
     if name == "health":
         return await on_worker(request, lambda: streams.health(request, render))
-    if name == "occurrenceChanges":
+    if name == "occurrences":
         return await on_worker(request, lambda: streams.ledger_changes(request, args["event"], render))
-    follow = {"jobChanges": streams.job_changes, "schedulerChanges": streams.scheduler_changes}.get(
-        name, streams.task_changes
-    )
+    follow = {"jobs": streams.job_changes, "scheduler": streams.scheduler_changes}.get(name, streams.task_changes)
     return await on_worker(request, lambda: follow(request, args["from"], render))
+
+
+def _kept(feed: Any, change: dict, narrowing: Mapping[str, Any]) -> dict:
+    """`change` as a filtered `tasks` subscription sends it: with no card when its task fails `narrowing`, so a view drops
+    it. Each change is narrowed on its task's Board card, and on the task's state on the filter's machine: the move's own
+    state when the change is on that machine."""
+    board = change["machine"] == "board"
+    card = change.get("task") if board else feed.task(change["id"], lean=True)
+    if board and card is None:  # a task that left the Board: every view drops it
+        return change
+    machine, moved = narrowing.get("machine"), change.get("machineTask")
+    if machine == change["machine"] != "board":
+        placed: dict[str, str] | None = {} if moved is None else {change["id"]: lane_id(moved["state"])}
+    else:
+        placed = _placed(feed, narrowing, [card] if card else [])
+    kept = card is not None and _keeps(card, narrowing, placed, ("", 0.0))
+    return change if kept else {**change, "task": None, "settled": None, "machineTask": None}
 
 
 def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str]) -> str:
@@ -984,7 +1115,8 @@ def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str
     operation = get_operation_ast(document, name if isinstance(name, str) else None) if document else None
     if operation is None:
         return "other"
-    roots = {**SCHEMA.query_type.fields, **SCHEMA.subscription_type.fields}
+    root_type = SCHEMA.subscription_type if operation.operation is OperationType.SUBSCRIPTION else SCHEMA.query_type
+    roots = root_type.fields  # type: ignore[union-attr]
     selected = [s for s in operation.selection_set.selections if isinstance(s, FieldNode) and s.name.value in roots]
     parts = []
     for root in selected:

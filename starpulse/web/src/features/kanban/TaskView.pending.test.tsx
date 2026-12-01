@@ -37,6 +37,15 @@ describe("the task view while its record is read", () => {
     expect(html).toContain('aria-busy="true"');
   });
 
+  it("draws the read note above the body, so the stacked rail of a narrow screen never pushes it below the fold", () => {
+    const html = draw({ record: undefined, readNote: "The record could not be read" });
+
+    const note = html.indexOf("The record could not be read");
+
+    expect(note).toBeGreaterThan(html.indexOf('class="tvhead"'));
+    expect(note).toBeLessThan(html.indexOf('class="tvbody"'));
+  });
+
   it("drops the skeleton once the record arrives or the read fails", () => {
     expect(skeletons(draw())).toEqual([]);
     expect(skeletons(draw({ record: undefined, readNote: "The record could not be read" }))).toEqual([]);

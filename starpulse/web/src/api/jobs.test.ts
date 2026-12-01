@@ -30,15 +30,15 @@ describe("the jobs read", () => {
 });
 
 describe("the jobs subscription", () => {
-  it("opens jobChanges from the position the list returned and hands over each change's full job list", async () => {
-    const post = vi.fn(async () => sse(["next", { data: { jobChanges: { jobs: [job("a")], error: null } } }], ["next", { data: { jobChanges: { jobs: [job("a"), job("b")], error: "x: refused" } } }]));
+  it("opens jobs from the position the list returned and hands over each change's full job list", async () => {
+    const post = vi.fn(async () => sse(["next", { data: { jobs: { jobs: [job("a")], error: null } } }], ["next", { data: { jobs: { jobs: [job("a"), job("b")], error: "x: refused" } } }]));
     const seen: [string[], string | null][] = [];
     const ended = new Promise<string>((done) => followJobs(7, { jobs: (list, error) => seen.push([list.map((d) => d.name), error]), end: done }, post));
     expect(await ended).toBe("closed");
     const body = JSON.parse((post.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body.variables).toEqual({ from: 7 });
-    expect(body.query).toContain("jobChanges(from: $from)");
-    expect(body.query).toMatch(/jobChanges\(from: \$from\) \{ jobs \{ name status .*runId.* steps \{ name depends .*\} stats \{ .*\} rerun \{ .*\} active \{ .*\} failed \{ .*\} closed \{ .*\} \} error domains \{.*\} cues \{.*\} pools \{.*\} \}/);
+    expect(body.query).toContain("jobs(from: $from)");
+    expect(body.query).toMatch(/jobs\(from: \$from\) \{ jobs \{ name status .*runId.* steps \{ name depends .*\} stats \{ .*\} rerun \{ .*\} active \{ .*\} failed \{ .*\} closed \{ .*\} \} error domains \{.*\} cues \{.*\} pools \{.*\} \}/);
     expect(seen).toEqual([[["a"], null], [["a", "b"], "x: refused"]]);
   });
 
@@ -49,7 +49,7 @@ describe("the jobs subscription", () => {
 
   it("stops handing over once closed", async () => {
     const seen: unknown[] = [];
-    const run = followJobs(1, { jobs: (l) => seen.push(l), end: () => {} }, async () => sse(["next", { data: { jobChanges: { jobs: [job("a")], error: null } } }]));
+    const run = followJobs(1, { jobs: (l) => seen.push(l), end: () => {} }, async () => sse(["next", { data: { jobs: { jobs: [job("a")], error: null } } }]));
     run.close();
     await new Promise((r) => setTimeout(r, 20));
     expect(seen).toEqual([]);

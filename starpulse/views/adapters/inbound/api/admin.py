@@ -3,7 +3,7 @@
 - `GET /api/admin`: every setting the Admin view governs.
 - `PUT /api/admin`: change any of them, naming only the fields that change; it answers them all.
 
-The scheduler's readings are the GraphQL `scheduler` query's and its `schedulerChanges` subscription's.
+The scheduler's readings are the GraphQL `scheduler` query's and its `scheduler` subscription's.
 """
 
 from typing import TYPE_CHECKING

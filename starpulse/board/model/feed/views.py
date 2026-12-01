@@ -156,6 +156,7 @@ def summary_agent(
         "milestone": summary["milestone"],
         "type": summary["type"],
         "dependencies": list(summary.get("dependencies", ())),
+        "references": list(summary.get("references", ())),
         "prs": [],
         "stored": {key: summary.get(key) for key in STORED},
         "runs": [],
@@ -253,6 +254,13 @@ class ViewMethods:
             end += 1
         return rows[:end], len(rows) > end
 
+    def archived_cards(self, ids: Collection[str] | None = None, since: float | None = None) -> list[dict]:
+        """The archived Tasks as cards, newest first: those `ids` names and changed at or after `since`, when given."""
+        return [
+            summary_agent(summary, defaults=self._default_profiles)
+            for summary in self._read_model.archived(None, None, ids=ids, since=since)
+        ]
+
     def run_list(self) -> dict[str, Any]:
         """`POST /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""
         with self._lock:
@@ -264,7 +272,7 @@ class ViewMethods:
             }
 
     def declared_jobs(self) -> dict[str, Any]:
-        """The config's `domains` and `cues`, which a `jobChanges` frame carries beside the event's own fields."""
+        """The config's `domains` and `cues`, which a `jobs` frame carries beside the event's own fields."""
         with self._lock:
             return declared(self._domains, self._cues, self._processes)
 

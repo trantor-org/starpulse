@@ -50,7 +50,7 @@ verb needs of it) is unavailable and 4 for something not found. The server is `-
 token on every request.
 `starpulse help --agent` prints the manifest of
 verbs, generated from the parser below, so a verb added here is listed with its arguments, output keys and exit codes.
-`watch` is the one verb that writes more than one document: it holds the server's `taskChanges` subscription open and
+`watch` is the one verb that writes more than one document: it holds the server's `tasks` subscription open and
 writes one JSON line, `{"event": "task", "data": {...}}`, per task change that `--machine` and `--task` leave in, until
 it is interrupted (exit 0) or the server ends the stream (an error line, exit 3).
 `task create`, `task edit` and `task profile` write a task through the server's create and edit routes, as the Kanban page
@@ -283,7 +283,7 @@ def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
     }
 
 
-_TASK_CHANGES = """subscription ($from: Int!) { taskChanges(from: $from) {
+_TASK_CHANGES = """subscription ($from: Int!) { tasks(from: $from) {
   id machine task { id: key title state } settled { id state at title labels } machineTask { machine id title task }
 } }"""
 
@@ -293,7 +293,7 @@ class _Reread(Exception):
 
 
 def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
-    """Each `taskChanges` change after `position`, and None for each keep-alive comment, which the server sends once
+    """Each `tasks` change after `position`, and None for each keep-alive comment, which the server sends once
     it has replayed what it missed and goes idle; the stream's end is an error, and its 410 `_Reread`."""
     body = json.dumps({"query": _TASK_CHANGES, "variables": {"from": position}}).encode()
     headers = {**agent_wire.auth(base), "Content-Type": "application/json", "Accept": "text/event-stream"}
@@ -313,7 +313,7 @@ def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
                     change = json.loads(line.removeprefix("data: "))
                     if errors := change.get("errors"):
                         raise agent_wire.CliError("unavailable", f"{base} /graphql: {errors[0].get('message')}")
-                    yield change["data"]["taskChanges"]
+                    yield change["data"]["tasks"]
     except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
         if exc.code == 410:
             raise _Reread from exc
@@ -329,7 +329,7 @@ def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
 
 def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dict[str, Any]]:
     """One line per task change the server announces after the position it is read at, `{event: "task", data}` with
-    `data` the `taskChanges` change; `--machine` keeps the changes on that machine and `--task` that task's."""
+    `data` the `tasks` change; `--machine` keeps the changes on that machine and `--task` that task's."""
     base = agent_wire.server_url(args.server, environ)
     flows = [flow["name"] for flow in agent_wire.get_flows(base)["flows"]]
     if args.machine and args.machine not in flows:

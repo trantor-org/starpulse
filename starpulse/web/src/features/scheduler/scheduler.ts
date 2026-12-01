@@ -1,5 +1,5 @@
 // The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from the GraphQL
-// `scheduler` query, then followed on the schedulerChanges subscription from the position it answers. A change is a PUT of /api/admin.
+// `scheduler` query, then followed on the scheduler subscription from the position it answers. A change is a PUT of /api/admin.
 // Off stops admission only: sessions already running keep running, and the card says how many.
 import { apiFetch } from "../../api/apiFetch";
 import { follow } from "../../api/subscribe";
@@ -273,7 +273,7 @@ const FIELDS = `enabled harness sampledAt
   sessionCap { harness limit source configLimit }
   capacityLimits { cpu { limit source configLimit } memory { limit source configLimit } }`;
 const READ = `query { scheduler { position status { ${FIELDS} } } }`;
-const SUBSCRIPTION = `subscription ($from: Int!) { schedulerChanges(from: $from) { ${FIELDS} } }`;
+const SUBSCRIPTION = `subscription ($from: Int!) { scheduler(from: $from) { ${FIELDS} } }`;
 
 type Answer = { ok: true; state: SchedulerState; position: number } | { ok: false; reason: string };
 
@@ -299,7 +299,7 @@ async function read(fetcher: typeof apiFetch): Promise<Answer> {
 /** How long the card waits before reading again after the server closed the stream. */
 const RETRY_MS = 3000;
 
-/** A `scheduler` status or `schedulerChanges` change in the shape `parse` reads: GraphQL has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
+/** A `scheduler` status or `scheduler` change in the shape `parse` reads: GraphQL has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
 function fromChange(change: Record<string, unknown>): Record<string, unknown> {
   const rows = change.sessionsByHarness as { harness: string; use: number; limit: number }[] | null;
   return {
@@ -361,7 +361,7 @@ export class SchedulerStore {
     this.set({ current: answer.state, unavailable: "", harnesses });
     this.following = follow<Record<string, unknown>>(
       SUBSCRIPTION,
-      "schedulerChanges",
+      "scheduler",
       answer.position,
       { change: (change) => this.accept(fromChange(change)), end: (why) => again(why === "reread" ? 0 : RETRY_MS) },
       this.fetcher,
@@ -402,7 +402,7 @@ export class SchedulerStore {
       const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
       return this.set({ phase: { kind: "refused", reason: error || `the server answered ${response.status}` } });
     }
-    this.set({ phase: { kind: "idle" } });  // the `schedulerChanges` subscription carries the change to the card
+    this.set({ phase: { kind: "idle" } });  // the `scheduler` subscription carries the change to the card
   }
 
   dismiss() {

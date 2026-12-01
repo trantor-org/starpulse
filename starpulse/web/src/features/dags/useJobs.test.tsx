@@ -23,7 +23,7 @@ function server(first: Dag[]) {
     if (url === "/api/jobs") return Response.json({ position: 5, items: first, error: null });
     return { ok: true, status: 200, body } as unknown as Response;
   });
-  const push = (jobs: Dag[]) => waiting.shift()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { jobChanges: { jobs, error: null } } })}\n\n`) });
+  const push = (jobs: Dag[]) => waiting.shift()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { jobs: { jobs, error: null } } })}\n\n`) });
   return { post, calls, push };
 }
 

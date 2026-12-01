@@ -401,14 +401,24 @@ def since(seq: int, limit: int) -> Select[Any]:
     return select(*SUMMARY, tasks.c.meta).where(tasks.c.seq > seq).order_by(tasks.c.seq).limit(limit)
 
 
-def archived(before: float | None, limit: int, milestone: str | None = None) -> Select[Any]:
+def archived(
+    before: float | None,
+    limit: int | None,
+    milestone: str | None = None,
+    ids: Collection[str] | None = None,
+    since: float | None = None,
+) -> Select[Any]:
     """The archived Tasks changed before `before` (None: any time), with their meta, newest first: one range of the
-    archive index; `milestone` keeps those of that milestone."""
+    archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after it."""
     query = (
         select(*SUMMARY, tasks.c.meta).where(tasks.c.archived == true()).order_by(tasks.c.updated_at.desc(), tasks.c.id)
     )
     if milestone is not None:
         query = query.where(tasks.c.milestone == milestone)
+    if ids is not None:
+        query = query.where(tasks.c.id.in_(ids))
+    if since is not None:
+        query = query.where(tasks.c.updated_at >= since)
     return (query if before is None else query.where(tasks.c.updated_at < before)).limit(limit)
 
 

@@ -622,7 +622,7 @@ type Occurrence {
 }
 
 """
-One `occurrenceChanges` event: the newest page when `head` (the first event of a connection), then only the rows that changed.
+One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed.
 """
 type OccurrenceChange {
   head: Boolean!
@@ -710,10 +710,10 @@ type PullRequest {
 
 type Query {
   """
-  A page of the open tasks: `limit` of them (every one when null) after the first `offset`. `filter` keeps those whose
-  id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.
+  A page of the tasks `filter` keeps (the board's open tasks and the Done ones it still draws when null): `limit` of
+  them (every one when null) after the first `offset`, in id order, or the order `archived` or `similarTo` names.
   """
-  tasks(filter: String = null, source: String = null, lane: String = null, milestone: String = null, offset: Int! = 0, limit: Int = null): TaskPage!
+  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!
 
   """
   One open or settled Done task, or null when the board holds neither by that id (another archived task included). A
@@ -739,7 +739,7 @@ type Query {
   finished(ids: [ID!]!): [ID!]!
 
   """
-  The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones.
+  The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(filter: {source:})` lists only open ones.
   """
   doneWithSource(source: String!): [ID!]!
 
@@ -749,7 +749,7 @@ type Query {
   board: Board!
 
   """
-  The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position
+  The scheduler's status and the stream position it was read at: a `scheduler` subscription from that position
   misses no change. An error on an instance that runs no scheduler.
   """
   scheduler: SchedulerRead!
@@ -1165,25 +1165,25 @@ type Subscription {
   Each task change after stream position `from`, one `next` event each. A `from` the server no longer holds is answered
   with HTTP 410 and the error code `REREAD`: read the list again.
   """
-  taskChanges(from: Int!): TaskChange!
+  tasks(from: Int!, filter: TaskFilter = null): TaskChange!
 
   """
   An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is
   tied to `event`.
   """
-  occurrenceChanges(event: String!): OccurrenceChange!
+  occurrences(event: String!): OccurrenceChange!
 
   """
   Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`
   the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.
   """
-  jobChanges(from: Int!): JobChange!
+  jobs(from: Int!): JobChange!
 
   """
   Each scheduler status after stream position `from`, one `next` event each: the position `GET /api/admin` answered. A `from`
   the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the status again.
   """
-  schedulerChanges(from: Int!): SchedulerChange!
+  scheduler(from: Int!): SchedulerChange!
 
   """
   The server's health, sent when the subscription connects and again each time its components, build or restarting change.
@@ -1372,6 +1372,56 @@ type TaskChange {
   machineTask: MachineTask
 }
 
+"""
+Which tasks a `tasks` read or subscription keeps: every field it names must hold, and a null field is one it does not name.
+"""
+input TaskFilter {
+  """The tasks with these ids."""
+  ids: [ID!] = null
+
+  """
+  The tasks in one of these lanes, by name or id (`In Progress`, `in_progress`).
+  """
+  status: [String!] = null
+
+  """
+  True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open
+  tasks and the Done ones it still draws, and archived tasks too when `ids`, `finishedWithinDays` or `similarTo` names them.
+  """
+  archived: Boolean = null
+
+  """The tasks whose id, title or a label holds it, case aside."""
+  q: String = null
+
+  """The tasks carrying this label."""
+  label: String = null
+
+  """The tasks of this milestone."""
+  milestone: ID = null
+
+  """The tasks this session holds."""
+  assignee: String = null
+
+  """The tasks in a done lane that entered it in the last this many days."""
+  finishedWithinDays: Int = null
+
+  """
+  The 100 tasks the search index ranks most like this text, in its order; a server with no index refuses it.
+  """
+  similarTo: String = null
+
+  """
+  The tasks filed under this source: an incident or alert source's tasks.
+  """
+  source: String = null
+
+  """The tasks this machine holds (`board` for every board task)."""
+  machine: String = null
+
+  """With `machine`: the tasks in this state of it."""
+  machineState: String = null
+}
+
 """Where a task stands now on one machine."""
 type TaskMachineState {
   machine: String!
@@ -1382,14 +1432,14 @@ type TaskMachineState {
 }
 
 """
-A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.
+A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.
 """
 type TaskPage {
   position: Int!
   items: [Task!]!
 
   """
-  Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.
+  Every task the filter keeps, whatever page `offset` and `limit` cut from them.
   """
   total: Int!
 

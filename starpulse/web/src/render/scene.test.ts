@@ -1567,9 +1567,9 @@ describe("a fold's level", () => {
       g.cells.forEach((c, i) => expect([c.gx > l.cols[i].x0, c.tx < l.cols[i].x1, c.room > 0]).toEqual([true, true, true]));
     });
 
-    it("draw the panel from the rows the occurrenceChanges subscription holds, a pin bump's row keeping its null appliedBy", async () => {
+    it("draw the panel from the rows the occurrences subscription holds, a pin bump's row keeping its null appliedBy", async () => {
       const occurrence = (r: LedgerRow) => ({ ...r, sha: r.sha ?? null, pr: null, child: "appliedBy" in r, appliedBy: r.appliedBy ?? null, applies: null });
-      const frame = (change: object) => `event: next\ndata: ${JSON.stringify({ data: { occurrenceChanges: change } })}\n\n`;
+      const frame = (change: object) => `event: next\ndata: ${JSON.stringify({ data: { occurrences: change } })}\n\n`;
       const held = new TextEncoder().encode(`: ping\n\n${frame({ head: true, more: false, rows: rows.map(occurrence), mergeStrip: null, mergePins: [] })}`);
       const sent: { url: string; body: string }[] = [];
       const fetcher = async (url: string, init?: RequestInit) => {

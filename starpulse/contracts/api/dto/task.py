@@ -111,6 +111,7 @@ class RawTask(_Api):
     )
     labels: list[str] | None = None
     dependencies: list[str] | None = Field(default=None, description="A task's dependencies, as task ids.")
+    references: list[str] | None = Field(default=None, description="A task's references: the links and paths its record names, a pull request among them.")
     prs: list[str] | None = Field(default=None, description="A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.")
     delivered: list[str] | None = Field(default=None, description="A task's pull requests it has a `delivers` link to.")
     runs: list[TaskRun] | None = Field(

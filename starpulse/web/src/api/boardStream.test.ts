@@ -88,10 +88,10 @@ describe("openStream", () => {
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
 
     const requests = s.seen.length;
-    s.push("taskChanges", { id: "TASK-1", machine: "board", task: task("TASK-1", "done"), settled: null, machineTask: null });
+    s.push("tasks", { id: "TASK-1", machine: "board", task: task("TASK-1", "done"), settled: null, machineTask: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:done"]);
-    s.push("taskChanges", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
+    s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
     await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:done", "TASK-2:ready"]);
     expect(s.seen.length).toBe(requests);
@@ -106,8 +106,8 @@ describe("openStream", () => {
       return s.post(url, init);
     });
     await vi.advanceTimersByTimeAsync(0);
-    const asked = queries.filter((q) => /\btasks\b|taskChanges/.test(q));
-    expect(asked.some((q) => q.includes("taskChanges"))).toBe(true);
+    const asked = queries.filter((q) => /\btasks\b/.test(q));
+    expect(asked.some((q) => q.includes("tasks(from:"))).toBe(true);
     expect(asked.some((q) => q.startsWith("query"))).toBe(true);
     for (const q of asked) expect(q).not.toMatch(/\b(pauseReason|readable)\b/);
     stream.close();
@@ -122,13 +122,13 @@ describe("openStream", () => {
       return s.post(url, init);
     });
     await vi.advanceTimersByTimeAsync(0);
-    const asked = queries.filter((q) => q.startsWith("query { tasks") || q.includes("taskChanges"));
+    const asked = queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:"));
     expect(asked).toHaveLength(2);
     for (const q of asked) expect(q).toContain("frozen { by at reason }");
 
     const frozen = { by: "operator", at: "2026-11-29 03:16", reason: "hold for the round" };
     s.push("health", HEALTH);
-    s.push("taskChanges", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), frozen }, settled: null, machineTask: null });
+    s.push("tasks", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), frozen }, settled: null, machineTask: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen).toEqual(frozen);
     stream.close();
@@ -146,7 +146,7 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
-    for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("taskChanges")))
+    for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:")))
       expect(q).toContain("milestone { key } type dependencies { task { key } criterion }");
     const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
     expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2"]]);
@@ -165,7 +165,7 @@ describe("openStream", () => {
 
   describe("its link", () => {
     it("is live from the first health event, and any of its streams ending drops the connection, which reads the board again at once", async () => {
-      for (const field of ["health", "taskChanges", "jobChanges"]) {
+      for (const field of ["health", "tasks", "jobs"]) {
         const links: string[] = [];
         const { s, stream } = await open(READ, { link: (l) => void links.push(l) });
         s.push("health", health());
@@ -185,7 +185,7 @@ describe("openStream", () => {
       const { s, skies, stream } = await open(READ, { link: (l) => void links.push(l) });
       s.push("health", health());
       await settle();
-      s.end("jobChanges");
+      s.end("jobs");
       await settle();
       const before = skies.length;
 
@@ -239,7 +239,7 @@ describe("openStream", () => {
       s.push("health", health());
       await settle();
       s.control.stall = true;
-      s.end("taskChanges");
+      s.end("tasks");
       await settle();
       expect(s.reads()).toBe(2);
 
@@ -267,8 +267,8 @@ describe("openStream", () => {
       const { s, stream } = await open(READ, { link: (l) => void links.push(l) });
       s.push("health", health());
       await settle();
-      s.gone.add("taskChanges");
-      s.end("jobChanges");
+      s.gone.add("tasks");
+      s.end("jobs");
       await settle();
 
       expect([s.reads(), links]).toEqual([3, ["live", "retrying"]]);
@@ -299,7 +299,7 @@ describe("openStream", () => {
       s.push("health", health());
       await settle();
       s.control.hold = true;
-      s.end("jobChanges");
+      s.end("jobs");
       await settle();
       const before = skies.length;
 
@@ -390,17 +390,17 @@ describe("openStream", () => {
     it("counts a task the board no longer holds and no settled entry shows as archived, once, and a task that settles in the final lane as completed in its milestone", async () => {
       const { s, last, stream } = await shown();
 
-      s.push("taskChanges", gone("TASK-1"));
-      s.push("taskChanges", gone("TASK-1"));
+      s.push("tasks", gone("TASK-1"));
+      s.push("tasks", gone("TASK-1"));
       await settle();
       expect([lanes(last()), last().archived_today, last().milestone_done]).toEqual([[], 1, {}]);
 
-      s.push("taskChanges", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
-      s.push("taskChanges", settledAs("TASK-2", "done", "m1"));
+      s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
+      s.push("tasks", settledAs("TASK-2", "done", "m1"));
       await settle();
 
       expect([lanes(last()), last().archived_today, last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([[], 1, { m1: 1 }, "done"]);
-      s.push("taskChanges", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
+      s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
       await settle();
       expect([lanes(last()), last().milestone_done, last().settled]).toEqual([["TASK-2:ready"], { m1: 0 }, {}]);
       stream.close();
@@ -410,11 +410,11 @@ describe("openStream", () => {
       const { s, last, stream } = await shown();
       const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pass", threads: 0, mergedAt: null, mergeSha: null };
 
-      s.push("taskChanges", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), prs: [pr] }, settled: null, machineTask: null });
+      s.push("tasks", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), prs: [pr] }, settled: null, machineTask: null });
       await settle();
       expect(last().pulls?.["TASK-1"]?.map((p) => [p.url, p.merged])).toEqual([["https://github.com/o/r/pull/5", false]]);
 
-      s.push("taskChanges", gone("TASK-1"));
+      s.push("tasks", gone("TASK-1"));
       await settle();
       expect(last().pulls).toEqual({});
       stream.close();
@@ -424,11 +424,11 @@ describe("openStream", () => {
       const { s, last, skies, stream } = await shown();
       const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
       const change = (checks: string) => ({ id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), prs: [{ ...pr, checks }] }, settled: null, machineTask: null });
-      s.push("taskChanges", change("pending"));
+      s.push("tasks", change("pending"));
       await settle();
       const before = skies.length;
 
-      s.push("taskChanges", change("pass"));
+      s.push("tasks", change("pass"));
       await settle();
 
       expect([skies.length, last().pulls?.["TASK-1"]?.[0].checks]).toEqual([before + 1, "pass"]);
@@ -439,7 +439,7 @@ describe("openStream", () => {
       const { s, last, stream } = await shown();
       const run = { runId: "r1", task: "TASK-1", startedAt: "2026-11-25T01:00:00Z", status: "running", url: "http://t/r1" };
 
-      s.push("jobChanges", { jobs: [{ name: "deliver", active: [run], failed: [], closed: [] }], error: "temporal down", domains: [{ name: "Ops", dags: [{ name: "deliver" }] }], cues: [], pools: [] });
+      s.push("jobs", { jobs: [{ name: "deliver", active: [run], failed: [], closed: [] }], error: "temporal down", domains: [{ name: "Ops", dags: [{ name: "deliver" }] }], cues: [], pools: [] });
       await settle();
 
       expect(last().flows[0].agents[0].runs).toEqual([{ startedAt: run.startedAt, status: "running", url: "http://t/r1" }]);
@@ -455,11 +455,11 @@ describe("openStream", () => {
       const run = (at: string) => ({ id: "s1", machine: "build", task: null, settled: null, machineTask: { id: "s1", title: "s", model: "", task: "TASK-1", state: at, steps: [], active: 5, trail: [] } });
       const agents = () => last().flows.find((f) => f.name === "build")!.agents.map((a) => `${a.id}:${a.state}`);
 
-      s.push("taskChanges", run("fetch"));
+      s.push("tasks", run("fetch"));
       await settle();
       expect([agents(), lanes(last())]).toEqual([["s1:fetch"], ["TASK-1:ready"]]);
 
-      s.push("taskChanges", run("done"));
+      s.push("tasks", run("done"));
       await settle();
       expect(agents()).toEqual(["s1:done"]);
       stream.close();

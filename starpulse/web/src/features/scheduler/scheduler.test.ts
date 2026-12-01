@@ -36,15 +36,15 @@ afterEach(() => made.splice(0).forEach((store) => store.dispose()));
 
 const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-/** A `schedulerChanges` stream that sends each change and stays open, as the server's does while idle. */
+/** A `scheduler` stream that sends each change and stays open, as the server's does while idle. */
 const open = (...changes: unknown[]) =>
-  new Response(new ReadableStream({ start(c) { for (const data of changes) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { schedulerChanges: data } })}\n\n`)); } }), { headers: { "content-type": "text/event-stream" } });
+  new Response(new ReadableStream({ start(c) { for (const data of changes) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: data } })}\n\n`)); } }), { headers: { "content-type": "text/event-stream" } });
 const ended = () => new Response(new ReadableStream({ start: (c) => c.close() }), { headers: { "content-type": "text/event-stream" } });
-/** What a `schedulerChanges` change carries for the same status: GraphQL has no maps, and a list a server may omit is null. */
+/** What a `scheduler` change carries for the same status: GraphQL has no maps, and a list a server may omit is null. */
 const CHANGE = { ...STATUS, sessionCap: null, capacityLimits: null, inFlight: null, next: null, pauses: null, blockedBy: null, sessionsByHarness: null };
 
 const query = (init?: RequestInit) => String(JSON.parse(String(init?.body)).query);
-/** The `scheduler` reads a fetcher was asked, as against the `schedulerChanges` subscriptions it opened. */
+/** The `scheduler` reads a fetcher was asked, as against the `scheduler` subscriptions it opened. */
 const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("query"));
 
 /** A server that keeps the scheduler's settings as `PUT /api/admin` does and answers Admin's settings; a bad body is refused. The
@@ -87,14 +87,14 @@ function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown
     }
     if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
     if (typeof sent.harness === "string") harness = sent.harness;
-    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { schedulerChanges: { ...CHANGE, ...settings() } } })}\n\n`);
+    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: { ...CHANGE, ...settings() } } })}\n\n`);
     for (const stream of streams) stream.enqueue(change);
     return answer({ autopilot: enabled, harness, quietHours: null, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
   });
 }
 
 describe("the Autopilot card's store", () => {
-  it("follows schedulerChanges from the position the read answered and takes each change as the card's status", async () => {
+  it("follows scheduler from the position the read answered and takes each change as the card's status", async () => {
     const byHarness = [{ harness: "claude", use: 1, limit: 3 }, { harness: "cursor", use: 0, limit: 2 }];
     const fetcher = server({ graphql: () => open({ ...CHANGE, enabled: false, inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: byHarness }) });
     const store = new Store(fetcher);
@@ -104,7 +104,7 @@ describe("the Autopilot card's store", () => {
 
     const [, init] = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("subscription"))!;
     expect(JSON.parse(String(init?.body)).variables).toEqual({ from: 7 });
-    expect(JSON.parse(String(init?.body)).query).toContain("schedulerChanges(from: $from)");
+    expect(JSON.parse(String(init?.body)).query).toContain("scheduler(from: $from)");
     expect(store.get().current).toMatchObject({ inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: { claude: { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } } });
     store.dispose();
   });

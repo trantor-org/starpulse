@@ -305,7 +305,7 @@ A batch (Connect `PublishBatch`) takes up to 200 such events. The attributes map
 | `data` | `data` | optional JSON object, at most 8 KiB as JSON |
 
 A batch is checked whole before anything is appended, so one refused event writes none of them. An accepted event is
-a `machine:events` row like any other: it moves the task on the page and in the `taskChanges` subscription. The answers:
+a `machine:events` row like any other: it moves the task on the page and in the `tasks` subscription. The answers:
 
 | Status | Meaning |
 |---|---|

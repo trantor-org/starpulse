@@ -5,7 +5,7 @@ import type { LedgerRow } from ".";
 describe("openLedger", () => {
   const row = (key: string, at: number): LedgerRow => ({ key, at, tasks: [key], runs: {}, fails: {}, pinned: false });
   const occurrence = (r: LedgerRow) => ({ ...r, sha: null, pr: null, child: false, appliedBy: null, applies: null });
-  const frame = (change: object) => `event: next\ndata: ${JSON.stringify({ data: { occurrenceChanges: change } })}\n\n`;
+  const frame = (change: object) => `event: next\ndata: ${JSON.stringify({ data: { occurrences: change } })}\n\n`;
   const body = (...chunks: string[]) => new Response(new ReadableStream({ start: (c) => { for (const k of chunks) c.enqueue(new TextEncoder().encode(k)); c.close(); } }));
 
   it("posts the one event's subscription, hands over its head, then each changed row batch, across split chunks and pings", async () => {

@@ -187,6 +187,38 @@
       "title": "ActiveRun",
       "type": "object"
     },
+    "ActorVerdict": {
+      "description": "What a guard says to one actor about a move.",
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/RuleBreak"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "actor",
+        "allowed",
+        "reason",
+        "skill",
+        "warnings"
+      ],
+      "title": "ActorVerdict",
+      "type": "object"
+    },
     "Admin": {
       "additionalProperties": false,
       "description": "`GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole\nrecord. `pauses` is the scheduler's to set, so a write naming it is refused.",
@@ -2313,6 +2345,59 @@
       "title": "DeliveredElsewhere",
       "type": "object"
     },
+    "Dependency": {
+      "description": "One thing a task waits on.",
+      "properties": {
+        "criterion": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task."
+        },
+        "kind": {
+          "enum": [
+            "TASK",
+            "OPERATOR"
+          ],
+          "type": "string"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The question asked, when `kind` is `OPERATOR`."
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ref"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task waited on, when `kind` is `TASK`."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Dependency",
+      "type": "object"
+    },
     "Dispatched": {
       "properties": {
         "session": {
@@ -3286,6 +3371,795 @@
       "title": "GateWitness",
       "type": "object"
     },
+    "GraphBoard": {
+      "description": "What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.",
+      "properties": {
+        "columns": {
+          "description": "The board machine's states, in the order its columns are drawn.",
+          "items": {
+            "$ref": "#/$defs/MachineState"
+          },
+          "type": "array"
+        },
+        "dags": {
+          "description": "Every runs workflow, as `POST /api/jobs` lists it.",
+          "items": {
+            "$ref": "#/$defs/DagBody"
+          },
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The error a runs instance reported, null when none."
+        },
+        "machines": {
+          "description": "Every machine the page draws, the board's first.",
+          "items": {
+            "$ref": "#/$defs/GraphMachine"
+          },
+          "type": "array"
+        },
+        "roles": {
+          "$ref": "#/$defs/Roles"
+        }
+      },
+      "required": [
+        "columns",
+        "roles",
+        "machines",
+        "dags"
+      ],
+      "title": "GraphBoard",
+      "type": "object"
+    },
+    "GraphMachine": {
+      "description": "A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`.",
+      "properties": {
+        "dagActors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the board machine: the writers that are runs workflows."
+        },
+        "launches": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Launch"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the board machine: the skill machine each launching DAG starts."
+        },
+        "mainLine": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the board machine: the state ids along its axis, in order (New to Done)."
+        },
+        "name": {
+          "type": "string"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeldNext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The edge a finished skill hands to; null when the machine declares none."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The third party whose events move this machine (\"GitHub\"); absent for a machine StarPulse's own actors move."
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/MachineState"
+          },
+          "type": "array"
+        },
+        "submachines": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Submachine"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The machines that open under this machine's states; the board's first is its In Progress delivery machine."
+        },
+        "tiers": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns."
+        },
+        "transitions": {
+          "items": {
+            "$ref": "#/$defs/Transition"
+          },
+          "type": "array"
+        },
+        "writers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "$ref": "#/$defs/Writer"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its YAML-declared writers per event."
+        }
+      },
+      "required": [
+        "states",
+        "transitions",
+        "name"
+      ],
+      "title": "GraphMachine",
+      "type": "object"
+    },
+    "GraphMachineEvent": {
+      "description": "One machine event of a task, with the states it moved the task between.",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "event": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "machine",
+        "event",
+        "from",
+        "to"
+      ],
+      "title": "GraphMachineEvent",
+      "type": "object"
+    },
+    "GraphMove": {
+      "description": "The verdict on moving a task to one column: allowed, or guarded by a declared rule.",
+      "properties": {
+        "actors": {
+          "description": "The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own.",
+          "items": {
+            "$ref": "#/$defs/ActorVerdict"
+          },
+          "type": "array"
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "to": {
+          "description": "The column's state id.",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/RuleBreak"
+          },
+          "type": "array"
+        },
+        "writers": {
+          "description": "The actors the machine declares for the event behind the move; empty when any actor may make it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "to",
+        "allowed",
+        "reason",
+        "skill",
+        "writers",
+        "actors",
+        "warnings"
+      ],
+      "title": "GraphMove",
+      "type": "object"
+    },
+    "GraphSchedulerHarnessSessions": {
+      "description": "One harness's sessions in flight against its own session cap.",
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "use": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "use",
+        "limit",
+        "harness"
+      ],
+      "title": "GraphSchedulerHarnessSessions",
+      "type": "object"
+    },
+    "GraphSessionActivity": {
+      "description": "What a task's holder session is doing now.",
+      "properties": {
+        "last_turn_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "GraphSessionActivity",
+      "type": "object"
+    },
+    "GraphTask": {
+      "description": "One open task as a card draws it.",
+      "properties": {
+        "aliases": {
+          "description": "Every key the task held before this one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "archived": {
+          "description": "The task was archived: its record is read from the archive, off the board's lanes.",
+          "type": "boolean"
+        },
+        "assignee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "awaiting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Awaiting"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the task actor awaits for the task (checks, a record, a machine); null when nothing."
+        },
+        "created": {
+          "description": "Seconds since the epoch the task was made.",
+          "type": "number"
+        },
+        "criteria": {
+          "description": "The acceptance criteria, in order.",
+          "items": {
+            "$ref": "#/$defs/TaskCriterion"
+          },
+          "type": "array"
+        },
+        "dependencies": {
+          "description": "What the task waits on, in the order its record names them.",
+          "items": {
+            "$ref": "#/$defs/Dependency"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "entered": {
+          "description": "Seconds since the epoch the task entered its state: an archived task's last one.",
+          "type": "number"
+        },
+        "events": {
+          "description": "The task's events on every machine since the epoch second `since`, oldest first.",
+          "items": {
+            "$ref": "#/$defs/GraphMachineEvent"
+          },
+          "type": "array"
+        },
+        "frozen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frozen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who froze the task, when and why; null for a task no one froze."
+        },
+        "id": {
+          "description": "The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes.",
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "interactive": {
+          "description": "A person took the session over: the task shows as interactive.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task's kind field (`execute`, `decide`), null when it has none."
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "lanePath": {
+          "description": "The task's lane changes, oldest first; none for a task the history has never seen.",
+          "items": {
+            "$ref": "#/$defs/LaneStep"
+          },
+          "type": "array"
+        },
+        "machinePath": {
+          "$ref": "#/$defs/MachinePath",
+          "description": "The task's path on a machine the page draws, an error for any other."
+        },
+        "machineStates": {
+          "description": "Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.",
+          "items": {
+            "$ref": "#/$defs/TaskMachineState"
+          },
+          "type": "array"
+        },
+        "milestone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ref"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The milestone the task is filed under; null for none."
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The profile the task's sessions run on; null when it names none."
+        },
+        "moves": {
+          "description": "The verdict on each column the task may move to, judged by the board's guards now.",
+          "items": {
+            "$ref": "#/$defs/GraphMove"
+          },
+          "type": "array"
+        },
+        "pauseReason": {
+          "description": "Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane.",
+          "type": "string"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none."
+        },
+        "planRevisions": {
+          "description": "How many times the task's plan was rewritten after work began.",
+          "type": "integer"
+        },
+        "previousLane": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane."
+        },
+        "prs": {
+          "description": "The pull requests the task cites, as the PR store holds them.",
+          "items": {
+            "$ref": "#/$defs/PullRequest"
+          },
+          "type": "array"
+        },
+        "readable": {
+          "description": "What the board's `readable` rules find broken in the description; empty when it reads well or the task is done.",
+          "type": "string"
+        },
+        "record": {
+          "additionalProperties": true,
+          "description": "Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.",
+          "type": "object"
+        },
+        "runs": {
+          "description": "The scheduler runs that name the task, each once, newest first.",
+          "items": {
+            "$ref": "#/$defs/TaskRun"
+          },
+          "type": "array"
+        },
+        "sessionActivity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphSessionActivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the holder's session is doing, for a held working task; null for any other."
+        },
+        "sessions": {
+          "description": "The sessions pinned to the task, each once, in the order they were first pinned.",
+          "items": {
+            "$ref": "#/$defs/TaskSession"
+          },
+          "type": "array"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task's size field in points, null when it has none."
+        },
+        "skill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskSkill"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The skill the task is in, null when none holds it."
+        },
+        "source": {
+          "description": "Where the task came from: the `source` its creation recorded, empty for none.",
+          "type": "string"
+        },
+        "spend": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SpendPhase"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when\nthe telemetry cannot be read."
+        },
+        "state": {
+          "description": "The state the task is in, lower-cased, spaces as `_`.",
+          "type": "string"
+        },
+        "stays": {
+          "description": "Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.",
+          "items": {
+            "$ref": "#/$defs/Stay"
+          },
+          "type": "array"
+        },
+        "substate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The state the task holds in the skill machine its phase opens, null when no skill holds it."
+        },
+        "tier": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "traces": {
+          "description": "Each case of the task's sessions, oldest first, as stored when it ended.",
+          "items": {
+            "$ref": "#/$defs/Trace"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        },
+        "urgency": {
+          "type": "string"
+        },
+        "uuid": {
+          "description": "The task's immutable UUID, its key until the task is stamped.",
+          "type": "string"
+        },
+        "workable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "uuid",
+        "key",
+        "aliases",
+        "title",
+        "state",
+        "impact",
+        "urgency",
+        "tier",
+        "source",
+        "labels",
+        "type",
+        "dependencies",
+        "workable",
+        "created",
+        "entered",
+        "description",
+        "prs",
+        "lanePath",
+        "machinePath",
+        "planRevisions",
+        "machineStates",
+        "events",
+        "stays",
+        "traces",
+        "moves",
+        "interactive",
+        "criteria",
+        "pauseReason",
+        "readable",
+        "record",
+        "archived",
+        "runs",
+        "sessions"
+      ],
+      "title": "GraphTask",
+      "type": "object"
+    },
+    "GraphqlData": {
+      "description": "The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent.",
+      "properties": {
+        "board": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphBoard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "doneWithSource": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "finished": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "occurrences": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccurrencePage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pull": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scheduler": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchedulerRead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphTask"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tasks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskPage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GraphqlData",
+      "type": "object"
+    },
     "GraphqlError": {
       "description": "One error a query met, as the GraphQL over HTTP spec names its fields.",
       "properties": {
@@ -3398,14 +4272,14 @@
         "data": {
           "anyOf": [
             {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/$defs/GraphqlData"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
         },
         "errors": {
           "anyOf": [
@@ -3747,7 +4621,7 @@
       "type": "object"
     },
     "Jobs": {
-      "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobChanges` subscription from it carries every change after.",
+      "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
       "properties": {
         "cues": {
           "description": "The DAGs cued by a Board event.",
@@ -3806,6 +4680,48 @@
       "type": "object"
     },
     "JsonValue": {},
+    "LaneStep": {
+      "description": "One lane change of a task.",
+      "properties": {
+        "at": {
+          "description": "Seconds since the epoch.",
+          "type": "number"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The actor that made the change, null on a change recorded before actors were kept."
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The lane it left, null for the task's first."
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "to"
+      ],
+      "title": "LaneStep",
+      "type": "object"
+    },
     "Launch": {
       "description": "A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.",
       "properties": {
@@ -4439,6 +5355,26 @@
       "title": "MachinePage",
       "type": "object"
     },
+    "MachinePath": {
+      "description": "A task's path on one machine, and how many steps it has taken.",
+      "properties": {
+        "path": {
+          "items": {
+            "$ref": "#/$defs/MachineStep"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "steps"
+      ],
+      "title": "MachinePath",
+      "type": "object"
+    },
     "MachineRecord": {
       "additionalProperties": false,
       "description": "A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with\nits `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the\nBoard's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.",
@@ -4643,6 +5579,83 @@
       "title": "MachineState",
       "type": "object"
     },
+    "MachineStep": {
+      "description": "One event of a task on a lifecycle machine, with the state it left the task in.",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "event": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "event",
+        "state"
+      ],
+      "title": "MachineStep",
+      "type": "object"
+    },
+    "MachineTask": {
+      "description": "One task of a machine other than the board, as the stored body draws it under `machine`.",
+      "properties": {
+        "active": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The board task it is tied to, null when none."
+        },
+        "title": {
+          "type": "string"
+        },
+        "trail": {
+          "items": {
+            "$ref": "#/$defs/TrailStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machine",
+        "id",
+        "title",
+        "model",
+        "state",
+        "steps",
+        "active",
+        "trail"
+      ],
+      "title": "MachineTask",
+      "type": "object"
+    },
     "MemberKindSize": {
       "additionalProperties": false,
       "description": "One batch member's kind and size, each without its label prefix.",
@@ -4683,6 +5696,23 @@
         "buckets"
       ],
       "title": "MergeStrip",
+      "type": "object"
+    },
+    "MilestoneCount": {
+      "description": "One milestone's count of tasks completed in the last day.",
+      "properties": {
+        "done": {
+          "type": "integer"
+        },
+        "milestone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "milestone",
+        "done"
+      ],
+      "title": "MilestoneCount",
       "type": "object"
     },
     "MilestoneCreateRequest": {
@@ -5108,6 +6138,161 @@
       "title": "NotLive",
       "type": "object"
     },
+    "Occurrence": {
+      "description": "One occurrence of a ledger's event: the merge (or event) and what each workflow did with it.",
+      "properties": {
+        "appliedBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "applies": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "at": {
+          "type": "number"
+        },
+        "child": {
+          "description": "The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.",
+          "type": "boolean"
+        },
+        "fails": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "key": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccurrencePull"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "runs": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tasks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "at",
+        "tasks",
+        "child",
+        "runs",
+        "fails",
+        "pinned"
+      ],
+      "title": "Occurrence",
+      "type": "object"
+    },
+    "OccurrencePage": {
+      "description": "A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds.",
+      "properties": {
+        "mergePins": {
+          "description": "The pinned merge rows of the last day that the newest page leaves out; empty on any other event.",
+          "items": {
+            "$ref": "#/$defs/Occurrence"
+          },
+          "type": "array"
+        },
+        "mergeStrip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MergeStrip"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The merge ledger's 24-hour strip, counted over every row; null on any other event."
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/Occurrence"
+          },
+          "type": "array"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "more",
+        "total",
+        "mergePins"
+      ],
+      "title": "OccurrencePage",
+      "type": "object"
+    },
+    "OccurrencePull": {
+      "description": "The pull request a merge came from.",
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "number",
+        "url"
+      ],
+      "title": "OccurrencePull",
+      "type": "object"
+    },
     "Outlier": {
       "properties": {
         "distance": {
@@ -5450,6 +6635,147 @@
         "stale"
       ],
       "title": "Pull",
+      "type": "object"
+    },
+    "PullRequest": {
+      "description": "A pull request the PR store holds, as of `fetchedAt`.",
+      "properties": {
+        "baseRefName": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "checks": {
+          "description": "`pass`, `failing`, `pending` or `none`.",
+          "type": "string"
+        },
+        "fetchedAt": {
+          "description": "Seconds since the epoch the store last read it.",
+          "type": "number"
+        },
+        "files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The paths it changes, null for a record saved before they were kept."
+        },
+        "headRefName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null for a record saved before the branch was kept."
+        },
+        "headRefOid": {
+          "type": "string"
+        },
+        "isDraft": {
+          "type": "boolean"
+        },
+        "mergeSha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The merge commit, null until merged."
+        },
+        "mergeable": {
+          "type": "string"
+        },
+        "mergedAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "number": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "requiredChecks": {
+          "items": {
+            "$ref": "#/$defs/RequiredCheck"
+          },
+          "type": "array"
+        },
+        "state": {
+          "description": "`OPEN`, `MERGED` or `CLOSED`.",
+          "type": "string"
+        },
+        "threads": {
+          "description": "Open review threads.",
+          "type": "integer"
+        },
+        "unresolvedThreads": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/UnresolvedThread"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept."
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub's last update of it, an ISO time."
+        }
+      },
+      "required": [
+        "repo",
+        "number",
+        "state",
+        "isDraft",
+        "mergeable",
+        "baseRefName",
+        "headRefOid",
+        "body",
+        "checks",
+        "requiredChecks",
+        "threads",
+        "fetchedAt"
+      ],
+      "title": "PullRequest",
       "type": "object"
     },
     "QuietHours": {
@@ -5846,6 +7172,21 @@
           ],
           "default": null,
           "description": "The first `readable` guard rule a Board task's description breaks, with its line; empty when it reads well, absent off the Board."
+        },
+        "references": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A task's references: the links and paths its record names, a pull request among them."
         },
         "released": {
           "anyOf": [
@@ -6296,6 +7637,24 @@
       "title": "RecentRun",
       "type": "object"
     },
+    "Ref": {
+      "description": "A reference to another board item: stored by `id`, its `key` filled in on read.",
+      "properties": {
+        "id": {
+          "description": "The item's UUID, its key for an item never stamped with one.",
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "key"
+      ],
+      "title": "Ref",
+      "type": "object"
+    },
     "Reopened": {
       "properties": {
         "task": {
@@ -6306,6 +7665,23 @@
         "task"
       ],
       "title": "Reopened",
+      "type": "object"
+    },
+    "RequiredCheck": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "result": {
+          "description": "`pass`, `failing`, `pending` or `missing`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "result"
+      ],
+      "title": "RequiredCheck",
       "type": "object"
     },
     "Rerun": {
@@ -6787,6 +8163,463 @@
       "title": "SavedPack",
       "type": "object"
     },
+    "SchedulerBlock": {
+      "description": "One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start\nservice refusing every start because its live-session limit is full.",
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For `start-limit`, the refusals since a start last landed."
+        },
+        "limit": {
+          "type": "number"
+        },
+        "name": {
+          "enum": [
+            "cpu",
+            "memory",
+            "sessions",
+            "review",
+            "start-limit"
+          ],
+          "type": "string"
+        },
+        "use": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "use",
+        "limit"
+      ],
+      "title": "SchedulerBlock",
+      "type": "object"
+    },
+    "SchedulerCapacityLimit": {
+      "description": "The cpu or memory limit in force, in percent, and where it comes from.",
+      "properties": {
+        "configLimit": {
+          "description": "What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.",
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "source": {
+          "description": "`admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.",
+          "enum": [
+            "admin",
+            "starpulse.toml"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "source",
+        "configLimit"
+      ],
+      "title": "SchedulerCapacityLimit",
+      "type": "object"
+    },
+    "SchedulerCapacityLimits": {
+      "description": "The cpu and memory limits the scheduler admits against.",
+      "properties": {
+        "cpu": {
+          "$ref": "#/$defs/SchedulerCapacityLimit"
+        },
+        "memory": {
+          "$ref": "#/$defs/SchedulerCapacityLimit"
+        }
+      },
+      "required": [
+        "cpu",
+        "memory"
+      ],
+      "title": "SchedulerCapacityLimits",
+      "type": "object"
+    },
+    "SchedulerChange": {
+      "description": "The scheduler's status after one change, as `GET /api/admin` serves it: whether it admits tasks and the capacity strip's readings.\nA field a server without a dispatch loop does not serve is null.",
+      "properties": {
+        "blockedBy": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SchedulerBlock"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "capacityLimits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchedulerCapacityLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dimensions": {
+          "items": {
+            "$ref": "#/$defs/SchedulerDimension"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "gateHistory": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SchedulerGateRow"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "harness": {
+          "type": "string"
+        },
+        "inFlight": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SchedulerSession"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "needsOperator": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SchedulerOperatorTask"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchedulerNext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pauses": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SchedulerPause"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quietHours": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuietHours"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sampledAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds since the epoch of the last sample, null before the first."
+        },
+        "sessionCap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchedulerSessionCap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sessionsByHarness": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GraphSchedulerHarnessSessions"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "enabled",
+        "harness",
+        "dimensions"
+      ],
+      "title": "SchedulerChange",
+      "type": "object"
+    },
+    "SchedulerDimension": {
+      "description": "One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.",
+      "properties": {
+        "limit": {
+          "type": "number"
+        },
+        "name": {
+          "enum": [
+            "cpu",
+            "memory",
+            "sessions",
+            "review"
+          ],
+          "type": "string"
+        },
+        "use": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "use",
+        "limit"
+      ],
+      "title": "SchedulerDimension",
+      "type": "object"
+    },
+    "SchedulerGateRow": {
+      "description": "One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.",
+      "properties": {
+        "at": {
+          "description": "When the row was kept, in epoch seconds.",
+          "type": "number"
+        },
+        "blockedBy": {
+          "items": {
+            "$ref": "#/$defs/SchedulerBlock"
+          },
+          "type": "array"
+        },
+        "dimensions": {
+          "items": {
+            "$ref": "#/$defs/SchedulerDimension"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "dimensions",
+        "blockedBy"
+      ],
+      "title": "SchedulerGateRow",
+      "type": "object"
+    },
+    "SchedulerNext": {
+      "description": "The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.",
+      "properties": {
+        "priority": {
+          "description": "The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "`goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.",
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "starting",
+            "waits"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "verdict",
+        "reason",
+        "priority"
+      ],
+      "title": "SchedulerNext",
+      "type": "object"
+    },
+    "SchedulerOperatorTask": {
+      "description": "A task in the eligible lane that waits on the operator's decision rather than on capacity.",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title"
+      ],
+      "title": "SchedulerOperatorTask",
+      "type": "object"
+    },
+    "SchedulerPause": {
+      "description": "A harness whose admission is paused until `until` after a usage or credit limit.",
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "description": "When admission for this harness may resume, in epoch seconds.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "harness",
+        "until",
+        "reason"
+      ],
+      "title": "SchedulerPause",
+      "type": "object"
+    },
+    "SchedulerRead": {
+      "description": "The scheduler's status and the stream position it was read at.",
+      "properties": {
+        "position": {
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/SchedulerChange"
+        }
+      },
+      "required": [
+        "position",
+        "status"
+      ],
+      "title": "SchedulerRead",
+      "type": "object"
+    },
+    "SchedulerSession": {
+      "description": "A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.",
+      "properties": {
+        "model": {
+          "description": "The task's agent profile, empty when it has none.",
+          "type": "string"
+        },
+        "started": {
+          "description": "When the loop started the session, in epoch seconds.",
+          "type": "number"
+        },
+        "task": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "description": "The session's address, as `start` answered it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "model",
+        "started",
+        "url"
+      ],
+      "title": "SchedulerSession",
+      "type": "object"
+    },
+    "SchedulerSessionCap": {
+      "description": "The session cap the selected harness runs under and where it comes from.",
+      "properties": {
+        "configLimit": {
+          "description": "What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.",
+          "type": "number"
+        },
+        "harness": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "source": {
+          "description": "`admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.",
+          "enum": [
+            "admin",
+            "starpulse.toml"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "harness",
+        "limit",
+        "source",
+        "configLimit"
+      ],
+      "title": "SchedulerSessionCap",
+      "type": "object"
+    },
     "SearchHit": {
       "description": "One task a search found: where it is now, and the text around the match.",
       "properties": {
@@ -6960,6 +8793,64 @@
         "model"
       ],
       "title": "Settled",
+      "type": "object"
+    },
+    "SettledTask": {
+      "description": "One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it).",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "milestone": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "title",
+        "model",
+        "milestone",
+        "labels"
+      ],
+      "title": "SettledTask",
       "type": "object"
     },
     "SkillRefusal": {
@@ -7562,6 +9453,103 @@
       "title": "Started",
       "type": "object"
     },
+    "Stay": {
+      "description": "One state a task held on a machine, stored with its length and its spend as the task left it.",
+      "properties": {
+        "enteredAt": {
+          "description": "Seconds since the epoch the task entered the state.",
+          "type": "number"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "reconstructed": {
+          "description": "Written by the one-time conversion of history from before Stays were kept.",
+          "type": "boolean"
+        },
+        "seconds": {
+          "description": "How long the task held the state.",
+          "type": "number"
+        },
+        "spend": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StaySpend"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero."
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "state",
+        "enteredAt",
+        "seconds",
+        "reconstructed"
+      ],
+      "title": "Stay",
+      "type": "object"
+    },
+    "StaySpend": {
+      "description": "What the Model steps of one model and effort pair spent during a Stay.",
+      "properties": {
+        "cacheRead": {
+          "type": "integer"
+        },
+        "cacheWrite": {
+          "type": "integer"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null when the harness recorded none."
+        },
+        "input": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output": {
+          "type": "integer"
+        },
+        "steps": {
+          "description": "Model steps.",
+          "type": "integer"
+        },
+        "wte": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "steps",
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite",
+        "wte"
+      ],
+      "title": "StaySpend",
+      "type": "object"
+    },
     "Step": {
       "additionalProperties": false,
       "description": "One step of a DAG in its latest run.",
@@ -7828,6 +9816,82 @@
         "checked"
       ],
       "title": "TaskCriterion",
+      "type": "object"
+    },
+    "TaskMachineState": {
+      "description": "Where a task stands now on one machine.",
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "since": {
+          "description": "Seconds since the epoch the task entered `state`.",
+          "type": "number"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "state",
+        "since"
+      ],
+      "title": "TaskMachineState",
+      "type": "object"
+    },
+    "TaskPage": {
+      "description": "A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.",
+      "properties": {
+        "archivedToday": {
+          "description": "The tasks archived since local midnight.",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/GraphTask"
+          },
+          "type": "array"
+        },
+        "machineTasks": {
+          "description": "The tasks of every machine but the board.",
+          "items": {
+            "$ref": "#/$defs/MachineTask"
+          },
+          "type": "array"
+        },
+        "milestoneDone": {
+          "description": "Each milestone's completed count: its settled tasks plus the completed ones older than the window.",
+          "items": {
+            "$ref": "#/$defs/MilestoneCount"
+          },
+          "type": "array"
+        },
+        "position": {
+          "type": "integer"
+        },
+        "settled": {
+          "description": "The finished window: each task settled or created in the last 24 hours.",
+          "items": {
+            "$ref": "#/$defs/SettledTask"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "position",
+        "items",
+        "total",
+        "settled",
+        "milestoneDone",
+        "archivedToday",
+        "machineTasks"
+      ],
+      "title": "TaskPage",
       "type": "object"
     },
     "TaskPutRequest": {
@@ -8111,6 +10175,75 @@
       "title": "TaskRun",
       "type": "object"
     },
+    "TaskSession": {
+      "description": "One session pinned to a task.",
+      "properties": {
+        "harness": {
+          "description": "The board's harness, the one every session runs in: a pin records none of its own.",
+          "type": "string"
+        },
+        "pinned_at": {
+          "description": "When the session was first pinned to the task, epoch seconds.",
+          "type": "number"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "harness",
+        "session",
+        "pinned_at"
+      ],
+      "title": "TaskSession",
+      "type": "object"
+    },
+    "TaskSkill": {
+      "description": "The skill a held task is in: its machine's states in order, the state it holds and the edge its machine hands to next.",
+      "properties": {
+        "current": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The state the task holds, null when it holds none."
+        },
+        "name": {
+          "description": "The skill machine's name.",
+          "type": "string"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeldNext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The edge a finished skill hands to; null when the machine declares none."
+        },
+        "states": {
+          "description": "The machine's state ids, in the order it declares them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "states"
+      ],
+      "title": "TaskSkill",
+      "type": "object"
+    },
     "Term": {
       "additionalProperties": false,
       "properties": {
@@ -8215,6 +10348,91 @@
         "when"
       ],
       "title": "Tie",
+      "type": "object"
+    },
+    "Trace": {
+      "description": "One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.",
+      "properties": {
+        "activities": {
+          "description": "In order, adjacent repeats collapsed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clusterKey": {
+          "description": "Equal ordered Activities give an equal key.",
+          "type": "string"
+        },
+        "endedAt": {
+          "description": "Seconds since the epoch of the case's last step.",
+          "type": "number"
+        },
+        "finished": {
+          "description": "False when the session ended inside the case.",
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string"
+        },
+        "skill": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null for work under no skill."
+        },
+        "startedAt": {
+          "description": "Seconds since the epoch the case began.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "session",
+        "activities",
+        "clusterKey",
+        "startedAt",
+        "endedAt",
+        "finished"
+      ],
+      "title": "Trace",
+      "type": "object"
+    },
+    "TrailStep": {
+      "description": "One step of a machine task's trail: the state it entered, the event that moved it and when.",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "event": {
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "event",
+        "at"
+      ],
+      "title": "TrailStep",
       "type": "object"
     },
     "Trajectories": {
@@ -8458,6 +10676,30 @@
         "adapters"
       ],
       "title": "UnrecognisedUrl",
+      "type": "object"
+    },
+    "UnresolvedThread": {
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null for a deleted account."
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "UnresolvedThread",
       "type": "object"
     },
     "Variant": {

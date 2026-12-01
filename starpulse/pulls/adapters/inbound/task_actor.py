@@ -322,7 +322,12 @@ _LINTED = ("description", "profile", "title", "type", "milestone", "impact", "ur
 
 def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
     """The parts of a task's record the board's release refusals read, which a repair changes and a comment does not."""
-    return (*(agent.get(field) for field in _LINTED), tuple(agent["labels"]), tuple(agent.get("dependencies", ())))
+    return (
+        *(agent.get(field) for field in _LINTED),
+        tuple(agent["labels"]),
+        tuple(agent.get("dependencies", ())),
+        tuple(agent.get("references", ())),
+    )
 
 
 def _view(
@@ -2425,7 +2430,9 @@ class TaskActor:
     def dispatched(self, name: str, session: str) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one
         the operator answered, to In Progress. A task another session holds keeps that holder, since its lease ends only
-        with its own session (`session_ended`)."""
+        with its own session (`session_ended`). An agent's answer moves in only once the gate admits its session slot,
+        and that move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's own, which its bridge quiets,
+        and the answering command found the task still in Needs attention."""
 
         with self._lock:
             agent = self._feed.task(name, lean=True)
@@ -2442,11 +2449,10 @@ class TaskActor:
                 (self._feed.task(name) or {}).get("description", "")
             ):
                 return  # the replay of the dispatch the task is parked for, which never started
-            if (
-                agent["state"] == roles.attention
-                and _AGENT_ANSWER in needs_attention_text((self._feed.task(name) or {}).get("description", ""))
-                and not self._admitted(name, _ENTER, session)
-            ):
+            answered = agent["state"] == roles.attention and _AGENT_ANSWER in needs_attention_text(
+                (self._feed.task(name) or {}).get("description", "")
+            )
+            if answered and not self._admitted(name, _ENTER, session):
                 return  # an agent's answer resumes the task once the gate admits its session slot
             self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
             moving = agent["state"] != roles.working
@@ -2464,10 +2470,14 @@ class TaskActor:
             )
             if not (written.transient and name in self._lock_tries):
                 self._dispatching.pop(name, None)
-        if written.ok:
-            self._hold(name, session)
-        else:
+        if not written.ok:
             logger.warning("task actor: a dispatch of %s to %s was not pinned: %s", session, name, written.output)
+            return
+        self._hold(name, session)
+        if answered and not self._wake_holder(
+            name, HOLDER_RESUME, f"Operator answer recorded: read it with `starpulse task show {name} --text` and act on it"
+        ):
+            logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
 
     def _redispatch(self, name: str, session: str) -> None:
         """The retry of a dispatch whose write the board refused as locked: it runs again from the task and session as they
