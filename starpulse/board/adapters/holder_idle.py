@@ -142,9 +142,9 @@ def follow_holder_idle(
     Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
     whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`):
     its holder settled or died while the actor was down and was not started again since. The cost is one indexed lookup per working task, never a read of
-    the stream. A settle `covered` says a nudge sent since already answers (it came while that nudge was in flight, as a Stop hook's
+    the stream. A settle `covered` says a nudge or end sent since already answers (it came while that nudge was in flight, as a Stop hook's
     second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
-    event but an end, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
+    event but an end or a covered one, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
     `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
     dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
@@ -216,7 +216,11 @@ def follow_holder_idle(
             for task in [task for task in tasks if newest[task][0] == SETTLED and task not in holders]:
                 settled(task)
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
-            ending = sorted((task for task in shut if newest[task][0] not in ("", ENDED)), key=lambda task: -newest[task][2])
+            # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it
+            ending = sorted(
+                (task for task in shut if newest[task][0] not in ("", ENDED) and not covered(task, newest[task][2])),
+                key=lambda task: -newest[task][2],
+            )
             if len(ending) > CATCH_UP_ENDS:
                 logger.warning("holder idle: %d closed-lane sessions to end, ending the %d most recently active", len(ending), CATCH_UP_ENDS)
             for task in ending[:CATCH_UP_ENDS]:
