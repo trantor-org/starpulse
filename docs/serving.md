@@ -797,7 +797,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
-- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it.
+- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled `[bridge]` listener on the same host and port is refused at load.
 - `writers` (list of text, default `['127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
@@ -1316,7 +1316,7 @@ check that waits on time after the merge. A command that exits nonzero is logged
 A task the board itself strands, rather than one waiting on an operator's choice, parks in Waiting on the task that owns
 the fault when the board sets a `faulted` command. The stranding cases are a start the scheduler could not make, a session that no
 session can resume, a session that keeps ending after its one resume, a holder's nudge that fails, and a task that left
-Waiting with no session started. A resume or restart the board or the session-start service did not answer (`did not
+Waiting with no session started. A session's end is no second loss when the task's latest comment opens `Restart checkpoint`: a client that stops a holder to resume the same session posts it first. A resume or restart the board or the session-start service did not answer (`did not
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile. The actor runs `faulted` off its lock with `{id}` and `{verdict}` replaced by the task's id
 and the fault as `<what>: <why>`, and reads the owner task's id from its output. It then adds that task to the stranded

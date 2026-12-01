@@ -463,7 +463,10 @@ class ConfigFile(_Table):
         ),
     )
     port: int = Field(
-        default=8766, ge=1, le=65535, description="The port `serve` listens on. The `--port` flag overrides it."
+        default=8766, ge=1, le=65535, description=(
+            "The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled "
+            "`[bridge]` listener on the same host and port is refused at load."
+        ),
     )
     writers: list[IPvAnyNetwork] = Field(
         default=list(DEFAULT_WRITERS),
