@@ -12437,7 +12437,7 @@
         "type": "object"
       },
       "TaskPage": {
-        "description": "A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.",
+        "description": "A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.",
         "properties": {
           "position": {
             "type": "integer"
@@ -12449,7 +12449,7 @@
             "type": "array"
           },
           "total": {
-            "description": "Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.",
+            "description": "Every task the filter keeps, whatever page `offset` and `limit` cut from them.",
             "type": "integer"
           },
           "settled": {

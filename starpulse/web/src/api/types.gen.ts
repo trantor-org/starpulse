@@ -2243,7 +2243,7 @@ export interface Trace {
   [k: string]: unknown;
 }
 /**
- * A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.
+ * A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.
  */
 export interface TaskPage {
   /**
@@ -2265,7 +2265,7 @@ export interface TaskPage {
    */
   settled: SettledTask[];
   /**
-   * Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.
+   * Every task the filter keeps, whatever page `offset` and `limit` cut from them.
    */
   total: number;
   [k: string]: unknown;

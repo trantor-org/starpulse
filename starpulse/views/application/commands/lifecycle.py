@@ -29,6 +29,7 @@ from starpulse.views.application.commands.guard import (
     Who,
     held_task,
     holder_refusal,
+    is_holder,
     not_held,
     record_written,
 )
@@ -281,11 +282,14 @@ def _without_question(current: dict[str, Any]) -> dict[str, Any]:
     return {"description": dropped} if dropped != current["description"].strip() else {}
 
 
-def _wait_on_operator(reason: Any) -> str:
-    """The request comment that asks the task actor to put the task in front of the operator with `reason` as the question."""
+def _wait_on_operator(reason: Any, *, parked: bool) -> str:
+    """The request comment that asks the task actor to put the task in front of the operator with `reason` as the question.
+
+    A task already `parked` in Needs attention takes the bare question, as the actor's move would have written it: a
+    request left standing would park the task again once the operator returns it to work."""
     if not _nonblank(reason):
         raise _RefusalError(400, {"error": "operator needs the reason, in text, that only the operator can clear"})
-    return f"{ASK_REQUEST} {reason.strip()}"
+    return reason.strip() if parked else f"{ASK_REQUEST} {reason.strip()}"
 
 
 def _ask_key(reason: str) -> str:
@@ -309,6 +313,12 @@ def _without_repeat(reason: str, current: dict[str, Any]) -> dict[str, Any]:
             {"error": f"this ask is already recorded in the task's `## Needs attention` section; act on its answer: {answers[-1]}"},
         )
     return {}
+
+
+def _holders_ask(current: dict[str, Any], reason: str, parked: bool) -> dict[str, Any]:
+    """The edit that makes the holder's own ask the `## Needs attention` question of a task the actor already parked:
+    a park the actor's no-progress park beat replaces its generic reason, so the operator reads the holder's."""
+    return {"description": section_set(current["description"], "Needs attention", reason.strip())} if parked else {}
 
 
 def _nonblank(value: Any) -> bool:
@@ -349,7 +359,9 @@ def park_task(
     `Wait requested:` comment, and `operator` writes an `Ask requested:` comment holding the question. The task actor
     moves the task to Waiting or Needs attention, and the board's rules judge that move.
 
-    A Review or Needs attention task is parked on a task or an event the same way, as a request. A Ready task waiting
+    A Review or Needs attention task is parked on a task or an event the same way, as a request. Its holder's own
+    `operator` park of a task the actor already put in Needs attention makes the holder's question its
+    `## Needs attention` section, in place of the actor's reason. A Ready task waiting
     on tasks and a Waiting task waiting on events are gated by the edit with no request, and the park itself moves a
     Ready one to Waiting. A wait on one criterion parks In Progress work only, and an ask the task already records
     with an operator answer is refused, as is a park of an In Progress task by an agent session that does not hold it.
@@ -367,7 +379,7 @@ def park_task(
     parkable = {
         "untilTask": (roles.working, roles.attention, *settles),
         "until": (roles.working, roles.attention, roles.review, roles.waiting),
-        "operator": (roles.working,),
+        "operator": (roles.working, *((roles.attention,) if is_holder(agent, who) else ())),
     }[reason]
     if state not in parkable:
         return _not_parkable(feed, task, state)
@@ -376,19 +388,19 @@ def park_task(
     column = _park_lane(feed, reason)
     if column is None:
         return 409, {"error": f"this board's machine has no lane to park {task} in for {reason}"}
-    requested = state in (roles.working, roles.attention, roles.review)
+    requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
     try:
         asked = {
             "untilTask": lambda: comment,
             "until": lambda: f"{WAIT_REQUEST} {comment or 'its start criteria'}" if requested else comment,
-            "operator": lambda: _wait_on_operator(value),
+            "operator": lambda: _wait_on_operator(value, parked=parked),
         }[reason]()
     except _RefusalError as refusal:
         return refusal.answer
     plans = {
         "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_description(current),
         "until": lambda current: _wait_on_events(feed, task, current | _without_question(current), value),
-        "operator": lambda current: _without_repeat(value, current),
+        "operator": lambda current: _without_repeat(value, current) | _holders_ask(current, value, parked),
     }
     return _lifecycle_edit(
         feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready

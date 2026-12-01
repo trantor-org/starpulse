@@ -66,7 +66,6 @@ from starpulse.views.application.commands.moves import (
     dispatch_task,
     done_hint,
     move_refusal,
-    remote_control_refusal,
     started_refusal,
 )
 from starpulse.views.application.commands.replays import Replays
@@ -135,7 +134,6 @@ def _edited(
     edit: TaskEditor,
     *,
     started: Callable[[str], bool],
-    entrypoint: Entrypoint | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """One edit, as `put_task` runs it.
 
@@ -164,7 +162,7 @@ def _edited(
             if (refused := close_refusal(feed, agent, task, who)) is not None:
                 return refused
             comment = "\n".join(filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip())))
-    elif lane != agent["state"] and (refused := (lane == feed.roles.working and remote_control_refusal(task, who.session, entrypoint)) or started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
+    elif lane != agent["state"] and (refused := started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
         # a status written beside other fields is a move: the machine offers it to `who` or it is refused
         closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
         return done_hint(refused, task) if closes else refused
@@ -560,7 +558,7 @@ def put_task(
         },
         context={"keys": getattr(board, "keys", None)},
     )
-    return _REPLAYS.run(request.request_key, lambda: _edited(edit, feed, board.read, board.edit, started=started, entrypoint=entrypoint))
+    return _REPLAYS.run(request.request_key, lambda: _edited(edit, feed, board.read, board.edit, started=started))
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")

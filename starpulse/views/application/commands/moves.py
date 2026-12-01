@@ -116,7 +116,7 @@ def remote_control_refusal(task: str, session: str, entrypoint: Entrypoint | Non
     """The 409 for a claim of `task` by a project-thread session, else None: only a board-dispatched session works a task."""
     if session and entrypoint is not None and entrypoint(session) == REMOTE_CONTROL:
         return 409, {
-            "error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session works "
+            "error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims "
             f"{task}: file it Ready and the scheduler dispatches a VM session, which can then claim it"
         }
     return None

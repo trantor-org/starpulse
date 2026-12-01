@@ -63,6 +63,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import unfreeze_refusal
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
+    ASK_REQUEST,
     FREEZE_REQUEST,
     UNFREEZE_REQUEST,
     attention_reason,
@@ -2605,9 +2606,10 @@ class TaskActor:
         if refusal and count >= _ONE_TRY:
             return  # the holder was told the refusal; the task stays In Progress until a change repairs it
         if count >= _ONE_TRY:
+            asking = self._asking(name)
             with self._lock:
                 now = self._feed.task(name, lean=True)
-                if not now or now["state"] != self._feed.roles.working:
+                if not now or now["state"] != self._feed.roles.working or asking or name in self._awake:
                     return
                 if self._restarted(name, now):
                     self._memory.keep(name, resumes=None)
@@ -2628,6 +2630,11 @@ class TaskActor:
             if latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
         self._send_nudge(name, lambda: self._memory.keep(name, resumes=self._memory.tally(progress, _ONE_TRY)))
+
+    def _asking(self, name: str) -> bool:
+        """Whether the holder's own park is in flight: its newest comment not the actor's is an ask request whose move
+        the derivation has yet to make, carrying the holder's question."""
+        return derivation.newest_note(self._comments({"id": name}) or []).startswith(ASK_REQUEST)
 
     def _confirmed(self, name: str) -> bool:
         try:
@@ -2675,10 +2682,13 @@ class TaskActor:
         still busy (`confirm` raises) settles again and costs no nudge, and the wake of an ended wait restarts the count."""
         if not self._confirmed(name):
             return
+        asking = self._asking(name)
         with self._lock:
             _, count = self._memory.resumes(name, ticks)
             if wait_ended:  # an awaited CI result is the wake, not a settle with no progress
                 count = 0
+            if count >= _NUDGES and (asking or name in self._awake):  # parking itself, or woke since its confirm
+                return
             if count >= _NUDGES and (now := self._feed.task(name, lean=True)) and self._restarted(name, now):
                 self._memory.keep(name, resumes=None)
                 listing = "; ".join(f"#{number} {text}" for number, text in opened)
