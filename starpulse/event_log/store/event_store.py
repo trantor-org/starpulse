@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -136,7 +137,7 @@ class Upcasters:
 
     def read(self, type: str, version: int, payload: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         """A `type` payload of `version` read at the newest schema version; raises `CannotUpcast` when a step cannot."""
-        payload = dict(payload)
+        payload = deepcopy(dict(payload))
         while (step := self._steps.get((type, version))) is not None:
             payload, version = step(payload), version + 1
         return version, payload
