@@ -1,6 +1,6 @@
 """The task GraphQL schema StarPulse serves at `/graphql`, and the check a view's stored document passes at config load.
 
-The SDL is tracked in `schemas/tasks.graphql`; the server binds resolvers to it, config load only validates against it.
+The SDL in `schemas/tasks.graphql` is Strawberry's printed output (`python -m starpulse.views.adapters.inbound.api.graphql`), which CI diffs; config load only validates against it.
 """
 
 from functools import cache

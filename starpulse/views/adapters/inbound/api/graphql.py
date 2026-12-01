@@ -1,8 +1,9 @@
 """`POST /graphql`: the task list and task detail queries over the read model, the ledger's occurrences, and the subscriptions.
 
-The tracked SDL (`schemas/tasks.graphql`) is bound with Ariadne and run by `ariadne.graphql()` from this endpoint, not
-a mounted ASGI app. A resolver reads the feed on a request worker thread. The request-duration histogram carries the
-operation name when a view's stored document declares it, else the `root.child` fields it selects, else `other`.
+The schema (`SCHEMA`) is Strawberry's, built from the pydantic models, and is run by graphql-core's `execute`
+from this endpoint, not Strawberry's ASGI app. A resolver reads the feed on a request worker thread. The request-duration
+histogram carries the operation name when a view's stored document declares it, else the `root.child` fields it selects,
+else `other`.
 
 A list answers with the stream position it was read at. A `taskChanges`, `jobChanges` or `schedulerChanges` subscription from a position is
 answered with an event stream (graphql-sse's distinct connections mode): one `next` event for each change after it, the
@@ -17,16 +18,16 @@ announcement and clock, and each later one follows a change of the components, t
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import suppress
 from functools import lru_cache, partial
 from inspect import isawaitable
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
+import strawberry
 from anyio import from_thread, to_thread
-from ariadne import ObjectType, QueryType, graphql, make_executable_schema
 from graphql import (
     DocumentNode,
     FieldNode,
@@ -49,34 +50,67 @@ from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
 from starlette.requests import Request
 from starlette.responses import Response
+from strawberry.printer import print_schema
+from strawberry.schema.config import StrawberryConfig
+from strawberry.schema.schema_converter import GraphQLCoreConverter
 
 from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
+from starpulse.contracts.api.dto.task_graph import (
+    ID,
+    GraphBoard,
+    GraphTask,
+    Health,
+    JobChange,
+    Occurrence,
+    OccurrenceChange,
+    OccurrencePage,
+    PullRequest,
+    SchedulerChange,
+    SchedulerRead,
+    TaskChange,
+    TaskPage,
+)
+from starpulse.contracts.task_graphql import SDL
 from starpulse.event_log.readmodel.queries import Shape
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
-from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
+from starpulse.views.adapters.inbound.api.graphql_types import Types, default_resolver
 from starpulse.views.adapters.inbound.api.streams import scheduler_change
+from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import stored_record
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.queries.responses import PAGE_LIMIT, spend_response, task_pulls
 from starpulse.views.model.encoding import encode, milestone_done, recent_settled
 
-#: The largest document and variables a request may send, in bytes.
-LIMIT = 65536
-#: The most `root.child` fields an `operation` label names, so a query selecting many fields cannot mint a series.
-_LABEL_FIELDS = 4
+#: The resolver of each field a type answers, by the type's model: `Types` attaches them to the Strawberry fields.
+_RESOLVERS: dict[type, dict[str, Callable[..., Any]]] = {
+    model: {} for model in (GraphTask, TaskPage, Occurrence, PullRequest, GraphBoard)
+}
+_QUERY: dict[str, Callable[..., Any]] = {}
 
-query = QueryType()
-task = ObjectType("Task")
-task_list = ObjectType("TaskPage")
-occurrence = ObjectType("Occurrence")
-pull_request = ObjectType("PullRequest")
-board = ObjectType("Board")
+
+def _on(resolvers: dict[str, Callable[..., Any]]) -> Callable[[str], Callable[[Any], Any]]:
+    def named(name: str) -> Callable[[Any], Any]:
+        def register(resolver: Any) -> Any:
+            resolvers[name] = resolver
+            return resolver
+
+        return register
+
+    return named
+
+
+query = _on(_QUERY)
+task = _on(_RESOLVERS[GraphTask])
+task_list = _on(_RESOLVERS[TaskPage])
+occurrence = _on(_RESOLVERS[Occurrence])
+pull_request = _on(_RESOLVERS[PullRequest])
+board = _on(_RESOLVERS[GraphBoard])
 
 
 #: The `Task` fields whose resolver reads the task's record, one read a card of a list, which a list query must not select.
@@ -85,7 +119,7 @@ RECORD_FIELDS: set[str] = set()
 
 def _reads_record(name: str) -> Callable[[Any], Any]:
     RECORD_FIELDS.add(name)
-    return task.field(name)
+    return task(name)
 
 
 #: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
@@ -114,7 +148,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
 _FILTER_READS = {"filter": ("title", "labels"), "source": ("meta",), "milestone": ("milestone",)}
 
 
-async def _worker(info: GraphQLResolveInfo, call: Any, *args: Any) -> Any:
+async def _worker(info: strawberry.Info, call: Any, *args: Any) -> Any:
     return await to_thread.run_sync(call, *args, limiter=info.context["workers"])
 
 
@@ -123,10 +157,9 @@ def _holds(agent: dict, text: str) -> bool:
     return any(needle in field.lower() for field in (agent["id"], agent["title"], *agent["labels"]))
 
 
-@query.field("tasks")
+@query("tasks")
 async def _tasks(
-    _: Any,
-    info: GraphQLResolveInfo,
+    info: strawberry.Info,
     filter: str | None = None,
     source: str | None = None,
     lane: str | None = None,
@@ -141,7 +174,7 @@ async def _tasks(
     ].snapshots.position()  # before the read: a change after it is replayed, none is missed
     spliced = info.context.get("spliced")
     whole = (filter, source, lane, milestone, limit) == (None,) * 5 and offset == 0
-    if spliced is not None and whole and (shape := _card_shape(info)) is not None:
+    if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
         array, total = await _worker(info, info.context["feed"].cards, shape)
         token = f"spliced-{uuid4().hex}"
         spliced[token] = array
@@ -149,7 +182,7 @@ async def _tasks(
     filters = [
         name for name, value in (("filter", filter), ("source", source), ("milestone", milestone)) if value is not None
     ]
-    agents = await _worker(info, info.context["feed"].listed, *_card_reads(info, filters))
+    agents = await _worker(info, info.context["feed"].listed, *_card_reads(info._raw_info, filters))
     found = [
         agent
         for agent in agents
@@ -191,7 +224,7 @@ def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str]
             return None
         name = node.name.value
         field = kind.fields.get(name)
-        if field is None or (name not in names if names is not None else field.resolve is not None):
+        if field is None or (name not in names if names is not None else _resolved(field)):
             return None
         sub = None
         if node.selection_set is not None:
@@ -236,7 +269,7 @@ def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[st
     ]
 
 
-def _read(parent: dict, info: GraphQLResolveInfo, name: str) -> asyncio.Future:
+def _read(parent: dict, info: strawberry.Info, name: str) -> asyncio.Future:
     """The feed's `name` read once per query however many fields ask for it, and only when one does."""
     key = f"read:{name}"
     if key not in parent:
@@ -244,31 +277,31 @@ def _read(parent: dict, info: GraphQLResolveInfo, name: str) -> asyncio.Future:
     return parent[key]
 
 
-async def _settled_data(parent: dict, info: GraphQLResolveInfo) -> dict:
+async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
     roles = {"done": info.context["feed"].roles.done}
     return {"settled": await _read(parent, info, "settled"), "now": info.context["api"].clock(), "roles": roles}
 
 
-@task_list.field("settled")
-async def _settled(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task_list("settled")
+async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     return [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
 
 
-@task_list.field("milestoneDone")
-async def _milestone_done(parent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task_list("milestoneDone")
+async def _milestone_done(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     data, counts = await asyncio.gather(_settled_data(parent, info), _read(parent, info, "milestone_counts"))
     return [
         {"milestone": name, "done": count} for name, count in milestone_done({**data, "milestone_done": counts}).items()
     ]
 
 
-@task_list.field("archivedToday")
-async def _archived_today(parent: dict, info: GraphQLResolveInfo) -> int:
+@task_list("archivedToday")
+async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info) -> int:
     return await _read(parent, info, "archived_today")
 
 
-@task_list.field("machineTasks")
-async def _machine_tasks(_: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task_list("machineTasks")
+async def _machine_tasks(info: strawberry.Info) -> list[dict]:
     return [
         {"machine": machine, **agent} for machine, agent in await _worker(info, info.context["feed"].machine_agents)
     ]
@@ -286,19 +319,21 @@ def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
     return all(isinstance(node, FieldNode) and node.name.value in names for node in selections)
 
 
-@query.field("task")
-async def _task(_: Any, info: GraphQLResolveInfo, id: str) -> dict | None:
+@query("task")
+async def _task(info: strawberry.Info, id: strawberry.ID) -> dict | None:
     """A selection of history fields alone reads lean: the page's hover asks for nothing the board's rules decorate, and
     their per-lane verdicts and file reads cost far more than the history query behind it. A selection of the file's
     fields alone reads the task's file and nothing else, so it reaches an archived task, which the board holds no card
     of, and spares a held one its card."""
-    if _selects_only(info, _FILE_ONLY):
+    if _selects_only(info._raw_info, _FILE_ONLY):
         file = await _file(id, info)
         return None if file is None else {"id": file["key"], "uuid": file["id"], "entered": file["entered"]}
-    return await _worker(info, partial(info.context["feed"].held, lean=_selects_only(info, _HISTORY_ONLY)), id)
+    return await _worker(
+        info, partial(info.context["feed"].held, lean=_selects_only(info._raw_info, _HISTORY_ONLY)), id
+    )
 
 
-async def _file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
+async def _file(task_id: str, info: strawberry.Info) -> dict | None:
     """The task's file as `stored_record` answers it, read once per query however many fields ask; None for a task the
     board holds no file of."""
     files = info.context.setdefault("files", {})
@@ -307,7 +342,7 @@ async def _file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
     return await files[task_id]
 
 
-async def _read_file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
+async def _read_file(task_id: str, info: strawberry.Info) -> dict | None:
     status, body = await _worker(info, stored_record, info.context["api"], task_id)
     if status == 404:
         return None
@@ -318,46 +353,46 @@ async def _read_file(task_id: str, info: GraphQLResolveInfo) -> dict | None:
     return body
 
 
-async def _held_file(agent: dict, info: GraphQLResolveInfo) -> dict:
+async def _held_file(agent: dict, info: strawberry.Info) -> dict:
     if (file := await _file(agent["id"], info)) is None:
         raise GraphQLError(f"{agent['id']} has no record to read")
     return file
 
 
 @_reads_record("record")
-async def _stored(agent: dict, info: GraphQLResolveInfo) -> dict:
+async def _stored(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict:
     return (await _held_file(agent, info))["record"]
 
 
 @_reads_record("archived")
-async def _archived(agent: dict, info: GraphQLResolveInfo) -> bool:
+async def _archived(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return (await _held_file(agent, info))["archived"]
 
 
-@query.field("finished")
-async def _finished(_: Any, info: GraphQLResolveInfo, ids: list[str]) -> list[str]:
+@query("finished")
+async def _finished(info: strawberry.Info, ids: list[strawberry.ID]) -> list[str]:
     return await _worker(info, info.context["feed"].finished, ids)
 
 
-@query.field("doneWithSource")
-async def _done_with_source(_: Any, info: GraphQLResolveInfo, source: str) -> list[str]:
+@query("doneWithSource")
+async def _done_with_source(info: strawberry.Info, source: str) -> list[str]:
     return await _worker(info, info.context["feed"].done_with_source, source)
 
 
-@query.field("occurrences")
-async def _occurrences(_: Any, info: GraphQLResolveInfo, event: str, offset: int = 0, limit: int = 50) -> dict | None:
+@query("occurrences")
+async def _occurrences(info: strawberry.Info, event: str, offset: int = 0, limit: int = 50) -> dict | None:
     if offset < 0 or not 0 < limit <= PAGE_LIMIT:
         raise GraphQLError(f"occurrences takes an offset of 0 or more and a limit from 1 to {PAGE_LIMIT}")
     return await _worker(info, info.context["feed"].ledger_rows, event, offset, limit)
 
 
-@occurrence.field("child")
-def _child(row: dict, _: GraphQLResolveInfo) -> bool:
+@occurrence("child")
+def _child(row: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return "appliedBy" in row
 
 
-@query.field("scheduler")
-async def _scheduler(_: Any, info: GraphQLResolveInfo) -> dict:
+@query("scheduler")
+async def _scheduler(info: strawberry.Info) -> dict:
     api = info.context["api"]
     if (scheduler := api.services.scheduler) is None:
         raise GraphQLError("this instance runs no scheduler")
@@ -365,18 +400,18 @@ async def _scheduler(_: Any, info: GraphQLResolveInfo) -> dict:
     return {"position": position, "status": scheduler_change(status)}
 
 
-@query.field("board")
-def _board(_: Any, __: GraphQLResolveInfo) -> dict:
+@query("board")
+def _board() -> dict:
     return {}
 
 
-@board.field("columns")
-def _columns(_: dict, info: GraphQLResolveInfo) -> list[dict]:
+@board("columns")
+def _columns(info: strawberry.Info) -> list[dict]:
     return info.context["feed"].machines["board"]["states"]
 
 
-@board.field("roles")
-def _roles(_: dict, info: GraphQLResolveInfo) -> dict:
+@board("roles")
+def _roles(info: strawberry.Info) -> dict:
     return info.context["feed"].roles.wire()
 
 
@@ -384,8 +419,8 @@ def _link(link: dict) -> dict:
     return {**link, "routes": link.get("routes", {}), "skill": link.get("skill", "")}
 
 
-@board.field("machines")
-def _machines(_: dict, info: GraphQLResolveInfo) -> list[dict]:
+@board("machines")
+def _machines(info: strawberry.Info) -> list[dict]:
     machines = info.context["feed"].machines
     names = ("board", *(name for name in machines if name != "board"))
     return [
@@ -394,57 +429,57 @@ def _machines(_: dict, info: GraphQLResolveInfo) -> list[dict]:
     ]
 
 
-async def _runs(info: GraphQLResolveInfo) -> dict:
+async def _runs(info: strawberry.Info) -> dict:
     """The jobs and the runs error, read once per query however many fields ask."""
     if "runs" not in info.context:
         info.context["runs"] = asyncio.ensure_future(_worker(info, info.context["feed"].run_list))
     return await info.context["runs"]
 
 
-@board.field("dags")
-async def _dags(_: dict, info: GraphQLResolveInfo) -> list[dict]:
+@board("dags")
+async def _dags(info: strawberry.Info) -> list[dict]:
     return (await _runs(info))["dags"]
 
 
-@board.field("error")
-async def _runs_error(_: dict, info: GraphQLResolveInfo) -> str | None:
+@board("error")
+async def _runs_error(info: strawberry.Info) -> str | None:
     return (await _runs(info))["error"]
 
 
-@query.field("pull")
-async def _pull(_: Any, info: GraphQLResolveInfo, repo: str, number: int) -> dict | None:
+@query("pull")
+async def _pull(info: strawberry.Info, repo: str, number: int) -> dict | None:
     found = await _worker(info, task_pulls, info.context["pulls"], [pull_url(repo, number)])
     return found[0] if found else None
 
 
-@task.field("model")
-def _model(agent: dict, _: GraphQLResolveInfo) -> str | None:
+@task("model")
+def _model(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
     return agent.get("profile")
 
 
-@task.field("uuid")
-def _uuid(agent: dict, _: GraphQLResolveInfo) -> str:
+@task("uuid")
+def _uuid(agent: strawberry.Parent[dict], info: strawberry.Info) -> str:
     return agent["uuid"] or agent["id"]
 
 
-@task.field("key")
-def _key(agent: dict, _: GraphQLResolveInfo) -> str:
+@task("key")
+def _key(agent: strawberry.Parent[dict], info: strawberry.Info) -> str:
     return agent["id"]
 
 
-@task.field("previousLane")
-def _previous_lane(agent: dict, _: GraphQLResolveInfo) -> str | None:
+@task("previousLane")
+def _previous_lane(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
     return agent["previous"]
 
 
-@task.field("runs")
-async def _task_runs(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("runs")
+async def _task_runs(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     if "task_runs" not in info.context:
         info.context["task_runs"] = asyncio.ensure_future(_runs_by_task(info))
     return (await info.context["task_runs"]).get(agent["id"], [])
 
 
-async def _runs_by_task(info: GraphQLResolveInfo) -> dict[str, list[dict]]:
+async def _runs_by_task(info: strawberry.Info) -> dict[str, list[dict]]:
     """The scheduler runs that name a task, each once, newest first, by task id."""
     by: dict[str, dict[str, dict]] = {}
     for dag in (await _runs(info))["dags"]:
@@ -456,8 +491,8 @@ async def _runs_by_task(info: GraphQLResolveInfo) -> dict[str, list[dict]]:
     return {task: sorted(runs.values(), key=lambda run: run["startedAt"], reverse=True) for task, runs in by.items()}
 
 
-@task.field("sessions")
-async def _sessions(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("sessions")
+async def _sessions(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     api = info.context["api"]
     return await _listed(
         agent,
@@ -472,7 +507,7 @@ async def _sessions(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
     )
 
 
-async def _listed(agent: dict, info: GraphQLResolveInfo, key: Any, read: Callable[[list[dict]], dict[str, Any]]) -> Any:
+async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[list[dict]], dict[str, Any]]) -> Any:
     """`read` of the cards, once per query however many fields ask. A card of the tasks list is read with every other
     card on one worker thread, never a thread hop a card, which a list of hundreds would hold the request pool with."""
     context = info.context
@@ -485,7 +520,7 @@ async def _listed(agent: dict, info: GraphQLResolveInfo, key: Any, read: Callabl
     return (await reads[key, scope]).get(agent["id"])
 
 
-async def _record(agent: dict, info: GraphQLResolveInfo, *, lean: bool = False) -> dict | None:
+async def _record(agent: dict, info: strawberry.Info, *, lean: bool = False) -> dict | None:
     """The task's record: a list's cards leave out what it holds. A `lean` read leaves out the verdicts of the board's
     rules, which only `moves` and `readable` need."""
     feed = info.context["feed"]
@@ -502,7 +537,7 @@ def _read_placing(feed: Any) -> dict:
     return {"interactive": feed.interactive()}
 
 
-async def _placing(info: GraphQLResolveInfo) -> dict:
+async def _placing(info: strawberry.Info) -> dict:
     """`_read_placing`, read once per query however many tasks ask."""
     context = info.context
     if "placing" not in context:
@@ -510,18 +545,18 @@ async def _placing(info: GraphQLResolveInfo) -> dict:
     return await context["placing"]
 
 
-@task.field("phase")
-def _phase(agent: dict, _: GraphQLResolveInfo) -> str | None:
+@task("phase")
+def _phase(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
     return agent["stored"]["phase"]
 
 
-@task.field("substate")
-def _substate(agent: dict, _: GraphQLResolveInfo) -> str | None:
+@task("substate")
+def _substate(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
     return agent["stored"]["substate"]
 
 
-@task.field("skill")
-def _skill(agent: dict, info: GraphQLResolveInfo) -> dict | None:
+@task("skill")
+def _skill(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
     """The skill machine the stored flow name opens, drawn from the feed's machines."""
     name = agent["stored"]["skill"]
     machine = info.context["feed"].machines.get(name) if name else None
@@ -532,13 +567,13 @@ def _ref(agent: dict, key: str) -> dict:
     return {"id": agent["uuids"].get(key) or key, "key": key}
 
 
-@task.field("milestone")
-def _milestone(agent: dict, _: GraphQLResolveInfo) -> dict | None:
+@task("milestone")
+def _milestone(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
     return _ref(agent, agent["milestone"]) if agent["milestone"] else None
 
 
-@task.field("dependencies")
-def _dependencies(agent: dict, _: GraphQLResolveInfo) -> list[dict]:
+@task("dependencies")
+def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     """Each entry a task, or one criterion of it as `TASK-5#2` names it; a Needs attention hold is no entry yet."""
     out = []
     for entry in agent["dependencies"]:
@@ -548,17 +583,17 @@ def _dependencies(agent: dict, _: GraphQLResolveInfo) -> list[dict]:
     return out
 
 
-@task.field("interactive")
-async def _interactive(agent: dict, info: GraphQLResolveInfo) -> bool:
+@task("interactive")
+async def _interactive(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return (await _placing(info))["interactive"].get(agent["id"], False)
 
 
-@task.field("sessionActivity")
-def _session_activity(agent: dict, _: GraphQLResolveInfo) -> dict | None:
+@task("sessionActivity")
+def _session_activity(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
     return agent.get("session_activity")
 
 
-def _drawn(agent: dict, info: GraphQLResolveInfo, key: str, empty: Any, *, lean: bool = False) -> Any:
+def _drawn(agent: dict, info: strawberry.Info, key: str, empty: Any, *, lean: bool = False) -> Any:
     """The card's `key`, else, awaitable, its record's, for a card drawn without it (a Done task's dot); `empty` when
     neither holds it. A card holding it answers without a coroutine, which a list of hundreds would pay for each."""
     if key in agent:
@@ -566,33 +601,33 @@ def _drawn(agent: dict, info: GraphQLResolveInfo, key: str, empty: Any, *, lean:
     return _recorded(agent, info, key, empty, lean)
 
 
-async def _recorded(agent: dict, info: GraphQLResolveInfo, key: str, empty: Any, lean: bool) -> Any:
+async def _recorded(agent: dict, info: strawberry.Info, key: str, empty: Any, lean: bool) -> Any:
     record = await _record(agent, info, lean=lean)
     return empty if record is None or record[key] is None else record[key]
 
 
-@task.field("criteria")
-def _criteria(agent: dict, info: GraphQLResolveInfo) -> Any:
+@task("criteria")
+def _criteria(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _drawn(agent, info, "criteria", [], lean=True)
 
 
-@task.field("pauseReason")
-def _pause_reason(agent: dict, info: GraphQLResolveInfo) -> Any:
+@task("pauseReason")
+def _pause_reason(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _drawn(agent, info, "pause_reason", "", lean=True)
 
 
-@task.field("readable")
-def _readable(agent: dict, info: GraphQLResolveInfo) -> Any:
+@task("readable")
+def _readable(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _drawn(agent, info, "readable", "")
 
 
-@task.field("description")
-def _description(agent: dict, info: GraphQLResolveInfo) -> Any:
+@task("description")
+def _description(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _drawn(agent, info, "description", "", lean=True)
 
 
 @_reads_record("moves")
-async def _moves(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+async def _moves(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     """A list's cards leave their moves unjudged: the record judges them, as judging every card's costs seconds."""
     record = await _record(agent, info)
     judged = {} if record is None else record["moves"]
@@ -609,8 +644,8 @@ def _week(api: Any, task: str) -> tuple[bytes, int]:
     return spend_response(api.services.telemetry, task, {}, api.clock())
 
 
-@task.field("spend")
-async def _spend(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("spend")
+async def _spend(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     body, status = await _worker(info, _week, info.context["api"], agent["id"])
     report = json.loads(body)
     if status != 200:
@@ -618,8 +653,8 @@ async def _spend(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
     return report["spend"]
 
 
-@task.field("prs")
-def _prs(agent: dict, info: GraphQLResolveInfo) -> Any:
+@task("prs")
+def _prs(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     """The pull requests the task's row holds, the scalar fields a card draws: the list read's own, else one read of
     every card's row, no pull store read."""
     if (stored := agent["stored"]["prs"]) is not None:
@@ -628,7 +663,7 @@ def _prs(agent: dict, info: GraphQLResolveInfo) -> Any:
     return _listed(agent, info, "prs", lambda cards: feed.stored_prs([card["id"] for card in cards]))
 
 
-def _whole(record: dict, info: GraphQLResolveInfo) -> asyncio.Future[list[dict]]:
+def _whole(record: dict, info: strawberry.Info) -> asyncio.Future[list[dict]]:
     """The pull store's whole record of `record`'s pull request, read once per query however many fields ask."""
     key = (record["repo"], record["number"])
     wholes = info.context.setdefault("wholes", {})
@@ -642,7 +677,7 @@ def _lazy(field: str, *path: str) -> None:
     record: a task's row holds a card's scalar fields only, so the drawer's fields are read when asked."""
     first = path[0] if path else field
 
-    async def resolve(record: dict, info: GraphQLResolveInfo) -> Any:
+    async def resolve(record: strawberry.Parent[dict], info: strawberry.Info) -> Any:
         if first not in record:
             found = await _whole(record, info)
             record = found[0] if found else {}
@@ -651,7 +686,7 @@ def _lazy(field: str, *path: str) -> None:
             value = (value or {}).get(step)
         return value
 
-    pull_request.field(field)(resolve)
+    pull_request(field)(resolve)
 
 
 for _field in (
@@ -668,21 +703,21 @@ for _field in (
 _lazy("files", "detail", "files")
 
 
-def _history_key(agent: dict, info: GraphQLResolveInfo) -> str:
+def _history_key(agent: dict, info: strawberry.Info) -> str:
     keys = info.context["feed"].keys
     return keys.canonical(agent["id"]) if keys else agent["id"]
 
 
-@task.field("lanePath")
-async def _lane_path(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("lanePath")
+async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     lane_path = info.context["api"].history.lane_path
     return await _listed(
         agent, info, "lanePath", lambda cards: {card["id"]: lane_path(_history_key(card, info)) for card in cards}
     )
 
 
-@task.field("machineStates")
-async def _machine_states(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("machineStates")
+async def _machine_states(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     states = info.context["api"].history.machine_states
     return await _listed(
         agent,
@@ -698,39 +733,159 @@ async def _machine_states(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
     )
 
 
-@task.field("machinePath")
-async def _machine_path(agent: dict, info: GraphQLResolveInfo, machine: str) -> dict:
+@task("machinePath")
+async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, machine: str) -> dict:
     if machine not in info.context["feed"].machines:
         raise GraphQLError(f"unknown machine {machine}")
     path, steps = await _worker(info, info.context["api"].history.machine_path, _history_key(agent, info), machine)
     return {"path": path, "steps": steps}
 
 
-@task.field("planRevisions")
-async def _plan_revisions(agent: dict, info: GraphQLResolveInfo) -> int:
+@task("planRevisions")
+async def _plan_revisions(agent: strawberry.Parent[dict], info: strawberry.Info) -> int:
     return await _worker(info, info.context["api"].history.plan_revisions, _history_key(agent, info))
 
 
-@task.field("stays")
-async def _stays(agent: dict, info: GraphQLResolveInfo, machine: str | None = None) -> list[dict]:
+@task("stays")
+async def _stays(agent: strawberry.Parent[dict], info: strawberry.Info, machine: str | None = None) -> list[dict]:
     if machine is not None and machine not in info.context["feed"].machines:
         raise GraphQLError(f"unknown machine {machine}")
     return await _worker(info, info.context["api"].history.stays, _history_key(agent, info), machine)
 
 
-@task.field("traces")
-async def _traces(agent: dict, info: GraphQLResolveInfo) -> list[dict]:
+@task("traces")
+async def _traces(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     return await _worker(info, info.context["api"].history.traces, _history_key(agent, info))
 
 
-@task.field("events")
-async def _events(agent: dict, info: GraphQLResolveInfo, since: float) -> list[dict]:
+@task("events")
+async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: float) -> list[dict]:
     return await _worker(
         info, info.context["api"].history.task_events, _history_key(agent, info), since, info.context["api"].clock()
     )
 
 
-SCHEMA = make_executable_schema(task_graphql.type_defs(), query, task, task_list, occurrence, pull_request, board)
+async def _changes_from(from_: Annotated[int, strawberry.argument(name="from")]) -> Any:
+    raise NotImplementedError  # a subscription is answered by the route's event stream, which reads only this signature
+
+
+async def _changes_of(event: str) -> Any:
+    raise NotImplementedError  # as `_changes_from`
+
+
+async def _health() -> Any:
+    raise NotImplementedError  # as `_changes_from`
+
+
+_types = Types(_RESOLVERS)
+_FROM_RESOLVERS = {name: _changes_from for name in ("taskChanges", "jobChanges", "schedulerChanges")}
+
+_Query = _types.object(
+    "Query",
+    {
+        "tasks": (
+            TaskPage,
+            "A page of the open tasks: `limit` of them (every one when null) after the first `offset`. `filter` keeps those whose\n"
+            "id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.",
+        ),
+        "task": (
+            GraphTask | None,
+            "One open or settled Done task, or null when the board holds neither by that id (another archived task included). A\n"
+            "selection of only `id`, `record`, `archived` and `entered` reaches any task the board stores, archived ones too.",
+        ),
+        "occurrences": (
+            OccurrencePage | None,
+            "A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no\n"
+            "workflow is tied to `event`.",
+        ),
+        "pull": (
+            PullRequest | None,
+            "One pull request the PR store holds, whatever task cites it, or null when it holds none.",
+        ),
+        "finished": (
+            list[ID],
+            "The ids among `ids` a dependency no longer waits on, in their order: each task archived or Done of any age, in one\n"
+            "read. An id the board does not hold still waits.",
+        ),
+        "doneWithSource": (
+            list[ID],
+            "The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones.",
+        ),
+        "board": (
+            GraphBoard,
+            "The board's columns, state roles, machines and jobs: what the CLI's board, task show and snapshot verbs read beside the tasks.",
+        ),
+        "scheduler": (
+            SchedulerRead,
+            "The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position\n"
+            "misses no change. An error on an instance that runs no scheduler.",
+        ),
+    },
+    _QUERY,
+)
+_Subscription = _types.object(
+    "Subscription",
+    {
+        "taskChanges": (
+            TaskChange,
+            "Each task change after stream position `from`, one `next` event each. A `from` the server no longer holds is answered\n"
+            "with HTTP 410 and the error code `REREAD`: read the list again.",
+        ),
+        "occurrenceChanges": (
+            OccurrenceChange,
+            "An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is\n"
+            "tied to `event`.",
+        ),
+        "jobChanges": (
+            JobChange,
+            "Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`\n"
+            "the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.",
+        ),
+        "schedulerChanges": (
+            SchedulerChange,
+            "Each scheduler status after stream position `from`, one `next` event each: the position `GET /api/admin` answered. A `from`\n"
+            "the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the status again.",
+        ),
+        "health": (
+            Health,
+            "The server's health, sent when the subscription connects and again each time its components, build or restarting change.",
+        ),
+    },
+    {**_FROM_RESOLVERS, "occurrenceChanges": _changes_of, "health": _health},
+    subscription=True,
+)
+
+#: Strawberry's schema, which `print_schema` writes as `schemas/tasks.graphql`.
+STRAWBERRY = strawberry.Schema(
+    _Query,
+    subscription=_Subscription,
+    config=StrawberryConfig(auto_camel_case=False, default_resolver=default_resolver),
+)
+#: graphql-core's schema it builds, which the route validates and executes against.
+SCHEMA = STRAWBERRY._schema
+
+
+def _change(change: Any, _info: Any, **_: Any) -> Any:
+    return change
+
+
+for _field in SCHEMA.subscription_type.fields.values():  # type: ignore[union-attr]
+    _field.resolve = (
+        _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrenceChanges`
+    )
+
+
+def _resolved(field: Any) -> bool:
+    """Whether a resolver, not the key of the source, answers `field`."""
+    return field.extensions[GraphQLCoreConverter.DEFINITION_BACKREF].base_resolver is not None
+
+
+_log = logging.getLogger(__name__)
+
+#: The largest document and variables a request may send, in bytes.
+LIMIT = 65536
+#: The most `root.child` fields an `operation` label names, so a query selecting many fields cannot mint a series.
+_LABEL_FIELDS = 4
 
 
 class _Leaves(IncrementalExecutor):
@@ -778,7 +933,7 @@ async def _render(document: DocumentNode, payload: dict, context: dict, name: st
     result = execute(
         SCHEMA,
         document,
-        root_value={name: change},
+        root_value=change,
         context_value={**context},  # a copy: what a resolver caches in it lives for this change only
         variable_values=payload.get("variables"),
         operation_name=payload.get("operationName"),
@@ -791,7 +946,9 @@ async def _follow(
 ) -> Response:
     errors = validate(SCHEMA, document)
     sent = payload.get("variables")
-    if sent is not None and not isinstance(sent, dict):  # as ariadne rejects it on the request path this one bypasses
+    if sent is not None and not isinstance(
+        sent, dict
+    ):  # the request path rejects it in `_execute`; this one bypasses it
         errors.append(GraphQLError("Query variables must be a null or an object."))
         sent = {}
     variables = get_variable_values(SCHEMA, operation.variable_definitions or (), sent or {})
@@ -847,6 +1004,36 @@ def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
     return document, validate(SCHEMA, document)
 
 
+async def _execute(
+    payload: Any, document: DocumentNode | None, errors: list[GraphQLError], context: dict
+) -> tuple[bool, dict]:
+    """Whether `payload`'s operation ran to a `data`, and its result: a malformed request, parse error or validation error
+    is a result of `errors` alone."""
+    failed = list(errors)
+    if not isinstance(payload, dict):
+        failed = [GraphQLError("Operation data should be a JSON object")]
+    elif not payload.get("query") or not isinstance(payload["query"], str):
+        failed = [GraphQLError("The query must be a string.")]
+    elif payload.get("variables") is not None and not isinstance(payload["variables"], dict):
+        failed = [GraphQLError("Query variables must be a null or an object.")]
+    elif payload.get("operationName") is not None and not isinstance(payload["operationName"], str):
+        failed = [GraphQLError(f'"{payload["operationName"]}" is not a valid operation name.')]
+    if failed or document is None:
+        return False, {"errors": [error.formatted for error in failed]}
+    result = execute(
+        SCHEMA,
+        document,
+        context_value=context,
+        variable_values=payload.get("variables"),
+        operation_name=payload.get("operationName"),
+        executor_class=_Leaves,
+    )
+    result = await result if isawaitable(result) else result
+    for error in result.errors or ():
+        _log.error("%s", error, exc_info=error.original_error)
+    return result.data is not None, result.formatted
+
+
 async def _run(request: Request, operation: list[str]) -> Response:
     api = seams(request)
     refusal = refused(request)
@@ -861,21 +1048,16 @@ async def _run(request: Request, operation: list[str]) -> Response:
         return _failed(request, 400, "the body is not JSON")
     document, errors = None, []
     if isinstance(payload, dict) and isinstance(payload.get("query"), str):
-        with suppress(GraphQLError):  # ariadne answers the parse error
+        try:
             document, errors = _checked(payload["query"])
+        except GraphQLError as error:  # a parse error, answered as a validation one
+            errors = [error]
         operation[:] = [_label(payload, document, api.services.views)]
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.workers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
     spliced: dict[str, str] = {}
-    succeeded, result = await graphql(
-        SCHEMA,
-        payload,
-        context_value={**context, "spliced": spliced},
-        query_document=document,
-        query_validator=lambda *_, **__: list(errors),
-        execution_context_class=_Leaves,
-    )
+    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced})
     body = encode("graphql", result)
     for token, array in spliced.items():
         body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
@@ -893,3 +1075,7 @@ async def serve(request: Request) -> Response:
 
 
 routes: list[ApiRoute] = [WriteRoute("/graphql", ("POST",), serve)]
+
+
+if __name__ == "__main__":  # python -m starpulse.views.adapters.inbound.api.graphql writes schemas/tasks.graphql
+    SDL.write_text(print_schema(STRAWBERRY) + "\n")
