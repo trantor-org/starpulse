@@ -1,281 +1,3 @@
-type RequiredCheck {
-  name: String!
-  """`pass`, `failing`, `pending` or `missing`."""
-  result: String!
-}
-
-type UnresolvedThread {
-  id: String!
-  """Null for a deleted account."""
-  author: String
-}
-
-"""A pull request the PR store holds, as of `fetchedAt`."""
-type PullRequest {
-  repo: String!
-  number: Int!
-  """`OPEN`, `MERGED` or `CLOSED`."""
-  state: String!
-  isDraft: Boolean!
-  mergeable: String!
-  baseRefName: String!
-  """Null for a record saved before the branch was kept."""
-  headRefName: String
-  headRefOid: String!
-  body: String!
-  """`pass`, `failing`, `pending` or `none`."""
-  checks: String!
-  requiredChecks: [RequiredCheck!]!
-  """Open review threads."""
-  threads: Int!
-  """Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept."""
-  unresolvedThreads: [UnresolvedThread!]
-  mergedAt: String
-  """The merge commit, null until merged."""
-  mergeSha: String
-  """GitHub's last update of it, an ISO time."""
-  updatedAt: String
-  """Seconds since the epoch the store last read it."""
-  fetchedAt: Float!
-  """The paths it changes, null for a record saved before they were kept."""
-  files: [String!]
-}
-
-"""What a task's holder session is doing now."""
-type SessionActivity {
-  state: String!
-  last_turn_at: String
-}
-
-"""The event a settled task waits on, with its pull request when it has one."""
-type Awaiting {
-  event: String!
-  pr: Int
-}
-
-"""Who froze a task, when and why: a frozen task keeps its lane and takes no move or session until it thaws."""
-type Frozen {
-  by: String!
-  at: String!
-  reason: String!
-}
-
-"""One open task as a card draws it."""
-type Task {
-  """The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes."""
-  id: ID!
-  """The task's immutable UUID, its key until the task is stamped."""
-  uuid: ID!
-  """The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`."""
-  key: String!
-  """Every key the task held before this one."""
-  aliases: [String!]!
-  title: String!
-  """The state the task is in, lower-cased, spaces as `_`."""
-  state: String!
-  """The profile the task's sessions run on; null when it names none."""
-  model: String
-  impact: String!
-  urgency: String!
-  tier: String!
-  """Where the task came from: the `source` its creation recorded, empty for none."""
-  source: String!
-  assignee: String
-  labels: [String!]!
-  """The milestone the task is filed under; null for none."""
-  milestone: Ref
-  type: String!
-  """The task's kind field (`execute`, `decide`), null when it has none."""
-  kind: String
-  """The task's size field in points, null when it has none."""
-  size: Int
-  """What the task waits on, in the order its record names them."""
-  dependencies: [Dependency!]!
-  workable: Boolean!
-  """Seconds since the epoch the task was made."""
-  created: Float!
-  """Seconds since the epoch the task entered its state: an archived task's last one."""
-  entered: Float!
-  description: String!
-  """The pull requests the task cites, as the PR store holds them."""
-  prs: [PullRequest!]!
-  """The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane."""
-  previousLane: String
-  """The task's lane changes, oldest first; none for a task the history has never seen."""
-  lanePath: [LaneStep!]!
-  """The task's path on a machine the page draws, an error for any other."""
-  machinePath(machine: String!): MachinePath!
-  """How many times the task's plan was rewritten after work began."""
-  planRevisions: Int!
-  """Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did."""
-  machineStates: [TaskMachineState!]!
-  """The task's events on every machine since the epoch second `since`, oldest first."""
-  events(since: Float!): [MachineEvent!]!
-  """Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet."""
-  stays(machine: String): [Stay!]!
-  """Each case of the task's sessions, oldest first, as stored when it ended."""
-  traces: [Trace!]!
-  """The verdict on each column the task may move to, judged by the board's guards now."""
-  moves: [Move!]!
-  """
-  The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when
-  the telemetry cannot be read.
-  """
-  spend: [SpendPhase!]
-  """An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none."""
-  phase: String
-  """The state the task holds in the skill machine its phase opens, null when no skill holds it."""
-  substate: String
-  """The skill the task is in, null when none holds it."""
-  skill: TaskSkill
-  """A person took the session over: the task shows as interactive."""
-  interactive: Boolean!
-  """What the holder's session is doing, for a held working task; null for any other."""
-  sessionActivity: SessionActivity
-  """What the task actor awaits for the task (checks, a record, a machine); null when nothing."""
-  awaiting: Awaiting
-  """Who froze the task, when and why; null for a task no one froze."""
-  frozen: Frozen
-  """The acceptance criteria, in order."""
-  criteria: [Criterion!]!
-  """Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane."""
-  pauseReason: String!
-  """What the board's `readable` rules find broken in the description; empty when it reads well or the task is done."""
-  readable: String!
-  """
-  Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
-  edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
-  """
-  record: JSON!
-  """The task was archived: its record is read from the archive, off the board's lanes."""
-  archived: Boolean!
-  """The scheduler runs that name the task, each once, newest first."""
-  runs: [TaskRun!]!
-  """The sessions pinned to the task, each once, in the order they were first pinned."""
-  sessions: [TaskSession!]!
-}
-
-"""A reference to another board item: stored by `id`, its `key` filled in on read."""
-type Ref {
-  """The item's UUID, its key for an item never stamped with one."""
-  id: ID!
-  key: String!
-}
-
-"""What a dependency waits on."""
-enum DependencyKind {
-  """Another task, or one criterion of it."""
-  TASK
-  """The operator's answer to a question. None is served yet: the Needs attention hold is the task's lane and `pauseReason`."""
-  OPERATOR
-}
-
-"""One thing a task waits on."""
-type Dependency {
-  kind: DependencyKind!
-  """The task waited on, when `kind` is `TASK`."""
-  task: Ref
-  """The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task."""
-  criterion: Int
-  """The question asked, when `kind` is `OPERATOR`."""
-  question: String
-}
-
-"""Where a task stands now on one machine."""
-type TaskMachineState {
-  machine: String!
-  state: String!
-  """Seconds since the epoch the task entered `state`."""
-  since: Float!
-}
-
-"""One state a task held on a machine, stored with its length and its spend as the task left it."""
-type Stay {
-  machine: String!
-  state: String!
-  """Seconds since the epoch the task entered the state."""
-  enteredAt: Float!
-  """How long the task held the state."""
-  seconds: Float!
-  """Written by the one-time conversion of history from before Stays were kept."""
-  reconstructed: Boolean!
-  """One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero."""
-  spend: [StaySpend!]
-}
-
-"""What the Model steps of one model and effort pair spent during a Stay."""
-type StaySpend {
-  model: String!
-  """Null when the harness recorded none."""
-  effort: String
-  """Model steps."""
-  steps: Int!
-  input: Int!
-  output: Int!
-  cacheRead: Int!
-  cacheWrite: Int!
-  wte: Float!
-}
-
-"""One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed."""
-type Trace {
-  session: String!
-  """Null for work under no skill."""
-  skill: String
-  """In order, adjacent repeats collapsed."""
-  activities: [String!]!
-  """Equal ordered Activities give an equal key."""
-  clusterKey: String!
-  """Seconds since the epoch the case began."""
-  startedAt: Float!
-  """Seconds since the epoch of the case's last step."""
-  endedAt: Float!
-  """False when the session ended inside the case."""
-  finished: Boolean!
-}
-
-"""One acceptance criterion of a task."""
-type Criterion {
-  text: String!
-  checked: Boolean!
-}
-
-"""The skill a held task is in: its machine's states in order, the state it holds and the edge its machine hands to next."""
-type TaskSkill {
-  """The skill machine's name."""
-  name: String!
-  """The machine's state ids, in the order it declares them."""
-  states: [String!]!
-  """The state the task holds, null when it holds none."""
-  current: String
-  """The edge a finished skill hands to; null when the machine declares none."""
-  next: HeldNext
-}
-
-"""One scheduler run a task's id names. Field names match the REST `TaskRun`."""
-type TaskRun {
-  """When the run started, ISO 8601 UTC."""
-  startedAt: String!
-  status: String!
-  """A link to the run in the scheduler's own page; empty when it has none."""
-  url: String!
-}
-
-"""One session pinned to a task."""
-type TaskSession {
-  """The board's harness, the one every session runs in: a pin records none of its own."""
-  harness: String!
-  session: String!
-  """When the session was first pinned to the task, epoch seconds."""
-  pinned_at: Float!
-}
-
-"""One board rule a move breaks: what it needs and the skill that produces it."""
-type RuleBreak {
-  reason: String!
-  skill: String!
-}
-
 """What a guard says to one actor about a move."""
 type ActorVerdict {
   actor: String!
@@ -285,183 +7,392 @@ type ActorVerdict {
   warnings: [RuleBreak!]!
 }
 
-"""The verdict on moving a task to one column: allowed, or guarded by a declared rule."""
-type Move {
-  """The column's state id."""
-  to: String!
-  allowed: Boolean!
-  reason: String!
-  skill: String!
-  """The actors the machine declares for the event behind the move; empty when any actor may make it."""
-  writers: [String!]!
-  """The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own."""
-  actors: [ActorVerdict!]!
-  warnings: [RuleBreak!]!
-}
-
-
-"""One phase of one task: the tokens its steps burned, and the task's total against its cell's norm. Field names match the REST `SpendPhase`."""
-type SpendPhase {
-  task: String!
-  """`claim`, `implement`, `qa`, `deliver` or `review_fix`."""
-  phase: String!
-  kind: String
-  size: Int
-  steps: Int!
-  side_steps: Int!
-  input: Int!
-  output: Int!
-  cache_read: Int!
-  cache_write: Int!
-  """Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output."""
-  wte: Float!
-  peak_context: Int!
-  compactions: Int!
-  models: [String!]!
-  profile: String!
-  first_at: Float!
-  last_at: Float!
-  """`wte` summed over the task's phases."""
-  task_wte: Float!
-  norm_wte: Float
-  """`task_wte` is over three times `norm_wte`."""
-  above_norm: Boolean!
-  phase_norm_wte: Float
-  norm_profile: String
-  """Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm."""
-  no_norm_reason: String
-  """`wte` is over three times `phase_norm_wte`."""
-  phase_above_norm: Boolean!
-}
-
-"""One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it)."""
-type SettledTask {
-  id: ID!
-  state: String!
-  at: Float
-  created: Float
-  title: String!
-  model: String!
-  milestone: String!
-  labels: [String!]!
-}
-
-"""One milestone's count of tasks completed in the last day."""
-type MilestoneCount {
-  milestone: String!
-  done: Int!
-}
-
-"""One step of a machine task's trail: the state it entered, the event that moved it and when."""
-type TrailStep {
-  state: String!
+"""
+The event the task actor awaits for a held working task, which the card draws in place of an idle session.
+"""
+type Awaiting {
+  """
+  What ends the wait: `checks`, `pull request record`, `deliver machine` or `<machine> machine`.
+  """
   event: String!
+
+  """The pull request number the event is on; absent for a machine."""
+  pr: Int
+}
+
+"""
+What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.
+"""
+type Board {
+  """The board machine's states, in the order its columns are drawn."""
+  columns: [MachineState!]!
+  roles: StateRoles!
+
+  """Every machine the page draws, the board's first."""
+  machines: [Machine!]!
+
+  """Every runs workflow, as `POST /api/jobs` lists it."""
+  dags: [Job!]!
+
+  """The error a runs instance reported, null when none."""
+  error: String
+}
+
+"""The sentence of a skill that sends a session down a transition."""
+type Cite {
+  skill: String!
+  quote: String!
+}
+
+"""One acceptance criterion of a Board task and whether it is checked."""
+type Criterion {
+  text: String!
+  checked: Boolean!
+}
+
+"""One thing a task waits on."""
+type Dependency {
+  kind: DependencyKind!
+
+  """The task waited on, when `kind` is `TASK`."""
+  task: Ref
+
+  """
+  The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task.
+  """
+  criterion: Int
+
+  """The question asked, when `kind` is `OPERATOR`."""
+  question: String
+}
+
+"""What a dependency waits on."""
+enum DependencyKind {
+  """Another task, or one criterion of it."""
+  TASK
+
+  """
+  The operator's answer to a question. None is served yet: the Needs attention hold is the task's lane and `pauseReason`.
+  """
+  OPERATOR
+}
+
+"""The freeze the task actor holds a task in: who asked, when and why."""
+type Frozen {
+  by: String!
+  at: String!
+  reason: String!
+}
+
+"""
+What a page reads of the server: whether it can serve the board, which build it runs, whether it announced a restart.
+"""
+type Health {
+  """Each readiness component, as `GET /api/health` reports it."""
+  components: [HealthComponent!]!
+
+  """The build id the server runs, or null when it names none."""
+  build: String
+
+  """
+  True once the server announced it is restarting: the stream ends soon after.
+  """
+  restarting: Boolean!
+
+  """The server's clock, in epoch seconds, when this event was made."""
   at: Float!
-  id: String
 }
 
-"""One task of a machine other than the board, as the stored body draws it under `machine`."""
-type MachineTask {
-  machine: String!
-  id: ID!
-  title: String!
-  model: String!
-  "The board task it is tied to, null when none."
-  task: String
-  state: String!
-  steps: Int!
-  active: Float!
-  trail: [TrailStep!]!
+type HealthComponent {
+  name: String!
+  ready: Boolean!
+  detail: String!
 }
 
-"""A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments."""
-type TaskPage {
-  position: Int!
-  items: [Task!]!
-  """Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them."""
-  total: Int!
-  "The finished window: each task settled or created in the last 24 hours."
-  settled: [SettledTask!]!
-  "Each milestone's completed count: its settled tasks plus the completed ones older than the window."
-  milestoneDone: [MilestoneCount!]!
-  "The tasks archived since local midnight."
-  archivedToday: Int!
-  "The tasks of every machine but the board."
-  machineTasks: [MachineTask!]!
+type HeldNext {
+  """Whether the next edge runs a skill or an operation."""
+  kind: String!
+
+  """The skill or operation the edge hands to."""
+  name: String!
 }
 
-"""One task that changed: `task` is its card now, null when the board no longer holds it. `machine` names the machine it moved on (`board` for a board task); `settled` is its settled entry when it is one, and `machineTask` the machine task a move on another machine left."""
-type TaskChange {
-  id: ID!
-  machine: String!
-  task: Task
-  settled: SettledTask
-  machineTask: MachineTask
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+"""
+A runs workflow as the page draws it: the latest run, the runs in flight and the pool it runs on.
+"""
+type Job {
+  name: String!
+  status: JobStatus!
+
+  """The engine's own status when it differs from `status`."""
+  raw: String
+  runId: String!
+
+  """
+  The runner's own start page for the workflow; empty when its runner has none.
+  """
+  startUrl: String!
+  startedAt: String!
+  finishedAt: String!
+  steps: [JobStep!]!
+
+  """
+  The cron expressions that start the workflow; empty when it runs only when asked for.
+  """
+  schedule: [String!]!
+
+  """
+  The workflow's runs over the last seven days; None when it never ran or they are unknown.
+  """
+  stats: JobStats
+
+  """
+  What the workflow declares about a rerun repeating its effects; None when it declares nothing.
+  """
+  rerun: JobRerun
+
+  """
+  Every running or queued run of the workflow, including concurrent ones.
+  """
+  active: [JobActiveRun!]
+
+  """
+  The newest failed runs of the workflow, newest first; absent when none failed.
+  """
+  failed: [JobRecentRun!]
+
+  """
+  The newest closed runs of the workflow of any status, newest first; absent when none ran.
+  """
+  closed: [JobRecentRun!]
+
+  """The name of the pool the workflow runs on; empty when none."""
+  pool: String
 }
 
-"""Any JSON value: a ledger row's `runs` and `fails` map workflow names to the page's own shapes, and a run's `steps` and `params` map names to values."""
-scalar JSON
+"""One run of a DAG that is running or queued now."""
+type JobActiveRun {
+  """The run's id."""
+  runId: String!
 
-"""The pull request a merge came from."""
-type OccurrencePull {
-  repo: String!
-  number: Int!
+  """A link to the run in the scheduler's own page; empty when it has none."""
   url: String!
+
+  """The run's status: `running` or `queued`."""
+  status: JobStatus!
+
+  """
+  The engine's own status for the run when it differs from `status`, shown as is.
+  """
+  raw: String
+
+  """
+  When the run started, or was queued while it waits, ISO 8601 UTC (`2026-10-02T17:00:00Z`).
+  """
+  startedAt: String!
+
+  """
+  The step the run entered last among those running; empty while it is queued or between steps.
+  """
+  step: String!
+
+  """When the run entered `step`, ISO 8601 UTC; empty when `step` is."""
+  stepStartedAt: String!
+
+  """Each of the DAG's steps by name with its status in this run."""
+  steps: JSON!
+
+  """The Board task the run works on (`TASK-N`); None when it names none."""
+  task: String
+
+  """
+  The pull request the run was started for; None when it was not started for one.
+  """
+  pr: Int
+
+  """
+  The commit the run built, as the engine names it; None when it names none.
+  """
+  commit: String
+
+  """
+  The attempt of the step the run is on (or failed on); None when the engine counts none.
+  """
+  attempt: Int
+
+  """
+  The last failure's message (the step's, or the run's); None when nothing failed.
+  """
+  failure: String
 }
 
-"""One occurrence of a ledger's event: the merge (or event) and what each workflow did with it."""
-type Occurrence {
-  key: String!
-  at: Float!
-  tasks: [String!]!
-  sha: String
-  pr: OccurrencePull
-  """The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has."""
-  child: Boolean!
-  appliedBy: String
-  applies: [String!]
-  runs: JSON!
-  fails: JSON!
-  pinned: Boolean!
+"""
+The jobs after one change: every job now, each as `POST /api/jobs` lists it, and the error a runs instance reported.
+"""
+type JobChange {
+  jobs: [Job!]!
+  error: String
+  domains: [JobDomain!]!
+  cues: [JobCue!]!
+  pools: [JobPool!]!
 }
 
-"""One bucket of the merge strip: merges that landed, those whose workflows failed, and forced reruns."""
-type MergeBucket {
-  merges: Int!
-  failed: Int!
-  reruns: Int!
+"""
+A DAG that runs on the same trigger as a Board event's writer but writes no lane itself.
+"""
+type JobCue {
+  dag: String!
+  event: String!
+  state: String!
+  on: String!
+
+  """
+  How a failed run of the DAG clears: `forced` only on a green forced rerun, `next` on the DAG's next green run.
+  """
+  resolves: String
+
+  """
+  Seconds after the event a run of the DAG may take to start before the Ledger draws the merge overdue.
+  """
+  grace: Int!
 }
 
-"""The merge ledger's 24-hour strip: `buckets` of `bucket` seconds from epoch second `since`."""
-type MergeStrip {
-  since: Float!
-  bucket: Float!
-  buckets: [MergeBucket!]!
+type JobDagName {
+  name: String!
 }
 
-"""A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds."""
-type OccurrencePage {
-  rows: [Occurrence!]!
-  more: Boolean!
-  total: Int!
-  """The merge ledger's 24-hour strip, counted over every row; null on any other event."""
-  mergeStrip: MergeStrip
-  """The pinned merge rows of the last day that the newest page leaves out; empty on any other event."""
-  mergePins: [Occurrence!]!
+"""A domain's DAGs; `processes` package them when configured."""
+type JobDomain {
+  name: String!
+  dags: [JobDagName!]!
+  processes: [JobProcess!]!
 }
 
-"""One `occurrenceChanges` event: the newest page when `head` (the first event of a connection), then only the rows that changed."""
-type OccurrenceChange {
-  head: Boolean!
-  rows: [Occurrence!]!
-  more: Boolean!
-  """The merge ledger's strip, sent whole with each change; null on any other event."""
-  mergeStrip: MergeStrip
-  """The merge ledger's pins, sent whole with each change; empty on any other event."""
-  mergePins: [Occurrence!]!
+"""
+One concurrency pool: the cap on the runs that may execute at once, and the runs holding or awaiting it.
+"""
+type JobPool {
+  """The pool's name, unique on its scheduler; a DAG's `pool` names it."""
+  name: String!
+
+  """The most runs the pool lets execute at once."""
+  cap: Int!
+
+  """The runs executing on the pool now."""
+  running: Int!
+
+  """The runs waiting for the pool to have room."""
+  queued: Int!
 }
 
-"""A run, a step or a job's status: the engine's own state mapped onto these, kept in `raw` when it differs."""
+"""A named package of a domain's DAGs."""
+type JobProcess {
+  name: String!
+  dags: [JobDagName!]!
+}
+
+"""
+One run of a DAG within the last day, running or over, with the parameters it started with.
+"""
+type JobRecentRun {
+  """The run's id."""
+  runId: String!
+
+  """
+  The Board task a `dag-run-task-<N>-<ts>` run id names (`TASK-N`); None for any other run.
+  """
+  task: String
+
+  """A link to the run in the scheduler's own page; empty when it has none."""
+  url: String!
+
+  """The run's status."""
+  status: JobStatus!
+
+  """
+  The engine's own status for the run when it differs from `status`, shown as is.
+  """
+  raw: String
+
+  """When the run started, ISO 8601 UTC (`2026-10-02T17:00:00Z`)."""
+  startedAt: String!
+
+  """When the run ended, ISO 8601 UTC; empty while it runs."""
+  finishedAt: String!
+
+  """
+  The `KEY=value` parameters the run started with, by name; empty when it had none.
+  """
+  params: JSON!
+
+  """Each step the run reached by name with its status in this run."""
+  steps: JSON!
+
+  """
+  The pull request the run was started for; None when it was not started for one.
+  """
+  pr: Int
+
+  """
+  The commit the run built, as the engine names it; None when it names none.
+  """
+  commit: String
+
+  """
+  The attempt of the step the run is on (or failed on); None when the engine counts none.
+  """
+  attempt: Int
+
+  """
+  The last failure's message (the step's, or the run's); None when nothing failed.
+  """
+  failure: String
+}
+
+"""
+What a DAG declares about a rerun of it: safe (all None), once per `key`, or repeating its effects.
+"""
+type JobRerun {
+  """
+  What the DAG keys its effects by, so a rerun for the same key repeats none; None when it declares no key.
+  """
+  key: String
+
+  """
+  Why a rerun repeats the DAG's effects; None when the DAG declares it does not.
+  """
+  repeats: String
+
+  """The step whose effects repeat; None when the DAG names none."""
+  step: String
+}
+
+"""A DAG's runs over the last seven days."""
+type JobStats {
+  """The runs that began in the window, over or not."""
+  runs: Int!
+
+  """The summed duration of the window's runs that are over, in hours."""
+  hours: Float!
+
+  """The median duration of those runs; None while none is over."""
+  medianSeconds: Float
+
+  """The 95th-percentile duration of those runs; None while none is over."""
+  p95Seconds: Float
+
+  """The share of those runs that failed; None while none is over."""
+  failureShare: Float
+}
+
+"""
+A run, a step or a job's status: the engine's own state mapped onto these, kept in `raw` when it differs.
+"""
 enum JobStatus {
   not_started
   queued
@@ -472,132 +403,417 @@ enum JobStatus {
   skipped
 }
 
-"""One step of a job in its latest run."""
+"""One step of a DAG in its latest run."""
 type JobStep {
+  """The step's name, unique within its DAG."""
   name: String!
+
+  """Names of the steps that must finish before this one starts."""
   depends: [String!]!
+
+  """The step's status in the latest run."""
   status: JobStatus!
+
+  """
+  The engine's own status for the step when it differs from `status`, shown as is.
+  """
   raw: String
+
+  """
+  The phase kind the step declares (`agent`), or None when it declares none.
+  """
   kind: String
+
+  """
+  What must hold for the step to run, as the scheduler states it; None when it declares none.
+  """
   precondition: String
+
+  """
+  The lock the step takes so no other holder runs at once; None when it declares none or the scheduler has no lock to declare.
+  """
   lock: String
-  """The step's outcomes in the runs that are over, newest first, at most five."""
+
+  """
+  The step's outcomes in the runs that are over, newest first, at most five; empty when the scheduler keeps none or the step never ran.
+  """
   last: [JobStatus!]!
 }
 
-"""A job's runs over the last seven days."""
-type JobStats {
-  runs: Int!
-  hours: Float!
-  medianSeconds: Float
-  p95Seconds: Float
-  failureShare: Float
+"""One lane change of a task."""
+type LaneStep {
+  """Seconds since the epoch."""
+  at: Float!
+
+  """The lane it left, null for the task's first."""
+  from: String
+  to: String!
+
+  """
+  The actor that made the change, null on a change recorded before actors were kept.
+  """
+  by: String
 }
 
-"""What a job declares about a rerun of it: safe (all null), once per `key`, or repeating its effects."""
-type JobRerun {
-  key: String
-  repeats: String
-  step: String
-}
+"""
+A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`.
+"""
+type Machine {
+  """
+  The third party whose events move this machine ("GitHub"); absent for a machine StarPulse's own actors move.
+  """
+  source: String
+  states: [MachineState!]!
+  transitions: [Transition!]!
 
-"""One run of a job that is running or queued now; `steps` maps each step name to its JobStatus in this run."""
-type JobActiveRun {
-  runId: String!
-  url: String!
-  status: JobStatus!
-  raw: String
-  startedAt: String!
-  step: String!
-  stepStartedAt: String!
-  steps: JSON!
-  task: String
-  pr: Int
-  commit: String
-  attempt: Int
-  failure: String
-}
+  """
+  The machines that open under this machine's states; the board's first is its In Progress delivery machine.
+  """
+  submachines: [Submachine!]
 
-"""One run of a job within the last day; `params` maps the parameters it started with to their values and `steps` each step name to its JobStatus."""
-type JobRecentRun {
-  runId: String!
-  task: String
-  url: String!
-  status: JobStatus!
-  raw: String
-  startedAt: String!
-  finishedAt: String!
-  params: JSON!
-  steps: JSON!
-  pr: Int
-  commit: String
-  attempt: Int
-  failure: String
-}
+  """Only the board machine: the skill machine each launching DAG starts."""
+  launches: JSON
 
-"""A runs workflow as the jobs page draws it, the `DagBody` of `POST /api/jobs`: the latest run, the runs in flight and the pool it runs on."""
-type Job {
-  name: String!
-  status: JobStatus!
-  raw: String
-  runId: String!
-  startUrl: String!
-  startedAt: String!
-  finishedAt: String!
-  steps: [JobStep!]!
-  schedule: [String!]!
-  stats: JobStats
-  rerun: JobRerun
-  active: [JobActiveRun!]
-  failed: [JobRecentRun!]
-  closed: [JobRecentRun!]
-  pool: String
-}
+  """Its YAML-declared writers per event."""
+  writers: JSON
 
-"""The jobs after one change: every job now, each as `POST /api/jobs` lists it, and the error a runs instance reported."""
-type JobChange {
-  jobs: [Job!]!
-  error: String
-  domains: [JobDomain!]!
-  cues: [JobCue!]!
-  pools: [JobPool!]!
-}
+  """
+  The edge a finished skill hands to; null when the machine declares none.
+  """
+  next: HeldNext
 
-"""A domain's DAGs, as `POST /api/jobs` lists it; `processes` package them when configured."""
-type JobDomain {
-  name: String!
-  dags: [JobDagName!]!
-  processes: [JobProcess!]!
-}
+  """Only the board machine: the writers that are runs workflows."""
+  dagActors: [String!]
 
-"""A named package of a domain's DAGs."""
-type JobProcess {
-  name: String!
-  dags: [JobDagName!]!
-}
+  """
+  Only the board machine: the state ids along its axis, in order (New to Done).
+  """
+  mainLine: [String!]
 
-type JobDagName {
+  """
+  Only the board machine: the state ids the Star Map draws at each stage, left to right, a tier's states stacked in its cell; a state no tier names is drawn with the tier at the mean of the tiers its transitions join it to, stacked in it or in a tier of its own after it, else in a tier of its own after the last, and with none the Board draws its own columns.
+  """
+  tiers: [[String!]!]
   name: String!
 }
 
-"""A DAG that runs on the same trigger as a Board event's writer but writes no lane itself."""
-type JobCue {
-  dag: String!
+"""
+One machine event of a task, with the states it moved the task between.
+"""
+type MachineEvent {
+  at: Float!
+  machine: String!
+  event: String!
+  from: String!
+  to: String!
+}
+
+"""A task's path on one machine, and how many steps it has taken."""
+type MachinePath {
+  path: [MachineStep!]!
+  steps: Int!
+}
+
+type MachineState {
+  id: String!
+  name: String!
+  initial: Boolean!
+  final: Boolean!
+
+  """
+  The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
+  """
+  role: String
+
+  """
+  Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is.
+  """
+  priority: Int!
+}
+
+"""
+One event of a task on a lifecycle machine, with the state it left the task in.
+"""
+type MachineStep {
+  at: Float!
   event: String!
   state: String!
-  on: String!
-  """How a failed run clears: forced or next."""
-  resolves: String
-  """Seconds after the event a run may take to start before the Ledger draws the merge overdue."""
-  grace: Int
 }
 
-"""One concurrency pool, named `<instance>/<pool>`: its cap and the runs holding or awaiting it."""
-type JobPool {
+"""
+One task of a machine other than the board, as the stored body draws it under `machine`.
+"""
+type MachineTask {
+  machine: String!
+  id: ID!
+  title: String!
+  model: String!
+
+  """The board task it is tied to, null when none."""
+  task: String
+  state: String!
+  steps: Int!
+  active: Float!
+  trail: [TrailStep!]!
+}
+
+type MergeBucket {
+  merges: Int!
+  failed: Int!
+  reruns: Int!
+}
+
+"""
+The 24-hour strip of the merge ledger: per bucket, the merges, the failed ones and the forced reruns.
+"""
+type MergeStrip {
+  since: Float!
+  bucket: Float!
+  buckets: [MergeBucket!]!
+}
+
+"""One milestone's count of tasks completed in the last day."""
+type MilestoneCount {
+  milestone: String!
+  done: Int!
+}
+
+"""
+The verdict on moving a task to one column: allowed, or guarded by a declared rule.
+"""
+type Move {
+  """The column's state id."""
+  to: String!
+  allowed: Boolean!
+  reason: String!
+  skill: String!
+
+  """
+  The actors the machine declares for the event behind the move; empty when any actor may make it.
+  """
+  writers: [String!]!
+
+  """
+  The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own.
+  """
+  actors: [ActorVerdict!]!
+  warnings: [RuleBreak!]!
+}
+
+"""
+One occurrence of a ledger's event: the merge (or event) and what each workflow did with it.
+"""
+type Occurrence {
+  key: String!
+  at: Float!
+  tasks: [String!]!
+  sha: String
+  pr: OccurrencePull
+
+  """
+  The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.
+  """
+  child: Boolean!
+  appliedBy: String
+  applies: [String!]
+  runs: JSON!
+  fails: JSON!
+  pinned: Boolean!
+}
+
+"""
+One `occurrenceChanges` event: the newest page when `head` (the first event of a connection), then only the rows that changed.
+"""
+type OccurrenceChange {
+  head: Boolean!
+  rows: [Occurrence!]!
+  more: Boolean!
+
+  """
+  The merge ledger's strip, sent whole with each change; null on any other event.
+  """
+  mergeStrip: MergeStrip
+
+  """
+  The merge ledger's pins, sent whole with each change; empty on any other event.
+  """
+  mergePins: [Occurrence!]!
+}
+
+"""
+A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds.
+"""
+type OccurrencePage {
+  rows: [Occurrence!]!
+  more: Boolean!
+  total: Int!
+
+  """
+  The merge ledger's 24-hour strip, counted over every row; null on any other event.
+  """
+  mergeStrip: MergeStrip
+
+  """
+  The pinned merge rows of the last day that the newest page leaves out; empty on any other event.
+  """
+  mergePins: [Occurrence!]!
+}
+
+"""The pull request a merge came from."""
+type OccurrencePull {
+  repo: String!
+  number: Int!
+  url: String!
+}
+
+"""A pull request the PR store holds, as of `fetchedAt`."""
+type PullRequest {
+  repo: String!
+  number: Int!
+
+  """`OPEN`, `MERGED` or `CLOSED`."""
+  state: String!
+  isDraft: Boolean!
+  mergeable: String!
+  baseRefName: String!
+
+  """Null for a record saved before the branch was kept."""
+  headRefName: String
+  headRefOid: String!
+  body: String!
+
+  """`pass`, `failing`, `pending` or `none`."""
+  checks: String!
+  requiredChecks: [RequiredCheck!]!
+
+  """Open review threads."""
+  threads: Int!
+
+  """
+  Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept.
+  """
+  unresolvedThreads: [UnresolvedThread!]
+  mergedAt: String
+
+  """The merge commit, null until merged."""
+  mergeSha: String
+
+  """GitHub's last update of it, an ISO time."""
+  updatedAt: String
+
+  """Seconds since the epoch the store last read it."""
+  fetchedAt: Float!
+
+  """The paths it changes, null for a record saved before they were kept."""
+  files: [String!]
+}
+
+type Query {
+  """
+  A page of the open tasks: `limit` of them (every one when null) after the first `offset`. `filter` keeps those whose
+  id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.
+  """
+  tasks(filter: String = null, source: String = null, lane: String = null, milestone: String = null, offset: Int! = 0, limit: Int = null): TaskPage!
+
+  """
+  One open or settled Done task, or null when the board holds neither by that id (another archived task included). A
+  selection of only `id`, `record`, `archived` and `entered` reaches any task the board stores, archived ones too.
+  """
+  task(id: ID!): Task
+
+  """
+  A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no
+  workflow is tied to `event`.
+  """
+  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage
+
+  """
+  One pull request the PR store holds, whatever task cites it, or null when it holds none.
+  """
+  pull(repo: String!, number: Int!): PullRequest
+
+  """
+  The ids among `ids` a dependency no longer waits on, in their order: each task archived or Done of any age, in one
+  read. An id the board does not hold still waits.
+  """
+  finished(ids: [ID!]!): [ID!]!
+
+  """
+  The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones.
+  """
+  doneWithSource(source: String!): [ID!]!
+
+  """
+  The board's columns, state roles, machines and jobs: what the CLI's board, task show and snapshot verbs read beside the tasks.
+  """
+  board: Board!
+
+  """
+  The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position
+  misses no change. An error on an instance that runs no scheduler.
+  """
+  scheduler: SchedulerRead!
+}
+
+"""
+A reference to another board item: stored by `id`, its `key` filled in on read.
+"""
+type Ref {
+  """The item's UUID, its key for an item never stamped with one."""
+  id: ID!
+  key: String!
+}
+
+type RequiredCheck {
   name: String!
-  cap: Int!
-  running: Int!
-  queued: Int!
+
+  """`pass`, `failing`, `pending` or `missing`."""
+  result: String!
+}
+
+"""
+One board rule a move breaks: what it needs and the skill that produces it.
+"""
+type RuleBreak {
+  """What the broken rule needs."""
+  reason: String!
+
+  """The skill that produces what the rule needs; empty when none."""
+  skill: String!
+}
+
+"""
+One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start
+service refusing every start because its live-session limit is full.
+"""
+type SchedulerBlock {
+  name: String!
+  use: Float!
+  limit: Float!
+
+  """For `start-limit`, the refusals since a start last landed."""
+  count: Int
+}
+
+"""The cpu or memory limit in force, in percent, and where it comes from."""
+type SchedulerCapacityLimit {
+  limit: Float!
+
+  """
+  `admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.
+  """
+  source: String!
+
+  """
+  What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.
+  """
+  configLimit: Float!
+}
+
+"""The cpu and memory limits the scheduler admits against."""
+type SchedulerCapacityLimits {
+  cpu: SchedulerCapacityLimit!
+  memory: SchedulerCapacityLimit!
 }
 
 """
@@ -610,6 +826,7 @@ type SchedulerChange {
   quietHours: SchedulerQuietHours
   sessionCap: SchedulerSessionCap
   capacityLimits: SchedulerCapacityLimits
+
   """Seconds since the epoch of the last sample, null before the first."""
   sampledAt: Float
   dimensions: [SchedulerDimension!]!
@@ -622,275 +839,325 @@ type SchedulerChange {
   needsOperator: [SchedulerOperatorTask!]
 }
 
-"""The scheduler's status and the stream position it was read at."""
-type SchedulerRead {
-  position: Int!
-  status: SchedulerChange!
-}
-
-"""One capacity dimension's use against its limit: `cpu`, `memory`, `sessions` or `review`."""
+"""
+One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.
+"""
 type SchedulerDimension {
   name: String!
   use: Float!
   limit: Float!
 }
 
-"""One gate holding admission back; `count` is the refusals since a start last landed, for `start-limit`."""
-type SchedulerBlock {
-  name: String!
-  use: Float!
-  limit: Float!
-  count: Int
-}
-
-"""One kept row of the gate history."""
+"""
+One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.
+"""
 type SchedulerGateRow {
+  """When the row was kept, in epoch seconds."""
   at: Float!
   dimensions: [SchedulerDimension!]!
   blockedBy: [SchedulerBlock!]!
 }
 
-"""A session the scheduler started whose task is still running."""
-type SchedulerSession {
-  task: String!
-  title: String!
-  model: String!
-  started: Float!
-  url: String!
+"""One harness's sessions in flight against its own session cap."""
+type SchedulerHarnessSessions {
+  use: Float!
+  limit: Float!
+  harness: String!
 }
 
-"""The task the loop would admit next, and whether it fits now or what it waits on."""
+"""
+The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.
+"""
 type SchedulerNext {
   task: String!
   title: String!
   verdict: String!
+
+  """
+  `goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.
+  """
   reason: String!
+
+  """
+  The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.
+  """
   priority: String!
 }
 
-"""A harness whose admission is paused until `until`."""
-type SchedulerPause {
-  harness: String!
-  until: Float!
-  reason: String!
-}
-
-"""A daily window, `HH:MM` in `timezone`, in which the scheduler admits nothing."""
-type SchedulerQuietHours {
-  start: String!
-  end: String!
-  timezone: String!
-}
-
-"""One harness's sessions in flight against its own session cap."""
-type SchedulerHarnessSessions {
-  harness: String!
-  use: Float!
-  limit: Float!
-}
-
-"""The session cap the selected harness runs under: `source` is `admin` or `starpulse.toml`."""
-type SchedulerSessionCap {
-  harness: String!
-  limit: Float!
-  source: String!
-  configLimit: Float!
-}
-
-"""The cpu or memory limit in percent: `source` is `admin` or `starpulse.toml`."""
-type SchedulerCapacityLimit {
-  limit: Float!
-  source: String!
-  configLimit: Float!
-}
-
-type SchedulerCapacityLimits {
-  cpu: SchedulerCapacityLimit!
-  memory: SchedulerCapacityLimit!
-}
-
-"""A task of the `decide` kind in the eligible lane, which waits on the operator."""
+"""
+A task in the eligible lane that waits on the operator's decision rather than on capacity.
+"""
 type SchedulerOperatorTask {
   task: String!
   title: String!
 }
 
-"""One lane change of a task."""
-type LaneStep {
-  """Seconds since the epoch."""
-  at: Float!
-  """The lane it left, null for the task's first."""
-  from: String
-  to: String!
-  """The actor that made the change, null on a change recorded before actors were kept."""
-  by: String
+"""
+A harness whose admission is paused until `until` after a usage or credit limit.
+"""
+type SchedulerPause {
+  harness: String!
+
+  """When admission for this harness may resume, in epoch seconds."""
+  until: Float!
+  reason: String!
 }
 
-"""One event of a task on a lifecycle machine, with the state it left the task in."""
-type MachineStep {
-  at: Float!
-  event: String!
-  state: String!
+"""
+A daily window in which the scheduler admits nothing: `start` up to `end`, `HH:MM` in `timezone`; an `end` before
+`start` runs past midnight.
+"""
+type SchedulerQuietHours {
+  start: String!
+  end: String!
+
+  """The IANA zone the window's times are read in, such as America/Phoenix."""
+  timezone: String!
 }
 
-"""A task's path on one machine, and how many steps it has taken."""
-type MachinePath {
-  path: [MachineStep!]!
-  steps: Int!
+"""The scheduler's status and the stream position it was read at."""
+type SchedulerRead {
+  position: Int!
+  status: SchedulerChange!
 }
 
-"""One machine event of a task, with the states it moved the task between."""
-type MachineEvent {
-  at: Float!
-  machine: String!
-  event: String!
-  from: String!
-  to: String!
+"""
+A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.
+"""
+type SchedulerSession {
+  task: String!
+  title: String!
+
+  """The task's agent profile, empty when it has none."""
+  model: String!
+
+  """When the loop started the session, in epoch seconds."""
+  started: Float!
+
+  """The session's address, as `start` answered it."""
+  url: String!
 }
 
-"""One state of a machine."""
-type MachineState {
-  id: String!
-  name: String!
-  initial: Boolean!
-  final: Boolean!
-  """The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none."""
-  role: String
-  """Which state wins when a task's dependencies would put it in more than one: the higher number wins, a tie keeps the task where it is."""
-  priority: Int!
-}
+"""
+The session cap the selected harness runs under and where it comes from.
+"""
+type SchedulerSessionCap {
+  harness: String!
+  limit: Float!
 
-"""The sentence of a skill that sends a session down a transition."""
-type Cite {
-  skill: String!
-  quote: String!
-}
-
-"""One move a machine allows."""
-type Transition {
+  """
+  `admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.
+  """
   source: String!
-  target: String!
-  event: String!
-  """The skill sentence that authorizes the transition; null when its YAML cites none."""
-  cite: Cite
+
+  """
+  What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.
+  """
+  configLimit: Float!
 }
 
-"""Where a Board state opens into another machine."""
-type Submachine {
+"""What a task's holder session is doing now."""
+type SessionActivity {
   state: String!
-  machine: String!
-  """Each inner final state to the Board event it fires."""
-  exits: JSON!
-  """The machine the link opens under: `board`, or the machine whose `state` it hangs off."""
-  parent: String!
-  """What has to hold for the inner machine to run under `state`; empty when always."""
-  when: String!
-  """Inner event to the Board event it fires; empty when the link routes none."""
-  routes: JSON!
-  """The skill a session runs while the inner machine does; empty when the link names none."""
-  skill: String!
+  last_turn_at: String
 }
 
-"""The edge a finished skill hands to."""
-type HeldNext {
-  """`skill` or `operation`."""
-  kind: String!
-  """The skill or operation the edge hands to."""
-  name: String!
+"""
+One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it).
+"""
+type SettledTask {
+  id: ID!
+  state: String!
+  at: Float
+  created: Float
+  title: String!
+  model: String!
+  milestone: String!
+  labels: [String!]!
 }
 
-"""A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`."""
-type Machine {
-  name: String!
-  """The third party whose events move this machine; null for a machine StarPulse's own actors move."""
-  source: String
-  states: [MachineState!]!
-  transitions: [Transition!]!
-  submachines: [Submachine!]
-  """Only the board machine: the skill machine each launching DAG starts, by DAG name."""
-  launches: JSON
-  """Its YAML-declared writers per event."""
-  writers: JSON
-  next: HeldNext
-  """Only the board machine: the writers that are runs workflows."""
-  dagActors: [String!]
-  """Only the board machine: the state ids along its axis, in order."""
-  mainLine: [String!]
-  """Only the board machine: the state ids the Star Map draws at each stage, left to right."""
-  tiers: [[String!]!]
+"""
+One phase of one task: the tokens its steps burned, and the task's total against its cell's norm.
+"""
+type SpendPhase {
+  task: String!
+
+  """
+  `claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.
+  """
+  phase: String!
+
+  """The task's `kind-*` label, without the prefix; null when it has none."""
+  kind: String
+
+  """The task's `size-*` label; null when it has none."""
+  size: Int
+
+  """Model requests, a subagent's included."""
+  steps: Int!
+
+  """The subagents' share of `steps`."""
+  side_steps: Int!
+  input: Int!
+  output: Int!
+  cache_read: Int!
+  cache_write: Int!
+
+  """Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output."""
+  wte: Float!
+
+  """The most input, cache-read and cache-write tokens one request held."""
+  peak_context: Int!
+
+  """The compactions that fell in the phase."""
+  compactions: Int!
+  models: [String!]!
+
+  """
+  `<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.
+  """
+  profile: String!
+  first_at: Float!
+  last_at: Float!
+
+  """`wte` summed over the task's phases."""
+  task_wte: Float!
+
+  """
+  The sum of `phase_norm_wte` over the task's phases; null when any is null.
+  """
+  norm_wte: Float
+
+  """`task_wte` is over three times `norm_wte`."""
+  above_norm: Boolean!
+
+  """
+  The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, or of its kind and size when that profile has under five; null under five.
+  """
+  phase_norm_wte: Float
+
+  """
+  The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; null when there is no norm.
+  """
+  norm_profile: String
+
+  """
+  Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm.
+  """
+  no_norm_reason: String
+
+  """`wte` is over three times `phase_norm_wte`."""
+  phase_above_norm: Boolean!
 }
 
-"""Which of the board's states play which part, as its machine declares them: read these, never a state's name."""
+"""
+Which of the board's States play which part, as its machine declares them: a client reads these and never a
+State's name.
+"""
 type StateRoles {
   """Where a task starts."""
   initial: String
+
   """Where a task is settled for good."""
   final: String
-  """Where the work is done."""
+
+  """Where the work is done: a resting State, else the final one."""
   done: String
+
   """Where a session works a task."""
   working: String
+
   """Where a task waits to be picked up."""
   ready: String
+
   """Where a task waits on its Start Criteria or dependencies."""
   waiting: String
+
   """Where a task waits on its pull request."""
   review: String
+
   """Where a merged task rests while its post-merge QA runs."""
   verifying: String
+
   """Where a task waits on a person."""
   attention: String
-  """The states a session starts a task from."""
+
+  """The States a session starts a task from."""
   startable: [String!]!
-  """The open lanes the kanban draws, in the machine's order: every state but the initial and final."""
+
+  """
+  The open lanes the kanban and the Star Map draw, in the machine's order: every State but the initial and final.
+  """
   lanes: [String!]!
 }
 
-"""What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job."""
-type Board {
-  """The board machine's states, in the order its columns are drawn."""
-  columns: [MachineState!]!
-  roles: StateRoles!
-  """Every machine the page draws, the board's first."""
-  machines: [Machine!]!
-  """Every runs workflow, as `POST /api/jobs` lists it."""
-  dags: [Job!]!
-  """The error a runs instance reported, null when none."""
-  error: String
+"""
+One state a task held on a machine, stored with its length and its spend as the task left it.
+"""
+type Stay {
+  machine: String!
+  state: String!
+
+  """Seconds since the epoch the task entered the state."""
+  enteredAt: Float!
+
+  """How long the task held the state."""
+  seconds: Float!
+
+  """
+  Written by the one-time conversion of history from before Stays were kept.
+  """
+  reconstructed: Boolean!
+
+  """
+  One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero.
+  """
+  spend: [StaySpend!]
 }
 
-type Query {
+"""What the Model steps of one model and effort pair spent during a Stay."""
+type StaySpend {
+  model: String!
+
+  """Null when the harness recorded none."""
+  effort: String
+
+  """Model steps."""
+  steps: Int!
+  input: Int!
+  output: Int!
+  cacheRead: Int!
+  cacheWrite: Int!
+  wte: Float!
+}
+
+"""
+Where a Board state opens into another machine, and which Board event each inner final state fires.
+"""
+type Submachine {
+  state: String!
+  machine: String!
+  exits: JSON!
+
   """
-  A page of the open tasks: `limit` of them (every one when null) after the first `offset`. `filter` keeps those whose
-  id, title or a label holds it (case aside); `source`, `lane` and `milestone` keep those equal to it.
+  The machine the link opens under: `board`, or the machine whose `state` it hangs off.
   """
-  tasks(filter: String, source: String, lane: String, milestone: String, offset: Int! = 0, limit: Int): TaskPage!
+  parent: String!
+
   """
-  One open or settled Done task, or null when the board holds neither by that id (another archived task included). A
-  selection of only `id`, `record`, `archived` and `entered` reaches any task the board stores, archived ones too.
+  What has to hold for the inner machine to run under `state`; empty when always.
   """
-  task(id: ID!): Task
+  when: String!
+
   """
-  A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no
-  workflow is tied to `event`.
+  Inner event to the Board event it fires; empty when the link routes none.
   """
-  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage
-  """One pull request the PR store holds, whatever task cites it, or null when it holds none."""
-  pull(repo: String!, number: Int!): PullRequest
+  routes: JSON!
+
   """
-  The ids among `ids` a dependency no longer waits on, in their order: each task archived or Done of any age, in one
-  read. An id the board does not hold still waits.
+  The skill a session runs while the inner machine does; empty when the link names none.
   """
-  finished(ids: [ID!]!): [ID!]!
-  """The ids of the Done tasks filed under `source`, archived or not, in id order; `tasks(source:)` lists only open ones."""
-  doneWithSource(source: String!): [ID!]!
-  """The board's columns, state roles, machines and jobs: what the CLI's board, task show and snapshot verbs read beside the tasks."""
-  board: Board!
-  """
-  The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position
-  misses no change. An error on an instance that runs no scheduler.
-  """
-  scheduler: SchedulerRead!
+  skill: String!
 }
 
 type Subscription {
@@ -899,41 +1166,337 @@ type Subscription {
   with HTTP 410 and the error code `REREAD`: read the list again.
   """
   taskChanges(from: Int!): TaskChange!
+
   """
   An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is
   tied to `event`.
   """
   occurrenceChanges(event: String!): OccurrenceChange!
+
   """
   Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`
   the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.
   """
   jobChanges(from: Int!): JobChange!
+
   """
   Each scheduler status after stream position `from`, one `next` event each: the position `GET /api/admin` answered. A `from`
   the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the status again.
   """
   schedulerChanges(from: Int!): SchedulerChange!
+
   """
   The server's health, sent when the subscription connects and again each time its components, build or restarting change.
   """
   health: Health!
 }
 
-"""What a page reads of the server: whether it can serve the board, which build it runs, whether it announced a restart."""
-type Health {
-  """Each readiness component, as `GET /api/health` reports it."""
-  components: [HealthComponent!]!
-  """The build id the server runs, or null when it names none."""
-  build: String
-  """True once the server announced it is restarting: the stream ends soon after."""
-  restarting: Boolean!
-  """The server's clock, in epoch seconds, when this event was made."""
-  at: Float!
+"""One open task as a card draws it."""
+type Task {
+  """
+  The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes.
+  """
+  id: ID!
+
+  """The task's immutable UUID, its key until the task is stamped."""
+  uuid: ID!
+
+  """
+  The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.
+  """
+  key: String!
+
+  """Every key the task held before this one."""
+  aliases: [String!]!
+  title: String!
+
+  """The state the task is in, lower-cased, spaces as `_`."""
+  state: String!
+
+  """The profile the task's sessions run on; null when it names none."""
+  model: String
+  impact: String!
+  urgency: String!
+  tier: String!
+
+  """
+  Where the task came from: the `source` its creation recorded, empty for none.
+  """
+  source: String!
+  assignee: String
+  labels: [String!]!
+
+  """The milestone the task is filed under; null for none."""
+  milestone: Ref
+  type: String!
+
+  """The task's kind field (`execute`, `decide`), null when it has none."""
+  kind: String
+
+  """The task's size field in points, null when it has none."""
+  size: Int
+
+  """What the task waits on, in the order its record names them."""
+  dependencies: [Dependency!]!
+  workable: Boolean!
+
+  """Seconds since the epoch the task was made."""
+  created: Float!
+
+  """
+  Seconds since the epoch the task entered its state: an archived task's last one.
+  """
+  entered: Float!
+  description: String!
+
+  """The pull requests the task cites, as the PR store holds them."""
+  prs: [PullRequest!]!
+
+  """
+  The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.
+  """
+  previousLane: String
+
+  """
+  The task's lane changes, oldest first; none for a task the history has never seen.
+  """
+  lanePath: [LaneStep!]!
+
+  """The task's path on a machine the page draws, an error for any other."""
+  machinePath(machine: String!): MachinePath!
+
+  """How many times the task's plan was rewritten after work began."""
+  planRevisions: Int!
+
+  """
+  Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.
+  """
+  machineStates: [TaskMachineState!]!
+
+  """
+  The task's events on every machine since the epoch second `since`, oldest first.
+  """
+  events(since: Float!): [MachineEvent!]!
+
+  """
+  Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.
+  """
+  stays(machine: String = null): [Stay!]!
+
+  """
+  Each case of the task's sessions, oldest first, as stored when it ended.
+  """
+  traces: [Trace!]!
+
+  """
+  The verdict on each column the task may move to, judged by the board's guards now.
+  """
+  moves: [Move!]!
+
+  """
+  The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when
+  the telemetry cannot be read.
+  """
+  spend: [SpendPhase!]
+
+  """
+  An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none.
+  """
+  phase: String
+
+  """
+  The state the task holds in the skill machine its phase opens, null when no skill holds it.
+  """
+  substate: String
+
+  """The skill the task is in, null when none holds it."""
+  skill: TaskSkill
+
+  """A person took the session over: the task shows as interactive."""
+  interactive: Boolean!
+
+  """
+  What the holder's session is doing, for a held working task; null for any other.
+  """
+  sessionActivity: SessionActivity
+
+  """
+  What the task actor awaits for the task (checks, a record, a machine); null when nothing.
+  """
+  awaiting: Awaiting
+
+  """Who froze the task, when and why; null for a task no one froze."""
+  frozen: Frozen
+
+  """The acceptance criteria, in order."""
+  criteria: [Criterion!]!
+
+  """
+  Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane.
+  """
+  pauseReason: String!
+
+  """
+  What the board's `readable` rules find broken in the description; empty when it reads well or the task is done.
+  """
+  readable: String!
+
+  """
+  Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
+  edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
+  """
+  record: JSON!
+
+  """
+  The task was archived: its record is read from the archive, off the board's lanes.
+  """
+  archived: Boolean!
+
+  """The scheduler runs that name the task, each once, newest first."""
+  runs: [TaskRun!]!
+
+  """
+  The sessions pinned to the task, each once, in the order they were first pinned.
+  """
+  sessions: [TaskSession!]!
 }
 
-type HealthComponent {
+"""
+One task that changed: `task` is its card now, null when the board no longer holds it. `machine` names the machine it moved on (`board` for a board task); `settled` is its settled entry when it is one, and `machineTask` the machine task a move on another machine left.
+"""
+type TaskChange {
+  id: ID!
+  machine: String!
+  task: Task
+  settled: SettledTask
+  machineTask: MachineTask
+}
+
+"""Where a task stands now on one machine."""
+type TaskMachineState {
+  machine: String!
+  state: String!
+
+  """Seconds since the epoch the task entered `state`."""
+  since: Float!
+}
+
+"""
+A page of the open tasks a read found, how many it found, and the stream position it was read at: a `taskChanges` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the arguments.
+"""
+type TaskPage {
+  position: Int!
+  items: [Task!]!
+
+  """
+  Every open task the narrowing arguments keep, whatever page `offset` and `limit` cut from them.
+  """
+  total: Int!
+
+  """
+  The finished window: each task settled or created in the last 24 hours.
+  """
+  settled: [SettledTask!]!
+
+  """
+  Each milestone's completed count: its settled tasks plus the completed ones older than the window.
+  """
+  milestoneDone: [MilestoneCount!]!
+
+  """The tasks archived since local midnight."""
+  archivedToday: Int!
+
+  """The tasks of every machine but the board."""
+  machineTasks: [MachineTask!]!
+}
+
+"""One scheduler run a task's id names, linked to the run's own page."""
+type TaskRun {
+  url: String!
+  status: String!
+  startedAt: String!
+}
+
+"""One session pinned to a task."""
+type TaskSession {
+  """
+  The board's harness, the one every session runs in: a pin records none of its own.
+  """
+  harness: String!
+  session: String!
+
+  """When the session was first pinned to the task, epoch seconds."""
+  pinned_at: Float!
+}
+
+"""
+The skill a held task is in: its machine's states in order, the state it holds and the edge its machine hands to next.
+"""
+type TaskSkill {
+  """The skill machine's name."""
   name: String!
-  ready: Boolean!
-  detail: String!
+
+  """The machine's state ids, in the order it declares them."""
+  states: [String!]!
+
+  """The state the task holds, null when it holds none."""
+  current: String
+
+  """
+  The edge a finished skill hands to; null when the machine declares none.
+  """
+  next: HeldNext
+}
+
+"""
+One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.
+"""
+type Trace {
+  session: String!
+
+  """Null for work under no skill."""
+  skill: String
+
+  """In order, adjacent repeats collapsed."""
+  activities: [String!]!
+
+  """Equal ordered Activities give an equal key."""
+  clusterKey: String!
+
+  """Seconds since the epoch the case began."""
+  startedAt: Float!
+
+  """Seconds since the epoch of the case's last step."""
+  endedAt: Float!
+
+  """False when the session ended inside the case."""
+  finished: Boolean!
+}
+
+"""
+One step of a machine task's trail: the state it entered, the event that moved it and when.
+"""
+type TrailStep {
+  state: String!
+  event: String!
+  at: Float!
+  id: String
+}
+
+type Transition {
+  source: String!
+  target: String!
+  event: String!
+
+  """
+  The skill sentence that authorizes the transition; absent when its YAML cites none.
+  """
+  cite: Cite
+}
+
+type UnresolvedThread {
+  id: String!
+
+  """Null for a deleted account."""
+  author: String
 }
