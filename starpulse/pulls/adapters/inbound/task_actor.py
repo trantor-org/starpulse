@@ -118,6 +118,8 @@ ACTOR = "starpulse/task-actor"
 BOARD = "board"
 #: The machine whose phase is the work an In Progress task is in; a refusal wake is its event.
 IN_PROGRESS = "in-progress"
+#: The phrase of the Review refusal for a task whose `references:` names no pull request.
+_NO_PR_REFERENCE = "names no pull request"
 #: What the task actor comments when the board refuses a task's release to Ready, before the refusal.
 LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
@@ -1273,7 +1275,8 @@ class TaskActor:
                 if not (now[0] == working and self._wanted_verb(name) == _START):  # an operator start waits for its launch
                     self._unwant(name)  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
-                if before and before[0] == self._review and now[0] == working:
+                answered = before and before[0] == self._feed.roles.attention and operator_answered(agent["description"])
+                if before and (before[0] == self._review or answered) and now[0] == working:  # the answer asks for rework
                     own = self._memory.has(name, "own_send_back")
                     held = self._memory.of(name).get("sent_back")  # the baseline the actor's feedback move recorded
                     kept |= {
@@ -1867,6 +1870,8 @@ class TaskActor:
             waits = {fact: event for fact, event in waits.items() if fact in _FREEZES}
         if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
+        if "archive_requested" in waits and (dropped := derivation.archive_dropped(self._port, agent)):
+            self._answer_archive(name, dropped, digest)
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             try:
@@ -1973,6 +1978,21 @@ class TaskActor:
             if written.transient:
                 self._tried.pop(name, None)  # tried again on the next derivation
         return written.ok
+
+    def _answer_archive(self, name: str, text: str, digest: str) -> None:
+        """Answer an archive request the task's merged pull request dropped with one comment, once per facts `digest`."""
+        sent = ("archive_dropped", text, digest)
+        if self._tried.get(name) == sent:
+            return
+        self._tried[name] = sent
+        written = self._apply(name, {}, text)
+        if not written.ok:
+            logger.warning("task actor: the dropped archive request of %s was not answered: %s", name, written.output)
+            if written.transient:
+                self._unsettled = True
+                self._tried.pop(name, None)
+            else:
+                self._refused_by(written)
 
     def _freeze(self, agent: dict[str, Any], fact: str, request: str) -> None:
         """Carry out a request to freeze the task or to lift its freeze, or answer it with one comment when the freeze or
@@ -2901,12 +2921,11 @@ class TaskActor:
             if (replied := self._replies({"id": name})) is None:
                 self._tried.pop(name, None)  # no baseline, no send-back: judged anew on the next pass
                 return False
-            self._memory.keep(name, sent_back=replied)  # before the move, so a reply sent after it is a new one
-            refusal = self._judged(name, changes, comment)  # the memory write changed the file the first judge read
+            if (memory := self._memory.kept(name, sent_back=replied)) is not None:
+                # in the move's own write: a reply sent after it is a new one, and a refused move keeps no memory
+                changes = {**changes, "actorMemory": memory}
         begun = self._clock()
         written = refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version)
-        if feedback and not written.ok:
-            self._memory.keep(name, sent_back=None)
         if merged is not None and self._received is not None and refusal.ok:
             self._merge_board_write.observe(self._clock() - begun)
         if written.ok and self._recovering:
@@ -3057,6 +3076,11 @@ class TaskActor:
         repeat what the task's comments already hold."""
         agent = self._feed.task(name, lean=True)
         reason = refusal.rstrip(".")
+        if _NO_PR_REFERENCE in reason and self._open_branch_pull(name):  # the link is the fault, not the work
+            if self._faults.get(name) != (agent["state"], reason):  # parked once per fault, not on each retry
+                self._faults[name] = (agent["state"], reason)
+                self._park_on_fault(name, reason, "has an open pull request its references do not name")
+            return
         heads = ", ".join(sorted(head[:12] for head in self._heads(agent).values()))
         note = (
             f"Review refused: {reason}. The task actor tries the move again when the task or its pull request changes; "
@@ -3071,6 +3095,13 @@ class TaskActor:
         written = self._apply(name, {}, note)
         if not written.ok:
             logger.warning("task actor: the Review refusal of %s was not commented: %s", name, written.output)
+
+    def _open_branch_pull(self, name: str) -> bool:
+        keys = self._feed.keys
+        if not (keys and self._board_repo):
+            return False
+        open_pulls = self._store.find(repo=self._board_repo, state="OPEN", bodies=False)
+        return any(keys.for_branch(record.get("headRefName")) == name for record in open_pulls)
 
     def _comment_texts(self, name: str) -> set[str]:
         try:
