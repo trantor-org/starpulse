@@ -414,6 +414,7 @@ class TaskActor:
         idle: Callable[[str, str], None] | None = None,
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
+        session_gone: Callable[[str], bool] = lambda _session: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
@@ -473,6 +474,8 @@ class TaskActor:
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
         self._end = end
         self._end_lanes = end_lanes
+        #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
+        self._session_gone = session_gone
         #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
         #: the move, whichever came first: the other is the same entry.
         self._entered_end: dict[str, str] = {}
@@ -2405,6 +2408,12 @@ class TaskActor:
         with self._lock:
             if self._dispatching.get(name) == session:
                 self.dispatched(name, session)
+
+    def gone_holder(self, name: str) -> str:
+        """The session `name`'s assignee names when its process no longer runs, else empty (a person's name included): `follow_holder_idle` ends it at
+        the start, as no exit watch saw a holder that died while the actor was down."""
+        holder = str((self._read(name) or {}).get("assignee") or "")
+        return holder if holder and self._session_gone(holder) else ""
 
     def session_ended(self, name: str, session: str) -> None:
         """The harness ended `session`: the lease of `name` it holds ends, and the task keeps its lane, since started work
