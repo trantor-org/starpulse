@@ -18,8 +18,10 @@ import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.exc import OperationalError
+
 from starpulse.event_log.kept_text import kept_text
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import Entry, EventLog
@@ -154,7 +156,8 @@ def follow_events(
     published meanwhile would wait behind it. So each stream has a second thread on a `Tail.live` taken before the
     replay starts, which reads only what is appended from then on. A lock per stream lets one entry run at a time.
 
-    The replay keeps its cursor in the `CURSOR` worker state before each poll, once the batch before is handed over.
+    The replay keeps its cursor in the `CURSOR` worker state before each poll, once the batch before is handed over. A
+    write that finds the store locked is retried after `RETRY_DELAY` until it lands, so a lock never ends the replay.
     With `resume` (the pull store holds records) it starts after that cursor, so a restart reads only what was
     appended since; without it (a new or wiped store) it reads the whole retention again to rebuild the store."""
 
@@ -167,9 +170,18 @@ def follow_events(
             super().run(handle, stop, after_batch=self._keep)
 
         def _keep(self) -> None:
-            if self.cursor != self.kept:
-                log.put_state_entry(CURSOR, self.stream, self.cursor)
-                self.kept = self.cursor
+            cursor = self.cursor
+            while cursor != self.kept:
+                try:
+                    log.put_state_entry(CURSOR, self.stream, cursor)
+                    self.kept = cursor
+                except OperationalError as exc:  # another writer holds the store past its busy wait; a raise ends the replay
+                    if "database is locked" not in str(exc):
+                        raise
+                    logger.warning("pulls: cannot keep the %s cursor, retrying in %ss: %s", self.stream, RETRY_DELAY, exc)
+                    # adr-exempt: retry
+                    if stop.wait(RETRY_DELAY):
+                        return
 
     def run(stream: str, handle: Callable[[Entry], None], lock: threading.Lock, tail: Tail) -> None:
         feed.wait_replayed()
