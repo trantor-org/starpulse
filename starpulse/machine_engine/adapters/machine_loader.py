@@ -82,10 +82,9 @@ def read_shared(path: Path) -> Mapping[str, Any]:
         stat = path.stat()
     except OSError:
         return _parse(path)
-    key = path.resolve()
-    cached = _READ.get(key)
+    cached = _READ.get(path)
     if cached is None or cached[:2] != (stat.st_mtime_ns, stat.st_size):
-        cached = _READ[key] = (stat.st_mtime_ns, stat.st_size, _parse(path))
+        cached = _READ[path] = (stat.st_mtime_ns, stat.st_size, _parse(path))
     return cached[2]
 
 
