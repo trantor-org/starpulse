@@ -1,6 +1,6 @@
 """The payload of each Event a Task's History takes, by Event type: the event store refuses one that breaks it."""
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pydantic import ConfigDict, JsonValue, StrictBool, with_config
 
@@ -151,8 +151,8 @@ class Claimed(TypedDict):
     assignee: str
 
 
-class Released(TypedDict, total=False):
-    """A release; a claim's lapse names the session and when it last renewed."""
+class ReleasedLapse(TypedDict):
+    """A claim's lapse names the session, when it last renewed and the ttl it lapsed under, all together."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     session: str
@@ -185,6 +185,10 @@ class Empty(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
 
 
+#: A release is empty, or a lapse that names its whole shape: the fold reads all three of a lapse's fields.
+Released = Empty | ReleasedLapse
+
+
 class TaskKeyed(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     key: str
@@ -196,7 +200,7 @@ class Migrated(TypedDict):
 
 
 #: Each task Event type's payload model.
-PAYLOADS: dict[str, type] = {
+PAYLOADS: dict[str, Any] = {
     "TaskCreated": TaskFields,
     "TaskImported": TaskFields,
     "FieldsEdited": FieldsEdited,

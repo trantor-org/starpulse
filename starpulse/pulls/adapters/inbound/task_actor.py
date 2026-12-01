@@ -2409,8 +2409,8 @@ class TaskActor:
             before = self._memory.of(name).get("restart")
             self._memory.keep(name, restart=None)
             now = self._feed.task(name, lean=True)
-        if before is None or now is None or now["state"] != self._feed.roles.working:
-            self._unwant(name)  # sent already, or the task left In Progress while the admission waited
+        if before is None or now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+            self._unwant(name)  # sent already, or the task left In Progress or was frozen while the admission waited
             return
         if self._resume(name, lambda: self._restart_again(name, before), before) is False:
             # parked: a return to In Progress starts its nudges and restart afresh
