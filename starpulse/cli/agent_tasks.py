@@ -894,6 +894,12 @@ def milestone_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> d
     return {"milestone": record_call(base, path, status, reply)["key"]}
 
 
+def doc_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
+    base, path = agent_wire.server_url(args.server, environ), "/api/docs"
+    status, reply = agent_wire.post_whole(base, path, {"filter": {"type": args.type}})
+    return {"docs": record_call(base, path, status, reply)["items"]}
+
+
 def doc_show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), _quoted("/api/docs", args.doc)
     status, reply = agent_wire.get(base, path)

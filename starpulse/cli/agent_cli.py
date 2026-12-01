@@ -1154,6 +1154,16 @@ def _parser() -> argparse.ArgumentParser:
     milestone_restore.add_argument("milestone", help="the archived milestone's id (`m-106`)")
     doc = verbs.add_parser("doc", description="the Board's docs", help="the Board's docs")
     doc_verbs = doc.add_subparsers(dest="verb", required=True, metavar="verb")
+    doc_list = leaf(
+        doc_verbs,
+        "list",
+        "every doc of one type, archived ones included: its UUID id, key, title, type, dates, path and whether it is archived, no body",
+        _in_tasks("doc_list"),
+        ("docs",),
+        (0, 2, 3),
+    )
+    doc_list.add_argument("--type", required=True, help="the docs' type (`specification`, `guide`)")
+    doc_list.add_argument("--json", action="store_true", help="accepted for clarity: every verb prints JSON")
     doc_show = leaf(
         doc_verbs,
         "show",

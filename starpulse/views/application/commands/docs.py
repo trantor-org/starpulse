@@ -11,18 +11,22 @@ from starpulse.views.application.commands.revisions import lock, revised
 
 @with_request(DocListRequest, "Listing docs")
 def docs_list(request: DocListRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """The page of the docs among the ids `request` names, in that order and bodies left out, an archived doc
-    included, and how many of those ids the board holds: the HTTP status and JSON body. A doc the board has none of is skipped, and
-    no ids is refused, since nothing needs every doc."""
-    if not request.filter.ids:
-        return 400, {"error": 'name the docs: {"filter": {"ids": ["doc-1", "doc-2"]}}'}
-    found = [record for record in (board.read_doc(doc) for doc in request.filter.ids) if record]
+    """The page of the docs `request.filter` keeps, bodies left out, an archived doc included, and how many it keeps:
+    the HTTP status and JSON body. Named `ids` keep that order and skip a doc the board has none of; a `type` keeps every
+    doc of it, an open one first. A filter naming neither, or both, is refused, since nothing needs every doc."""
+    kept = request.filter
+    if bool(kept.ids) == bool(kept.type):
+        return 400, {
+            "error": 'name the docs or their type: {"filter": {"ids": ["doc-1"]}} or {"filter": {"type": "guide"}}'
+        }
+    if kept.type:
+        page, total = board.docs(kept.type, request.offset, request.limit)
+    else:
+        found = [record for record in (board.read_doc(doc) for doc in kept.ids or []) if record]
+        page, total = found[request.offset : request.offset + request.limit], len(found)
     return 200, {
-        "items": [
-            served({key: value for key, value in record.items() if key != "body"})
-            for record in found[request.offset : request.offset + request.limit]
-        ],
-        "total": len(found),
+        "items": [served({key: value for key, value in record.items() if key != "body"}) for record in page],
+        "total": total,
     }
 
 

@@ -6,6 +6,7 @@ HTTP/1.1 or HTTP/2.
 """
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import logging
@@ -389,10 +390,23 @@ class PageApp:
             _Admitted, workers=self._workers, reserve=self._reserve, streams=self._streams, inflight=self._inflight
         )
         fresh = [] if caught_up is None else [Middleware(_CaughtUp, caught_up=caught_up, workers=self._workers)]
-        self._app = Starlette(routes=table, middleware=[Middleware(Gzip), admitted, *fresh])
+        self._app = Starlette(
+            routes=table, middleware=[Middleware(Gzip), admitted, *fresh], lifespan=self._scrape_rendered
+        )
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on
         self._app.state.pump = self.pump  # and a stream writes its frames through this
+
+    @contextlib.asynccontextmanager
+    async def _scrape_rendered(self, _: Starlette) -> AsyncIterator[None]:
+        # the server accepts only after this: a replacement child's first scrape reads this render, never every gauge cold
+        # an uncached exposition renders per scrape, so a render here would be thrown away
+        if (seams := self._app.state.api) is not None and seams.services.scrape_cache_s:
+            try:
+                await to_thread.run_sync(seams.exposition)
+            except Exception:  # a gauge that fails fails its scrape, as before, never the child's start
+                logger.exception("StarPulse: the first /metrics render failed")
+        yield
 
     @property
     def open_streams(self) -> int:

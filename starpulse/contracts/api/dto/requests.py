@@ -356,13 +356,15 @@ class DocCreateRequest(_Request):
 
 
 class DocFilter(_Request):
-    """The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted."""
+    """The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of
+    that type, an open one before an archived one; name one of the two."""
 
-    ids: list[str]
+    ids: list[str] | None = None
+    type: str | None = None
 
 
 class DocListRequest(_Request):
-    """`POST /api/docs`: the page of the docs `filter.ids` names from `offset`, at most `limit` of them, bodies left
+    """`POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left
     out."""
 
     offset: Annotated[int, Field(ge=0)] = 0
