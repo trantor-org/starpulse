@@ -245,8 +245,9 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
-#: The facts whose move into In Progress is the operator's own word, so the session cap does not hold it; every other move in waits for admission.
-_OPERATOR_ENTRIES = frozenset({"operator_pushback", "move_requested"})
+#: The facts whose move into In Progress starts no session, so the session cap does not hold it: the operator's own word, or
+#: the task's session resuming a phase; every other move in waits for admission.
+_UNGATED_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
 #: The line `backlog-task answer --text` records for an agent's answer, which waits for admission; an operator's answer names its session.
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _ENTER = "enter"
@@ -1843,7 +1844,7 @@ class TaskActor:
                 target = self._moves.get((agent["state"], f"{event}:{derivation.requested_lane(evidence)}"))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
-            entering = target == self._feed.roles.working and fact not in _OPERATOR_ENTRIES
+            entering = target == self._feed.roles.working and fact not in _UNGATED_ENTRIES
             if entering and not self._admitted(name, _ENTER):
                 self._unsettled = True  # its facts digest only once admitted: the admission derives it again
                 continue
