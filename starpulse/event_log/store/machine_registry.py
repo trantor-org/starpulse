@@ -6,13 +6,14 @@ Event under the definition that wrote it. A change that drops a State holding li
 new version: one stale Task rolls the whole change back.
 """
 
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Engine, delete, insert, select, update
+from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
@@ -29,6 +30,24 @@ TASK_MACHINE = "Board"
 def active_version(db: Connection, machine: str) -> str | None:
     """The hash of the version `machine` runs under, read on `db`; None before its first activation."""
     return db.execute(select(machine_active.c.hash).where(machine_active.c.machine == machine)).scalar()
+
+
+def _spelled(name: object) -> str:
+    """A machine name as its links spell it: a stem (`in-progress`) and a store key (`InProgress`) match."""
+    return re.sub(r"[-_ ]", "", str(name).lower())
+
+
+def recorded_version(db: Connection, history_id: str) -> str | None:
+    """The active hash of the machine a history id (`in-progress`, `review_fix`) names: the machine of that exact name,
+    else the one whose name matches it ignoring case, `-`, `_` and spaces (`InProgress`, `ReviewFix`)."""
+    name = machine_active.c.machine
+    spelled = func.lower(func.replace(func.replace(func.replace(name, "-", ""), "_", ""), " ", ""))
+    return db.execute(
+        select(machine_active.c.hash)
+        .where(spelled == _spelled(history_id))
+        .order_by((name == history_id).desc(), name)
+        .limit(1)
+    ).scalar()
 
 
 #: The payload field of each Event that names a State.
@@ -141,7 +160,9 @@ class MachineRegistry:
         with self._engine.begin() as db:
             if self._active(db, machine) is None:
                 raise MissingMachine(machine)
-            parents = [name for name, document in self._documents(db).items() if machine in _submachines(document)]
+            parents = [
+                name for name, document in self._documents(db).items() if _spelled(machine) in _submachines(document)
+            ]
             if parents:
                 raise RefusedRetire(f"{machine}: still a submachine of {', '.join(sorted(parents))}")
             db.execute(delete(machine_active).where(machine_active.c.machine == machine))
@@ -217,19 +238,19 @@ class MachineRegistry:
 
 
 def _submachines(document: Mapping[str, Any]) -> set[str]:
-    return {link.get("machine") for link in document.get("submachines", ())}
+    return {_spelled(link.get("machine")) for link in document.get("submachines", ())}
 
 
 def _check_parents(machine: str, document: Mapping[str, Any], active: Mapping[str, Mapping[str, Any]]) -> None:
     """Refuse a document whose `parents` disagree with the active machines whose `submachines` name it. A declared parent
     with no active version yet is not held against it, so a first install may import a child before its parent."""
-    declared = set(document.get("parents", ()))
-    linked = {name for name, other in active.items() if name != machine and machine in _submachines(other)}
-    absent = {name for name in declared if name in active and name != machine} - linked
-    unnamed = linked - declared
+    declared = {_spelled(parent) for parent in document.get("parents", ())}
+    linked = {name for name, other in active.items() if name != machine and _spelled(machine) in _submachines(other)}
+    absent = {name for name in active if name != machine and _spelled(name) in declared} - linked
+    unnamed = {name for name in linked if _spelled(name) not in declared}
     if absent or unnamed:
         raise MachineDefinitionError(
-            f"{machine}: parents {sorted(declared)} disagree with the active machines whose submachines name it {sorted(linked)}"
+            f"{machine}: parents {sorted(document.get('parents', ()))} disagree with the active machines whose submachines name it {sorted(linked)}"
         )
 
 

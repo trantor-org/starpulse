@@ -114,9 +114,11 @@ _MERGEABLE_READS, _MERGEABLE_WAIT = 3, 1.0
 
 def pull_mergeable(repo: str, number: int, timeout: float) -> str | None:
     """GitHub's answer now whether the pull request merges (`MERGEABLE` or `CONFLICTING`); None when it is still
-    computing after the reads or unreachable. GitHub sends no event when a push clears a conflict, so a stored flag can
-    outlive it."""
+    computing after the reads, unreachable, or no token is set (the repositories are private, so an unauthenticated read
+    only fails). GitHub sends no event when a push clears a conflict, so a stored flag can outlive it."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        return None
     transport = connect(token, timeout, caller="pull_mergeable")
     for read in range(_MERGEABLE_READS):
         if read:
