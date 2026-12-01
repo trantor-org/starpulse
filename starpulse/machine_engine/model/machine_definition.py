@@ -76,6 +76,7 @@ WAIT_FACTS = (
     "unfreeze_requested",
     "move_requested",
     "pr_unfinished_alive",
+    "pr_unfinished_restart",
     "pr_unfinished_dead",
     "deps_done",
     "deps_done_with_pr",

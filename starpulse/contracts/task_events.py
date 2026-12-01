@@ -107,6 +107,14 @@ class TaskFields(TypedDict, total=False):
     follows: str | None
     created_by: str | None
     frozen: FrozenEdit | None
+    adr_needed: str
+    duplicate_search: str
+    duplicate_resolution: str
+    dependency_needs: list[str]
+    actor_memory: dict[str, JsonValue]
+    members: dict[str, JsonValue]
+    aliases: list[str]
+    uuid: str
     fields: dict[str, JsonValue]
     meta: Meta
     criteria: list[Criterion]

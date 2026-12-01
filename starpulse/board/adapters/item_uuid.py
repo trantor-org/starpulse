@@ -22,10 +22,11 @@ def stamp_task(store: EventStore, task: str, minted: str) -> bool:
     """Append one `FieldsEdited` carrying `minted` to `task`'s stream unless it has a UUID; whether it did. A stream whose
     head moved since the read (a concurrent append) is read again."""
     while events := store.read(KIND, task):
-        if replay(events).get("meta", {}).get("uuid"):
+        row = replay(events)
+        if row["uuid"] or row["meta"].get("uuid"):
             return False
         try:
-            store.append(KIND, task, events[-1].version, [NewEvent("FieldsEdited", {"meta": {"uuid": minted}}, OPERATOR, WRITER)])
+            store.append(KIND, task, events[-1].version, [NewEvent("FieldsEdited", {"changes": {"uuid": minted}, "meta": {"uuid": minted}}, OPERATOR, WRITER)])
         except StaleVersion:
             continue
         return True

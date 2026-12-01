@@ -103,7 +103,7 @@ def _task(tasks: ReadModel, token: str, read: TaskReader, store: EventStore) -> 
     if (found := tasks.task(token)) is None:
         return 404, {"error": f"{token} is not on the board"}
     handle = str(found["id"])
-    if not (uuid := str((found.get("meta") or {}).get("uuid") or "")):
+    if not (uuid := str(found["uuid"])):
         if not (uuid := str((read(handle) or {}).get("uuid") or "")):
             return 409, {"error": f"{handle} has no UUID yet: a link is keyed by it"}
         stamp_task(store, handle, uuid)

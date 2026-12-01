@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from starpulse.contracts import routing
 from starpulse.contracts.classification import from_labels
-from starpulse.event_log.readmodel.fold import Row, replay
+from starpulse.event_log.readmodel.fold import IDENTITY_KEYS, Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 
@@ -45,6 +45,8 @@ class Report:
     after: Counter[str] = field(default_factory=Counter)
     """Per routing field, the open tasks whose row held it after the run; a field short of its `before` count is a value its
     field refuses."""
+    keys: dict[str, tuple[int, int]] = field(default_factory=dict)
+    """Each identity and actor key by the tasks whose `meta` held it before the run and whose field holds it after."""
 
 
 def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | None = None) -> Report:
@@ -52,14 +54,28 @@ def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
     step and task, and report the tasks that still read legacy. A task with no History is skipped; a `StaleVersion`
     from a write racing the run propagates, and a rerun resumes, since a step that ran is recorded in the stream."""
     report = Report()
+    keys = {key: [0, 0] for key in IDENTITY_KEYS}
     for task in tasks:
         report.before.update(_named(store, task))
+        _count(keys, store, task, 0)
         for name, run in (STEPS if steps is None else steps).items():
             report.appended += _run(store, task, name, run)
         report.after.update(_held(store, task))
+        _count(keys, store, task, 1)
         if store.legacy("task", task):
             report.legacy.append(task)
+    report.keys = {key: (before, after) for key, (before, after) in keys.items()}
     return report
+
+
+def _count(keys: dict[str, list[int]], store: EventStore, task: str, side: int) -> None:
+    # side 0 counts the keys `task` holds in its `meta` before the run, side 1 the keys it holds as fields after
+    stored = store.read("task", task)
+    if not stored or store.legacy("task", task):
+        return
+    row = replay(stored)
+    for key, name in IDENTITY_KEYS.items():
+        keys[key][side] += bool(row["meta"].get(key) if side == 0 else row[name])
 
 
 def _run(store: EventStore, task: str, name: str, run: Step) -> int:
@@ -113,4 +129,14 @@ def routed(row: Row) -> list[NewEvent]:
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
     changes = {name: value for name, value in routing.held(row["meta"]).items() if value is not None and row.get(name) is None}
+    return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
+
+
+@step("identity-actor-fields")
+def identified(row: Row) -> list[NewEvent]:
+    """The edit that gives a Task each identity and actor field its `meta` key holds and it does not hold yet; a legacy Task
+    stays legacy."""
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    changes = {name: row["meta"][key] for key, name in IDENTITY_KEYS.items() if row["meta"].get(key) and not row[name]}
     return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []

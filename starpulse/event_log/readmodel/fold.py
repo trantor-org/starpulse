@@ -11,7 +11,7 @@ from typing import Any
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.routing import FIELDS as ROUTING
 from starpulse.event_log.store import StoredEvent
-from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
+from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
 
 Row = dict[str, Any]
 
@@ -21,9 +21,27 @@ LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modifie
 #: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
 VALUE_FIELDS = (*ALLOWED, *ROUTING)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
+#: The identity and actor fields, each by the `meta` key that still carries it until that bag is dropped.
+IDENTITY_KEYS = {
+    "adrNeeded": "adr_needed",
+    "duplicateSearch": "duplicate_search",
+    "duplicateResolution": "duplicate_resolution",
+    "dependencyNeeds": "dependency_needs",
+    "actorMemory": "actor_memory",
+    "members": "members",
+    "aliases": "aliases",
+    "uuid": "uuid",
+}
+#: Each of them blank: a text, a list or a map.
+IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
+    "dependency_needs": [],
+    "actor_memory": {},
+    "members": {},
+    "aliases": [],
+}
 #: The columns a create or an edit sets whole, beside the Task fields.
 _COPIED = ("assignee", "archived", "fields", "meta", "criteria", "comments")
-_HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED))
+_HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS))
 
 
 class UnknownEvent(ValueError):
@@ -39,6 +57,8 @@ def _blank(event: StoredEvent) -> Row:
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
     row |= dict.fromkeys(VALUE_FIELDS)
+    row |= copy.deepcopy(IDENTITY_FIELDS)
+    row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
         "assignee": "",
         "legacy": "",

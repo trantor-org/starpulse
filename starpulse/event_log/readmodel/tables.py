@@ -44,6 +44,15 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
+    #: A Task's creation answers, the dependencies it needs, its actor's memory, its batch members and its other keys: each
+    #: a typed field beside the `meta` key that carries it until that bag is dropped.
+    Column("adr_needed", Text, nullable=False, server_default=""),
+    Column("duplicate_search", Text, nullable=False, server_default=""),
+    Column("duplicate_resolution", Text, nullable=False, server_default=""),
+    Column("dependency_needs", JSON, nullable=False, server_default="[]"),
+    Column("actor_memory", JSON, nullable=False, server_default="{}"),
+    Column("members", JSON, nullable=False, server_default="{}"),
+    Column("aliases", JSON, nullable=False, server_default="[]"),
     Column("archived", Boolean, nullable=False),
     Column("description", Text, nullable=False),
     Column("plan", Text, nullable=False),

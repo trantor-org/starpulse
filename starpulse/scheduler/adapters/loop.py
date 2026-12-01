@@ -358,6 +358,7 @@ class Loop:
         entering = {agent["id"] for agent in open_tasks if agent["id"] not in working and wants.get(agent["id"], {}).get("verb") == "enter"}
         asked = {task: row for task, row in wants.items() if task in working or task in entering}
         grants = {task: at for task, at in start_requests.admitted(self._log).items() if asked.get(task, {}).get("at") == at}
+        urls = {url_task: url for url_task in grants if (url := start_requests.session_url(self._log, url_task))}
         pending = set(asked) - set(grants)
         rows = [{**agent, "workable": True} if agent["id"] in pending else agent for agent in open_tasks]
         self._granted = {
@@ -371,11 +372,49 @@ class Loop:
             if (picked := next((d for d in decisions if d.admitted and d.task in pending), None)) is None:
                 break
             pending.discard(picked.task)
+            if asked[picked.task]["verb"] == "start":
+                if (session := self._launch(picked, working[picked.task])) is None:
+                    if self._full[1] > self._clock():  # a full machine refuses every start
+                        break
+                    continue
+                urls[picked.task] = session
+            else:
+                self._granted[picked.task] = (asked[picked.task]["at"], picked.demand)
             grants[picked.task] = asked[picked.task]["at"]
-            self._granted[picked.task] = (asked[picked.task]["at"], picked.demand)
             readings = [replace(r, use=r.use + picked.demand[r.name]) for r in readings]
-        start_requests.admit(self._log, grants)
+        start_requests.admit(self._log, grants, urls)
         self._refused = bool(pending)
+
+    def _launch(self, picked: Decision, agent: Mapping[str, Any]) -> str | None:
+        """Start the session of an admitted `start` the operator asked for, past the switch: its url, or None when the
+        session starter refused. A refusal the next start may pass keeps the want for the next capacity event; any other
+        hands the task actor the failure, which parks the task."""
+        now, harness = self._clock(), self.selected_harness()
+        self._starts[picked.task] = now
+        self._remember()
+        try:
+            session = self._start(picked.task, harness=harness)
+        except StartFailedError as exc:
+            if not exc.unanswered:
+                self._starts.pop(picked.task)
+                self._remember()
+            self._refused_start(picked.task, exc, now, harness)
+            if self._log is not None and not start_requests.transient(str(exc)):
+                start_requests.withdraw(self._log, picked.task)
+                start_requests.fail(self._log, picked.task, str(exc))
+            return None
+        self._began(picked, agent, session, harness, now)
+        return session
+
+    def _refused_start(self, task: str, exc: StartFailedError, now: float, harness: str) -> bool:
+        """Log and note a refused start; whether the refusal says the machine's sessions are full."""
+        logger.warning("StarPulse scheduler: cannot start %s: %s", task, exc)
+        self._note_limit(str(exc), now, harness)
+        self._note_halt(str(exc), now, harness)
+        full = sessions_full(str(exc))
+        if full:
+            self._note_full(now, str(exc))
+        return full
 
     def _admission_off(self, now: float) -> str | None:
         """Why this tick admits nothing, or None; a gated-off tick logs no per-task decision, so this names the gate."""
@@ -814,11 +853,7 @@ class Loop:
                 if not exc.unanswered:  # an answered failure launched nothing; an unanswered one may still be launching
                     self._starts.pop(picked.task)
                     self._remember()
-                logger.warning("StarPulse scheduler: cannot start %s: %s", picked.task, exc)
-                self._note_limit(str(exc), now, harness)
-                self._note_halt(str(exc), now, harness)
-                if sessions_full(str(exc)):
-                    self._note_full(now, str(exc))
+                if self._refused_start(picked.task, exc, now, harness):
                     break
                 if self._selected_paused(now):
                     break
@@ -826,24 +861,27 @@ class Loop:
                 if self._log is not None and not start_requests.transient(str(exc)):
                     start_requests.fail(self._log, picked.task, str(exc))
                 continue
-            self._full = (0, 0.0)
-            self._running[picked.task] = _Run(
-                session,
-                tier_of(agent),
-                points(agent, self._policy.unsized_points),
-                now,
-                picked.demand,
-                self._use(),
-                harness=harness,
-            )
-            self._remember()
+            self._began(picked, agent, session, harness, now)
             started.append(picked.task)
-            logger.info("StarPulse scheduler: started %s at %s", picked.task, session)
-            self._note_claim(picked.task, session)
         if last is not None:
             self._record(now, *last)
             self._blocked = not any(d.admitted for d in last[1]) and bool(last[1] and last[1][0].overfit)
         return started
+
+    def _began(self, picked: Decision, agent: Mapping[str, Any], session: str, harness: str, now: float) -> None:
+        self._full = (0, 0.0)
+        self._running[picked.task] = _Run(
+            session,
+            tier_of(agent),
+            points(agent, self._policy.unsized_points),
+            now,
+            picked.demand,
+            self._use(),
+            harness=harness,
+        )
+        self._remember()
+        logger.info("StarPulse scheduler: started %s at %s", picked.task, session)
+        self._note_claim(picked.task, session)
 
     def _hold(self, task: str) -> None:
         self._held.add(task)

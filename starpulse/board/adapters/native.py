@@ -354,7 +354,7 @@ class _Shelf(NamedTuple):
         """`task` and, when it is on the board, its `id` and `aliases`, casefolded: every spelling a dependency may use."""
         names = {task.casefold()}
         if (row := self.view.row(task)) is not None:
-            names |= {name.casefold() for name in (str(row["id"]), *(row["meta"].get("aliases") or [])) if name}
+            names |= {name.casefold() for name in (str(row["id"]), *row["aliases"]) if name}
         return names
 
     def dependents(self, wanted: set[str]) -> list[str]:
@@ -875,13 +875,13 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "milestone": row["milestone"],
         "source": _said(meta, "source"),
         "follows": _said(meta, "follows"),
-        "adrNeeded": _said(meta, "adrNeeded"),
-        "duplicateSearch": _said(meta, "duplicateSearch"),
-        "duplicateResolution": _said(meta, "duplicateResolution"),
+        "adrNeeded": row["adr_needed"],
+        "duplicateSearch": row["duplicate_search"],
+        "duplicateResolution": row["duplicate_resolution"],
         "dependencies": list(row["dependencies"]),
-        "dependencyNeeds": list(meta.get("dependencyNeeds") or []),
-        "actorMemory": dict(meta.get("actorMemory") or {}),
-        "members": dict(meta.get("members") or {}),
+        "dependencyNeeds": list(row["dependency_needs"]),
+        "actorMemory": dict(row["actor_memory"]),
+        "members": dict(row["members"]),
         "frozen": dict(meta.get("frozen") or {}),
         "references": list(row["references"]),
         "documentation": upcast(row["documentation"]),
@@ -896,8 +896,8 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
         "createdBy": _said(meta, "createdBy"),
-        "aliases": list(meta.get("aliases") or []),
-        "uuid": _said(meta, "uuid"),
+        "aliases": list(row["aliases"]),
+        "uuid": row["uuid"],
         "uuids": dict(meta.get("uuids") or {}),
         "acceptanceCriteria": items["ac"],
         "definitionOfDone": items["dod"],

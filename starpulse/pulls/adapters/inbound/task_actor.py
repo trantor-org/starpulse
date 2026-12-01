@@ -199,7 +199,7 @@ _MERGE_YIELD_S = 30.0
 #: derived under, so a start derives only the tasks that changed since.
 CHECKPOINT = "pulls.task_actor_checkpoint"
 #: Bumped when a fact function reads something new or reads it differently: a checkpoint of another revision is unread.
-_FACTS_REVISION = 7
+_FACTS_REVISION = 8
 #: Seconds between two saves of the checkpoint while the actor runs.
 #: Seconds after a task's derived facts change before the checkpoint is saved.
 _CHECKPOINT_DEBOUNCE_S = 10.0
@@ -246,6 +246,7 @@ _OPERATOR_ENTRIES = frozenset({"operator_pushback", "move_requested"})
 #: The line `backlog-task answer --text` records for an agent's answer, which waits for admission; an operator's answer names its session.
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _ENTER = "enter"
+_START = "start"  # the operator moved an unheld task in: the scheduler launches its session
 #: The clock a freeze's `at` is written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
 
@@ -1211,8 +1212,9 @@ class TaskActor:
                 self._unsettle(self._held - {name})
             if before is None or before[0] != now[0]:
                 self._tried.pop(name, None)
-                self._unwant(name)  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 working = self._feed.roles.working
+                if not (now[0] == working and self._wanted_verb(name) == _START):  # an operator start waits for its launch
+                    self._unwant(name)  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
                 if before and before[0] == self._review and now[0] == working:
                     own = self._memory.has(name, "own_send_back")
@@ -1761,6 +1763,8 @@ class TaskActor:
                 self._unsettled = True
             else:
                 self._memory.keep(name, sent_back=count)
+        if self._faults.get(name, (agent["state"],))[0] != agent["state"]:
+            self._faults.pop(name)  # the task left the faulted lane: a fault met again on its return is written again
         started = self._clock()
         try:
             moved = self._derive_waits(name, agent, observed, digest)
@@ -1849,6 +1853,14 @@ class TaskActor:
                 return False
             merged = derivation.merged_at(self._port, agent) if fact in _MERGE_FACTS else None
             feedback = fact == "operator_pushback"
+            roles = self._feed.roles
+            start = (
+                fact == "move_requested"
+                and target == roles.working
+                and agent["state"] != roles.waiting
+                and not agent["assignee"]
+                and bool(agent["profile"])
+            )
             if self._write(
                 name,
                 target,
@@ -1859,9 +1871,12 @@ class TaskActor:
                 merged=merged,
                 timed=self._merge_after_entry(agent, merged),
                 feedback=feedback,
+                start=start,
             ):
                 if feedback and not self._wake_holder(name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
+                if fact == "pr_unfinished_restart":  # these heads had their restart: one ending unfinished again asks
+                    self._memory.keep(name, **{derivation.UNFINISHED_RESTART: evidence})
                 return True
             if self._tried.get(name) != sent:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
@@ -2290,8 +2305,8 @@ class TaskActor:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
 
     def start_failed(self, only: str = "") -> None:
-        """The scheduler could not start a Ready task: park it in Needs attention with the reason, then take the failure
-        back. A task that left Ready meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
+        """The scheduler could not start a Ready task, or an In Progress one the operator started: park it in Needs
+        attention with the reason, then take the failure back. A task that left those lanes meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
         lock that persists never multiplies the scan's timers."""
         if self._log is None:
             return
@@ -2302,7 +2317,7 @@ class TaskActor:
                 agent = self._feed.task(name, lean=True)
                 if (
                     agent is not None
-                    and agent["state"] == self._feed.roles.ready
+                    and agent["state"] in (self._feed.roles.ready, self._feed.roles.working)
                     and not self._park_on_fault(
                         name,
                         reason,
@@ -2334,6 +2349,9 @@ class TaskActor:
         except Exception as error:  # a want left behind is the admission's to spend, never a reason to stop handling
             logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
 
+    def _wanted_verb(self, name: str) -> str | None:
+        return None if self._log is None else start_requests.wanted(self._log).get(name, {}).get("verb")
+
     def admitted(self) -> None:
         """The gate admitted a start: send each wanted one it has admitted, the resume from `holder_ended` and the nudge
         from `holder_settled`, which derive again whether it is still needed. An admission that sends nothing (the work
@@ -2357,7 +2375,7 @@ class TaskActor:
                 return
         elif row["verb"] == "resume":
             self.holder_ended(name)
-        else:
+        elif row["verb"] != _START:  # the scheduler launched a start itself: its dispatch pins the session
             self.holder_settled(name)
         if start_requests.wanted(self._log).get(name) == row:
             self._unwant(name)
@@ -2478,14 +2496,20 @@ class TaskActor:
         ask: str = "Which?",
         options: Sequence[str] = ("resume it by hand", "rescope the task"),
         again: Callable[[], None] | None = None,
+        attend: Callable[[], bool] | None = None,
     ) -> bool:
         """Park `name`, stranded by a board fault, in Waiting on the open task that owns the fault: off the lock the
         `faulted` hook finds or files that owner, then a dependency on it lets the derive move the task, so the owner's
-        Done releases it. With no hook, or one that fails, the task goes to Needs attention as `_attend` puts it. A write
-        the board's lock holds up queues the park again, as the caller has already let the fault go."""
+        Done releases it. With no hook, or one that fails, the task goes to Needs attention as `attend` puts it, else as
+        `_attend` does. A write the board's lock holds up queues the park again, as the caller has already let the
+        fault go."""
+
+        def attending(retry: Callable[[], None] | None) -> bool:
+            return attend() if attend else self._attend(name, why, what, ask, options, retry)
+
         faulted, agent = self._faulted, self._feed.task(name, lean=True)
         if faulted is None or agent is None:
-            return self._attend(name, why, what, ask, options, again)
+            return attending(again)
         lane = agent["state"]
 
         def find() -> None:
@@ -2510,7 +2534,7 @@ class TaskActor:
                     written = self._apply(name, {"dependencies": waits}, comment, again=retry)
                     if written.ok or written.transient:
                         return
-                self._attend(name, why, what, ask, options, retry)
+                attending(retry)
 
         self._queue(_FAULT_LANE, find)  # one at a time across tasks: two finds of one fault's owner would file two
         return True
@@ -2667,6 +2691,7 @@ class TaskActor:
         merged: float | None = None,
         timed: bool = False,
         feedback: bool = False,
+        start: bool = False,
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
@@ -2715,7 +2740,9 @@ class TaskActor:
                     "was released but its holder was not told",
                     on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
                 )
-            if target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
+            if start and self._log is not None:  # the operator moved an unheld task in: the scheduler starts its session
+                start_requests.want(self._log, name, _START)
+            elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,
                     name,
@@ -2762,21 +2789,37 @@ class TaskActor:
         )
 
     def _fault(self, agent: dict[str, Any], step: str, error: object) -> bool:
-        """Park the task in Needs attention through `ACTOR_FAULT`, naming the failed `step` and `error` as its reason, and
-        say whether it moved. A task already there keeps its lane and gets the reason ahead of its earlier text. A fault
-        is written once: not again on another trigger, and a board write of it that fails is logged and counted only."""
+        """Park the task, naming the failed `step` and `error`, in Waiting on the task the `faulted` hook names as the
+        fault's owner (`_park_on_fault`); with no hook, a hook that fails or a park write refused, or for a task already
+        in Needs attention, write it through `ACTOR_FAULT` instead. Say whether the task moved now. A fault is written
+        once: not again on another trigger, and a board write of it that fails is logged and counted only."""
         name, lane = agent["id"], agent["state"]
-        reason = f"{FAULT} {step}: {error}"
+        fault = f"{step}: {error}"
+        if self._faults.get(name) == (lane, fault):
+            return False
+        self._faults[name] = (lane, fault)
+        logger.error("task actor: fault on %s at %s: %s", name, step, error)
+        if self._moves.get((lane, "ACTOR_FAULT")) is None:
+            return False
+        if self._faulted is None or lane == self._feed.roles.attention:
+            return self._write_fault(agent, fault)
+
+        def attend() -> bool:
+            now = self._feed.task(name, lean=True)
+            return now is not None and self._write_fault(now, fault)
+
+        self._park_on_fault(name, str(error), f"hit a task actor fault at {step}", attend=attend)
+        return False
+
+    def _write_fault(self, agent: dict[str, Any], fault: str) -> bool:
+        """Move the task to Needs attention through `ACTOR_FAULT` with `fault` as its reason, and say whether it moved. A
+        task already there keeps its lane and gets the reason ahead of its earlier text."""
+        name, lane = agent["id"], agent["state"]
+        reason = f"{FAULT} {fault}"
         dependencies = tuple(agent.get("dependencies", ()))
         if dependencies:  # a fault drops the wait: the reason names them
             reason += f" (was waiting on {', '.join(dependencies)})"
-        if self._faults.get(name) == (lane, reason):
-            return False
-        self._faults[name] = (lane, reason)
-        logger.error("task actor: fault on %s at %s: %s", name, step, error)
-        target = self._moves.get((lane, "ACTOR_FAULT"))
-        if target is None:
-            return False
+        target = self._moves[(lane, "ACTOR_FAULT")]
         kept = needs_attention_text(agent["description"])
         if kept.startswith(FAULT):  # an earlier fault and its next step are replaced, the operator's ask under it stays
             kept = kept.partition("\n")[2].partition("\n")[2].strip()

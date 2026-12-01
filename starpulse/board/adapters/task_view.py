@@ -93,7 +93,7 @@ class TaskView:
             self._rows[key] = row
             while len(self._rows) > _KEPT:
                 del self._rows[next(iter(self._rows))]
-            for alias in row["meta"].get("aliases") or []:
+            for alias in row["aliases"]:
                 self._aliases[alias.casefold()] = key
         return row
 

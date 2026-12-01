@@ -25,7 +25,7 @@ _COMMENTS = (
 )
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_uuid == bindparam("uuid"))
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
-_UNSAVED = ("seq", "uuid", *STORED)
+_UNSAVED = ("seq", *STORED)
 
 
 def load(db: Connection, task_id: str) -> Row | None:
@@ -50,6 +50,7 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     items = db.execute(_CRITERIA, {"uuid": found["uuid"]}).mappings()
     notes = db.execute(_COMMENTS, {"uuid": found["uuid"]}).mappings() if with_comments else []
     row = {key: value for key, value in found.items() if key not in _UNSAVED} | {
+        "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "criteria": [{key: value for key, value in item.items() if key != "task_uuid"} for item in items],
         "comments": [{key: value for key, value in note.items() if value is not None} for note in notes],
     }
@@ -95,7 +96,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     names = [
         {"token": token, "task_id": row["id"], "kind": kind}
         for row, _, _ in items
-        for kind, tokens in (("uuid", [row["meta"].get("uuid")]), ("alias", row["meta"].get("aliases") or []))
+        for kind, tokens in (("uuid", [row["uuid"]]), ("alias", row["aliases"]))
         for token in tokens
         if token
     ]
@@ -117,4 +118,4 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
 
 def _uuid(row: Row, stream: str) -> str:
     # A stream stored under a UUID is the Task's, stamped or not yet; a stream stored under its key holds the stamp.
-    return stream if UUID.fullmatch(stream) else (row["meta"] or {}).get("uuid") or stream
+    return stream if UUID.fullmatch(stream) else row["uuid"] or (row["meta"] or {}).get("uuid") or stream
