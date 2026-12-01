@@ -107,6 +107,18 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
+  it("asks for the jobs while the tasks read is still unanswered", async () => {
+    const s = server();
+    s.control.hold = true;
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/jobs"]));
+    s.control.hold = false;
+    s.release();
+    stream.close();
+  });
+
   it("reads again itself when the read index.html's head started never answers", async () => {
     const s = server();
     vi.stubGlobal("__earlyRead", { read: new Promise<Response>(() => {}) });
