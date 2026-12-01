@@ -1,4 +1,4 @@
-// The Admin view's display choices, which the server keeps for every device (`display` of /api/admin). Font size is one scale that
+// The Admin view's display choices, which the server keeps for every device (`prefs` of /api/admin). Font size is one scale that
 // every CSS font size multiplies through `--fs` and the renderer applies to its canvas labels; Motion, Opens on, Kanban cards and Clock
 // follow it.
 import { apiFetch } from "../../api/apiFetch";
@@ -19,11 +19,11 @@ export interface AdminPrefs {
   /** Off stills CSS animation and transitions and slows the Star Map's frame loop. */
   motion: boolean;
   /** The view an address with no `view` parameter opens. */
-  view: OpensOn;
+  opensOn: OpensOn;
   density: Density;
   clock: ClockMode;
 }
-export const ADMIN_DEFAULTS: AdminPrefs = { scale: SCALE.def, motion: true, view: "constellation", density: "comfortable", clock: "24" };
+export const ADMIN_DEFAULTS: AdminPrefs = { scale: SCALE.def, motion: true, opensOn: "constellation", density: "comfortable", clock: "24" };
 export type StyleRoot = { style: { setProperty(name: string, value: string): void }; classList: { toggle(name: string, force?: boolean): unknown } };
 
 /** `v` when it is one of `allowed`, else `fallback`. */
@@ -42,7 +42,7 @@ export function loadAdmin(raw: unknown): AdminPrefs {
   return {
     scale: clampScale(r.scale),
     motion: typeof r.motion === "boolean" ? r.motion : ADMIN_DEFAULTS.motion,
-    view: oneOf(r.view, ["constellation", "kanban"], ADMIN_DEFAULTS.view),
+    opensOn: oneOf(r.opensOn, ["constellation", "kanban"], ADMIN_DEFAULTS.opensOn),
     density: oneOf(r.density, ["comfortable", "compact"], ADMIN_DEFAULTS.density),
     clock: oneOf(r.clock, ["24", "12"], ADMIN_DEFAULTS.clock),
   };
@@ -78,14 +78,14 @@ export class AdminStore {
     return () => this.listeners.delete(fn);
   };
   adopt(settings: Settings) {
-    this.set(loadAdmin(settings.display), false);
+    this.set(loadAdmin(settings.prefs), false);
     this.loadedIn();
   }
   private async keep(patch: Settings) {
     this.outcome = await writeSettings(this.fetcher, patch);
     if (this.outcome.kind === "refused") {
       const held = await readSettings(this.fetcher);
-      if (held) this.set(loadAdmin(held.display), false);
+      if (held) this.set(loadAdmin(held.prefs), false);
     }
     for (const fn of this.listeners) fn();
   }
@@ -95,8 +95,8 @@ export class AdminStore {
   setMotion(motion: boolean) {
     this.set({ ...this.prefs, motion });
   }
-  setView(view: OpensOn) {
-    this.set({ ...this.prefs, view });
+  setOpensOn(opensOn: OpensOn) {
+    this.set({ ...this.prefs, opensOn });
   }
   setDensity(density: Density) {
     this.set({ ...this.prefs, density });
@@ -118,6 +118,6 @@ export class AdminStore {
     this.prefs = next;
     this.show(next);
     for (const fn of this.listeners) fn();
-    if (keep) void this.keep({ display: Object.fromEntries(changed.map((k) => [k, next[k]])) });
+    if (keep) void this.keep({ prefs: Object.fromEntries(changed.map((k) => [k, next[k]])) });
   }
 }

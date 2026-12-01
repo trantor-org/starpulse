@@ -944,34 +944,53 @@ an unreadable store or a malformed value reads as off. `[scheduler] state_dir` (
 state files. The toggle file of that older name (`TOGGLE_FILE` in `scheduler/model/toggle.py`) beside the config or in `state_dir` is imported once by `starpulse migrate`, keeping its modification
 time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`.
 
-`GET /api/admin` answers any address:
+`GET /api/admin` answers any address with every setting the Admin view governs, in the shape of the approved mock's Admin
+plus the settings the Autopilot card writes:
+
+```json
+{
+  "autopilot": false,
+  "harness": "claude",
+  "quietHours": {"start": "22:00", "end": "07:00", "timezone": "America/Phoenix"},
+  "sessionCap": null,
+  "cpuLimit": 95.0,
+  "memoryLimit": null,
+  "pauses": {"claude": "2026-09-01T18:00:00Z"},
+  "theme": {"pack": "starpulse", "background": "slate", "imported": []},
+  "prefs": {"scale": 100, "motion": true, "opensOn": "constellation", "density": "comfortable", "clock": "24"}
+}
+```
+
+`autopilot` is the switch. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
+`starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PUT`
+naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the `admin.display` row of the
+history store's settings, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
+`prefs` holds `scale` (font size in percent, 85 to 150 in steps of 5), `motion`, `opensOn` (what a bare address opens:
+`constellation` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
+`background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
+(`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PUT` with `{"prefs": {"clock": "12"}}` changes only
+the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
+`/api/scheduler` is gone: it answers 404.
+
+The scheduler's status is the GraphQL `scheduler` query on `POST /graphql`, `{ scheduler { position status { ... } } }`; the
+`schedulerChanges` subscription follows it from `position`, one status for each the scheduler publishes, and every
+`PUT /api/admin` that changes a scheduler setting publishes one. `status` holds:
 
 ```json
 {
   "enabled": false,
   "harness": "claude",
-  "quietHours": {"start": "22:00", "end": "07:00", "timezone": "America/Phoenix"},
   "sampledAt": 1788307200.5,
   "dimensions": [{"name": "cpu", "use": 35.0, "limit": 80.0}],
   "inFlight": [{"task": "TASK-1", "title": "First", "model": "@agent-standard-high", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
   "pauses": [{"harness": "claude", "until": 1788344400.0, "reason": "usage limit"}],
-  "sessionsByHarness": {"claude": {"use": 1.0, "limit": 3.0}, "other": {"use": 0.0, "limit": 2.0}},
+  "sessionsByHarness": [{"harness": "claude", "use": 1.0, "limit": 3.0}, {"harness": "other", "use": 0.0, "limit": 2.0}],
   "needsOperator": [{"task": "TASK-3", "title": "Choose the store"}],
   "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}, {"name": "start-limit", "use": 48, "limit": 48, "count": 3}],
-  "gateHistory": [{"at": 1788307200.5, "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}],
-  "display": {"scale": 100, "motion": true, "view": "constellation", "density": "comfortable", "clock": "24"},
-  "theme": {"pack": "starpulse", "bg": "slate", "packs": [], "bgs": []}
+  "gateHistory": [{"at": 1788307200.5, "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}]
 }
 ```
-
-`display` and `theme` are the choices every device draws the page in, held in the `admin.display` row of the
-history store's settings, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
-`display` holds `scale` (font size in percent, 85 to 150 in steps of 5), `motion`, `view` (what a bare address opens:
-`constellation` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and `bg`, the ids
-of the chosen color pack and background (built in, or one in `packs` or `bgs`), and the imported `packs` and `bgs`. A `PUT` with
-`{"display": {"clock": "12"}}` changes only the fields it names; a `theme` in a `PUT` replaces the whole theme. An unknown value is a 400
-and changes nothing. `/api/scheduler` is gone: it answers 404.
 
 `harness` is the harness the loop starts sessions on (default `claude`); `PUT /api/admin` with `{"harness": "<name>"}` selects another.
 `quietHours` is the daily window in which the loop admits nothing, or `null` for none (see Quiet hours below).
@@ -1020,7 +1039,7 @@ harness lands in `pauses` and blocks admission for that harness only.
   last. A row is added when the blocking gates change, or five minutes after the last row; the log keeps 100.
   It is the loop's own record and needs no Prometheus.
 
-`PUT /api/admin` with `{"enabled": true}` or `{"enabled": false}` sets the switch, and with
+`PUT /api/admin` with `{"autopilot": true}` or `{"autopilot": false}` sets the switch, and with
 `{"quietHours": {"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}}` or `{"quietHours": null}` sets or clears
 the quiet hours; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
 harness's session cap; `{"cpuLimit": <percent above 0, up to 100>}` or `{"memoryLimit": <percent>}` sets, and `null` clears, that
@@ -1121,7 +1140,7 @@ do not fit together are never both started in one pass. A run holds its capacity
 A start that fails (`StartFailedError`) is logged and its task skipped for a backoff of 30 seconds that doubles with
 each further failure, up to 30 minutes, unless the refusal names a usage or credit limit: admission for that harness then
 pauses until the reset clock the message names (or five hours when it names none), `GET /api/admin` lists it under
-`pauses`, and the next pick `waits` with `reason` `<harness> usage limit`. A refusal that names a missing binary
+`pauses`, the `scheduler` query's status lists it with its reason, and the next pick `waits` with `reason` `<harness> usage limit`. A refusal that names a missing binary
 (`the starpulse binary is missing: <path>`, `needs <binary> on PATH`) fails again until the host changes, so it halts
 admission for that harness for an hour after the first occurrence: one `ERROR` journal line names the refusal and path, `pauses`
 lists it with `reason` `start halted: <refusal>`, and one start tries again when the hour ends. A start that succeeds comments
@@ -1149,7 +1168,7 @@ The scheduler never moves a task for an idle session. The sampler period (60 sec
 runs and never admits.
 
 The runs in flight, each task's last start time and the last capacity sample live in `starpulse_worker_state`
-(`scheduler.inflight`, `scheduler.starts`, `scheduler.sample`), so a restart restores them: `GET /api/admin` still
+(`scheduler.inflight`, `scheduler.starts`, `scheduler.sample`), so a restart restores them: the `scheduler` query still
 lists the sessions, the loop still settles and records them, and a task it already started is not started again. A restart
 logs `StarPulse scheduler: restored N in-flight`. A start still inside 15 minutes (`START_COOLDOWN`) is not admitted
 even when the in-flight row is missing, so a restart that lost that row does not send a second `started`.

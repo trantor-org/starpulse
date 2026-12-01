@@ -50,7 +50,7 @@ describe("the view a bare address opens on", () => {
     await mount("/");
     expect(host.querySelector("#kb")).toBeNull();
 
-    await act(async () => admin.adopt({ display: { view: "kanban" } }));
+    await act(async () => admin.adopt({ prefs: { opensOn: "kanban" } }));
     await settle();
 
     expect(host.querySelector("#kb")).not.toBeNull();
@@ -59,7 +59,7 @@ describe("the view a bare address opens on", () => {
   it("keeps the view an address names, whatever the server holds", async () => {
     await mount("/?view=constellation");
 
-    await act(async () => admin.adopt({ display: { view: "kanban" } }));
+    await act(async () => admin.adopt({ prefs: { opensOn: "kanban" } }));
     await settle();
 
     expect(host.querySelector("#kb")).toBeNull();

@@ -301,7 +301,8 @@ def _card_frozen(shape: Shape) -> ColumnElement[Any]:
 #: The SQL of each scalar card field as JSON, given the done lane, read as `summary_agent`, `read_model_detail` and the
 #: `Task` resolvers draw it.
 _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
-    "id": lambda _: tasks.c.uuid,
+    "id": lambda _: tasks.c.id,
+    "uuid": lambda _: tasks.c.uuid,
     "key": lambda _: tasks.c.id,
     "title": lambda _: tasks.c.title,
     "state": lambda _: _lane(tasks.c.state),

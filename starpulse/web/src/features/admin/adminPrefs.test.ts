@@ -7,7 +7,7 @@ const server = (held: unknown = {}, put: { ok: boolean; status?: number; body?: 
   const fetcher = vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
     calls.push({ method, body: init?.body ? JSON.parse(init.body) : undefined });
-    if (method === "GET") return new Response(JSON.stringify({ display: held }));
+    if (method === "GET") return new Response(JSON.stringify({ prefs: held }));
     return new Response(JSON.stringify(put.body ?? {}), { status: put.ok ? 200 : (put.status ?? 400) });
   });
   return { fetcher: fetcher as never, calls };
@@ -59,7 +59,7 @@ describe("the scale reaching the page", () => {
     store.subscribe(seen);
     expect(store.get()).toEqual(ADMIN_DEFAULTS);
 
-    store.adopt({ display: { scale: 115 } });
+    store.adopt({ prefs: { scale: 115 } });
     await store.loaded;
     expect(store.get().scale).toBe(115);
     expect(r.vars.get("--fs")).toBe("1.15");
@@ -68,7 +68,7 @@ describe("the scale reaching the page", () => {
     store.setScale(150);
     await settle();
     expect(r.vars.get("--fs")).toBe("1.5");
-    expect(calls).toEqual([{ method: "PUT", body: { display: { scale: 150 } } }]);
+    expect(calls).toEqual([{ method: "PUT", body: { prefs: { scale: 150 } } }]);
 
     store.setScale(9000);
     expect(store.get().scale).toBe(150);
@@ -77,25 +77,25 @@ describe("the scale reaching the page", () => {
   it("resets every setting to the defaults and keeps them for every device", async () => {
     const r = root(), { fetcher, calls } = server();
     const store = new AdminStore(r, fetcher);
-    store.adopt({ display: { scale: 130, motion: false } });
+    store.adopt({ prefs: { scale: 130, motion: false } });
 
     store.reset();
     await settle();
     expect(store.get()).toEqual(ADMIN_DEFAULTS);
     expect(r.vars.get("--fs")).toBe("1");
     expect(r.classes.has("still")).toBe(false);
-    expect(calls).toEqual([{ method: "PUT", body: { display: { scale: 100, motion: true } } }]);
+    expect(calls).toEqual([{ method: "PUT", body: { prefs: { scale: 100, motion: true } } }]);
   });
 });
 
 describe("the motion, opening view, card density and clock every device shares", () => {
   it("defaults to motion on, the Star Map, comfortable cards and a 24-hour clock", () => {
-    expect(ADMIN_DEFAULTS).toEqual({ scale: 100, motion: true, view: "constellation", density: "comfortable", clock: "24" });
+    expect(ADMIN_DEFAULTS).toEqual({ scale: 100, motion: true, opensOn: "constellation", density: "comfortable", clock: "24" });
   });
 
   it("reads each setting back from the server and ignores a value it does not know", () => {
-    expect(loadAdmin({ scale: 115, motion: false, view: "kanban", density: "compact", clock: "12" })).toEqual({ scale: 115, motion: false, view: "kanban", density: "compact", clock: "12" });
-    expect(loadAdmin({ motion: "no", view: "admin", density: "tiny", clock: 12 })).toEqual(ADMIN_DEFAULTS);
+    expect(loadAdmin({ scale: 115, motion: false, opensOn: "kanban", density: "compact", clock: "12" })).toEqual({ scale: 115, motion: false, opensOn: "kanban", density: "compact", clock: "12" });
+    expect(loadAdmin({ motion: "no", opensOn: "admin", density: "tiny", clock: 12 })).toEqual(ADMIN_DEFAULTS);
   });
 
   it("sends each setter's field alone, tells the listeners once per change, and says Saved", async () => {
@@ -104,21 +104,21 @@ describe("the motion, opening view, card density and clock every device shares",
     store.subscribe(seen);
 
     store.setMotion(false);
-    store.setView("kanban");
+    store.setOpensOn("kanban");
     store.setDensity("compact");
     store.setClock("12");
     store.setClock("12");
     await settle();
 
-    expect(store.get()).toEqual({ scale: 100, motion: false, view: "kanban", density: "compact", clock: "12" });
-    expect(calls.map((c) => c.body)).toEqual([{ display: { motion: false } }, { display: { view: "kanban" } }, { display: { density: "compact" } }, { display: { clock: "12" } }]);
+    expect(store.get()).toEqual({ scale: 100, motion: false, opensOn: "kanban", density: "compact", clock: "12" });
+    expect(calls.map((c) => c.body)).toEqual([{ prefs: { motion: false } }, { prefs: { opensOn: "kanban" } }, { prefs: { density: "compact" } }, { prefs: { clock: "12" } }]);
     expect(store.saved()).toEqual({ kind: "saved" });
   });
 
   it("stills the page with the `still` class while motion is off, at start and on each change", () => {
     const r = root(), { fetcher } = server();
     const store = new AdminStore(r, fetcher);
-    store.adopt({ display: { motion: false } });
+    store.adopt({ prefs: { motion: false } });
     expect(r.classes.has("still")).toBe(true);
 
     store.setMotion(true);

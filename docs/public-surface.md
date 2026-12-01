@@ -228,7 +228,7 @@ the task (`anonymous` when it names no session). `POST /api/start` takes an opti
 `assign` with it only when named.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
-`/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task.id` is the UUID since this change; read `key` for the handle.
+`/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
 `GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc or milestone write (`PUT` create or upsert, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
 
 `PUT /api/tasks/{id}/links` and `DELETE /api/tasks/{id}/links` store and remove a task's pull request link, keyed by the task's UUID

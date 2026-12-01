@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model import criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import (
+    AGENT,
+    OPERATOR,
     AssigneeWriter,
 )
 from starpulse.contracts.adapters import Move, StartFailedError
@@ -15,6 +17,7 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
+    RELEASED_ASSIGNEE,
     Who,
     held_task,
     not_held,
@@ -58,6 +61,43 @@ def move_refusal(agent: dict, task: str, column: str, who: Who) -> tuple[int, di
     if not (move := Move.read(agent["moves"][column])).permits(who.actor):
         return 409, {"error": move.for_actor(who.actor).reason, "skill": move.skill}
     return None
+
+
+def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> tuple[int, dict[str, str]] | None:
+    """The refusal of a close of `task` to Done with a reason, which skips the machine's writers, else None.
+
+    The board's machine `policy.close_with_reason` names the roles that close so (`operator`, `actor`, `holder`,
+    `non_holder`, `anyone`); a machine that names none lets no one.
+    """
+    if feed.roles.done not in agent.get("moves", {}):
+        return move_refusal(agent, task, feed.roles.done, who)
+    allowed = set(feed.roles.policy.get("close_with_reason", ()))
+    role = _closing_role(agent, who)
+    if "anyone" in allowed or role in allowed:
+        return None
+    named = ", ".join(sorted(allowed)) or "no one"
+    return 409, {
+        "error": f"a close of {task} with a reason is for {named} (its board's policy.close_with_reason): "
+        f"this write is {role or 'no named role'}"
+    }
+
+
+def _closing_role(agent: dict, who: Who) -> str:
+    if who.actor == OPERATOR:
+        return "operator"
+    if "/" in who.actor:
+        return "actor"
+    if who.actor != AGENT or not who.session:
+        return ""
+    holder = agent.get("assignee") or ""
+    return "holder" if holder not in ("", RELEASED_ASSIGNEE) and same_session(holder, who.session) else "non_holder"
+
+
+def done_hint(refused: tuple[int, dict[str, str]], task: str) -> tuple[int, dict[str, str]]:
+    """`refused`, an agent's refused move to Done, naming the reasoned close `who` may make."""
+    status, body = refused
+    hint = f"; you may close {task} with a reason: `starpulse task move {task} done --reason '<why>'`"
+    return status, {**body, "error": body["error"] + hint}
 
 
 #: Publishes the dispatch of a session to a task: `(task, session, replaces)`; whether the log appended it.

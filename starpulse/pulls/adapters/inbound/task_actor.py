@@ -149,6 +149,10 @@ _START_BOUND_S = 300.0
 _STARTED = "started:"
 #: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
 _RETRY = "retry:"
+#: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
+_REAP = "reap:"
+#: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
+END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
@@ -401,7 +405,7 @@ class TaskActor:
         advance: Callable[[str, str, str], None] | None = None,
         read: TaskReader = lambda _task: None,
         idle: Callable[[str, str], None] | None = None,
-        end: Callable[[str, str], None] | None = None,
+        end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
@@ -462,6 +466,12 @@ class TaskActor:
         #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
         #: the move, whichever came first: the other is the same entry.
         self._entered_end: dict[str, str] = {}
+        #: The failed ends each closed-lane task's `reap:` deadline has run again, cleared by an end that succeeds.
+        self._end_retries: dict[str, int] = {}
+        #: The ends waiting for the one thread that runs them: an end waits for its reap, which holds the host's reap lock
+        #: for seconds to minutes, so it never holds a hook thread, and a burst of ends queues here rather than in processes.
+        self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
+        self._ender: threading.Thread | None = None
         self._memory = TaskMemory(read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""))
         self._advance = advance
         #: The phases a task of each type goes through, in order (`[sequences]`); `default` serves an unnamed type.
@@ -786,8 +796,11 @@ class TaskActor:
             threading.Thread(
                 target=self._keep_checkpoint, args=(stop,), name="task-actor-checkpoint", daemon=True
             ).start()
-        if self._timed_lanes or self._idle is not None:
+        if self._timed_lanes or self._idle is not None or self._end is not None:
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
+        if self._end is not None:
+            self._ender = threading.Thread(target=self._run_ends, name="task-actor-ends", daemon=True)
+            self._ender.start()
         return thread
 
     def store_changed(self) -> None:
@@ -875,6 +888,10 @@ class TaskActor:
                 again = self._retrying.pop(task, None)
             if again is not None:
                 self._queue(task, again)
+            return
+        if name.startswith(_REAP):
+            with self._lock:
+                self._end_closed(name.removeprefix(_REAP))
             return
         if name.startswith(_GRACE):
             self._settle_graced(name.removeprefix(_GRACE))
@@ -2089,6 +2106,7 @@ class TaskActor:
         end the event queued is lost at a stop, and a board that read the move late (its fold degraded) still ends it."""
         if lane not in self._end_lanes:
             self._entered_end.pop(name, None)
+            self._end_retries.pop(name, None)
         elif self._entered_end.get(name) != lane:
             self._entered_end[name] = lane
             self._end_session(name, lane)
@@ -2097,6 +2115,8 @@ class TaskActor:
         """A holder of `name` settled or ended while the task sits in a closed lane: end its session."""
         if lane := derivation.closed_lane(self._port, name, self._end_lanes):
             self._end_session(name, lane)
+        else:
+            self._end_retries.pop(name, None)
 
     def _end_session(self, name: str, lane: str) -> None:
         """Run the end hook, given the lane the task sits in so a reap that cannot read it ends the session all the same."""
@@ -2106,11 +2126,32 @@ class TaskActor:
 
         def run() -> None:
             try:
-                end(name, lane)
+                ended = end(name, lane)
             except Exception:
                 logger.exception("task actor: %s's closed-lane end failed", name)
+                ended = False
+            self._end_again(name, ended)
 
-        self._queue(name, run)
+        self._queue(name, lambda: self._ends.put(run))  # in the task's hook order, then off the hook threads
+
+    def _run_ends(self) -> None:
+        while (run := self._ends.get()) is not None:
+            run()
+
+    def _end_again(self, name: str, ended: bool) -> None:
+        """Arm the rerun of a failed end on `END_RETRY_S`, while it has a step left; an end that succeeded clears it. The
+        rerun ends the session only while the task still sits in a closed lane."""
+        with self._lock:
+            if ended:
+                self._end_retries.pop(name, None)
+                return
+            tries = self._end_retries.get(name, 0)
+            if tries >= len(END_RETRY_S):
+                logger.warning("task actor: %s's closed-lane end failed %d times; its next settle runs it", name, tries + 1)
+                self._end_retries.pop(name, None)
+                return
+            self._end_retries[name] = tries + 1
+        self._deadlines.arm(_REAP + name, self._wall() + END_RETRY_S[tries])
 
     def holder_entered(self, name: str) -> None:
         """A task moved from a parked lane to In Progress settles like an idle holder, except after the operator's answer:
@@ -3000,6 +3041,9 @@ class TaskActor:
         deadline = time.monotonic() + _NOTICE_JOIN_S
         for notifier in notifiers:
             notifier.join(timeout=max(0.0, deadline - time.monotonic()))
+        self._ends.put(None)  # after the notifiers, which queue ends
+        if self._ender is not None:
+            self._ender.join(timeout=max(0.0, deadline - time.monotonic()))
         self._reads.put(None)
 
     def _holds_of(self, name: str) -> tuple[str, ...] | None:

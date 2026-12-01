@@ -21,6 +21,13 @@ from starpulse.scheduler.adapters.starter import builtin_starter
 from starpulse.scheduler.bin.blocks import SchedulerConfig
 
 
+def _aside(end: Callable[[str, str], bool] | None) -> Callable[[str], None]:
+    """The scheduler's end of a gone session, run off its loop: the end waits for the reap, which can take minutes."""
+    if end is None:
+        return lambda task: None
+    return lambda task: threading.Thread(target=end, args=(task, ""), name="scheduler-end", daemon=True).start()
+
+
 def start_scheduler(
     config: SchedulerConfig,
     base: Path,
@@ -69,7 +76,7 @@ def start_scheduler(
         lane=lane,
         clock=clock,
         transcript=harness.transcript_written,
-        end=harness.end_with(config.bridge.end) or (lambda task: None),
+        end=_aside(harness.end_with(config.bridge.end)),
         room=rooms(log, config.bridge.board, config.account_room_alert, wake, stop),
     )
     started.append(runtime)

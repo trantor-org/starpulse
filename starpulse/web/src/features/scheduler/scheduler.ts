@@ -1,8 +1,9 @@
-// The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from /api/admin, then followed on the schedulerChanges subscription from the position it answers.
+// The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from the GraphQL
+// `scheduler` query, then followed on the schedulerChanges subscription from the position it answers. A change is a PUT of /api/admin.
 // Off stops admission only: sessions already running keep running, and the card says how many.
 import { apiFetch } from "../../api/apiFetch";
 import { follow } from "../../api/subscribe";
-import type { SchedulerDimension, AdminState } from "../../api";
+import type { Admin } from "../../api";
 
 export const ROUTE = "/api/admin";
 export const HARNESSES_ROUTE = "/api/harnesses";
@@ -108,7 +109,9 @@ export interface SchedulerView {
 /** A dimension's meter state: quiet under 80% of its limit, near from there to the limit, over past it. */
 export const level = (d: Dimension): "ok" | "near" | "over" => (d.used > d.limit ? "over" : d.used >= 0.8 * d.limit ? "near" : "ok");
 
-const LABELS: Record<SchedulerDimension["name"], { label: string; unit: string; detail: (used: number, limit: number) => string }> = {
+type DimensionName = "cpu" | "memory" | "sessions" | "review";
+
+const LABELS: Record<DimensionName, { label: string; unit: string; detail: (used: number, limit: number) => string }> = {
   cpu: { label: "CPU", unit: "%", detail: (_used, limit) => `Host CPU in use. Admission holds it under ${limit}%.` },
   memory: { label: "RAM", unit: "%", detail: (_used, limit) => `Host memory in use. Admission holds it under ${limit}%.` },
   sessions: { label: "Sessions", unit: "", detail: () => "Autopilot sessions running. Click for the list." },
@@ -120,7 +123,7 @@ const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallb
 
 function dimension(raw: unknown): Dimension | null {
   if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number") return null;
-  const known = (LABELS as Record<string, (typeof LABELS)[SchedulerDimension["name"]] | undefined>)[raw.name];
+  const known = (LABELS as Record<string, (typeof LABELS)[DimensionName] | undefined>)[raw.name];
   return {
     name: raw.name,
     label: known?.label ?? raw.name,
@@ -208,7 +211,7 @@ function harnessOptions(body: unknown): HarnessOption[] {
 
 /** The card's state from an answer, or null when the answer is not a scheduler status. `inFlight`, `next`, `pauses`, `sessionsByHarness`, `sessionCap` and `capacityLimits` are additive: absent is fine, present must hold. */
 function parse(body: unknown): SchedulerState | null {
-  const status = body as Partial<AdminState> & { inFlight?: unknown; next?: unknown; blockedBy?: unknown; pauses?: unknown; sessionsByHarness?: unknown; sessionCap?: unknown; capacityLimits?: unknown };
+  const status = body as { enabled?: unknown; harness?: unknown; sampledAt?: number | null; dimensions?: unknown; inFlight?: unknown; next?: unknown; blockedBy?: unknown; pauses?: unknown; sessionsByHarness?: unknown; sessionCap?: unknown; capacityLimits?: unknown };
   if (!isRecord(body) || typeof status.enabled !== "boolean" || !Array.isArray(status.dimensions)) return null;
   const dimensions = status.dimensions.map(dimension);
   if (dimensions.some((d) => d === null)) return null;
@@ -260,26 +263,7 @@ function parse(body: unknown): SchedulerState | null {
   };
 }
 
-type Answer = { ok: true; state: SchedulerState; position: number | null } | { ok: false; reason: string };
-
-async function ask(fetcher: typeof apiFetch, init: RequestInit | undefined, unreachable: string): Promise<Answer> {
-  let response: Response;
-  try {
-    response = await fetcher(ROUTE, init);
-  } catch {
-    return { ok: false, reason: unreachable };
-  }
-  const body: unknown = await response.json().catch(() => null);
-  if (response.ok) {
-    const state = parse(body);
-    return state ? { ok: true, state, position: isRecord(body) && typeof body.position === "number" ? body.position : null } : { ok: false, reason: "the server's answer is not a scheduler status" };
-  }
-  const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
-  return { ok: false, reason: error || `the server answered ${response.status}` };
-}
-
-const SUBSCRIPTION = `subscription ($from: Int!) { schedulerChanges(from: $from) {
-  enabled harness sampledAt
+const FIELDS = `enabled harness sampledAt
   dimensions { name use limit }
   inFlight { task title model started url }
   next { task title verdict reason }
@@ -287,13 +271,35 @@ const SUBSCRIPTION = `subscription ($from: Int!) { schedulerChanges(from: $from)
   pauses { harness until reason }
   sessionsByHarness { harness use limit }
   sessionCap { harness limit source configLimit }
-  capacityLimits { cpu { limit source configLimit } memory { limit source configLimit } }
-} }`;
+  capacityLimits { cpu { limit source configLimit } memory { limit source configLimit } }`;
+const READ = `query { scheduler { position status { ${FIELDS} } } }`;
+const SUBSCRIPTION = `subscription ($from: Int!) { schedulerChanges(from: $from) { ${FIELDS} } }`;
+
+type Answer = { ok: true; state: SchedulerState; position: number } | { ok: false; reason: string };
+
+/** The status and the position it was read at, from the `scheduler` query. */
+async function read(fetcher: typeof apiFetch): Promise<Answer> {
+  let response: Response;
+  try {
+    response = await fetcher("/graphql", { method: "POST", body: JSON.stringify({ query: READ }) });
+  } catch {
+    return { ok: false, reason: "the server did not answer" };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  const errors = isRecord(body) && Array.isArray(body.errors) ? body.errors : [];
+  const error = errors.map((e) => (isRecord(e) && typeof e.message === "string" ? e.message : "")).find(Boolean);
+  if (!response.ok || error) return { ok: false, reason: error || `the server answered ${response.status}` };
+  const answered = isRecord(body) && isRecord(body.data) ? body.data.scheduler : null;
+  const state = isRecord(answered) && isRecord(answered.status) ? parse(fromChange(answered.status)) : null;
+  return state && isRecord(answered) && typeof answered.position === "number"
+    ? { ok: true, state, position: answered.position }
+    : { ok: false, reason: "the server's answer is not a scheduler status" };
+}
 
 /** How long the card waits before reading again after the server closed the stream. */
 const RETRY_MS = 3000;
 
-/** A `schedulerChanges` change in the shape `GET /api/admin` answers: GraphQL has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
+/** A `scheduler` status or `schedulerChanges` change in the shape `parse` reads: GraphQL has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
 function fromChange(change: Record<string, unknown>): Record<string, unknown> {
   const rows = change.sessionsByHarness as { harness: string; use: number; limit: number }[] | null;
   return {
@@ -342,7 +348,7 @@ export class SchedulerStore {
     this.dispose();
     const mine = this.reads;
     const [answer, harnesses] = await Promise.all([
-      ask(this.fetcher, undefined, "the server did not answer"),
+      read(this.fetcher),
       this.fetcher(HARNESSES_ROUTE).then((r) => r.json()).then(harnessOptions).catch(() => [] as HarnessOption[]),
     ]);
     if (mine !== this.reads) return;
@@ -353,7 +359,6 @@ export class SchedulerStore {
       return;
     }
     this.set({ current: answer.state, unavailable: "", harnesses });
-    if (answer.position === null) return;
     this.following = follow<Record<string, unknown>>(
       SUBSCRIPTION,
       "schedulerChanges",
@@ -365,7 +370,7 @@ export class SchedulerStore {
 
   /** Ask the server to admit tasks or stop admitting; a refusal leaves the switch as it was and names why. */
   setOn(on: boolean): Promise<void> {
-    return this.put({ enabled: on });
+    return this.put({ autopilot: on });
   }
 
   /** Ask the server to start sessions on another harness; a refusal leaves the pick as it was and names why. */
@@ -380,15 +385,24 @@ export class SchedulerStore {
 
   /** Override the cpu or memory limit in percent, or clear the override with null so `starpulse.toml` sets it; a refusal keeps the limit and names why. */
   setLimit(name: CapacityName, limit: number | null): Promise<void> {
-    return this.put({ [`${name}Limit`]: limit });
+    return this.put(name === "cpu" ? { cpuLimit: limit } : { memoryLimit: limit });
   }
 
-  private async put(change: Record<string, unknown>): Promise<void> {
+  private async put(change: Partial<Admin>): Promise<void> {
     if (this.view.phase.kind === "saving") return;
     this.set({ phase: { kind: "saving" } });
-    const answer = await ask(this.fetcher, { method: "PUT", body: JSON.stringify(change) }, "the change did not reach the server");
-    if (answer.ok) this.set({ current: answer.state, unavailable: "", phase: { kind: "idle" } });
-    else this.set({ phase: { kind: "refused", reason: answer.reason } });
+    let response: Response;
+    try {
+      response = await this.fetcher(ROUTE, { method: "PUT", body: JSON.stringify(change) });
+    } catch {
+      return this.set({ phase: { kind: "refused", reason: "the change did not reach the server" } });
+    }
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
+      return this.set({ phase: { kind: "refused", reason: error || `the server answered ${response.status}` } });
+    }
+    this.set({ phase: { kind: "idle" } });  // the `schedulerChanges` subscription carries the change to the card
   }
 
   dismiss() {

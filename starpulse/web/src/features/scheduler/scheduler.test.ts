@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SchedulerStore, level, type Dimension } from "./scheduler";
 
-/** What `GET /api/admin` answers today: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
+/** What the `scheduler` query's status answers: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
 const STATUS = {
-  position: 7,
   enabled: true,
   harness: "claude",
   sampledAt: 100,
@@ -42,50 +41,55 @@ const open = (...changes: unknown[]) =>
   new Response(new ReadableStream({ start(c) { for (const data of changes) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { schedulerChanges: data } })}\n\n`)); } }), { headers: { "content-type": "text/event-stream" } });
 const ended = () => new Response(new ReadableStream({ start: (c) => c.close() }), { headers: { "content-type": "text/event-stream" } });
 /** What a `schedulerChanges` change carries for the same status: GraphQL has no maps, and a list a server may omit is null. */
-const CHANGE = { ...STATUS, position: undefined, sessionCap: null, capacityLimits: null, inFlight: null, next: null, pauses: null, blockedBy: null, sessionsByHarness: null };
+const CHANGE = { ...STATUS, sessionCap: null, capacityLimits: null, inFlight: null, next: null, pauses: null, blockedBy: null, sessionsByHarness: null };
 
-/** A server that keeps the switch and harness as the route does: a PUT sets them and the answer follows; a bad body is refused. */
-function server(opts: { down?: boolean; body?: unknown; status?: number; graphql?: (opened: number) => Response } = {}) {
+const query = (init?: RequestInit) => String(JSON.parse(String(init?.body)).query);
+/** The `scheduler` reads a fetcher was asked, as against the `schedulerChanges` subscriptions it opened. */
+const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("query"));
+
+/** A server that keeps the scheduler's settings as `PUT /api/admin` does and answers Admin's settings; a bad body is refused. The
+ * `scheduler` query answers `status` at position 7, or `read` whole; `graphql` answers each subscription, else each open one
+ * carries the status after every kept PUT, as the server's push does. */
+function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown; status?: number }; graphql?: (opened: number) => Response } = {}) {
   let opened = 0;
   let enabled = true;
   let harness = "claude";
   let cap: number | null = null;
   const limits: Record<string, number | null> = { cpu: null, memory: null };
+  const streams: ReadableStreamDefaultController[] = [];
+  const settings = () => {
+    const sessionCap = { harness, limit: cap ?? 4, source: cap === null ? "starpulse.toml" : "admin", configLimit: 4 };
+    const capacityLimits = Object.fromEntries([["cpu", 80], ["memory", 85]].map(([name, config]) => [name, { limit: limits[name] ?? config, source: limits[name] === null ? "starpulse.toml" : "admin", configLimit: config }]));
+    return { enabled, harness, sessionCap, capacityLimits };
+  };
+  const pushed = () => new Response(new ReadableStream({ start: (c) => void streams.push(c) }), { headers: { "content-type": "text/event-stream" } });
   return vi.fn<typeof fetch>((url, init) => {
     if (opts.down) return Promise.reject(new Error("offline"));
     if (String(url).endsWith("/api/harnesses")) return answer(HARNESSES);
-    if (String(url).endsWith("/graphql")) return Promise.resolve((opts.graphql ?? (() => open()))(opened++));
-    if (opts.body !== undefined) return answer(opts.body, opts.status);
-    if (init?.method === "PUT") {
-      const sent = JSON.parse(String(init.body)) as { enabled?: unknown; harness?: unknown; sessionCap?: unknown; cpuLimit?: unknown; memoryLimit?: unknown };
-      for (const [name, value] of [["cpu", sent.cpuLimit], ["memory", sent.memoryLimit]] as const) {
-        if (value === undefined) continue;
-        if (value !== null && !(typeof value === "number" && value > 0 && value <= 100)) {
-          return answer({ error: name + " limit must be a percent above 0 and at most 100" }, 400);
-        }
-        limits[name] = value;
-      }
-      if ("sessionCap" in sent) {
-        if (sent.sessionCap !== null && !(Number.isInteger(sent.sessionCap) && (sent.sessionCap as number) > 0)) {
-          return answer({ error: "session cap must be a whole number above zero" }, 400);
-        }
-        cap = sent.sessionCap as number | null;
-      }
-      if (sent.enabled !== undefined && typeof sent.enabled !== "boolean") {
-        return answer({ error: 'the scheduler takes {"enabled": true} or {"enabled": false}' }, 400);
-      }
-      if (sent.harness !== undefined && (typeof sent.harness !== "string" || !sent.harness)) {
-        return answer({ error: "harness must be a non-empty string" }, 400);
-      }
-      if (sent.enabled === undefined && sent.harness === undefined && !("sessionCap" in sent) && !("cpuLimit" in sent) && !("memoryLimit" in sent)) {
-        return answer({ error: "the scheduler takes enabled and/or harness" }, 400);
-      }
-      if (typeof sent.enabled === "boolean") enabled = sent.enabled;
-      if (typeof sent.harness === "string") harness = sent.harness;
+    if (String(url).endsWith("/graphql") && query(init).startsWith("subscription")) return Promise.resolve((opts.graphql ?? pushed)(opened++));
+    if (String(url).endsWith("/graphql")) {
+      if (opts.read) return answer(opts.read.body, opts.read.status);
+      return answer({ data: { scheduler: { position: 7, status: opts.status ?? { ...STATUS, ...settings() } } } });
     }
-    const sessionCap = { harness, limit: cap ?? 4, source: cap === null ? "starpulse.toml" : "admin", configLimit: 4 };
-    const capacityLimits = Object.fromEntries([["cpu", 80], ["memory", 85]].map(([name, config]) => [name, { limit: limits[name] ?? config, source: limits[name] === null ? "starpulse.toml" : "admin", configLimit: config }]));
-    return answer({ ...STATUS, enabled, harness, sessionCap, capacityLimits });
+    const sent = JSON.parse(String(init?.body)) as { autopilot?: unknown; harness?: unknown; sessionCap?: unknown; cpuLimit?: unknown; memoryLimit?: unknown };
+    for (const [name, value] of [["cpu", sent.cpuLimit], ["memory", sent.memoryLimit]] as const) {
+      if (value === undefined) continue;
+      if (value !== null && !(typeof value === "number" && value > 0 && value <= 100)) {
+        return answer({ error: name + " limit must be a percent above 0 and at most 100" }, 400);
+      }
+      limits[name] = value;
+    }
+    if ("sessionCap" in sent) {
+      if (sent.sessionCap !== null && !(Number.isInteger(sent.sessionCap) && (sent.sessionCap as number) > 0)) {
+        return answer({ error: "session cap must be a whole number above zero" }, 400);
+      }
+      cap = sent.sessionCap as number | null;
+    }
+    if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
+    if (typeof sent.harness === "string") harness = sent.harness;
+    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { schedulerChanges: { ...CHANGE, ...settings() } } })}\n\n`);
+    for (const stream of streams) stream.enqueue(change);
+    return answer({ autopilot: enabled, harness, quietHours: null, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
   });
 }
 
@@ -98,7 +102,7 @@ describe("the Autopilot card's store", () => {
     await store.load();
     await vi.waitFor(() => expect(store.get().current?.on).toBe(false));
 
-    const [, init] = fetcher.mock.calls.find(([url]) => String(url).endsWith("/graphql"))!;
+    const [, init] = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("subscription"))!;
     expect(JSON.parse(String(init?.body)).variables).toEqual({ from: 7 });
     expect(JSON.parse(String(init?.body)).query).toContain("schedulerChanges(from: $from)");
     expect(store.get().current).toMatchObject({ inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: { claude: { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } } });
@@ -110,8 +114,8 @@ describe("the Autopilot card's store", () => {
     const store = new Store(fetcher);
 
     await store.load();
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url) === "/api/admin")).toHaveLength(2));
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/graphql"))).toHaveLength(2));
+    await vi.waitFor(() => expect(reads(fetcher)).toHaveLength(2));
+    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/graphql"))).toHaveLength(4));
     store.dispose();
   });
 
@@ -119,17 +123,16 @@ describe("the Autopilot card's store", () => {
     vi.useFakeTimers();
     const fetcher = server({ graphql: (n) => (n === 0 ? ended() : open()) });
     const store = new Store(fetcher);
-    const reads = () => fetcher.mock.calls.filter(([url]) => String(url) === "/api/admin").length;
 
     await store.load();
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(reads()).toBe(1);
+    expect(reads(fetcher).length).toBe(1);
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(reads()).toBe(2);
+    expect(reads(fetcher).length).toBe(2);
 
     store.dispose();
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(reads()).toBe(2);
+    expect(reads(fetcher).length).toBe(2);
     vi.useRealTimers();
   });
 
@@ -154,17 +157,17 @@ describe("the Autopilot card's store", () => {
 
   it("defaults the harness to claude and carries pauses and per-harness session use when the server serves them", async () => {
     const pauses = [{ harness: "claude", until: 75_600, reason: "usage limit" }];
-    const sessionsByHarness = { claude: { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } };
+    const sessionsByHarness = [{ harness: "claude", use: 1, limit: 3 }, { harness: "cursor", use: 0, limit: 2 }];
     const store = new Store(server({
-      body: { ...STATUS, harness: undefined, pauses, sessionsByHarness },
+      status: { ...STATUS, harness: undefined, pauses, sessionsByHarness },
     }));
 
     await store.load();
 
-    expect(store.get().current).toMatchObject({ harness: "claude", pauses, sessionsByHarness });
+    expect(store.get().current).toMatchObject({ harness: "claude", pauses, sessionsByHarness: { claude: { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } } });
   });
 
-  it("selects another harness with a PUT and shows the answer", async () => {
+  it("selects another harness with a PUT and shows the change the server pushes", async () => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
@@ -172,7 +175,7 @@ describe("the Autopilot card's store", () => {
     await store.setHarness("other");
 
     expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ harness: "other" }) });
-    expect(store.get().current?.harness).toBe("other");
+    await vi.waitFor(() => expect(store.get().current?.harness).toBe("other"));
     expect(store.get().phase).toEqual({ kind: "idle" });
   });
 
@@ -185,7 +188,7 @@ describe("the Autopilot card's store", () => {
   });
 
   it("carries the session list and the next pick when the server serves them", async () => {
-    const store = new Store(server({ body: { ...STATUS, inFlight: IN_FLIGHT, next: NEXT } }));
+    const store = new Store(server({ status: { ...STATUS, inFlight: IN_FLIGHT, next: NEXT } }));
 
     await store.load();
 
@@ -193,7 +196,7 @@ describe("the Autopilot card's store", () => {
   });
 
   it("reads a dimension the card has no label for under its own name", async () => {
-    const store = new Store(server({ body: { ...STATUS, dimensions: [{ name: "gpu", use: 1, limit: 2 }] } }));
+    const store = new Store(server({ status: { ...STATUS, dimensions: [{ name: "gpu", use: 1, limit: 2 }] } }));
 
     await store.load();
 
@@ -210,7 +213,7 @@ describe("the Autopilot card's store", () => {
   ])("refuses an answer with %s and keeps the last good reading", async (_why, body) => {
     const store = new Store(server());
     await store.load();
-    const bad = new Store(server({ body }));
+    const bad = new Store(server({ status: body }));
     await bad.load();
 
     expect(bad.get()).toMatchObject({ current: null, unavailable: "the server's answer is not a scheduler status" });
@@ -219,13 +222,16 @@ describe("the Autopilot card's store", () => {
 
   it("names why the status cannot be read", async () => {
     const down = new Store(server({ down: true }));
-    const none = new Store(server({ body: { error: "this instance runs no scheduler" }, status: 404 }));
+    const none = new Store(server({ read: { body: { data: null, errors: [{ message: "this instance runs no scheduler" }] } } }));
+    const failed = new Store(server({ read: { body: {}, status: 503 } }));
 
     await down.load();
     await none.load();
+    await failed.load();
 
     expect(down.get()).toMatchObject({ current: null, unavailable: "the server did not answer" });
     expect(none.get()).toMatchObject({ current: null, unavailable: "this instance runs no scheduler" });
+    expect(failed.get()).toMatchObject({ current: null, unavailable: "the server answered 503" });
   });
 
   it("keeps the last reading when a later read fails", async () => {
@@ -240,21 +246,22 @@ describe("the Autopilot card's store", () => {
     expect(store.get().unavailable).toBe("the server did not answer");
   });
 
-  it("turns admission off by PUTting {enabled} and shows the answer", async () => {
+  it("turns admission off by PUTting {autopilot} and shows the change the server pushes", async () => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
 
     await store.setOn(false);
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ enabled: false }) });
-    expect(store.get().current?.on).toBe(false);
+    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ autopilot: false }) });
+    await vi.waitFor(() => expect(store.get().current?.on).toBe(false));
     expect(store.get().phase).toEqual({ kind: "idle" });
   });
 
   it("says why a change was refused, leaves the switch as it was, and clears on dismiss", async () => {
-    const fetcher = vi.fn<typeof fetch>((_url, init) =>
-      init?.method === "PUT" ? answer({ error: "Autopilot changes are taken only from loopback or a private address" }, 403) : answer(STATUS));
+    const read = server();
+    const fetcher = vi.fn<typeof fetch>((url, init) =>
+      init?.method === "PUT" ? answer({ error: "Autopilot changes are taken only from loopback or a private address" }, 403) : read(url, init));
     const store = new Store(fetcher);
     await store.load();
 
@@ -281,7 +288,7 @@ describe("the Autopilot card's store", () => {
     await store.load();
     expect(store.get().current!.sessionCap).toEqual({ harness: "claude", limit: 4, source: "starpulse.toml", configLimit: 4 });
 
-    const bare = new Store(server({ body: { ...STATUS, sessionCap: undefined } }));
+    const bare = new Store(server({ status: { ...STATUS, sessionCap: undefined } }));
     await bare.load();
     expect(bare.get().current!.sessionCap).toBeNull();
   });
@@ -294,11 +301,11 @@ describe("the Autopilot card's store", () => {
       memory: { limit: 85, source: "starpulse.toml", configLimit: 85 },
     });
 
-    const bare = new Store(server({ body: STATUS }));
+    const bare = new Store(server({ status: STATUS }));
     await bare.load();
     expect(bare.get().current!.capacityLimits).toBeNull();
 
-    const broken = new Store(server({ body: { ...STATUS, capacityLimits: { cpu: { limit: "high" } } } }));
+    const broken = new Store(server({ status: { ...STATUS, capacityLimits: { cpu: { limit: "high" } } } }));
     await broken.load();
     expect(broken.get().current).toBeNull();
   });
@@ -310,11 +317,11 @@ describe("the Autopilot card's store", () => {
 
     await store.setLimit(name, 62.5);
     expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: 62.5 }) });
-    expect(store.get().current!.capacityLimits![name]).toMatchObject({ limit: 62.5, source: "admin" });
+    await vi.waitFor(() => expect(store.get().current!.capacityLimits![name]).toMatchObject({ limit: 62.5, source: "admin" }));
 
     await store.setLimit(name, null);
     expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: null }) });
-    expect(store.get().current!.capacityLimits![name].source).toBe("starpulse.toml");
+    await vi.waitFor(() => expect(store.get().current!.capacityLimits![name].source).toBe("starpulse.toml"));
   });
 
   it("says why the server refused a limit and keeps the one it had", async () => {
@@ -332,14 +339,14 @@ describe("the Autopilot card's store", () => {
       { name: "cpu", use: 95, limit: 80 },
       { name: "start-limit", use: 48, limit: 48, count: 3 },
     ];
-    const store = new Store(server({ body: { ...STATUS, blockedBy } }));
+    const store = new Store(server({ status: { ...STATUS, blockedBy } }));
     await store.load();
     expect(store.get().current!.blockedBy).toEqual([
       { name: "cpu", use: 95, limit: 80, count: null },
       { name: "start-limit", use: 48, limit: 48, count: 3 },
     ]);
 
-    const bare = new Store(server({ body: { ...STATUS, blockedBy: undefined } }));
+    const bare = new Store(server({ status: { ...STATUS, blockedBy: undefined } }));
     await bare.load();
     expect(bare.get().current!.blockedBy).toEqual([]);
   });
@@ -351,11 +358,11 @@ describe("the Autopilot card's store", () => {
 
     await store.setSessionCap(7);
     expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ sessionCap: 7 }) });
-    expect(store.get().current!.sessionCap).toEqual({ harness: "claude", limit: 7, source: "admin", configLimit: 4 });
+    await vi.waitFor(() => expect(store.get().current!.sessionCap).toEqual({ harness: "claude", limit: 7, source: "admin", configLimit: 4 }));
 
     await store.setSessionCap(null);
     expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ sessionCap: null }) });
-    expect(store.get().current!.sessionCap!.source).toBe("starpulse.toml");
+    await vi.waitFor(() => expect(store.get().current!.sessionCap!.source).toBe("starpulse.toml"));
   });
 
   it("says why the server refused a session cap and keeps the one it had", async () => {
@@ -376,7 +383,7 @@ describe("the Autopilot card's store", () => {
 
     await Promise.all([store.setOn(false), store.setOn(true)]);
 
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
   });
 });
 

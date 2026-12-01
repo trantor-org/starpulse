@@ -68,6 +68,12 @@ class Events(StreamingResponse):
             self._stream.release()
 
 
+def scheduler_change(status: dict) -> dict:
+    """The scheduler's `status` as the GraphQL `SchedulerChange` holds it: `sessionsByHarness` a list, not a map."""
+    by_harness = [{"harness": harness, **sessions} for harness, sessions in status.get("sessionsByHarness", {}).items()]
+    return {**status, "sessionsByHarness": by_harness or None}
+
+
 def _frame(name: str, data: str) -> bytes:
     return f"event: {name}\ndata: {data}\n\n".encode()
 
@@ -245,8 +251,7 @@ class Streams:
 
     def _scheduler_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
         if name == "scheduler":
-            by_harness = [{"harness": harness, **sessions} for harness, sessions in data.get("sessionsByHarness", {}).items()]
-            yield _frame("next", render({**data, "sessionsByHarness": by_harness or None}))
+            yield _frame("next", render(scheduler_change(data)))
 
     def _ledger_frames(
         self, render: Callable[[dict], str], page: dict, changes: queue.Queue

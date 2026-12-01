@@ -30,7 +30,7 @@ from starpulse.views.ports.services import Services
 FOLDED_WITHIN_S = 30.0
 
 
-def _nothing(*_: Any) -> None:
+def _nothing(*_: Any, **__: Any) -> None:
     pass
 
 

@@ -26,6 +26,7 @@ from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.session_caps import SessionCapSetting
+from starpulse.scheduler.model.settings import admin_settings
 from starpulse.scheduler.model.toggle import Toggle
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,9 @@ class Remote:
         """Keep the cpu and memory limits `changes` names (None clears one); a value `CapacityLimitSetting` refuses raises ValueError."""
         self._capacity_limits.set(changes)
         self._wake()
+
+    def settings(self) -> dict[str, Any]:
+        return admin_settings(self._toggle, self._harness, self._quiet_hours, self._session_caps, self._capacity_limits)
 
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now."""

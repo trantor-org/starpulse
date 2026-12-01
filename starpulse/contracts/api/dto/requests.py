@@ -7,8 +7,6 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic import (
     AfterValidator,
     Field,
-    StrictFloat,
-    StrictInt,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -16,10 +14,8 @@ from pydantic import (
 )
 
 from starpulse.contracts.api._base import _Request
-from starpulse.contracts.api.dto.admin import Clock, Density, KeepHours, KeepMode, OpensOn, Scale, Theme
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
-from starpulse.contracts.api.dto.scheduler import QuietHours
 from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.task_events import MemberKindSize
@@ -97,6 +93,7 @@ class EditRequest(_Writer):
         max_length=128,
         description="The client's key for this send: an edit sent again with it answers the first send's answer.",
     )
+    reason: NonBlank | None = None
 
 
 class Park(_Request):
@@ -122,6 +119,11 @@ class TaskPutRequest(_Writer):
     `interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one
     reason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this
     reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it).
+
+    A move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the
+    writer's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the
+    move skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line
+    records it, and the board's Done guard still judges the write.
     """
 
     base: EditBase = Field(default_factory=EditBase)
@@ -137,11 +139,18 @@ class TaskPutRequest(_Writer):
     park: Park | None = None
     freeze: NonBlank | None = None
     unfreeze: Literal[True] | None = None
+    reason: NonBlank | None = Field(
+        None,
+        description="Why the writer closes the task: only beside a `changes.status` move to Done, "
+        "recorded on the task as `Closed with a reason: <reason>`.",
+    )
 
     @model_validator(mode="after")
     def _one_write(self) -> TaskPutRequest:
         verbs = ("reopen", "completed", "archived", "retired", "interactive", "park", "freeze", "unfreeze")
         named = [name for name in verbs if getattr(self, name) is not None]
+        if self.reason is not None and ("status" not in self.changes or "assignee" in self.changes):
+            raise ValueError("a reason goes only with a move to Done: name changes.status, and no changes.assignee")
         if len(named) > 1 or (named and (self.changes or (self.comment and named != ["park"]))):
             raise ValueError(
                 "name changes, or exactly one of reopen, completed, archived, retired, interactive, park, freeze and unfreeze"
@@ -374,63 +383,6 @@ class DocPutRequest(_Request):
     folder: str | None = None
 
 
-class SchedulerRequest(_Request):
-    """The scheduler's part of `PUT /api/admin`: whether the scheduler admits tasks, which harness it starts on, its quiet
-    hours, the selected harness's session cap and/or the cpu and memory limits."""
-
-    enabled: bool | None = None
-    harness: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
-    quietHours: QuietHours | None = None
-    sessionCap: StrictInt | None = Field(
-        default=None,
-        gt=0,
-        description="The selected harness's session cap, a whole number above zero that overrides `starpulse.toml`; null clears it.",
-    )
-    cpuLimit: StrictInt | StrictFloat | None = Field(
-        default=None,
-        gt=0,
-        le=100,
-        description="The cpu limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it.",
-    )
-    memoryLimit: StrictInt | StrictFloat | None = Field(
-        default=None,
-        gt=0,
-        le=100,
-        description="The memory limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it.",
-    )
-
-
-class DisplayPatch(_Request):
-    """The display choices a write changes; a field left out keeps its value."""
-
-    scale: Scale | None = None
-    motion: bool | None = None
-    view: OpensOn | None = None
-    density: Density | None = None
-    clock: Clock | None = None
-
-
-class KeepPatch(_Request):
-    """The keep choices of one view a write changes; a field left out keeps its value."""
-
-    keep: KeepMode | None = None
-    hours: KeepHours | None = None
-
-
-class BoardPatch(_Request):
-    """The Board choices a write changes; a view left out keeps its keep."""
-
-    starmap: KeepPatch | None = None
-    kanban: KeepPatch | None = None
-
-
-class AdminRequest(SchedulerRequest):
-    """`PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;
-    a field left out keeps its value."""
-
-    display: DisplayPatch | None = None
-    board: BoardPatch | None = None
-    theme: Theme | None = None
 
 
 class HarnessesRequest(_Request):

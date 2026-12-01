@@ -14,6 +14,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import unfreeze_refusal
 from starpulse.board.model.markdown import (
     ARCHIVE_REQUEST,
+    CLOSE_REASON,
     FREEZE_REQUEST,
     MOVE_REQUEST,
     REQUESTED_BY,
@@ -61,7 +62,9 @@ from starpulse.views.application.commands.moves import (
     Dispatcher,
     Entrypoint,
     Live,
+    close_refusal,
     dispatch_task,
+    done_hint,
     move_refusal,
     remote_control_refusal,
     started_refusal,
@@ -153,11 +156,20 @@ def _edited(
     who = who_of(request)
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
+    lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
+    if request.reason is not None:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
+        if lane != feed.roles.done:
+            return 400, {"error": "a reason goes only with a move to Done"}
+        if agent["state"] != lane:  # a close sent again to a task already Done holds, like any move to its own lane
+            if (refused := close_refusal(feed, agent, task, who)) is not None:
+                return refused
+            comment = "\n".join(filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip())))
+    elif lane != agent["state"] and (refused := (lane == feed.roles.working and remote_control_refusal(task, who.session, entrypoint)) or started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
+        # a status written beside other fields is a move: the machine offers it to `who` or it is refused
+        closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
+        return done_hint(refused, task) if closes else refused
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
-    lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
-    if lane != agent["state"] and (refused := (lane == feed.roles.working and remote_control_refusal(task, who.session, entrypoint)) or started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
-        return refused  # a status written beside other fields is a move: the machine offers it to `who` or it is refused
     with EDIT_LOCK:
         if (current := read(task)) is None:
             return 404, {"error": f"{task} has no record to read"}
@@ -544,6 +556,7 @@ def put_task(
             "actor": request.actor,
             "session": request.session,
             "harness": request.harness,
+            "reason": request.reason,
         },
         context={"keys": getattr(board, "keys", None)},
     )

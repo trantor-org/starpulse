@@ -4,7 +4,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 
-from starpulse.contracts.api.dto.admin import AdminState
+from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import (
     ApiError,
@@ -31,7 +31,6 @@ from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
-    AdminRequest,
     HarnessesRequest,
     CreateRequest,
     DocCreateRequest,
@@ -91,7 +90,7 @@ RESPONSES: dict[str, Any] = {
     "/api/search": SearchResults,
     "/api/search/similar": SearchResults,
     "/api/views/": ViewShown,
-    "/api/admin": AdminState,
+    "/api/admin": Admin,
 }
 
 #: Each write route's request body.
@@ -107,7 +106,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/docs": DocCreateRequest,
     "/api/docs/{id}": DocPutRequest,
     "/graphql": GraphqlRequest,
-    "/api/admin": AdminRequest,
+    "/api/admin": Admin,
     "/api/harnesses": HarnessesRequest,
 }
 
@@ -140,7 +139,7 @@ BODIES: dict[str, Any] = {
     "spend": Spend | ApiError | WindowTooLong,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
-    "admin": AdminState | ApiError,
+    "admin": Admin | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
     "jobs": Jobs | ApiError,
@@ -278,8 +277,8 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/docs"): _write("A page of the docs named, without bodies", "docs", DocListRequest),
     ("PUT", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
     ("POST", "/api/jobs"): _write("A page of the jobs, at a stream position", "jobs", JobListRequest),
-    ("GET", "/api/admin"): _read("Admin's settings: the scheduler's state, the display and the theme", "admin"),
-    ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those", "admin", AdminRequest),
+    ("GET", "/api/admin"): _read("Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"),
+    ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those; it answers them all", "admin", Admin),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),
     ("GET", "/api/openapi"): Op("This document"),
     ("POST", "/graphql"): Op(

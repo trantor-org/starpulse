@@ -13,7 +13,7 @@ export function ImportDialog({ theme, close }: { theme: ThemeStore; close: () =>
   const scheme = parsed instanceof Error ? null : parsed;
   const bgNo = scheme && bgRefusal(scheme.bg);
   const useBg = !!scheme && withBg && !bgNo;
-  const built = useMemo(() => scheme && build(scheme.pack, useBg ? scheme.bg : theme.bgOf(theme.get().bg)), [scheme, useBg, theme]);
+  const built = useMemo(() => scheme && build(scheme.pack, useBg ? scheme.bg : theme.bgOf(theme.get().background)), [scheme, useBg, theme]);
   const [d, a, b] = built ? closest(built.t) : [Infinity, "", ""];
   const refused = d < REFUSE_DE;
   const save = () => {

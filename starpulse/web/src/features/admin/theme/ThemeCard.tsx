@@ -75,7 +75,7 @@ export function ThemeCard({ theme }: { theme: ThemeStore }) {
   const prefs = useSyncExternalStore(theme.subscribe, theme.get);
   const saved = useSyncExternalStore(theme.subscribe, theme.saved);
   const [dialog, setDialog] = useState<"pack" | "bg" | null>(null);
-  const n = theme.bgOf(prefs.bg);
+  const n = theme.bgOf(prefs.background);
   return (
     <section className="card thm">
       <h2>Theme <span className="c">shared by every device</span></h2>
@@ -94,10 +94,10 @@ export function ThemeCard({ theme }: { theme: ThemeStore }) {
       <div className="row wide">
         <div><div className="lb">Background</div><div className="hint">The page, panels and text, darkest to lightest. Any pack goes on any background.</div></div>
         <div className="tiles bgs">
-          <BgTile name="Slate" n={SLATE} on={prefs.bg === "slate"} choose={() => theme.chooseBg("slate")} />
+          <BgTile name="Slate" n={SLATE} on={prefs.background === "slate"} choose={() => theme.chooseBg("slate")} />
           {prefs.bgs.map((b) => (
             <Own key={b.id} name={b.name} rename={(v) => theme.renameBg(b.id, v)} remove={() => theme.deleteBg(b.id)}>
-              {(title) => <BgTile name={b.name} n={b.n} on={prefs.bg === b.id} choose={() => theme.chooseBg(b.id)} title={title} />}
+              {(title) => <BgTile name={b.name} n={b.n} on={prefs.background === b.id} choose={() => theme.chooseBg(b.id)} title={title} />}
             </Own>
           ))}
           <button type="button" className="tile add" onClick={() => setDialog("bg")}><span className="plus">+</span>Add background<span className="src">from one color or a scheme</span></button>

@@ -59,6 +59,7 @@ from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
+from starpulse.views.adapters.inbound.api.streams import scheduler_change
 from starpulse.views.adapters.inbound.api.tasks import stored_record
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
@@ -90,8 +91,8 @@ def _reads_record(name: str) -> Callable[[Any], Any]:
 #: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
 #: key and lane; a list selecting a field this does not name reads every card whole.
 _CARD_READS: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(("__typename", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
-    "id": ("uuid",),
+    **dict.fromkeys(("__typename", "id", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
+    "uuid": ("uuid",),
     "aliases": ("aliases",),
     **dict.fromkeys(("moves", "spend", "interactive", "runs"), ()),
     **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
@@ -276,7 +277,7 @@ _HISTORY_ONLY = frozenset(
     {"id", "lanePath", "machinePath", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
 )
 #: The fields the task's stored file answers alone, an archived task's too.
-_FILE_ONLY = frozenset({"id", "key", "record", "archived", "entered", "__typename"})
+_FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "__typename"})
 
 
 def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
@@ -354,6 +355,15 @@ def _child(row: dict, _: GraphQLResolveInfo) -> bool:
     return "appliedBy" in row
 
 
+@query.field("scheduler")
+async def _scheduler(_: Any, info: GraphQLResolveInfo) -> dict:
+    api = info.context["api"]
+    if (scheduler := api.services.scheduler) is None:
+        raise GraphQLError("this instance runs no scheduler")
+    position, status = await _worker(info, lambda: (api.snapshots.position(), scheduler.served_status()))
+    return {"position": position, "status": scheduler_change(status)}
+
+
 @query.field("board")
 def _board(_: Any, __: GraphQLResolveInfo) -> dict:
     return {}
@@ -411,7 +421,7 @@ def _model(agent: dict, _: GraphQLResolveInfo) -> str | None:
     return agent.get("profile")
 
 
-@task.field("id")
+@task.field("uuid")
 def _uuid(agent: dict, _: GraphQLResolveInfo) -> str:
     return agent["uuid"] or agent["id"]
 

@@ -62,9 +62,11 @@ type Frozen {
 
 """One open task as a card draws it."""
 type Task {
-  """The task's immutable UUID, its key until the task is stamped."""
+  """The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes."""
   id: ID!
-  """The task's current handle, such as `TASK-12`; `id`, this key and any of `aliases` name the task in `task(id:)`."""
+  """The task's immutable UUID, its key until the task is stamped."""
+  uuid: ID!
+  """The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`."""
   key: String!
   """Every key the task held before this one."""
   aliases: [String!]!
@@ -584,6 +586,12 @@ type SchedulerChange {
   needsOperator: [SchedulerOperatorTask!]
 }
 
+"""The scheduler's status and the stream position it was read at."""
+type SchedulerRead {
+  position: Int!
+  status: SchedulerChange!
+}
+
 """One capacity dimension's use against its limit: `cpu`, `memory`, `sessions` or `review`."""
 type SchedulerDimension {
   name: String!
@@ -842,6 +850,11 @@ type Query {
   doneWithSource(source: String!): [ID!]!
   """The board's columns, state roles, machines and jobs: what the CLI's board, task show and snapshot verbs read beside the tasks."""
   board: Board!
+  """
+  The scheduler's status and the stream position it was read at: a `schedulerChanges` subscription from that position
+  misses no change. An error on an instance that runs no scheduler.
+  """
+  scheduler: SchedulerRead!
 }
 
 type Subscription {

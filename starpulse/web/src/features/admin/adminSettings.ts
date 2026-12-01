@@ -1,12 +1,12 @@
-// What Admin keeps on the server for every device: `GET /api/admin` carries the display, board and theme choices beside the scheduler's status,
-// and a `PUT` names only the group it changes. The stores read it once at boot and write each change as it is made.
+// What Admin keeps on the server for every device: `GET /api/admin` carries the `prefs`, `board` and `theme` choices beside the
+// scheduler's settings, and a `PUT` names only the group it changes. The stores read it once at boot and write each change as it is made.
 import { apiFetch } from "../../api/apiFetch";
 
 export const ROUTE = "/api/admin";
 
-/** The `display`, `board` and `theme` an Admin answer holds, as the server sent them; each store sanitizes its own. */
+/** The `prefs`, `board` and `theme` an Admin answer holds, as the server sent them; each store sanitizes its own. */
 export interface Settings {
-  display?: unknown;
+  prefs?: unknown;
   board?: unknown;
   theme?: unknown;
 }

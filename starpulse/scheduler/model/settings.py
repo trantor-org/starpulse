@@ -1,0 +1,28 @@
+"""The settings Admin sets on the scheduler, read together from where each is kept."""
+
+from typing import Any
+
+from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
+from starpulse.scheduler.model.harness_setting import HarnessSetting
+from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
+from starpulse.scheduler.model.session_caps import SessionCapSetting
+from starpulse.scheduler.model.toggle import Toggle
+
+
+def admin_settings(
+    toggle: Toggle,
+    harness: HarnessSetting,
+    quiet_hours: QuietHoursSetting,
+    session_caps: SessionCapSetting,
+    capacity_limits: CapacityLimitSetting,
+) -> dict[str, Any]:
+    """The switch, the harness, the quiet hours and the overrides of `starpulse.toml`, None where none is set."""
+    selected = harness.get()
+    return {
+        "autopilot": toggle.get(),
+        "harness": selected,
+        "quietHours": quiet_hours.state(),
+        "sessionCap": session_caps.get(selected),
+        "cpuLimit": capacity_limits.get("cpu"),
+        "memoryLimit": capacity_limits.get("memory"),
+    }

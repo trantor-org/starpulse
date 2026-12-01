@@ -44,26 +44,35 @@ async function draw(body: Record<string, unknown> = {}, opts: { put?: () => Prom
   harness = (body.harness as string | undefined) ?? "claude";
   status = () => ({
     sampledAt: NOW, dimensions: dims(), inFlight: SESSIONS, next: NEXT, quietHours: null,
-    position: 3, sessionsByHarness: BY_HARNESS, pauses: [], ...body, enabled, harness,
+    sessionsByHarness: BY_HARNESS, pauses: [], ...body, enabled, harness,
     sessionCap: { harness, limit: cap ?? 4, source: cap === null ? "starpulse.toml" : "admin", configLimit: 4 },
     capacityLimits: Object.fromEntries([["cpu", 80], ["memory", 85]].map(([name, config]) => [name, { limit: limits[name] ?? config, source: limits[name] === null ? "starpulse.toml" : "admin", configLimit: config }])),
   });
+  /** The status as the `scheduler` query answers it: GraphQL has no maps, so `sessionsByHarness` is a list. */
+  const read = () => {
+    const { sessionsByHarness, ...rest } = status() as { sessionsByHarness?: Record<string, object> };
+    return { data: { scheduler: { position: 3, status: { ...rest, sessionsByHarness: sessionsByHarness && Object.entries(sessionsByHarness).map(([name, use]) => ({ harness: name, ...use })) } } } };
+  };
   fetcher = vi.fn<typeof fetch>((url, init) => {
     if (String(url).endsWith("/api/harnesses")) return reply(HARNESSES);
+    if (String(url).endsWith("/graphql") && String(JSON.parse(String(init?.body)).query).startsWith("query")) {
+      return reply(opts.down ? { data: null, errors: [{ message: "This server has no scheduler." }] } : read());
+    }
     if (String(url).endsWith("/graphql") && !opts.down) {
       return Promise.resolve({ ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => waiting.push(r)), cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response);
     }
     if (opts.down) return reply({ error: "This server has no scheduler." }, 404);
     if (init?.method === "PUT") {
       if (opts.put) return opts.put();
-      const sent = JSON.parse(String(init.body)) as { enabled?: boolean; harness?: string; sessionCap?: number | null; cpuLimit?: number | null; memoryLimit?: number | null };
+      const sent = JSON.parse(String(init.body)) as { autopilot?: boolean; harness?: string; sessionCap?: number | null; cpuLimit?: number | null; memoryLimit?: number | null };
       if ("sessionCap" in sent) cap = sent.sessionCap ?? null;
       if ("cpuLimit" in sent) limits.cpu = sent.cpuLimit ?? null;
       if ("memoryLimit" in sent) limits.memory = sent.memoryLimit ?? null;
-      if (typeof sent.enabled === "boolean") enabled = sent.enabled;
+      if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
       if (typeof sent.harness === "string") harness = sent.harness;
+      send(read().data.scheduler.status);  // the server pushes each kept change to the open subscription
     }
-    return reply(status());
+    return reply({ autopilot: enabled, harness, quietHours: (status() as { quietHours: unknown }).quietHours, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
   });
   const store = new SchedulerStore(fetcher);
   const quiet = new QuietHoursStore(fetcher, () => "America/Phoenix");
@@ -209,7 +218,7 @@ describe("the Admin view's Autopilot card", () => {
     await act(async () => q<HTMLButtonElement>(SWITCH)!.click());
     await settle();
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ enabled: false }) });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ autopilot: false }) });
     expect(q(SWITCH)?.getAttribute("aria-checked")).toBe("false");
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
 

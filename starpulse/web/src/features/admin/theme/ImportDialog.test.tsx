@@ -50,7 +50,7 @@ describe("ImportDialog", () => {
     expect(s.packs.map((p) => p.pack.name)).toEqual(["Tomorrow Night"]);
     expect(s.pack).toBe(s.packs[0].id);
     expect(s.bgs).toHaveLength(1);
-    expect(s.bg).toBe(s.bgs[0].id);
+    expect(s.background).toBe(s.bgs[0].id);
     expect(saved(kept).packs[0].pack.src?.label).toBe("Imported · Chris Kempson");
     const want = build(s.packs[0].pack, fromBase16(scheme()).bg).t;
     expect(apply.mock.lastCall![0]).toEqual(want);
@@ -114,7 +114,7 @@ describe("ImportDialog", () => {
     click(get("input[type=checkbox]"));
     click(button("Import and apply"));
     expect(theme.get().bgs).toEqual([]);
-    expect(theme.get().bg).toBe("slate");
+    expect(theme.get().background).toBe("slate");
   });
 
   it("refuses a light scheme's background but imports its pack on the current one", () => {

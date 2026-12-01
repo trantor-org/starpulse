@@ -184,15 +184,17 @@ class EventStore:
         *,
         at: float | None = None,
         connection: Connection | None = None,
+        legacy: str | None = None,
     ) -> list[StoredEvent]:
         """Write `events` as the versions after `expected_version`, the head the caller read (0 for a new stream).
         Raises `StaleVersion` when the head has moved. With `connection`, the write joins the caller's transaction, so
-        appends to several streams commit or roll back together."""
+        appends to several streams commit or roll back together. A caller that holds why the stream reads legacy (its
+        row's `legacy`, empty for none) gives it as `legacy`, so the append reads no Events to find out."""
         for event in events:
             _check(subject_kind, event.type, self._as_read(event))
         at = time.time() if at is None else at
         if self._upcasters and not any(event.type == MIGRATED for event in events) and (
-            reason := self.legacy(subject_kind, subject_id)
+            reason := (self.legacy(subject_kind, subject_id) if legacy is None else legacy)
         ):
             raise LegacyStream(f"{subject_id} is legacy and takes no write until it is migrated: {reason}")
         rows = [
@@ -284,6 +286,11 @@ class EventStore:
     def head_in(self, db: Connection, subject_kind: str, subject_id: str) -> int:
         """`head` read inside the caller's transaction `db`."""
         return self._head(db, subject_kind, subject_id)
+
+    def count_in(self, db: Connection, subject_kind: str, subject_id: str, type: str) -> int:
+        """How many Events of `type` the stream holds, read inside the caller's transaction `db`."""
+        query = select(func.count()).where(*_OF_STREAM, stream_events.c.type == type)
+        return db.execute(query, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}).scalar_one()
 
     def heads(self, subject_kind: str) -> dict[str, int]:
         """The newest version of every stream of `subject_kind`, in one query."""

@@ -72,5 +72,5 @@ class ClaudeCodeSessions:
             delivered=delivered,
         )
 
-    def end_with(self, command: Sequence[str]) -> Callable[[str, str], None] | None:
+    def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
         return claude_code_notify.end_with(command)
