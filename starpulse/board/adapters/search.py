@@ -14,7 +14,6 @@ endpoint that fails leaves the lexical order.
 
 import array
 import dataclasses
-import functools
 import hashlib
 import http.client
 import json
@@ -30,7 +29,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from opentelemetry import trace
-from sqlalchemy import Connection, Engine, bindparam, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from starpulse.board.model.search_config import Search
@@ -131,9 +130,16 @@ _EMBEDDED_SELECT = (
     f"{_VECTORS}.vector AS vector FROM {_TABLE} JOIN {_VECTORS} "
     f"ON {_VECTORS}.task_row = {_TABLE}.rowid AND {_VECTORS}.model = :model"
 )
-_EMBEDDED = text(_EMBEDDED_SELECT)
-#: Only the named rows of `_EMBEDDED`, which is how the held vectors catch up with the writes made since.
-_EMBEDDED_ROWS = text(f"{_EMBEDDED_SELECT} WHERE {_TABLE}.rowid IN :rows").bindparams(bindparam("rows", expanding=True))
+#: The rows of `_EMBEDDED_SELECT` stored after id `newest`: as ids only grow, every vector stored since the held ones
+#: were read, which is how they catch up with the writes made since (all of them from `newest` 0).
+_EMBEDDED_SINCE = text(f"{_EMBEDDED_SELECT} WHERE {_VECTORS}.rowid > :newest")
+#: The near tasks, given as `[row, task]` pairs nearest first, that pass a search's `_filtered` clause, cut to its
+#: limit. It reads the pairs and the facets alone: reading the thousands of near tasks' search rows took 0.2 to 1.1 s.
+#: `json_each` yields the pairs in order, so the cut keeps the nearest.
+_NEAR_KEPT = (
+    "SELECT json_group_array(row) FROM (SELECT row FROM (SELECT value ->> 0 AS row, value ->> 1 AS task "
+    "FROM json_each(:candidates)) WHERE 1{filtered} LIMIT :limit)"
+)
 #: The tasks that may lack a vector, a row each: a write that drops a task's vector adds it, a stored vector removes it,
 #: and `open` adds the tasks lacking one, so a pass with nothing to embed reads one empty table, never every task. Created
 #: with the index, the `CREATE IF NOT EXISTS` of the others.
@@ -165,19 +171,21 @@ _POOL = 50
 #: endpoint embeds one request at a time: a query arriving behind a batch waits for all of it (2 s behind five texts on
 #: a loaded host, 7 s behind 32), and behind one text it waits for that text alone.
 _BATCH = 1
-#: Rows changed since the held vectors were read beyond which reading them all again is cheaper than naming them.
-_RELOAD_AT = 500
-#: The vectors table's row count and newest id. Other processes write it (`starpulse worker search` stores vectors, the
-#: board worker's fold drops them), and as ids only grow, no write leaves both unchanged: an unchanged pair keeps the
-#: held vectors without reading a key.
-_SHAPE = text(f"SELECT count(*), coalesce(max(rowid), 0) FROM {_VECTORS}")
+#: Spare rows a read of every vector leaves in the held buffer, as a share of the rows it holds: each vector stored
+#: since is appended into them, and only once they run out are the live rows copied to a new buffer (80 ms for 21,000).
+_SPARE = 0.25
+#: The recipe's vector count and the table's newest id. Other processes write it (`starpulse worker search` stores
+#: vectors, the board worker's fold drops them), and as ids only grow, no write leaves both unchanged: an unchanged pair
+#: keeps the held vectors without reading one, and a count the held and unheld tasks exceed is a drop.
+_SHAPE = text(
+    f"SELECT (SELECT count(*) FROM {_VECTORS} WHERE model = :model), (SELECT coalesce(max(rowid), 0) FROM {_VECTORS})"
+)
+#: Every task row the recipe holds a vector for, read from the key index alone when a vector was dropped. One JSON row,
+#: never a row per vector: sqlite3 releases and retakes the GIL for each row it hands back, so beside a crowd of busy
+#: request threads 19,000 rows took 6 to 11 s.
+_EMBEDDED_TASKS = text(f"SELECT json_group_array(task_row) FROM {_VECTORS} WHERE model = :model")
 #: The number of floats in one stored vector of the model, which `warm` reads before it knows what a search would ask for.
 _DIMENSION = text(f"SELECT length(vector) / 4 FROM {_VECTORS} WHERE model = :model LIMIT 1")
-#: Each vector's task row and id, read from the key index alone (about 20 ms for 17,000 vectors, where reading them all
-#: took seconds): a row whose id differs from the held one, or that appeared or went, is the only one read again. One
-#: JSON row, never a row per vector: sqlite3 releases and retakes the GIL for each row it hands back, so beside a crowd
-#: of busy request threads 19,000 rows took 6 to 11 s.
-_KEYS = text(f"SELECT json_group_array(json_array(task_row, rowid)) FROM {_VECTORS} WHERE model = :model")
 _TEXT_LIMIT = 8000
 _TIMEOUT = 10.0
 #: Seconds each attempt at a search query's vector waits, and the attempts made, by a search that waits (`wait=True`) or
@@ -313,18 +321,63 @@ def _match(query: str) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class _Near:
-    """The embedded tasks a query is scored against: each task's rowid and `_EMBEDDED` row, and its unit vector as a
-    row of `matrix`, so one product scores them all. Replaced whole, never changed in place, so a search holding one is
-    unaffected by the next refresh."""
+    """The embedded tasks a query is scored against, a row each: its task rowid, `_EMBEDDED_SELECT` row and unit vector
+    (a row of `matrix`, so one product scores them all), and whether it is still the task's vector (`live`);
+    `position` is each live task's row.
+
+    A refresh returns a new one, appending the vectors stored since past this one's rows of the shared `rows`, `hits`
+    and `buffer` and marking the rows they replace dead in its own `live`, so a search holding this one is unaffected:
+    the rows it reads never change."""
 
     rows: list[int]
     hits: list[dict]
-    matrix: np.ndarray
+    buffer: np.ndarray
+    live: np.ndarray
+    position: dict[int, int]
 
-    @functools.cached_property
-    def position(self) -> dict[int, int]:
-        """Each task rowid's row in `matrix`."""
-        return {row: at for at, row in enumerate(self.rows)}
+    @classmethod
+    def copied(cls, held: _Near | None, extra: int, dimension: int) -> _Near:
+        """`held`'s live rows alone (none without one), in a new buffer with room for `extra` more and `_SPARE` of
+        them all besides."""
+        kept = [] if held is None else list(held.position.values())
+        size = len(kept) + extra
+        buffer = np.empty((size + int(size * _SPARE), dimension), dtype=np.float32)
+        rows = [] if held is None else [held.rows[at] for at in kept]
+        if held is not None:
+            np.take(held.buffer, kept, axis=0, out=buffer[: len(kept)])
+        return cls(
+            rows,
+            [] if held is None else [held.hits[at] for at in kept],
+            buffer,
+            np.ones(len(kept), dtype=bool),
+            {row: at for at, row in enumerate(rows)},
+        )
+
+    @property
+    def matrix(self) -> np.ndarray:
+        return self.buffer[: len(self.live)]
+
+    def appended(self, rows: list[int], hits: list[dict], vectors: np.ndarray) -> _Near:
+        """This with `rows` (their `hits` and unit `vectors`) appended, each the live row of its task; only the newest
+        `_Near`, which owns the spare rows, appends, and only when they hold `vectors`."""
+        size = len(self.live)
+        self.buffer[size : size + len(rows)] = vectors
+        self.rows[size:] = rows  # past any a refresh that failed before it was kept appended
+        self.hits[size:] = hits
+        live = np.concatenate([self.live, np.ones(len(rows), dtype=bool)])
+        position = dict(self.position)
+        for at, row in enumerate(rows, start=size):
+            if (replaced := position.get(row)) is not None:
+                live[replaced] = False
+            position[row] = at
+        return dataclasses.replace(self, live=live, position=position)
+
+    def without(self, gone: set[int]) -> _Near:
+        """This with the tasks of `gone` (rowids) held no longer."""
+        live, position = self.live.copy(), dict(self.position)
+        for row in gone:
+            live[position.pop(row)] = False
+        return dataclasses.replace(self, live=live, position=position)
 
 
 class EmbeddingError(RuntimeError):
@@ -337,11 +390,12 @@ class SearchIndex:
     def __init__(self, engine: Engine, settings: Search | None = None) -> None:
         self._engine = engine
         self._lock = threading.Lock()
-        #: The embedded tasks' unit vectors, read once, with the `_SHAPE` and `_KEYS` they were read at: the next search
-        #: reads again only the rows whose key changed, whichever process wrote them.
+        #: The embedded tasks' unit vectors, read once, with the `_SHAPE` they were read at: the next search reads only
+        #: the vectors stored since, whichever process wrote them.
         self._near: _Near | None = None
-        self._shape: tuple[int, int] | None = None
-        self._keys: dict[int, int] = {}
+        self._shape: tuple[int, int] = (0, 0)
+        #: The tasks whose stored vector is of another length than the held ones: the table counts them, the matrix not.
+        self._unheld: set[int] = set()
         #: Held by the one search refreshing `_near`, which reads and normalises outside `_lock` so a write never waits
         #: for it.
         self._refreshing = threading.Lock()
@@ -477,17 +531,21 @@ class SearchIndex:
         is no hit; an open task always may be. With `before` (a task key's prefix and number) a hit is a task of its prefix with a lower
         number, created before it; every filter applies before `limit` cuts.
 
-        Under a request's trace the vector's lookup or embedding is an `embed` span."""
+        Under a request's trace the query vector's lookup or embedding is an `embed` span, catching the held vectors
+        up with the stored ones `vectors`, the ranked words query `lexical`, scoring, filtering and blending the near
+        tasks `near`, and finding the hits' snippets `locate`."""
         match = _match(query)
         if not match:
             return []
         limit = max(1, limit)
-        with trace.get_tracer("starpulse").start_as_current_span("embed"):
+        tracer = trace.get_tracer("starpulse")
+        with tracer.start_as_current_span("embed"):
             vector = self._query_vector(query, wait)
         filtered, narrowing = _filtered(labels, finished_since, before, row="row")
         task = ", task" if before else ""
         if vector is not None:
-            near = self._near_vectors(len(vector))
+            with tracer.start_as_current_span("vectors"):
+                near = self._near_vectors(len(vector))
             scan = _scan(near.matrix, _unit(np.array(vector, dtype=np.float32)))
         with self._engine.connect() as connection:
             if vector is None:
@@ -496,49 +554,56 @@ class SearchIndex:
                     {"query": match, "words": _any(query), "limit": limit, **narrowing},
                 )
                 return [_named(dict(row._mapping), query) for row in rows]
-            rows = connection.execute(
-                text(_RANKED.format(filtered=filtered, task=task)),
-                {"query": match, "limit": max(limit, _POOL), **narrowing},
-            )
-            hits = [dict(row._mapping) for row in rows]
-            similarities = np.concatenate([part.result() for part in scan])
-            # a hit's similarity is read from the held unit vectors, never from its stored blob: reading fifty
-            # four-kilobyte blobs and summing each in Python cost more than the product over every task
-            lexical = {hit["task"] for hit in hits}
-            near_enough = [
-                at
-                for at in np.flatnonzero(similarities >= _RECALL_FLOOR).tolist()
-                if near.hits[at]["task"] not in lexical
-            ]
-            if filtered and near_enough:
-                facets, _ = _filtered(labels, finished_since, before)
-                kept = connection.execute(  # one JSON row, as `_KEYS` is: thousands of tasks can be near
-                    text(
-                        f"SELECT json_group_array(rowid) FROM {_TABLE} "
-                        f"WHERE rowid IN (SELECT value FROM json_each(:rows)){facets}"
-                    ),
-                    {"rows": json.dumps([near.rows[at] for at in near_enough]), **narrowing},
-                ).scalar_one()
-                allowed = set(json.loads(kept))
-                near_enough = [at for at in near_enough if near.rows[at] in allowed]
-            top = max((hit["score"] for hit in hits), default=0.0) or 1.0
-            for hit in hits:
-                held = near.position.get(hit["row"])
-                hit["score"] = _LEXICAL_WEIGHT * hit["score"] / top + (1 - _LEXICAL_WEIGHT) * (
-                    0.0 if held is None else float(similarities[held])
+            with tracer.start_as_current_span("lexical"):
+                rows = connection.execute(
+                    text(_RANKED.format(filtered=filtered, task=task)),
+                    {"query": match, "limit": max(limit, _POOL), **narrowing},
                 )
-            for at in sorted(near_enough, key=lambda at: -similarities[at])[
-                :limit
-            ]:  # no more than `limit` can survive the cut
-                hits.append({**near.hits[at], "score": (1 - _LEXICAL_WEIGHT) * float(similarities[at])})
-            best = sorted(hits, key=lambda hit: -hit["score"])[:limit]
-            located = {
-                row.row: _named({"located": row.located}, query)
-                for row in connection.execute(
-                    _LOCATE,
-                    {"query": match, "words": _any(query), "rows": json.dumps([hit["row"] for hit in best if "row" in hit])},
-                )
-            }
+                hits = [dict(row._mapping) for row in rows]
+            with tracer.start_as_current_span("near"):
+                similarities = np.concatenate([part.result() for part in scan])
+                # a hit's similarity is read from the held unit vectors, never from its stored blob: reading fifty
+                # four-kilobyte blobs and summing each in Python cost more than the product over every task
+                held = [near.position.get(hit["row"]) for hit in hits]
+                eligible = near.live & (similarities >= _RECALL_FLOOR)
+                eligible[[at for at in held if at is not None]] = False
+                candidates = np.flatnonzero(eligible)
+                near_enough = candidates[np.argsort(-similarities[candidates], kind="stable")].tolist()
+                if filtered:  # the nearest that pass, sent a doubling slice at a time: most pass, and thousands are near
+                    kept: list[int] = []
+                    start, step = 0, 4 * limit
+                    while len(kept) < limit and start < len(near_enough):
+                        chunk = near_enough[start : start + step]
+                        passed = connection.execute(
+                            text(_NEAR_KEPT.format(filtered=filtered)),
+                            {
+                                "candidates": json.dumps([[near.rows[at], near.hits[at]["task"]] for at in chunk]),
+                                "limit": limit - len(kept),
+                                **narrowing,
+                            },
+                        ).scalar_one()
+                        allowed = set(json.loads(passed))
+                        kept += [at for at in chunk if near.rows[at] in allowed]
+                        start, step = start + step, step * 2
+                    near_enough = kept
+                top = max((hit["score"] for hit in hits), default=0.0) or 1.0
+                for hit, at in zip(hits, held, strict=True):
+                    hit["score"] = _LEXICAL_WEIGHT * hit["score"] / top + (1 - _LEXICAL_WEIGHT) * (
+                        0.0 if at is None else float(similarities[at])
+                    )
+                for at in near_enough[:limit]:  # no more than `limit` can survive the cut
+                    hits.append({**near.hits[at], "score": (1 - _LEXICAL_WEIGHT) * float(similarities[at])})
+                best = sorted(hits, key=lambda hit: -hit["score"])[:limit]
+            with tracer.start_as_current_span("locate"):
+                words = [hit["row"] for hit in best if "row" in hit]  # a near hit's snippet is its opening, held
+                located = {
+                    row.row: _named({"located": row.located}, query)
+                    for row in (
+                        connection.execute(_LOCATE, {"query": match, "words": _any(query), "rows": json.dumps(words)})
+                        if words
+                        else ()
+                    )
+                }
         return [{k: v for k, v in hit.items() if k != "row"} | located.get(hit.get("row"), {}) for hit in best]
 
     def warm(self) -> None:
@@ -550,41 +615,39 @@ class SearchIndex:
 
     def _near_vectors(self, dimension: int) -> _Near:
         """Every embedded task whose vector has `dimension` numbers, with the vectors read again only for the rows any
-        process has stored or dropped since the last read (all of them the first time, or when too many changed to
-        name). The keys are read before the vectors, so a write between the two is read again next time, never missed."""
+        process has stored or dropped since the last read (all of them the first time). The shape is read before the
+        vectors, so a write between the two is read again next time, never missed."""
         with self._refreshing:
             held = self._near
-            if held is not None and held.matrix.shape[1] != dimension:
+            if held is not None and held.buffer.shape[1] != dimension:
                 held = None
             with self._engine.connect() as connection:
-                shape = tuple(connection.execute(_SHAPE).one())
+                shape = tuple(connection.execute(_SHAPE, {"model": self._recipe}).one())
                 if held is not None and shape == self._shape:
                     return held
-                keys = dict(json.loads(connection.execute(_KEYS, {"model": self._recipe}).scalar_one()))
-            changed = {row for row, key in keys.items() if self._keys.get(row) != key} | (self._keys.keys() - keys)
-            if len(changed) > _RELOAD_AT:
-                held = None
-            self._near = self._read_near(held, changed, dimension)
-            self._shape, self._keys = shape, keys
-            return self._near
+            near, odd = self._read_near(held, 0 if held is None else self._shape[1], dimension)
+            unheld = odd | (set() if held is None else self._unheld - near.position.keys())
+            if len(near.position) + len(unheld) > shape[0]:  # a task's vector was dropped since
+                with self._engine.connect() as connection:
+                    kept = set(json.loads(connection.execute(_EMBEDDED_TASKS, {"model": self._recipe}).scalar_one()))
+                near, unheld = near.without(near.position.keys() - kept), unheld & kept
+            self._near, self._shape, self._unheld = near, shape, unheld
+            return near
 
-    def _read_near(self, held: _Near | None, changed: set[int], dimension: int) -> _Near:
-        """`held` with the vectors of the `changed` rows read again, or every vector when nothing is held."""
-        query = _EMBEDDED if held is None else _EMBEDDED_ROWS
+    def _read_near(self, held: _Near | None, newest: int, dimension: int) -> tuple[_Near, set[int]]:
+        """`held` with the vectors stored after id `newest` appended, or every vector when nothing is held, and the
+        tasks read whose vector is of another length, which it holds no longer."""
         with self._engine.connect() as connection:
-            result = connection.execute(query, {"model": self._recipe, "rows": list(changed)})
-            fresh = [dict(row._mapping) for row in result if len(row.vector) == dimension * 4]
+            read = connection.execute(_EMBEDDED_SINCE, {"model": self._recipe, "newest": newest}).all()
+        fresh = [dict(row._mapping) for row in read if len(row.vector) == dimension * 4]
+        odd = {row.row for row in read if len(row.vector) != dimension * 4}
         blobs = b"".join(row.pop("vector") for row in fresh)
         rows = [row.pop("row") for row in fresh]
-        matrix = _unit(np.frombuffer(blobs, dtype=np.float32).reshape(-1, dimension))
-        if held is None:
-            return _Near(rows, fresh, matrix)
-        kept = ~np.isin(held.rows, list(changed))
-        return _Near(
-            [row for row, keep in zip(held.rows, kept, strict=True) if keep] + rows,
-            [hit for hit, keep in zip(held.hits, kept, strict=True) if keep] + fresh,
-            np.concatenate([held.matrix[kept], matrix]),
-        )
+        vectors = _unit(np.frombuffer(blobs, dtype=np.float32).reshape(-1, dimension))
+        if held is None or len(held.live) + len(rows) > len(held.buffer):
+            held = _Near.copied(held, len(rows), dimension)
+        near = held.appended(rows, fresh, vectors)
+        return near.without(odd & near.position.keys()), odd
 
     def embed_pending(self) -> int:
         """Embed every task the index holds no vector of the configured model for, and return how many were stored; 0
