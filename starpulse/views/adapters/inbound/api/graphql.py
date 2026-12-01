@@ -417,8 +417,8 @@ _FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "_
 
 
 def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
-    selections = info.field_nodes[0].selection_set.selections if info.field_nodes[0].selection_set else ()
-    return all(isinstance(node, FieldNode) and node.name.value in names for node in selections)
+    selections = (node for field in info.field_nodes if field.selection_set for node in field.selection_set.selections)
+    return all(field.name.value in names for field in _fields(info, selections))
 
 
 @query("task")
