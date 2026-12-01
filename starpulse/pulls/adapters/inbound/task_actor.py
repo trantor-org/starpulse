@@ -84,6 +84,7 @@ from starpulse.board.model.seam import (
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import start_requests
 from starpulse.event_log.deadlines import Deadlines
+from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
@@ -158,6 +159,9 @@ _RETRY = "retry:"
 _REAP = "reap:"
 #: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
 END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
+#: The worker state keeping when each task's closed-lane end last launched, so a worker start's catch-up skips a settle
+#: that end already answered.
+_ENDED = "task-actor.ended"
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 _SETTLED = "SESSION_SETTLED"
 _PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
@@ -522,7 +526,8 @@ class TaskActor:
         #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
         self._settles: dict[str, int] = {}
         #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the
-        #: next derivation that reads one settles it again, as its holder may never settle again.
+        #: next derivation that reads one settles it again, as its holder may never settle again. An archived task is
+        #: never one: no derivation reads it, and each move of its kept session would end that session again.
         self._unread_settles: set[str] = set()
         #: The lanes that wait on the service level expectation.
         self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
@@ -583,6 +588,8 @@ class TaskActor:
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
+        #: When each task's closed-lane end last launched (`_ENDED`).
+        self._ended: dict[str, float] = kept(log, _ENDED, dict)() if log is not None else {}
         #: Digest of the waits, moves and sequences the checkpoint is valid under.
         self._rules = _rules_digest(waits, moves, sequences)
         #: The digest of the facts each task was last derived on, read back from the checkpoint; a task whose facts
@@ -2048,11 +2055,12 @@ class TaskActor:
         with self._lock:
             return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == roles.ready]
 
-    def nudged_since(self, name: str, at: float) -> bool:
-        """Whether the holder was nudged at or after `at`: a settle then (the Stop hook's second turn, which ends before the
-        first settle's nudge returns) is answered by that nudge, and a second would wake the session twice."""
+    def answered_since(self, name: str, at: float) -> bool:
+        """Whether the holder was nudged, or its closed-lane end launched, at or after `at`: a settle then (the Stop hook's
+        second turn, which ends before the first settle's nudge returns) is answered by that nudge, and a second would wake
+        the session twice; a settle before an end is answered by it, the busy session it kept settling again once idle."""
         with self._lock:
-            return self._nudged.get(name, 0.0) >= at
+            return max(self._nudged.get(name, 0.0), self._ended.get(name, 0.0)) >= at
 
     def session_moved(self, name: str, event: str) -> None:
         """The tail read harness `event` for `name`'s session: it is at work after a wake and until it stops, settles or ends.
@@ -2104,7 +2112,7 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
-            if agent is None:
+            if agent is None and not self._feed.is_archived(name):
                 self._unread_settles.add(name)
             else:
                 self._unread_settles.discard(name)
@@ -2188,12 +2196,15 @@ class TaskActor:
             return
 
         def run() -> None:
+            at = time.time()  # a settle after the launch is the kept session's next one, which ends it then
             try:
                 ended = end(name, lane)
             except Exception:
                 logger.exception("task actor: %s's closed-lane end failed", name)
                 ended = False
             self._end_again(name, ended)
+            if ended:
+                self._end_launched(name, at)
 
         self._queue(name, lambda: self._ends.put(run))  # in the task's hook order, then off the hook threads
 
@@ -2215,6 +2226,18 @@ class TaskActor:
                 return
             self._end_retries[name] = tries + 1
         self._deadlines.arm(_REAP + name, self._wall() + END_RETRY_S[tries])
+
+    def _end_launched(self, name: str, at: float) -> None:
+        """Keep `at` as `name`'s last end launch, dropping the marks of tasks `closed` no longer names."""
+        keep = {*self.closed(), name}
+        try:  # kept before it shows, so a mark `answered_since` reads survives a restart
+            if self._log is not None:
+                self._log.put_state_entry(_ENDED, name, at)
+                self._log.drop_state_entries(_ENDED, keep)
+        except Exception:
+            logger.warning("task actor: %s's end launch was not kept", name, exc_info=True)
+        with self._lock:
+            self._ended = {task: when for task, when in self._ended.items() if task in keep} | {name: at}
 
     def holder_entered(self, name: str) -> None:
         """A task moved from a parked lane to In Progress settles like an idle holder, except after the operator's answer:

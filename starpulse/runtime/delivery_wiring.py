@@ -181,7 +181,7 @@ def start_delivery(
             lease_ended=actor.session_ended,
             unstarted=actor.unstarted,
             closed=actor.closed,
-            covered=actor.nudged_since,
+            covered=actor.answered_since,
             parked=actor.parked,
             session=actor.session_moved,
             gone=actor.gone_holder,
