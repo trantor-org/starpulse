@@ -1023,9 +1023,11 @@ def _editor(
                 guard.waiting,
             }
             body = _apply(task, frontmatter, body, link(_shaped(frontmatter, changes)), spelled)
-            # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate.
+            # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
+            # the operator's answer, whose comment records the `Operator answer (...)` line that releases the task.
+            answered = any("Operator answer (" in text for text in texts)
             ungated = not frontmatter.get("start_criteria") and not _strings(frontmatter.get("dependencies"))
-            if held and "startCriteria" in changes and gated and ungated:
+            if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
             for text in texts:
                 recorded = _recorded(text, _comments(body))
