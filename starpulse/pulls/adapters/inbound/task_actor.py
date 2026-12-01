@@ -1190,8 +1190,8 @@ class TaskActor:
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
 
     def _merge_of(self, commit: str) -> str | None:
-        """`commit`, or for a task key the merge commit of that task's last merged pull request, None before one. A
-        settled task counts, and one with no linked pull request takes the last merged one its branch names."""
+        """`commit`, or for a task key the merge commit of that task's latest merged pull request (by merge time), None before one. A
+        settled task counts, and one with no linked pull request takes the latest merged one its branch names."""
         keys = self._feed.keys
         name = keys.canonical(commit) if keys else commit
         agent = self._feed.held(name, lean=True)
@@ -1201,7 +1201,8 @@ class TaskActor:
         if not records and keys and self._board_repo:
             merged = self._store.find(repo=self._board_repo, state="MERGED", bodies=False)
             records = [record for record in merged if keys.for_branch(record.get("headRefName")) == name]
-        return next((record["mergeSha"] for record in reversed(records) if record["mergeSha"]), None)
+        latest = sorted(records, key=lambda record: record.get("mergedAt") or "", reverse=True)
+        return next((record["mergeSha"] for record in latest if record["mergeSha"]), None)
 
     def _contains(self, sha: str | None, commit: str | None) -> bool:
         return bool(

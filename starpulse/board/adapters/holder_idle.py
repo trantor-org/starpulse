@@ -137,7 +137,7 @@ def follow_holder_idle(
     session of each dispatch, `session` with the task and event of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
     parked the task and settles no more, so the move is the only event that tells it. A task parked before this call
     and moved after a server restart is seen when `parked` names it: the lane map starts with those tasks in a parked lane.
-    `parked` is read at this call, before the live tail takes its start, so a move made while the follower starts is seen.
+    `parked` is read at this call, after the live tail takes its start, so a move made while the follower starts is read from the tail.
 
     Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
     whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`):
@@ -155,7 +155,9 @@ def follow_holder_idle(
     from starpulse.event_log.event_log import Tail  # the server imports no database stack until a store opens
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
-    try:  # before the tail's start, so a move after it is seen
+    started = time.time()  # the lookup stops here; the live tail reads what follows
+    tail = Tail.live(log, MACHINE_STREAM, streams=[MACHINE_STREAM, LANE_STREAM])
+    try:  # after the tail's start, so a move between the two is read from the tail, not lost
         lanes = dict.fromkeys(parked(), "needs_attention")
     except Exception as exc:  # the store is unreachable: `follow` reads the parked tasks once it is back
         logger.warning("holder idle: cannot read the parked tasks at the start: %s", exc)
@@ -240,8 +242,6 @@ def follow_holder_idle(
 
         log.run_on_wake(stop, follow, "holder idle: cannot read the settles while the actor was down")
 
-    started = time.time()  # the lookup stops here; the live tail reads what follows
-    tail = Tail.live(log, MACHINE_STREAM, streams=[MACHINE_STREAM, LANE_STREAM])
     thread = threading.Thread(target=run, name="board-holder-idle", daemon=True)
     thread.start()
     return thread

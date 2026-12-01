@@ -91,13 +91,15 @@ class PullReads:
         if save(first.body["ahead_by"]):
             self._etags.put(name, Cursor("", first.etag))
 
-    def mergeable(self, repository: str, number: int) -> str | None:
-        """GitHub's answer whether pull request `number` merges into its base now; None while GitHub still computes it,
-        which the first read after a base push starts."""
+    def mergeable(self, repository: str, number: int, head: str) -> str | None:
+        """GitHub's answer whether pull request `number` at `head` merges into its base now; None while GitHub still
+        computes it, which the first read after a base push starts, or when it answers for another head."""
         path = f"/repos/{repository}/pulls/{number}"
         reply = self._client("GET", path, None)
         if reply.status != 200:
             raise GitHubError(reply.status, path)
+        if (reply.body.get("head") or {}).get("sha") != head:
+            return None
         return MERGEABLE.get(reply.body.get("mergeable"))
 
     def required(self, repository: str, base: str, force: bool) -> frozenset[str]:
@@ -169,7 +171,7 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
 def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str) -> bool:
     """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
     (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it."""
-    answer = reads.mergeable(record["repo"], record["number"])
+    answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"])
     if answer:
         judged = [record["headRefOid"], tip]
         _amend(

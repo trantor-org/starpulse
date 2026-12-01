@@ -89,7 +89,6 @@ import argparse
 import dataclasses
 import functools
 import importlib
-import itertools
 import json
 import os
 import re
@@ -346,18 +345,24 @@ def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dic
 
 def _changes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The stream position the tasks are read at now with the tasks settled in the last day, and each task change after
-    `--from` until the server has replayed what it missed, or for `_CATCH_UP_S` on a board too busy to ping; `reread`
-    true, with no changes, when no `--from` is given or the server no longer holds it."""
+    `--from` until the server has replayed what it missed; `reread` true, with no changes, when no `--from` is given,
+    the server no longer holds it, or `_CATCH_UP_S` passed on a board too busy to ping before it had replayed them."""
     base = agent_wire.server_url(args.server, environ)
     read = agent_wire.graphql(base, "query { tasks { position settled { id state at title labels } } }", {})["tasks"]
-    changes = None
+    changes: list[dict[str, Any]] | None = None
     if args.start is not None:
         try:
+            changes = []
             deadline = time.monotonic() + _CATCH_UP_S
-            frames = _frames(base, args.start)
-            changes = list(itertools.takewhile(lambda c: c is not None and time.monotonic() < deadline, frames))
+            for frame in _frames(base, args.start):
+                if frame is None:
+                    break
+                if time.monotonic() >= deadline:
+                    changes = None  # cut off before the ping: `position` is past changes not read
+                    break
+                changes.append(frame)
         except _Reread:
-            pass
+            changes = None
     return {
         "position": read["position"],
         "reread": changes is None,

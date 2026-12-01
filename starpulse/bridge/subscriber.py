@@ -15,7 +15,6 @@ lane move and each `reconcile`, `settle` takes the names of the sessions that st
 registrations of the sessions that ended, and those an older release left, are removed.
 """
 
-import re
 import threading
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
@@ -26,7 +25,6 @@ from starpulse.bridge.subscriptions import EXPLICIT, Rules, Subscription, expand
 from starpulse.event_log.event_log import Entry
 from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED, lane_id
 
-_KEY = re.compile(r"TASK-\d+", re.IGNORECASE)
 FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 
 OPENED = "PR_OPENED"
@@ -98,7 +96,7 @@ class Subscriber:
     def _by_uuid(self, subject: str) -> str:
         head, found, rest = subject.partition(f"starpulse.{self._board}.task.")
         key, dot, tail = rest.partition(".")
-        return f"{head}{found}{self.uuid_of(key)}{dot}{tail}" if found and _KEY.fullmatch(key) else subject
+        return f"{head}{found}{self.uuid_of(key)}{dot}{tail}" if found and key not in ("*", ">") else subject
 
     def _holder(self, agent: dict[str, Any] | None) -> tuple[str, Rules, list[str]]:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
@@ -113,12 +111,19 @@ class Subscriber:
     def reconcile(self) -> None:
         """Drop each task's subjects from every session that does not hold the task now (an open task showing no holder is left, as the claim may not be folded), and give each holder the
         `claim` subjects its kind names now, so a claim list that grew since the session claimed reaches it; a holder
-        whose task only another session held gets them too."""
+        whose task only another session held gets them too. An explicit subject a session stored by task key, before events published
+        on the UUID, is rewritten to the UUID form."""
         with self._lock:
             sessions = self._store.sessions()
             unheld: dict[str, tuple[str, list[str], list[str]]] = {}
             for session, subscription in sessions.items():
-                changed = False
+                explicit = subscription.origins.get(EXPLICIT, set())
+                by_uuid = {
+                    self._by_uuid(subject) for subject in explicit
+                }  # one stored before UUID publishing names a key
+                changed = by_uuid != explicit
+                if changed:
+                    subscription.origins[EXPLICIT] = by_uuid
                 for origin in [origin for origin in subscription.origins if origin != EXPLICIT]:
                     if (row := self._feed().task(origin, lean=True)) is None:
                         continue
