@@ -2,7 +2,7 @@
 replay to a rendering that differs from their file's.
 
 A task's file and its replayed row are compared through `markdown.render`, plus the columns the rendering omits: the
-meta (start criteria by their authored fields only), the assignee, the comments' text and whether the task is archived."""
+meta, the assignee, the comments' text and whether the task is archived."""
 
 import difflib
 import time
@@ -16,7 +16,6 @@ from sqlalchemy import Engine
 from starpulse.board.adapters.native import _Retired, _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import KIND, TaskHistory, _replayed, seed
-from starpulse.board.model import criteria
 from starpulse.board.model.markdown import render
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.store import EventStore
@@ -89,8 +88,6 @@ def filed(root: Path, engine: Engine) -> Iterator[Filed]:
 def _shown(record: Record, archived: bool) -> tuple[str, dict[str, Any], str, list[str], bool]:
     columns = seed(record, 0.0)
     meta = {key: value for key, value in columns["meta"].items() if value}
-    if "start_criteria" in meta:
-        meta["start_criteria"] = criteria.bare(meta["start_criteria"])
     texts = [item["text"] for item in record.get("comments") or []]
     return render(record), meta, columns["assignee"], texts, archived
 

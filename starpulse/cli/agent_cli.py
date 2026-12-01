@@ -164,6 +164,16 @@ def _json_object(text: str) -> dict[str, Any]:
     return value
 
 
+def _json_list(text: str) -> list[Any]:
+    try:
+        value = json.loads(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not JSON: {exc}") from exc
+    if not isinstance(value, list):
+        raise argparse.ArgumentTypeError("must be a JSON list")
+    return value
+
+
 def _later(module: str, name: str) -> Verb:
     """A verb's handler, imported when it runs: the parser lists every verb, yet one run pays for only its own module."""
 
@@ -871,6 +881,11 @@ def _parser() -> argparse.ArgumentParser:
         "--modified-file", action="append", dest="modified_file", help="a modified file; replaces the whole list"
     )
     edit.add_argument("--description", help="the Description section")
+    edit.add_argument(
+        "--start-criteria",
+        type=_json_list,
+        help='the Start Criteria as a JSON list (`[{"id": "deploy", "kind": "event", "subject": "..."}]`); `[]` clears',
+    )
     edit.add_argument("--plan", help="the Implementation Plan section")
     edit.add_argument(
         "--reason", help="why --plan rewrites the plan; required once the task is past Ready, recorded as a PlanRevised"

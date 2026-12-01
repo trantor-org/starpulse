@@ -3622,6 +3622,12 @@
               }
             ]
           },
+          "startCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/StartCriterion"
+            },
+            "type": "array"
+          },
           "milestone": {
             "type": "string"
           },
@@ -5736,6 +5742,12 @@
                 "type": "null"
               }
             ]
+          },
+          "startCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/StartCriterion"
+            },
+            "type": "array"
           },
           "milestone": {
             "type": "string"
@@ -9936,6 +9948,21 @@
             "default": null,
             "description": "Whether a person attends a Board task's session; absent until set."
           },
+          "start_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StartCriterion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The events a Waiting Board task waits on, or an operator answer; absent off the Board."
+          },
           "source": {
             "anyOf": [
               {
@@ -11968,6 +11995,47 @@
           "current"
         ],
         "title": "StaleEdit",
+        "type": "object"
+      },
+      "StartCriterion": {
+        "additionalProperties": false,
+        "description": "One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.",
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "operator"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "ask": {
+            "type": "string"
+          },
+          "commit": {
+            "pattern": "^(?:[0-9a-f]{7,40}|[A-Za-z]+-\\d+(?:\\.\\d+)*)$",
+            "type": "string"
+          },
+          "acceptMet": {
+            "type": "boolean"
+          },
+          "expectBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subject"
+        ],
+        "title": "StartCriterion",
         "type": "object"
       },
       "StartRequest": {

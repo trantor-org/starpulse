@@ -41,7 +41,7 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
     "aliases": [],
 }
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "archived", "meta", "criteria", "comments")
+_COPIED = ("assignee", "archived", "start_criteria", "meta", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS))
 
 
@@ -67,6 +67,7 @@ def _blank(event: StoredEvent) -> Row:
         "released": None,
         "archived": False,
         "archived_at": None,
+        "start_criteria": [],
         "meta": {},
         "criteria": [],
         "comments": [],

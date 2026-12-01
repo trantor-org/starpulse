@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.board.model import criteria, lane_writes
+from starpulse.board.model import lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
@@ -62,12 +62,13 @@ _OWN = {
     "references": "references",
     "documentation": "documentation",
     "modifiedFiles": "modified_files",
+    "startCriteria": "start_criteria",
     **{field: field for field in ALLOWED},
 }
 #: The creation answers a task's History holds as fields and, until the `meta` bag goes, in `meta`.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
 _OWN |= IDENTITY
-_LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "dependencyNeeds", "aliases")
+_LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "startCriteria", "dependencyNeeds", "aliases")
 _MAPS = ("actorMemory", "members")
 #: The record's keys the fold keeps in `meta`.
 _META = (
@@ -75,7 +76,6 @@ _META = (
     "impact",
     "urgency",
     "tier",
-    "start_criteria",
     "source",
     "needsAttention",
     "follows",
@@ -172,16 +172,11 @@ def _routed_changes(before: Record, after: Record) -> dict[str, Any]:
     return {name: now[name] for name in routing.ROUTED.values() if now[name] != was[name]}
 
 
-def _meta_value(record: Record, key: str) -> Any:
-    value = record.get(key) or None
-    return criteria.bare(value) if key == "start_criteria" and value else value
-
-
 def _meta_changes(before: Record, after: Record) -> dict[str, Any]:
     return {
         key: after.get(key) or None
         for key in _META
-        if key not in _EVENTED and _meta_value(before, key) != _meta_value(after, key)
+        if key not in _EVENTED and (before.get(key) or None) != (after.get(key) or None)
     }
 
 

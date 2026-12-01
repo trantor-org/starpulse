@@ -16,6 +16,7 @@ from starpulse.board.model.seam import OPERATOR
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.event_log.readmodel.fold import BrokenHistory, replay
+from starpulse.contracts.task_events import StartCriteria
 from starpulse.event_log.store import EventStore, NewEvent
 
 __all__ = ["Report", "import_board"]
@@ -58,6 +59,7 @@ class _Record(TypedDict, total=False):
     modifiedFiles: list[str]
     description: str
     start_criteria: list[dict[str, JsonValue]]
+    startCriteria: StartCriteria
     plan: str
     notes: str
     finalSummary: str

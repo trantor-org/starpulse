@@ -21,6 +21,7 @@ from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
+from starpulse.event_log.migration_steps import block_criteria
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -50,6 +51,10 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
         # A `BoardTask` carries the shape as labels, as a tracker files it: the readers take the fields they name.
         **dict.fromkeys(ALLOWED) | from_labels(task.labels),
     }
+    # A `BoardTask` carries its Start Criteria as its description's block, as a tracker files them; none leaves the
+    # field as an edit set it.
+    if criteria := block_criteria(task.description)[0]:
+        columns["start_criteria"] = criteria
     meta = {key: value for key in _META if (value := getattr(task, key))}
     if held is None:
         stamp = str(uuid.uuid5(uuid.NAMESPACE_URL, f"starpulse:placed:{task.id.upper()}"))  # the board stamps each task it creates

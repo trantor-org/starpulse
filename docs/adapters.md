@@ -75,9 +75,9 @@ a rule broken refuses the write with its `reason` and `skill` before `validate` 
 keyword, `edit(task, changes, comment, actor="agent")`, which the server always passes on `edit`, `archive` and `create`
 (`anonymous` when the request names none); a `create` writer's `details` also carry `created_by`, the writer's
 `<harness>:<session>` to stamp in the task.
-A task record also carries `start_criteria`: each entry of the `start_criteria` YAML block under the description's
-`## Start Criteria` heading (`id`, `kind`, `expr`), as written and never evaluated; a Done task's is empty. A Waiting
-task waits on events: each `kind: event` entry names an event subject (`query`), and the task actor releases the task on
+A task record also carries `start_criteria`: each entry of the task's Start Criteria field in the authored form (`id`,
+`kind`, `expr`), never evaluated; a Done task's is empty, and `startCriteria` carries the typed entries a `task edit
+--start-criteria` writes. A Waiting task waits on events: each `kind: event` entry names an event subject (`subject`), and the task actor releases the task on
 the first event of any of them (see Serving). The `[board] criteria` key is still read and does nothing.
 Each open task in the snapshot carries `workable` and `workable_since` (epoch seconds, null when not workable). A task is
 not workable while a dependency is not done (completed, or in the `done` lane) or while it is Waiting on an event its

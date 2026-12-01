@@ -209,7 +209,14 @@ class Loop:
         for task, run in list(self._running.items()):
             if self._at_work(task, run, agents, now):
                 use[run.harness] = use.get(run.harness, 0.0) + 1
-        if outside := len(self._held_outside()):
+        working = self._feed.roles.working
+        # A granted entry holds its slot until the task moves In Progress, where `_held_outside` counts it.
+        entering = {
+            task
+            for task, (_, demand) in list(self._granted.items())
+            if demand.get("sessions") and task in agents and agents[task]["state"] != working
+        }
+        if outside := len(self._held_outside() | entering):
             use[DEFAULT_HARNESS] = use.get(DEFAULT_HARNESS, 0.0) + outside
         return use
 

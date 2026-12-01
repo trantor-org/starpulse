@@ -205,7 +205,7 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
             if waiting
             else f"{on}: the task actor returns it to {feed.roles.waiting}"
         )
-    waits = criteria.subjects(agent.get("description", "")) if waiting else ()
+    waits = criteria.subjects(agent.get("start_criteria") or []) if waiting else ()
     if not waits:
         return None
     return f"{task} is in {agent['state']} until {' or '.join(waits)}: it starts once the event arrives"

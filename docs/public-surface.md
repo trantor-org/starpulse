@@ -65,8 +65,9 @@ when the fact holds; `Board.holds` withholds `deps_done` with reasons; `Board.un
 `starpulse_board_lane_unattributed_total` counts the `board:lanes` entries appended since `serve` started that name no actor.
 `starpulse_autopilot_enabled` (0/1), `starpulse_autopilot_switch_changed_timestamp_seconds` (when the `scheduler.enabled`
 switch was last written), `starpulse_autopilot_ledger_runs` (rows in the run ledger) and
-`starpulse_autopilot_decisions_total{verdict="admitted|refused"}` (verdicts the loop has logged, kept in the store) read
-the store on each scrape.
+`starpulse_autopilot_decisions_total{verdict="admitted|refused"}` (verdicts the loop has logged, kept in the store), `starpulse_autopilot_held_starts{verb}` (starts the task actor
+wants that the session gate has not admitted) and `starpulse_autopilot_held_start_since_timestamp_seconds{task,verb}`
+(when each was first wanted) read the store on each scrape.
 
 The modules an adapter may import. A context package exports exactly the names in its `__all__`; a `runtime` module
 is public for the names listed here:

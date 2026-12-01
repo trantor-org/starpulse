@@ -152,6 +152,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "dependencies": dependencies,
         "waiting_on": [dependency for dependency in dependencies if dependency not in done],
         "criteria": agent.get("criteria", []),
+        "start_criteria": agent.get("start_criteria") or [],
         "pause_reason": agent.get("pause_reason", ""),
         "readable": agent.get("readable", ""),
         "unlinked": _unlinked(agent, phase, substate),

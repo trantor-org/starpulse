@@ -172,7 +172,7 @@ def block_tasks(
     unblocked = {}
 
     def plan(current: dict[str, Any]) -> dict[str, Any]:
-        return {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))} | _waiting_description(current)
+        return {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))} | _waiting_on_task(current)
 
     for name in dict.fromkeys(blocks):
         ready = bool(column) and (held_task(feed, name) or {}).get("state") == feed.roles.ready
@@ -194,11 +194,16 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
         )
 
 
+#: The name the Start Criteria field gives each key an `until` criterion object may spell the legacy block's way.
+_FIELD_KEYS = {"query": "subject", "accept_met": "acceptMet", "expect_by": "expectBy"}
+
+
 def _start_entries(item: Any) -> list[dict[str, Any]] | None:
     """The Start Criteria entries for one `until` item, or None when it is unusable.
 
-    An item is an event subject, or an event criterion object (`{"id", "kind": "event", "query"}`) or a list of them
-    written as YAML or JSON: the task actor wakes a task on events only, so any other kind is unusable.
+    An item is an event subject, or an event criterion object (`{"id", "kind": "event", "subject"}`, `query` taken for
+    `subject`) or a list of them written as YAML or JSON: the task actor wakes a task on events only, so any other kind
+    is unusable.
     """
     if not isinstance(item, str):
         return None
@@ -207,14 +212,19 @@ def _start_entries(item: Any) -> list[dict[str, Any]] | None:
     except yaml.YAMLError:
         return None
     if isinstance(parsed, str):
-        return [{"id": item, "kind": "event", "query": item}] if readable(item) else None
-    found = parsed if isinstance(parsed, list) else [parsed]
+        return [{"id": item, "kind": "event", "subject": item}] if readable(item) else None
+    found = [
+        {_FIELD_KEYS.get(key, key): str(value) if key in ("commit", "expect_by") else value for key, value in c.items()}
+        if isinstance(c, dict)
+        else c
+        for c in (parsed if isinstance(parsed, list) else [parsed])
+    ]
     ok = all(
         isinstance(c, dict)
         and isinstance(c.get("id"), str)
         and c.get("kind") == "event"
-        and isinstance(c.get("query"), str)
-        and readable(c["query"])
+        and isinstance(c.get("subject"), str)
+        and readable(c["subject"])
         for c in found
     )
     return found if found and ok else None
@@ -243,10 +253,8 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
             409,
             {"error": f"{task} already waits on {', '.join(open_)}; a task is gated by one reason, never both"},
         )
-    entries = list({entry["id"]: entry for entry in entries}.values())
-    block = "```yaml\n" + yaml.safe_dump({"start_criteria": entries}, sort_keys=False) + "```"
     return {
-        "description": section_set(current["description"], "Start Criteria", block),
+        "startCriteria": list({entry["id"]: entry for entry in entries}.values()),
         **({"dependencies": []} if current["dependencies"] else {}),  # Done dependencies gate nothing
     }
 
@@ -263,8 +271,8 @@ def _outside_fences(description: str, edit: Callable[[str], str]) -> str:
     return re.sub(r"\0(\d+)\0", lambda found: fenced[int(found.group(1))], text)
 
 
-def _waiting_description(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit a task makes to its description when it parks on a task: its question is moot and its Start Criteria retire."""
+def _waiting_on_task(current: dict[str, Any]) -> dict[str, Any]:
+    """The edit a task makes when it parks on a task: its question is moot, its Start Criteria field clears and a legacy block in its description retires."""
 
     def retire(text: str) -> str:
         text = section_drop(text, "Needs attention")
@@ -273,7 +281,9 @@ def _waiting_description(current: dict[str, Any]) -> dict[str, Any]:
         return text
 
     text = _outside_fences(current["description"], retire)
-    return {"description": text} if text != current["description"].strip() else {}
+    return ({"description": text} if text != current["description"].strip() else {}) | (
+        {"startCriteria": []} if current.get("startCriteria") else {}
+    )
 
 
 def _without_question(current: dict[str, Any]) -> dict[str, Any]:
@@ -355,7 +365,7 @@ def park_task(
     """Request that the task actor park the In Progress `task` for the one reason `park` names: the HTTP status and JSON body.
 
     The reason picks the request and writes its gate and request comment in one edit, and no lane: `untilTask` adds
-    dependencies (a `TASK-N#K` entry also records the criterion needed), `until` writes the Start Criteria block and a
+    dependencies (a `TASK-N#K` entry also records the criterion needed), `until` writes the Start Criteria field and a
     `Wait requested:` comment, and `operator` writes an `Ask requested:` comment holding the question. The task actor
     moves the task to Waiting or Needs attention, and the board's rules judge that move.
 
@@ -398,8 +408,8 @@ def park_task(
     except _RefusalError as refusal:
         return refusal.answer
     plans = {
-        "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_description(current),
-        "until": lambda current: _wait_on_events(feed, task, current | _without_question(current), value),
+        "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_on_task(current),
+        "until": lambda current: _without_question(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _without_repeat(value, current) | _holders_ask(current, value, parked),
     }
     return _lifecycle_edit(

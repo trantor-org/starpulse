@@ -615,7 +615,8 @@ def _record_of(text: str) -> dict[str, Any]:
         "documentation": list(_strings(frontmatter.get("documentation"))),
         "modifiedFiles": list(_strings(frontmatter.get("modified_files"))),
         "description": description,
-        "start_criteria": criteria.authored(description),
+        "startCriteria": list(frontmatter.get("start_criteria") or []),
+        "start_criteria": criteria.authored(frontmatter.get("start_criteria") or []),
         "plan": _section(_PLAN, body),
         "notes": notes,
         "finalSummary": _section(_FINAL_SUMMARY, body),
@@ -802,6 +803,14 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
         frontmatter["members"] = value  # `_land` lifts it out of the file: only the History keeps it
+    elif field == "startCriteria":
+        from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        from starpulse.contracts.task_events import StartCriteria  # noqa: PLC0415
+
+        frontmatter["start_criteria"] = TypeAdapter(StartCriteria).validate_python(value)
+        if not value:
+            del frontmatter["start_criteria"]
     elif field == "frozen":
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
@@ -863,7 +872,6 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         kind: [{key: item[key] for key in ("n", "text", "checked")} for item in row["criteria"] if item["kind"] == kind]
         for kind in ("ac", "dod")
     }
-    description = row["description"]
     return {
         "id": row["id"],
         "title": row["title"],
@@ -890,8 +898,9 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "references": list(row["references"]),
         "documentation": upcast(row["documentation"]),
         "modifiedFiles": list(row["modified_files"]),
-        "description": description,
-        "start_criteria": criteria.authored(description),
+        "description": row["description"],
+        "startCriteria": [dict(each) for each in row["start_criteria"]],
+        "start_criteria": criteria.authored(row["start_criteria"]),
         "plan": row["plan"],
         "notes": row["notes"],
         "finalSummary": row["final_summary"],
@@ -916,7 +925,7 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
     if record.get("uuids"):
         frontmatter["uuids"] = record["uuids"]
     spelled = {lane_id(record["status"]): record["status"]}
-    for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", *_LISTS):
         if record.get(field):
             _set_front(frontmatter, field, record[field], spelled)
     frontmatter |= {
@@ -1001,15 +1010,15 @@ def _editor(
                 started = str(frontmatter.get("status") or "")
                 if revises_plan(started, _section(_PLAN, body), str(changes["plan"] or "").strip(), unstarted):
                     raise ValueError("the plan needs a reason once work has started: pass --reason")
-            gated = {item["id"] for item in criteria.authored(_description(body))}
+            gated = {item["id"] for item in frontmatter.get("start_criteria") or []}
             held = lane_id(str(frontmatter.get("status") or "")) == guard.waiting and lane_id(status) in {
                 "",
                 guard.waiting,
             }
             body = _apply(task, frontmatter, body, link(_shaped(frontmatter, changes)), spelled)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate.
-            ungated = not criteria.authored(_description(body)) and not _strings(frontmatter.get("dependencies"))
-            if held and "description" in changes and gated and ungated:
+            ungated = not frontmatter.get("start_criteria") and not _strings(frontmatter.get("dependencies"))
+            if held and "startCriteria" in changes and gated and ungated:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
             for text in texts:
                 recorded = _recorded(text, _comments(body))

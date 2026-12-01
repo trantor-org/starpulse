@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Kind, Mode, Size
-from starpulse.contracts.task_events import FrozenEdit, MemberKindSize
+from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "META", "Comment", "Task"]
 
@@ -50,6 +50,7 @@ class Task(BaseModel):
     kind: Kind | None
     size: Size | None
     mode: Mode | None
+    start_criteria: StartCriteria
     milestone: str
     source: str
     adr_needed: str
@@ -90,6 +91,7 @@ _WRITE = {
     "acceptanceCriteria": "acceptance_criteria",
     "definitionOfDone": "definition_of_done",
     "actorMemory": "actor_memory",
+    "startCriteria": "start_criteria",
 }
 
 #: Per surface, each name it gives a field other than its canonical one.
@@ -150,7 +152,6 @@ META: dict[str, str | None] = {
     "members": "members",
     "frozen": "frozen",
     "uuid": "uuid",
-    "start_criteria": None,
     "createdBy": "created_by",
     "aliases": "aliases",
     "uuids": None,

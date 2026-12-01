@@ -54,6 +54,7 @@ _TASK_EDIT_FIELDS = {
     "documentation": "documentation",
     "modified_file": "modifiedFiles",
     "description": "description",
+    "start_criteria": "startCriteria",
     "plan": "plan",
     "notes": "notes",
     "final_summary": "finalSummary",

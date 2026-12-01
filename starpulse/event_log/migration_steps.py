@@ -5,9 +5,13 @@ task's folded row that returns the Events to append, none when the row already h
 leaves a `Migrated` Event naming it, so a run twice appends nothing the second time, and a task that cannot be migrated
 stays legacy and is reported by id."""
 
+import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
+
+import yaml
 
 from starpulse.contracts import routing
 from starpulse.contracts.classification import from_labels
@@ -16,6 +20,9 @@ from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 
 Step = Callable[[Row], Sequence[NewEvent]]
+
+_SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.M | re.S)
+_FENCE = re.compile(r"```ya?ml\s*\n(.*?)```", re.S)
 
 RETIRED = "retired: kept as file text, never as Events"
 """The legacy reason of a retired task."""
@@ -39,7 +46,7 @@ class Report:
     appended: int = 0
     """The Events appended, the `Migrated` markers included."""
     legacy: list[str] = field(default_factory=list)
-    """The tasks still legacy after the run, by id."""
+    """The tasks still legacy after the run, or that a step could not migrate, by id."""
     before: Counter[str] = field(default_factory=Counter)
     """Per routing field, the open tasks whose `meta` named it before the run."""
     after: Counter[str] = field(default_factory=Counter)
@@ -58,11 +65,15 @@ def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
     for task in tasks:
         report.before.update(_named(store, task))
         _count(keys, store, task, 0)
+        stuck = False
         for name, run in (STEPS if steps is None else steps).items():
-            report.appended += _run(store, task, name, run)
+            try:
+                report.appended += _run(store, task, name, run)
+            except CannotUpcast:
+                stuck = True
         report.after.update(_held(store, task))
         _count(keys, store, task, 1)
-        if store.legacy("task", task):
+        if stuck or store.legacy("task", task):
             report.legacy.append(task)
     report.keys = {key: (before, after) for key, (before, after) in keys.items()}
     return report
@@ -82,10 +93,7 @@ def _run(store: EventStore, task: str, name: str, run: Step) -> int:
     stored = store.read("task", task)
     if not stored or any(event.type == MIGRATED and event.payload.get("step") == name for event in stored):
         return 0
-    try:
-        batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, MIGRATION, MIGRATION)]
-    except CannotUpcast:
-        return 0
+    batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, MIGRATION, MIGRATION)]
     store.append("task", task, stored[-1].version, batch)
     return len(batch)
 
@@ -140,3 +148,60 @@ def identified(row: Row) -> list[NewEvent]:
         raise CannotUpcast(row["legacy"])
     changes = {name: row["meta"][key] for key, name in IDENTITY_KEYS.items() if row["meta"].get(key) and not row[name]}
     return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
+
+
+@step("start-criteria-field")
+def start_criteria(row: Row) -> list[NewEvent]:
+    """The edit that gives a Task the Start Criteria field its description's legacy block names; a Task whose block holds
+    an entry that is no event wait, like a legacy Task, stays unmigrated and is reported."""
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    entries, unconverted = block_criteria(row["description"])
+    if unconverted:
+        raise CannotUpcast(f"Start Criteria {', '.join(unconverted)} wait on no event")
+    if row["start_criteria"] or not entries:
+        return []
+    return [NewEvent("FieldsEdited", {"changes": {"start_criteria": entries}}, MIGRATION, MIGRATION)]
+
+
+def _declared(description: str) -> list[dict[str, Any]]:
+    """The mappings of the description's legacy `start_criteria` block that carry an id, as written."""
+    section = _SECTION.search(description)
+    fenced = _FENCE.search(section.group(1)) if section else None
+    try:
+        parsed = yaml.safe_load(fenced.group(1)) if fenced else None
+    except yaml.YAMLError:
+        return []
+    listed = parsed.get("start_criteria") if isinstance(parsed, dict) else None
+    return [raw for raw in listed if isinstance(raw, dict) and raw.get("id")] if isinstance(listed, list) else []
+
+
+def _holds(entry: dict[str, Any]) -> bool:
+    from pydantic import TypeAdapter, ValidationError  # noqa: PLC0415 -- importing the board loads no pydantic
+
+    from starpulse.contracts.task_events import StartCriterion  # noqa: PLC0415
+
+    try:
+        TypeAdapter(StartCriterion).validate_python(entry)
+    except ValidationError:
+        return False
+    return True
+
+
+def block_criteria(description: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """The description's legacy block as Start Criteria entries, and the ids of those that are no event wait or the field would refuse."""
+    entries: list[dict[str, Any]] = []
+    unconverted: list[str] = []
+    for raw in _declared(description):
+        subject = raw.get("query") or raw.get("expr")
+        if raw.get("kind") != "event" or not isinstance(subject, str) or not subject:
+            unconverted.append(str(raw["id"]))
+            continue
+        entry: dict[str, Any] = {"id": str(raw["id"]), "kind": "event", "subject": subject}
+        entry |= {key: str(raw[name]) for key, name in (("commit", "commit"), ("expectBy", "expect_by")) if raw.get(name)}
+        entry |= {"acceptMet": True} if raw.get("accept_met") is True else {}
+        if entry["id"] in {each["id"] for each in entries} or not _holds(entry):
+            unconverted.append(entry["id"])
+            continue
+        entries.append(entry)
+    return entries, unconverted

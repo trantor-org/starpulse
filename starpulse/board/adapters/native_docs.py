@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -114,18 +115,30 @@ def _aliased(root: Path, index: DocIndex, name: str, archived: bool) -> Entry | 
     return None
 
 
-def _load(root: Path, index: DocIndex, doc: str, archived: bool = False) -> _Doc | None:
-    """The doc `doc` names, its row found by the index and its file read alone; None when the index has no such row or its file is gone.
-
-    A Markdown file's front matter is the record's; any other file has the row's id, title and type, its modification time
-    for both dates, and its text as the body (empty for a file that is not text).
-    """
-    if (entry := index.find(doc, archived) or _aliased(root, index, doc, archived)) is None:
+def _load(root: Path, index: DocIndex, doc: str) -> _Doc | None:
+    """The open doc `doc` names, its row found by the index and its file read alone; None when the index has no such row or its file is gone."""
+    if (entry := index.find(doc, False) or _aliased(root, index, doc, False)) is None:
         return None
     return _read(root, entry)
 
 
+def _either(root: Path, index: DocIndex, doc: str) -> tuple[_Doc, bool] | None:
+    """The open doc `doc` names, else the archived one, with whether it is archived. Both index rows are looked up before
+    either folder's files are read for a UUID or alias, so an archived doc named by its id parses no open doc file."""
+    rows = ((index.find(doc, archived), archived) for archived in (False, True))
+    aliases = ((_aliased(root, index, doc, archived), archived) for archived in (False, True))
+    for entry, archived in chain(rows, aliases):
+        if entry is not None and (found := _read(root, entry)) is not None:
+            return found, archived
+    return None
+
+
 def _read(root: Path, entry: Entry) -> _Doc | None:
+    """The doc file `entry` indexes, read alone; None when its file is gone.
+
+    A Markdown file's front matter is the record's; any other file has the row's id, title and type, its modification time
+    for both dates, and its text as the body (empty for a file that is not text).
+    """
     path = root / entry.path
     try:
         stat = path.stat()
@@ -184,11 +197,11 @@ def reader(root: Path, index: DocIndex) -> DocReader:
     """A board reader of one doc's record with its body, an archived doc's included, or None."""
 
     def read(doc: str, /) -> dict[str, Any] | None:
-        if found := _load(root, index, doc):
-            return {**_record(f"{root / 'docs'}/", found.path, found.front), "body": found.body}
-        if found := _load(root, index, doc, archived=True):
-            return {**_record(f"{root / 'archive' / 'docs'}/", found.path, found.front, archived=True), "body": found.body}
-        return None
+        if (either := _either(root, index, doc)) is None:
+            return None
+        found, archived = either
+        prefix = f"{root / 'archive' / 'docs'}/" if archived else f"{root / 'docs'}/"
+        return {**_record(prefix, found.path, found.front, archived), "body": found.body}
 
     return read
 
@@ -413,10 +426,11 @@ def restorer(root: Path, index: DocIndex) -> DocRestorer:
     def restore(doc: str, folder: str = "", /) -> Written:
         if folder and not (isinstance(folder, str) and _FOLDER.fullmatch(folder)):
             return Written(False, "folder must be a path of plain names under docs/")
-        if (open_doc := _load(root, index, doc)) is not None:
-            return Written(False, f"{doc} is already on the board at {open_doc.path}")
-        if (found := _load(root, index, doc, archived=True)) is None:
+        if (either := _either(root, index, doc)) is None:
             return Written(False, f"{doc} has no archived doc file in {root / 'archive' / 'docs'}")
+        found, archived = either
+        if not archived:
+            return Written(False, f"{doc} is already on the board at {found.path}")
         return _relink(root, index, found, root / "docs" / folder / found.path.name) or Written(True, f"Restored doc {doc}")
 
     return restore

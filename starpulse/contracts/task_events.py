@@ -1,14 +1,16 @@
 """The payload of each Event a Task's History takes, by Event type: the event store refuses one that breaks it."""
 
-from typing import Any, Literal, NotRequired, TypedDict
+import re
+from datetime import datetime
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import ConfigDict, JsonValue, StrictBool, with_config
+from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.routing import Level
 from starpulse.contracts.tiers import Tier
 
-__all__ = ["PAYLOADS", "FrozenEdit", "MemberKindSize", "TaskFields"]
+__all__ = ["PAYLOADS", "FrozenEdit", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
 
 _STRICT = ConfigDict(extra="forbid")
 
@@ -38,7 +40,6 @@ class Meta(TypedDict, total=False):
     impact: str | None
     urgency: str | None
     tier: str | None
-    start_criteria: list[dict[str, JsonValue]] | None
     source: str | None
     needsAttention: str | None
     follows: str | None
@@ -53,6 +54,40 @@ class Meta(TypedDict, total=False):
     uuid: str | None
     uuids: dict[str, str | None] | None
     frozen: FrozenEdit | None
+
+
+def _expected(text: str) -> str:
+    datetime.fromisoformat(text)
+    return text
+
+
+class StartCriterion(TypedDict):
+    """One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`."""
+
+    __pydantic_config__ = _STRICT  # type: ignore[misc]
+    id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    kind: Literal["event", "operator"]
+    subject: str
+    ask: NotRequired[str]
+    #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
+    commit: NotRequired[Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]]
+    #: Whether an event already heard when the task parks meets the criterion.
+    acceptMet: NotRequired[StrictBool]
+    #: When the event is expected, as ISO 8601 text.
+    expectBy: NotRequired[Annotated[str, AfterValidator(_expected)]]
+
+
+def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:
+    ids = [each["id"] for each in entries]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"start_criteria ids repeat: {', '.join(sorted({i for i in ids if ids.count(i) > 1}))}")
+    if asked := [each["id"] for each in entries if "ask" in each and each["kind"] != "operator"]:
+        raise ValueError(f"start_criteria: only an operator criterion asks, not {', '.join(asked)}")
+    return entries
+
+
+StartCriteria = Annotated[list[StartCriterion], AfterValidator(_consistent)]
+"""A task's Start Criteria, each id once."""
 
 
 class Criterion(TypedDict):
@@ -99,6 +134,7 @@ class TaskFields(TypedDict, total=False):
     kind: Kind | None
     size: Size | None
     mode: Mode | None
+    start_criteria: StartCriteria
     profile: str | None
     impact: Level | None
     urgency: Level | None

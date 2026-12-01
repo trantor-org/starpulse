@@ -718,6 +718,10 @@ export interface RawTask {
    * The key the producer filed a Board task under (`task create --source`); empty or absent when none.
    */
   source?: string | null;
+  /**
+   * The events a Waiting Board task waits on, or an operator answer; absent off the Board.
+   */
+  start_criteria?: StartCriterion[] | null;
   state: string;
   steps?: number | null;
   /**
@@ -954,6 +958,18 @@ export interface HeldNext {
    */
   name: string;
   [k: string]: unknown;
+}
+/**
+ * One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.
+ */
+export interface StartCriterion {
+  acceptMet?: boolean;
+  ask?: string;
+  commit?: string;
+  expectBy?: string;
+  id: string;
+  kind: "event" | "operator";
+  subject: string;
 }
 /**
  * `POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only.
@@ -2873,6 +2889,7 @@ export interface EditBase {
   references?: string[];
   size?: (1 | 2 | 3 | 5 | 8) | null;
   source?: string;
+  startCriteria?: StartCriterion[];
   status?: string;
   tier?: string;
   title?: string;
@@ -2936,6 +2953,7 @@ export interface Changes {
   references?: string[];
   size?: (1 | 2 | 3 | 5 | 8) | null;
   source?: string;
+  startCriteria?: StartCriterion[];
   status?: string;
   tier?: string;
   title?: string;
