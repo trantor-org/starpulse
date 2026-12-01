@@ -61,6 +61,6 @@ class SessionHarness(Protocol):
         """The notifier that posts to a live session's inbox, else runs `resume` to wake it; `delivered` hears each delivery."""
         ...
 
-    def end_with(self, command: Sequence[str]) -> Callable[[str, str], None] | None:
+    def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
         """The call that ends a task's sessions by running `command`; None when `command` is empty."""
         ...

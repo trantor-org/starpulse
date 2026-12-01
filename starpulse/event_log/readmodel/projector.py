@@ -2,17 +2,18 @@
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cached_property
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, Engine, String, bindparam, delete, insert, or_, select, type_coerce
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.readmodel import card_fields, rows, task_uuid
-from starpulse.event_log.readmodel.fold import Row, apply, lists_comments
+from starpulse.event_log.readmodel.fold import Row, fold_into
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of
+from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
-from starpulse.event_log.store import EventStore, StoredEvent
+from starpulse.event_log.store import EventStore
 from starpulse.event_log.tables import events
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -26,28 +27,7 @@ MACHINE_CHECKPOINT = "read-model:machine-tasks"
 #: How far the search index holds the read model, apart from `CHECKPOINT`: any process may fold a row, and only the one
 #: holding the index writes its search row. The name carries the lane rule, so a rule change reindexes every row.
 SEARCH_CHECKPOINT = "read-model:search-comments"
-#: The states in which a task has finished, as the search index dates it.
-_FINISHED = frozenset({"done", "archived"})
 BATCH = 500
-
-
-class SearchIndex(Protocol):
-    """What the projector needs of a search index: a context's index implements it, so the kernel imports no context."""
-
-    def index_fields(
-        self,
-        task_id: str,
-        *,
-        title: str,
-        description: str,
-        criteria: Sequence[str],
-        notes: str,
-        lane: str,
-        labels: Sequence[str],
-        finished_at: float | None = None,
-        connection: Connection | None = None,
-        comments: str = "",
-    ) -> None: ...
 
 
 class Projector:
@@ -108,14 +88,14 @@ class Projector:
         with self._engine.begin() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")
             for task in tasks:
-                self._fold(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
+                fold_into(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
             rows.save_all(db, held, replaced=held)
             replaced = _keys(held)
             self._restate(db, replaced)
             if self._search is not None:  # a replayed row folds to no later position, so the search checkpoint skips it
                 for row, _ in held.values():
                     if row is not None:
-                        self._index(db, row)
+                        index_row(self._search, db, row)
         return sorted(replaced)
 
     def restate_all(self) -> None:
@@ -151,7 +131,7 @@ class Projector:
                 if (self._checkpoints.load(CHECKPOINT, conn=db)[0] or 0) != position:
                     break  # another folder took this batch: the next pass folds from its cursor
                 keys = self._store.keys_of(db, {event.subject_id for event in batch})
-                listed = self._fold(batch, folded_rows, lambda task: rows.load_at(db, task, with_comments=False), keys)
+                listed = fold_into(batch, folded_rows, lambda task: rows.load_at(db, task, with_comments=False), keys)
                 rows.save_all(db, folded_rows, replaced=listed)
                 self._restate(db, _keys(folded_rows))
                 position = batch[-1].position
@@ -237,7 +217,14 @@ class Projector:
         if not placed:
             return
         values = [
-            {"machine": flow, "state": agent["state"], "agent": agent, "active_at": agent["active"], "seq": seq, "task": task}
+            {
+                "machine": flow,
+                "state": agent["state"],
+                "agent": agent,
+                "active_at": agent["active"],
+                "seq": seq,
+                "task": task,
+            }
             for (flow, task), (agent, seq) in placed.items()
         ]
         named = task_uuid.of(bindparam("task"))
@@ -254,39 +241,6 @@ class Projector:
         ).first()
         return (row.agent, row.seq) if row else (None, 0)
 
-    @staticmethod
-    def _fold(
-        batch: list[StoredEvent],
-        held: dict[str, tuple[Row | None, int]],
-        load: Callable[[str], tuple[Row | None, int]],
-        keys: Mapping[str, str] = {},
-    ) -> set[str]:
-        """Fold each Event onto its Task's row in `held`, loading a row it lacks; the streams an Event folded in set the
-        whole comment list of, whose comments replace the stored ones. A row
-        remembers the position it last folded (`seq`): an Event at or before it was folded already, so a second reader
-        from a stale checkpoint adds nothing.
-
-        A migrated stream's `TaskKeyed` Event follows its History, so a refold names a new row by the key in `keys`
-        from its first Event: the board finds the Task by its key at every point of the refold, not only past that Event.
-        A stream whose History stamps its UUID late saved its earlier rows under the key alone, so a row the UUID misses
-        is loaded by that key."""
-        listed: set[str] = set()
-        for event in batch:
-            task = event.subject_id
-            if task not in held:
-                found = load(task)
-                held[task] = load(keys[task]) if found[0] is None and task in keys else found
-            row, seq = held[task]
-            if event.position <= seq:
-                continue
-            folded = apply(row, event)
-            if row is None and task in keys:
-                folded["id"] = keys[task]
-            held[task] = (folded, event.position)
-            if lists_comments(event):
-                listed.add(task)
-        return listed
-
     def _index_changed(self) -> None:
         """Make the search index hold every row folded since it last did, by whichever process folded it."""
         position, _ = self._checkpoints.load(SEARCH_CHECKPOINT)
@@ -294,29 +248,12 @@ class Projector:
             position = batch[-1][1]
             with self._engine.begin() as db:
                 for row, _ in batch:
-                    self._index(db, row)
+                    index_row(self._search, db, row)
                 self._checkpoints.save(SEARCH_CHECKPOINT, position, conn=db)
 
     def _read_after(self, position: int) -> list[tuple[dict, int]]:
         with self._engine.connect() as db:
             return rows.after(db, position, BATCH)
-
-    def _index(self, db: Connection, row: dict) -> None:
-        """Make the search index hold the Task's row: an archived Task is found in the archived lane, unless it is Done."""
-        done = row["state"].lower() == "done"
-        finished = row["archived"] or row["state"].lower() in _FINISHED
-        self._search.index_fields(
-            row["id"],
-            title=row["title"],
-            description=row["description"],
-            criteria=[item["text"] for item in row["criteria"] if item["kind"] == "ac"],
-            notes=row["notes"],
-            comments="\n".join(comment["text"] for comment in row["comments"]),
-            lane="archived" if row["archived"] and not done else row["state"],
-            labels=row["labels"],
-            finished_at=row["updated_at"] if finished else None,
-            connection=db,
-        )
 
 
 def _keys(held: Mapping[str, tuple[Row | None, int]]) -> list[str]:

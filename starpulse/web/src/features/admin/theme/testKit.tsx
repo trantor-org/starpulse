@@ -12,8 +12,12 @@ export const server = () => {
   }) as never;
   return { fetcher, puts };
 };
-/** The theme the last write kept. */
-export const saved = (s: ReturnType<typeof server>) => (s.puts.at(-1)?.theme ?? null) as ThemePrefs;
+/** The theme the last write kept, in the store's shape: the server's one `imported` list split into `packs` and `bgs`. */
+export const saved = (s: ReturnType<typeof server>): ThemePrefs => {
+  const theme = s.puts.at(-1)?.theme as { pack: string; background: string; imported: ({ pack: unknown } | { n: unknown })[] };
+  const imported = theme.imported as never[];
+  return { pack: theme.pack, background: theme.background, packs: imported.filter((x) => "pack" in x), bgs: imported.filter((x) => "n" in x) };
+};
 
 export function mount(ui: ReactNode) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

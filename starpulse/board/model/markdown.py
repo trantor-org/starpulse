@@ -129,6 +129,9 @@ REQUESTED_BY = "Requested by:"
 NO_MERGE = "No merge needed:"
 #: A comment the reopening check writes once its failure clears without a change: the earlier merge is the delivery again.
 REOPEN_CLEARED = "Reopen cleared:"
+#: The opener of the comment a close to Done with a reason writes, its reason after it and a
+#: `REQUESTED_BY` line naming the writer: a board's Done guard may admit a close only beside it.
+CLOSE_REASON = "Closed with a reason:"
 #: A comment recording the operator's answer: `backlog-task answer`'s line, or the audit comment of a relayed answer.
 ANSWER_COMMENT = re.compile(r"\W*Operator answer\b")
 #: An answer comment whose words open with the choice to archive.

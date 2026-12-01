@@ -32,12 +32,17 @@ class StateRoles:
     rests: Sequence[str] = ()
     start_is_lane: bool = False
     priorities: Mapping[str, int] = field(default_factory=dict)
+    policy: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def of_machine(cls, compiled: Compiled) -> StateRoles:
         """The roles `compiled` declares."""
         return cls(
-            compiled.roles, compiled.waits, tuple(compiled.drawing.get("rests", ())), priorities=compiled.priorities
+            compiled.roles,
+            compiled.waits,
+            tuple(compiled.drawing.get("rests", ())),
+            priorities=compiled.priorities,
+            policy=compiled.policy,
         )
 
     def outranks(self, state: str, other: str) -> bool:

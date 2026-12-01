@@ -64,7 +64,7 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
  * and the Theme card under it at the same width.
  */
 export function Admin({ store, board, scheduler, theme }: { store: AdminStore; board: BoardKeepStore; scheduler: (clock: ClockMode) => ReactNode; theme?: ReactNode }) {
-  const { scale, motion, view, density, clock } = useSyncExternalStore(store.subscribe, store.get);
+  const { scale, motion, opensOn, density, clock } = useSyncExternalStore(store.subscribe, store.get);
   const saved = useSyncExternalStore(store.subscribe, store.saved);
   return (
     <div id="admin">
@@ -92,7 +92,7 @@ export function Admin({ store, board, scheduler, theme }: { store: AdminStore; b
             </div>
             <div className="row">
               <div><div className="lb">Opens on</div><div className="hint">When the address names no view</div></div>
-              <Seg label="Opens on" value={view} options={[["constellation", "Star Map"], ["kanban", "Kanban"]]} onPick={(v) => store.setView(v)} />
+              <Seg label="Opens on" value={opensOn} options={[["constellation", "Star Map"], ["kanban", "Kanban"]]} onPick={(v) => store.setOpensOn(v)} />
             </div>
             <div className="row">
               <div><div className="lb">Kanban cards</div><div className="hint">Compact shows one title line, no labels</div></div>

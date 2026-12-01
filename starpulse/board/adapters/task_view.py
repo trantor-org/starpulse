@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.board.adapters.task_history import KIND
+from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row, apply
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore
@@ -20,10 +21,11 @@ _FOREVER = 1e18
 
 
 class TaskView:
-    """Replays each task's History once, then folds only the Events appended since; a reader sees a row at the head it
-    read, never the projector's lag."""
+    """Reads each task's stored row once, then folds only the Events appended since; a reader sees a row at the head it
+    read, never the projector's lag. A task with no stored row is replayed from its History."""
 
     def __init__(self) -> None:
+        self._engine: Engine | None = None
         self._store: EventStore | None = None
         self._model: ReadModel | None = None
         self._rows: dict[str, Row] = {}
@@ -31,7 +33,7 @@ class TaskView:
         self._lock = threading.Lock()
 
     def attach(self, engine: Engine) -> None:
-        self._store, self._model = EventStore(engine), ReadModel(engine)
+        self._engine, self._store, self._model = engine, EventStore(engine), ReadModel(engine)
         self.listed()
 
     def listed(self) -> list[tuple[str, list[str]]]:
@@ -82,12 +84,17 @@ class TaskView:
             return None
         with self._lock:
             held = self._rows.get(key)
-        if not (events := store.read(KIND, key, held["version"] if held else 0)):
+        stored = False
+        if held is None and self._engine is not None:
+            with self._engine.connect() as db:  # the stored row and the Events past it, never the whole stream
+                held = rows.load_at(db, key)[0]
+            stored = held is not None
+        if not (events := store.read(KIND, key, held["version"] if held else 0)) and not stored:
             return held
-        row = copy.deepcopy(held) if held else None
+        row = held if stored else copy.deepcopy(held) if held else None
         for event in events:
             row = apply(row, event, strict=False)  # a row held in this process alone
-        assert row is not None  # at least one event was folded
+        assert row is not None  # a stored row, or at least one event was folded
         with self._lock:
             self._rows.pop(key, None)
             self._rows[key] = row

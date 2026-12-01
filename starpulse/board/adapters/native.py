@@ -92,6 +92,7 @@ lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.readmodel.search_row import SearchIndex
 
 #: Where the board lives, relative to the config's directory (or the working directory without a config).
 DEFAULT_PATH = ".starpulse/board"
@@ -1776,18 +1777,18 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
     history = TaskHistory()
 
-    def attach(log: EventLog) -> None:
+    def attach(log: EventLog, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None) -> None:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
         native_doc_import.import_files(root, docs_index)  # a doc file added on disk since the last start gets its row
-        history.attach(log.engine)
+        history.attach(log.engine, drawn=drawn, search=search)
         view.attach(log.engine)
         if settings.get("complete_done"):
             for done_task in view.finished(made.roles.done):
                 complete(done_task)  # a Done task left on the board before a move completed it on landing
 
     def start(feed: BoardFeed, group: str, log: EventLog) -> None:
-        attach(log)
+        attach(log, drawn=feed.machines)
         for task, aliases in view.listed():
             for alias in aliases:
                 feed.alias(alias, task)

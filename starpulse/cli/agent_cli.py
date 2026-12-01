@@ -728,6 +728,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     move.add_argument("task", nargs="+", help="each task's key (`PROJ-45`); several move in one call")
     move.add_argument("to", help="the column's state id (`review`), as `task moves` lists")
+    move.add_argument(
+        "--reason", help="why you close the task, when the board's policy lets your role: a move to done only, recorded on the task"
+    )
     agent_flags.writer_flags(move)
     dispatch = leaf(
         task_verbs,

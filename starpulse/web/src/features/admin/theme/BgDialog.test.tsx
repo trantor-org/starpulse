@@ -42,7 +42,7 @@ describe("BgDialog", () => {
     expect(s.bgs).toHaveLength(1);
     expect(s.bgs[0].n.surface).toBe("#2a1f3d");
     expect(s.bgs[0].name).toBe("Background #2a1f3d");
-    expect(s.bg).toBe(s.bgs[0].id);
+    expect(s.background).toBe(s.bgs[0].id);
     expect(apply.mock.lastCall![0].surface).toBe("#2a1f3d");
     expect(close).toHaveBeenCalled();
   });

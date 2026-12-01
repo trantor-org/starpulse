@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.contracts.task_keys import TaskKeys
     from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.readmodel.search_row import SearchIndex
     from starpulse.machine_engine.model.workflow_names import Qualify
 
 __all__ = [
@@ -210,6 +211,12 @@ class DocRestorer(Protocol):
     def __call__(self, doc: str, folder: str = "", /) -> Written: ...
 
 
+class Attacher(Protocol):
+    def __call__(
+        self, log: EventLog, /, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None
+    ) -> None: ...
+
+
 @dataclass(frozen=True)
 class Board:
     """What the server reads and writes of a board."""
@@ -325,8 +332,8 @@ class Board:
     entered: Callable[[str], None]
     """Tells the board that a task entered a lane, given its id, for every lane change `board:lanes` records whoever
     wrote it; a raise is logged and the move stands."""
-    attach: Callable[[EventLog], None]
-    """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there."""
+    attach: Attacher
+    """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction."""
     archived: Callable[[str], None]
     """Tells the board that the task actor archived a task, given its id, so it can close the pull requests the task
     leaves open; a raise is logged and the archive stands."""

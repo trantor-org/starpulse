@@ -6,7 +6,7 @@ export type JsonValue = unknown;
  * The root of `api.schema.json`: every body as a property, so the generated types name each one.
  */
 export interface ApiContract {
-  adminState: AdminState;
+  admin: Admin;
   answers: (
     | Edited
     | Archived
@@ -65,7 +65,6 @@ export interface ApiContract {
     | DailyReportListRequest
     | DocPutRequest
     | GraphqlRequest
-    | AdminRequest
     | HarnessesRequest
   )[];
   retiredTasks: RetiredTasks;
@@ -78,88 +77,50 @@ export interface ApiContract {
   [k: string]: unknown;
 }
 /**
- * Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices.
+ * `GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole
+ * record. `pauses` is the scheduler's to set, so a write naming it is refused.
  */
-export interface AdminState {
+export interface Admin {
   /**
-   * Every gate holding admission back now, each with its use and limit; empty when none does.
+   * On, the scheduler admits tasks.
    */
-  blockedBy?: SchedulerBlock[];
-  board: Board;
+  autopilot?: boolean;
+  board?: Board;
   /**
-   * Absent before the scheduler worker has reported them.
+   * The cpu limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds.
    */
-  capacityLimits?: SchedulerCapacityLimits | null;
-  dimensions: SchedulerDimension[];
-  display: Display;
-  enabled: boolean;
+  cpuLimit?: number | null;
   /**
-   * The latest kept rows of gate readings and block reasons, oldest first, kept by the scheduler itself.
+   * The harness the scheduler starts sessions on.
    */
-  gateHistory?: SchedulerGateRow[];
+  harness?: string;
   /**
-   * The harness the loop starts sessions on; defaults to claude.
+   * The memory limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds.
    */
-  harness: string;
+  memoryLimit?: number | null;
   /**
-   * Every live session holding an In Progress task, oldest first; `url` is empty for one the loop did not start.
+   * Each paused harness's name to the time its admission resumes, after a usage or credit limit.
    */
-  inFlight?: SchedulerSession[];
+  pauses?: {
+    [k: string]: string;
+  };
+  prefs?: Prefs;
   /**
-   * The tasks of the `decide` kind in the eligible lane, which the scheduler never starts: the operator decides.
-   */
-  needsOperator?: SchedulerOperatorTask[];
-  /**
-   * Null when no task in the eligible lane is workable.
-   */
-  next?: SchedulerNext | null;
-  /**
-   * Harnesses whose admission is paused until `until`. Absent when none are paused.
-   */
-  pauses?: SchedulerPause[];
-  /**
-   * The stream position the state was read at: a `schedulerChanges` subscription from it misses no status change.
-   */
-  position: number;
-  /**
-   * Null when no window holds admission back.
+   * When the scheduler admits nothing; null when no window holds.
    */
   quietHours?: QuietHours | null;
-  sampledAt: number | null;
   /**
-   * Absent before the scheduler worker has reported one.
+   * The selected harness's session cap, a whole number above zero; null means `starpulse.toml`'s holds.
    */
-  sessionCap?: SchedulerSessionCap | null;
-  /**
-   * Each harness's in-flight count against its session cap; the Sessions meter follows `harness`.
-   */
-  sessionsByHarness?: {
-    [k: string]: SchedulerHarnessSessions;
-  };
-  theme: Theme;
-  [k: string]: unknown;
+  sessionCap?: number | null;
+  theme?: Theme;
 }
 /**
- * One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start
- * service refusing every start because its live-session limit is full.
- */
-export interface SchedulerBlock {
-  /**
-   * For `start-limit`, the refusals since a start last landed.
-   */
-  count?: number | null;
-  limit: number;
-  name: "cpu" | "memory" | "sessions" | "review" | "start-limit";
-  use: number;
-  [k: string]: unknown;
-}
-/**
- * How long each view keeps a Done card; a field left out of a write keeps its value.
+ * How long each view keeps a Done card; a write names only the views and fields that change.
  */
 export interface Board {
   kanban?: ViewKeep;
   starmap?: ViewKeep1;
-  [k: string]: unknown;
 }
 /**
  * The Kanban's Done column.
@@ -170,7 +131,6 @@ export interface ViewKeep {
    */
   hours?: number;
   keep?: "midnight" | "hours" | "off";
-  [k: string]: unknown;
 }
 /**
  * The Star Map's Done tasks.
@@ -181,44 +141,11 @@ export interface ViewKeep1 {
    */
   hours?: number;
   keep?: "midnight" | "hours" | "off";
-  [k: string]: unknown;
 }
 /**
- * The cpu and memory limits the scheduler admits against.
+ * How every device draws the page; a write names only the fields that change.
  */
-export interface SchedulerCapacityLimits {
-  cpu: SchedulerCapacityLimit;
-  memory: SchedulerCapacityLimit;
-  [k: string]: unknown;
-}
-/**
- * The cpu or memory limit in force, in percent, and where it comes from.
- */
-export interface SchedulerCapacityLimit {
-  /**
-   * What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.
-   */
-  configLimit: number;
-  limit: number;
-  /**
-   * `admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.
-   */
-  source: "admin" | "starpulse.toml";
-  [k: string]: unknown;
-}
-/**
- * One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.
- */
-export interface SchedulerDimension {
-  limit: number;
-  name: "cpu" | "memory" | "sessions" | "review";
-  use: number;
-  [k: string]: unknown;
-}
-/**
- * How every device draws the page; a field left out of a write keeps its value.
- */
-export interface Display {
+export interface Prefs {
   clock?: "24" | "12";
   density?: "comfortable" | "compact";
   /**
@@ -226,83 +153,13 @@ export interface Display {
    */
   motion?: boolean;
   /**
+   * The view an address with no `view` parameter opens.
+   */
+  opensOn?: "constellation" | "kanban";
+  /**
    * The font size in percent of the design size, in steps of 5.
    */
   scale?: number;
-  /**
-   * The view an address with no `view` parameter opens.
-   */
-  view?: "constellation" | "kanban";
-  [k: string]: unknown;
-}
-/**
- * One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.
- */
-export interface SchedulerGateRow {
-  /**
-   * When the row was kept, in epoch seconds.
-   */
-  at: number;
-  blockedBy: SchedulerBlock[];
-  dimensions: SchedulerDimension[];
-  [k: string]: unknown;
-}
-/**
- * A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.
- */
-export interface SchedulerSession {
-  /**
-   * The task's agent profile, empty when it has none.
-   */
-  model: string;
-  /**
-   * When the loop started the session, in epoch seconds.
-   */
-  started: number;
-  task: string;
-  title: string;
-  /**
-   * The session's address, as `start` answered it.
-   */
-  url: string;
-  [k: string]: unknown;
-}
-/**
- * A task in the eligible lane that waits on the operator's decision rather than on capacity.
- */
-export interface SchedulerOperatorTask {
-  task: string;
-  title: string;
-  [k: string]: unknown;
-}
-/**
- * The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.
- */
-export interface SchedulerNext {
-  /**
-   * The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.
-   */
-  priority: string;
-  /**
-   * `goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.
-   */
-  reason: string;
-  task: string;
-  title: string;
-  verdict: "starting" | "waits";
-  [k: string]: unknown;
-}
-/**
- * A harness whose admission is paused until `until` after a usage or credit limit.
- */
-export interface SchedulerPause {
-  harness: string;
-  reason: string;
-  /**
-   * When admission for this harness may resume, in epoch seconds.
-   */
-  until: number;
-  [k: string]: unknown;
 }
 /**
  * A daily window in which the scheduler admits nothing: `start` up to `end`, `HH:MM` in `timezone`; an `end` before
@@ -317,53 +174,22 @@ export interface QuietHours {
   timezone: string;
 }
 /**
- * The session cap the selected harness runs under and where it comes from.
- */
-export interface SchedulerSessionCap {
-  /**
-   * What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.
-   */
-  configLimit: number;
-  harness: string;
-  limit: number;
-  /**
-   * `admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.
-   */
-  source: "admin" | "starpulse.toml";
-  [k: string]: unknown;
-}
-/**
- * One harness's scheduler sessions in flight against its own session cap.
- */
-export interface SchedulerHarnessSessions {
-  limit: number;
-  use: number;
-  [k: string]: unknown;
-}
-/**
- * The color pack and background every device draws in, built in or imported; a write replaces the whole theme.
+ * The color pack and background every device draws in, built in or imported; a write names only the fields that
+ * change, and `imported` whole.
  */
 export interface Theme {
   /**
-   * The id of the built-in background or of one in `bgs`.
+   * The id of a built-in background or of an imported one.
    */
-  bg?: string;
-  bgs?: SavedBg[];
+  background?: string;
   /**
-   * The id of a built-in pack or of one in `packs`.
+   * The packs and backgrounds an operator imported.
+   */
+  imported?: (SavedPack | SavedBg)[];
+  /**
+   * The id of a built-in pack or of an imported one.
    */
   pack?: string;
-  packs?: SavedPack[];
-}
-/**
- * A background an operator imported; `n` is its neutral colors by name.
- */
-export interface SavedBg {
-  id: string;
-  n: {
-    [k: string]: string;
-  };
-  name: string;
 }
 /**
  * A color pack an operator imported.
@@ -391,6 +217,16 @@ export interface Pack {
 }
 export interface PackSource {
   label: string;
+}
+/**
+ * A background an operator imported; `n` is its neutral colors by name.
+ */
+export interface SavedBg {
+  id: string;
+  n: {
+    [k: string]: string;
+  };
+  name: string;
 }
 /**
  * An edit's answer: `advice` is what the board tells the mover about the task now it is edited, when it has any;
@@ -1875,6 +1711,11 @@ export interface CreateSpec {
  * `interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one
  * reason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this
  * reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it).
+ *
+ * A move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the
+ * writer's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the
+ * move skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line
+ * records it, and the board's Done guard still judges the write.
  */
 export interface TaskPutRequest {
   actor?: string | null;
@@ -1888,6 +1729,10 @@ export interface TaskPutRequest {
   harness?: string | null;
   interactive?: true | null;
   park?: Park | null;
+  /**
+   * Why the writer closes the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`.
+   */
+  reason?: string | null;
   reopen?: string | null;
   request_key?: string | null;
   retired?: true | null;
@@ -2146,54 +1991,6 @@ export interface GraphqlRequest {
   variables?: {
     [k: string]: JsonValue;
   } | null;
-}
-/**
- * `PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;
- * a field left out keeps its value.
- */
-export interface AdminRequest {
-  board?: BoardPatch | null;
-  /**
-   * The cpu limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it.
-   */
-  cpuLimit?: number | null;
-  display?: DisplayPatch | null;
-  enabled?: boolean | null;
-  harness?: string | null;
-  /**
-   * The memory limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it.
-   */
-  memoryLimit?: number | null;
-  quietHours?: QuietHours | null;
-  /**
-   * The selected harness's session cap, a whole number above zero that overrides `starpulse.toml`; null clears it.
-   */
-  sessionCap?: number | null;
-  theme?: Theme | null;
-}
-/**
- * The Board choices a write changes; a view left out keeps its keep.
- */
-export interface BoardPatch {
-  kanban?: KeepPatch | null;
-  starmap?: KeepPatch | null;
-}
-/**
- * The keep choices of one view a write changes; a field left out keeps its value.
- */
-export interface KeepPatch {
-  hours?: number | null;
-  keep?: ("midnight" | "hours" | "off") | null;
-}
-/**
- * The display choices a write changes; a field left out keeps its value.
- */
-export interface DisplayPatch {
-  clock?: ("24" | "12") | null;
-  density?: ("comfortable" | "compact") | null;
-  motion?: boolean | null;
-  scale?: number | null;
-  view?: ("constellation" | "kanban") | null;
 }
 /**
  * `PUT /api/harnesses`: the tier names in order and/or each harness that changes, whole, by name; a harness left

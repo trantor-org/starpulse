@@ -2485,7 +2485,7 @@
     },
     "/api/admin": {
       "get": {
-        "summary": "Admin's settings: the scheduler's state, the display and the theme",
+        "summary": "Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
         "tags": [
           "jobs"
         ],
@@ -2496,7 +2496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminState"
+                  "$ref": "#/components/schemas/Admin"
                 }
               }
             }
@@ -2514,7 +2514,7 @@
         }
       },
       "put": {
-        "summary": "Change any of Admin's settings, naming only those",
+        "summary": "Change any of Admin's settings, naming only those; it answers them all",
         "tags": [
           "jobs"
         ],
@@ -2524,7 +2524,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminRequest"
+                "$ref": "#/components/schemas/Admin"
               }
             }
           }
@@ -2535,7 +2535,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminState"
+                  "$ref": "#/components/schemas/Admin"
                 }
               }
             }
@@ -3131,144 +3131,19 @@
         "title": "ActiveRun",
         "type": "object"
       },
-      "AdminRequest": {
+      "Admin": {
         "additionalProperties": false,
-        "description": "`PUT /api/admin`: any of the scheduler's settings, a patch of the display and Board choices and/or a whole theme;\na field left out keeps its value.",
+        "description": "`GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole\nrecord. `pauses` is the scheduler's to set, so a write naming it is refused.",
         "properties": {
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "harness": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "quietHours": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/QuietHours"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "sessionCap": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
+          "autopilot": {
             "default": null,
-            "description": "The selected harness's session cap, a whole number above zero that overrides `starpulse.toml`; null clears it."
-          },
-          "cpuLimit": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "exclusiveMinimum": 0,
-                "maximum": 100
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The cpu limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it."
-          },
-          "memoryLimit": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "exclusiveMinimum": 0,
-                "maximum": 100
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The memory limit in percent, above 0 and at most 100, that overrides `starpulse.toml`; null clears it."
-          },
-          "display": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DisplayPatch"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "board": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BoardPatch"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "theme": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Theme"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "AdminRequest",
-        "type": "object"
-      },
-      "AdminState": {
-        "description": "Admin's settings in one answer: the scheduler's status, then the display, theme and Board choices.",
-        "properties": {
-          "enabled": {
+            "description": "On, the scheduler admits tasks.",
             "type": "boolean"
           },
           "harness": {
-            "description": "The harness the loop starts sessions on; defaults to claude.",
+            "default": null,
+            "description": "The harness the scheduler starts sessions on.",
+            "minLength": 1,
             "type": "string"
           },
           "quietHours": {
@@ -3281,127 +3156,73 @@
               }
             ],
             "default": null,
-            "description": "Null when no window holds admission back."
+            "description": "When the scheduler admits nothing; null when no window holds."
           },
           "sessionCap": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SchedulerSessionCap"
+                "exclusiveMinimum": 0,
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "Absent before the scheduler worker has reported one."
+            "description": "The selected harness's session cap, a whole number above zero; null means `starpulse.toml`'s holds."
           },
-          "capacityLimits": {
+          "cpuLimit": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SchedulerCapacityLimits"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Absent before the scheduler worker has reported them."
-          },
-          "sampledAt": {
-            "anyOf": [
-              {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
                 "type": "number"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "default": null,
+            "description": "The cpu limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds."
           },
-          "dimensions": {
-            "items": {
-              "$ref": "#/components/schemas/SchedulerDimension"
-            },
-            "type": "array"
-          },
-          "inFlight": {
-            "description": "Every live session holding an In Progress task, oldest first; `url` is empty for one the loop did not start.",
-            "items": {
-              "$ref": "#/components/schemas/SchedulerSession"
-            },
-            "type": "array"
-          },
-          "next": {
+          "memoryLimit": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/SchedulerNext"
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "Null when no task in the eligible lane is workable."
+            "description": "The memory limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds."
           },
           "pauses": {
-            "description": "Harnesses whose admission is paused until `until`. Absent when none are paused.",
-            "items": {
-              "$ref": "#/components/schemas/SchedulerPause"
-            },
-            "type": "array"
-          },
-          "sessionsByHarness": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/SchedulerHarnessSessions"
+              "format": "date-time",
+              "type": "string"
             },
-            "description": "Each harness's in-flight count against its session cap; the Sessions meter follows `harness`.",
+            "default": null,
+            "description": "Each paused harness's name to the time its admission resumes, after a usage or credit limit.",
+            "readOnly": true,
             "type": "object"
           },
-          "blockedBy": {
-            "description": "Every gate holding admission back now, each with its use and limit; empty when none does.",
-            "items": {
-              "$ref": "#/components/schemas/SchedulerBlock"
-            },
-            "type": "array"
-          },
-          "gateHistory": {
-            "description": "The latest kept rows of gate readings and block reasons, oldest first, kept by the scheduler itself.",
-            "items": {
-              "$ref": "#/components/schemas/SchedulerGateRow"
-            },
-            "type": "array"
-          },
-          "needsOperator": {
-            "description": "The tasks of the `decide` kind in the eligible lane, which the scheduler never starts: the operator decides.",
-            "items": {
-              "$ref": "#/components/schemas/SchedulerOperatorTask"
-            },
-            "type": "array"
-          },
-          "display": {
-            "$ref": "#/components/schemas/Display"
-          },
           "theme": {
-            "$ref": "#/components/schemas/Theme"
+            "$ref": "#/components/schemas/Theme",
+            "default": null
+          },
+          "prefs": {
+            "$ref": "#/components/schemas/Prefs",
+            "default": null
           },
           "board": {
-            "$ref": "#/components/schemas/Board"
-          },
-          "position": {
-            "description": "The stream position the state was read at: a `schedulerChanges` subscription from it misses no status change.",
-            "type": "integer"
+            "$ref": "#/components/schemas/Board",
+            "default": null
           }
         },
-        "required": [
-          "enabled",
-          "harness",
-          "sampledAt",
-          "dimensions",
-          "display",
-          "theme",
-          "board",
-          "position"
-        ],
-        "title": "AdminState",
+        "title": "Admin",
         "type": "object"
       },
       "ApiError": {
@@ -3523,7 +3344,8 @@
         "type": "object"
       },
       "Board": {
-        "description": "How long each view keeps a Done card; a field left out of a write keeps its value.",
+        "additionalProperties": false,
+        "description": "How long each view keeps a Done card; a write names only the views and fields that change.",
         "properties": {
           "starmap": {
             "$ref": "#/components/schemas/ViewKeep",
@@ -3535,36 +3357,6 @@
           }
         },
         "title": "Board",
-        "type": "object"
-      },
-      "BoardPatch": {
-        "additionalProperties": false,
-        "description": "The Board choices a write changes; a view left out keeps its keep.",
-        "properties": {
-          "starmap": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/KeepPatch"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "kanban": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/KeepPatch"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "BoardPatch",
         "type": "object"
       },
       "Brief": {
@@ -5359,130 +5151,6 @@
         "title": "Dispatched",
         "type": "object"
       },
-      "Display": {
-        "description": "How every device draws the page; a field left out of a write keeps its value.",
-        "properties": {
-          "scale": {
-            "default": 100,
-            "description": "The font size in percent of the design size, in steps of 5.",
-            "maximum": 150,
-            "minimum": 85,
-            "multipleOf": 5,
-            "type": "integer"
-          },
-          "motion": {
-            "default": true,
-            "description": "Off stills CSS animation and transitions and slows the Star Map's frame loop.",
-            "type": "boolean"
-          },
-          "view": {
-            "default": "constellation",
-            "description": "The view an address with no `view` parameter opens.",
-            "enum": [
-              "constellation",
-              "kanban"
-            ],
-            "type": "string"
-          },
-          "density": {
-            "default": "comfortable",
-            "enum": [
-              "comfortable",
-              "compact"
-            ],
-            "type": "string"
-          },
-          "clock": {
-            "default": "24",
-            "enum": [
-              "24",
-              "12"
-            ],
-            "type": "string"
-          }
-        },
-        "title": "Display",
-        "type": "object"
-      },
-      "DisplayPatch": {
-        "additionalProperties": false,
-        "description": "The display choices a write changes; a field left out keeps its value.",
-        "properties": {
-          "scale": {
-            "anyOf": [
-              {
-                "description": "The font size in percent of the design size, in steps of 5.",
-                "maximum": 150,
-                "minimum": 85,
-                "multipleOf": 5,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "motion": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "view": {
-            "anyOf": [
-              {
-                "enum": [
-                  "constellation",
-                  "kanban"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "density": {
-            "anyOf": [
-              {
-                "enum": [
-                  "comfortable",
-                  "compact"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "clock": {
-            "anyOf": [
-              {
-                "enum": [
-                  "24",
-                  "12"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "DisplayPatch",
-        "type": "object"
-      },
       "DocCreateRequest": {
         "additionalProperties": false,
         "description": "`PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
@@ -6825,51 +6493,6 @@
         "type": "object"
       },
       "JsonValue": {},
-      "KeepPatch": {
-        "additionalProperties": false,
-        "description": "The keep choices of one view a write changes; a field left out keeps its value.",
-        "properties": {
-          "keep": {
-            "anyOf": [
-              {
-                "enum": [
-                  "midnight",
-                  "hours",
-                  "off"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "hours": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "description": "How many hours a Done card stays, from 1 to 720.",
-                "minimum": 1,
-                "maximum": 720
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "KeepPatch",
-        "type": "object"
-      },
       "Launch": {
         "description": "A runs workflow's launch: the skill it starts and the machine that skill draws, null when it has none.",
         "properties": {
@@ -8377,6 +8000,52 @@
         "title": "Pool",
         "type": "object"
       },
+      "Prefs": {
+        "additionalProperties": false,
+        "description": "How every device draws the page; a write names only the fields that change.",
+        "properties": {
+          "scale": {
+            "default": 100,
+            "description": "The font size in percent of the design size, in steps of 5.",
+            "maximum": 150,
+            "minimum": 85,
+            "multipleOf": 5,
+            "type": "integer"
+          },
+          "motion": {
+            "default": true,
+            "description": "Off stills CSS animation and transitions and slows the Star Map's frame loop.",
+            "type": "boolean"
+          },
+          "opensOn": {
+            "default": "constellation",
+            "description": "The view an address with no `view` parameter opens.",
+            "enum": [
+              "constellation",
+              "kanban"
+            ],
+            "type": "string"
+          },
+          "density": {
+            "default": "comfortable",
+            "enum": [
+              "comfortable",
+              "compact"
+            ],
+            "type": "string"
+          },
+          "clock": {
+            "default": "24",
+            "enum": [
+              "24",
+              "12"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "Prefs",
+        "type": "object"
+      },
       "Pull": {
         "description": "One pull request a task cites, as GitHub last answered the server.",
         "properties": {
@@ -9730,299 +9399,6 @@
         "title": "SavedPack",
         "type": "object"
       },
-      "SchedulerBlock": {
-        "description": "One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start\nservice refusing every start because its live-session limit is full.",
-        "properties": {
-          "name": {
-            "enum": [
-              "cpu",
-              "memory",
-              "sessions",
-              "review",
-              "start-limit"
-            ],
-            "type": "string"
-          },
-          "use": {
-            "type": "number"
-          },
-          "limit": {
-            "type": "number"
-          },
-          "count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "For `start-limit`, the refusals since a start last landed."
-          }
-        },
-        "required": [
-          "name",
-          "use",
-          "limit"
-        ],
-        "title": "SchedulerBlock",
-        "type": "object"
-      },
-      "SchedulerCapacityLimit": {
-        "description": "The cpu or memory limit in force, in percent, and where it comes from.",
-        "properties": {
-          "limit": {
-            "type": "number"
-          },
-          "source": {
-            "description": "`admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds.",
-            "enum": [
-              "admin",
-              "starpulse.toml"
-            ],
-            "type": "string"
-          },
-          "configLimit": {
-            "description": "What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.",
-            "type": "number"
-          }
-        },
-        "required": [
-          "limit",
-          "source",
-          "configLimit"
-        ],
-        "title": "SchedulerCapacityLimit",
-        "type": "object"
-      },
-      "SchedulerCapacityLimits": {
-        "description": "The cpu and memory limits the scheduler admits against.",
-        "properties": {
-          "cpu": {
-            "$ref": "#/components/schemas/SchedulerCapacityLimit"
-          },
-          "memory": {
-            "$ref": "#/components/schemas/SchedulerCapacityLimit"
-          }
-        },
-        "required": [
-          "cpu",
-          "memory"
-        ],
-        "title": "SchedulerCapacityLimits",
-        "type": "object"
-      },
-      "SchedulerDimension": {
-        "description": "One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`.",
-        "properties": {
-          "name": {
-            "enum": [
-              "cpu",
-              "memory",
-              "sessions",
-              "review"
-            ],
-            "type": "string"
-          },
-          "use": {
-            "type": "number"
-          },
-          "limit": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "name",
-          "use",
-          "limit"
-        ],
-        "title": "SchedulerDimension",
-        "type": "object"
-      },
-      "SchedulerGateRow": {
-        "description": "One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.",
-        "properties": {
-          "at": {
-            "description": "When the row was kept, in epoch seconds.",
-            "type": "number"
-          },
-          "dimensions": {
-            "items": {
-              "$ref": "#/components/schemas/SchedulerDimension"
-            },
-            "type": "array"
-          },
-          "blockedBy": {
-            "items": {
-              "$ref": "#/components/schemas/SchedulerBlock"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "at",
-          "dimensions",
-          "blockedBy"
-        ],
-        "title": "SchedulerGateRow",
-        "type": "object"
-      },
-      "SchedulerHarnessSessions": {
-        "description": "One harness's scheduler sessions in flight against its own session cap.",
-        "properties": {
-          "use": {
-            "type": "number"
-          },
-          "limit": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "use",
-          "limit"
-        ],
-        "title": "SchedulerHarnessSessions",
-        "type": "object"
-      },
-      "SchedulerNext": {
-        "description": "The task the loop would admit next, or, when none fits, the top-ranked one and what it waits on.",
-        "properties": {
-          "task": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "starting",
-              "waits"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "description": "`goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`.",
-            "type": "string"
-          },
-          "priority": {
-            "description": "The Priority matrix cell the task ranked by, `<impact>/<urgency>`, or `default` when it has no Impact or Urgency.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task",
-          "title",
-          "verdict",
-          "reason",
-          "priority"
-        ],
-        "title": "SchedulerNext",
-        "type": "object"
-      },
-      "SchedulerOperatorTask": {
-        "description": "A task in the eligible lane that waits on the operator's decision rather than on capacity.",
-        "properties": {
-          "task": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "task",
-          "title"
-        ],
-        "title": "SchedulerOperatorTask",
-        "type": "object"
-      },
-      "SchedulerPause": {
-        "description": "A harness whose admission is paused until `until` after a usage or credit limit.",
-        "properties": {
-          "harness": {
-            "type": "string"
-          },
-          "until": {
-            "description": "When admission for this harness may resume, in epoch seconds.",
-            "type": "number"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "harness",
-          "until",
-          "reason"
-        ],
-        "title": "SchedulerPause",
-        "type": "object"
-      },
-      "SchedulerSession": {
-        "description": "A session the scheduler started whose task is still running: the strip's Sessions menu draws one row of it.",
-        "properties": {
-          "task": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "model": {
-            "description": "The task's agent profile, empty when it has none.",
-            "type": "string"
-          },
-          "started": {
-            "description": "When the loop started the session, in epoch seconds.",
-            "type": "number"
-          },
-          "url": {
-            "description": "The session's address, as `start` answered it.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task",
-          "title",
-          "model",
-          "started",
-          "url"
-        ],
-        "title": "SchedulerSession",
-        "type": "object"
-      },
-      "SchedulerSessionCap": {
-        "description": "The session cap the selected harness runs under and where it comes from.",
-        "properties": {
-          "harness": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "number"
-          },
-          "source": {
-            "description": "`admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.",
-            "enum": [
-              "admin",
-              "starpulse.toml"
-            ],
-            "type": "string"
-          },
-          "configLimit": {
-            "description": "What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.",
-            "type": "number"
-          }
-        },
-        "required": [
-          "harness",
-          "limit",
-          "source",
-          "configLimit"
-        ],
-        "title": "SchedulerSessionCap",
-        "type": "object"
-      },
       "SearchHit": {
         "description": "One task a search found: where it is now, and the text around the match.",
         "properties": {
@@ -10878,7 +10254,7 @@
       },
       "TaskPutRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/tasks/{id}`: write the task over the `base` it read, or reopen, complete, restore, retire, take it over, park\nit, ask the task actor to freeze or unfreeze it or dispatch a session to it.\n\nAn edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that\nname only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the\nholder, found dead, whose lease the dispatch ends first. Otherwise the\nbody names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`\n(the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the\nboard), `retired: true` (the finished task goes off the board into the history store's retired tasks),\n`interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one\nreason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this\nreason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it).",
+        "description": "`PUT /api/tasks/{id}`: write the task over the `base` it read, or reopen, complete, restore, retire, take it over, park\nit, ask the task actor to freeze or unfreeze it or dispatch a session to it.\n\nAn edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that\nname only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the\nholder, found dead, whose lease the dispatch ends first. Otherwise the\nbody names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`\n(the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the\nboard), `retired: true` (the finished task goes off the board into the history store's retired tasks),\n`interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one\nreason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this\nreason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it).\n\nA move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the\nwriter's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the\nmove skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line\nrecords it, and the board's Done guard still judges the write.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -11039,6 +10415,18 @@
               }
             ],
             "default": null
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why the writer closes the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`."
           }
         },
         "title": "TaskPutRequest",
@@ -11166,27 +10554,29 @@
       },
       "Theme": {
         "additionalProperties": false,
-        "description": "The color pack and background every device draws in, built in or imported; a write replaces the whole theme.",
+        "description": "The color pack and background every device draws in, built in or imported; a write names only the fields that\nchange, and `imported` whole.",
         "properties": {
           "pack": {
             "default": "starpulse",
-            "description": "The id of a built-in pack or of one in `packs`.",
+            "description": "The id of a built-in pack or of an imported one.",
             "type": "string"
           },
-          "bg": {
+          "background": {
             "default": "slate",
-            "description": "The id of the built-in background or of one in `bgs`.",
+            "description": "The id of a built-in background or of an imported one.",
             "type": "string"
           },
-          "packs": {
+          "imported": {
+            "description": "The packs and backgrounds an operator imported.",
             "items": {
-              "$ref": "#/components/schemas/SavedPack"
-            },
-            "type": "array"
-          },
-          "bgs": {
-            "items": {
-              "$ref": "#/components/schemas/SavedBg"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SavedPack"
+                },
+                {
+                  "$ref": "#/components/schemas/SavedBg"
+                }
+              ]
             },
             "type": "array"
           }
@@ -11362,6 +10752,7 @@
         "type": "object"
       },
       "ViewKeep": {
+        "additionalProperties": false,
         "description": "How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays.",
         "properties": {
           "keep": {

@@ -1,6 +1,6 @@
 """The scheduler's runtime: its switch, its capacity sampler and its dispatch loop, wired to the board and the harness events.
 
-`build` assembles them from the `[scheduler]` policy; `Runtime.status` is what `GET /api/admin` answers and the
+`build` assembles them from the `[scheduler]` policy; `Runtime.status` is what the GraphQL `scheduler` query answers and the
 capacity strip draws. The loop (`loop.Loop`) admits, starts and settles; the sampler's crossings and the switch turning
 on wake it.
 """
@@ -18,6 +18,7 @@ from starpulse.scheduler.model.config import Scheduler
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import review_points, sessions_held
+from starpulse.scheduler.model.settings import admin_settings
 from starpulse.scheduler.model.ledger import Ledger
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.probe import LocalProbe
@@ -129,6 +130,9 @@ class Runtime:
             if pauses := self.loop.pauses():
                 body["pauses"] = pauses
         return body
+
+    def settings(self) -> dict[str, Any]:
+        return admin_settings(self.toggle, self.harness, self.quiet_hours, self.session_caps, self.capacity_limits)
 
     def served_status(self) -> dict[str, Any]:
         """The status the last push computed, which every change to what it shows pushes again: a `GET` reads it

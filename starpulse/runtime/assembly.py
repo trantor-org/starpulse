@@ -208,7 +208,7 @@ def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Board,
     model = ReadModel(log.engine, declared_fields(config.board))
     board, feed = assemble(config, base, None, model)
     # The read model folds only History events, so this worker's writes (the task actor's moves) must append them.
-    board.attach(log)
+    board.attach(log, drawn=feed.machines)
     feed.ready.set()
     return board, feed, model
 

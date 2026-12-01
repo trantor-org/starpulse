@@ -240,6 +240,39 @@ def lists_comments(event: StoredEvent) -> bool:
     return not event.legacy and "comments" in listed
 
 
+def fold_into(
+    batch: Iterable[StoredEvent],
+    held: dict[str, tuple[Row | None, int]],
+    load: Callable[[str], tuple[Row | None, int]],
+    keys: Mapping[str, str] = {},
+) -> set[str]:
+    """Fold each Event onto its Task's row in `held`, loading a row it lacks; the streams an Event folded in set the
+    whole comment list of, whose comments replace the stored ones. A row
+    remembers the position it last folded (`seq`): an Event at or before it was folded already, so a second reader
+    from a stale checkpoint adds nothing.
+
+    A migrated stream's `TaskKeyed` Event follows its History, so a refold names a new row by the key in `keys`
+    from its first Event: the board finds the Task by its key at every point of the refold, not only past that Event.
+    A stream whose History stamps its UUID late saved its earlier rows under the key alone, so a row the UUID misses
+    is loaded by that key."""
+    listed: set[str] = set()
+    for event in batch:
+        task = event.subject_id
+        if task not in held:
+            found = load(task)
+            held[task] = load(keys[task]) if found[0] is None and task in keys else found
+        row, seq = held[task]
+        if event.position <= seq:
+            continue
+        folded = apply(row, event)
+        if row is None and task in keys:
+            folded["id"] = keys[task]
+        held[task] = (folded, event.position)
+        if lists_comments(event):
+            listed.add(task)
+    return listed
+
+
 def fold(row: Row | None, event: StoredEvent) -> Row:
     """`row` after `event`, as a new row; `row` is None before a Task's first Event."""
     return apply(copy.deepcopy(row), event)

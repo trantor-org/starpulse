@@ -109,7 +109,7 @@ describe("ThemeCard uploads", () => {
     const { theme, kept } = open();
     click(button("Delete", get(".bgs .own")));
     click(button("Delete", get("[role=group]")));
-    expect(theme.get().bg).toBe("slate");
-    expect(saved(kept)).toMatchObject({ bg: "slate", bgs: [] });
+    expect(theme.get().background).toBe("slate");
+    expect(saved(kept)).toMatchObject({ background: "slate", bgs: [] });
   });
 });

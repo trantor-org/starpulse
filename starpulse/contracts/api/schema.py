@@ -7,7 +7,7 @@ from typing import Any
 from pydantic.json_schema import GenerateJsonSchema
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.admin import AdminState
+from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import (
     ApiError,
@@ -34,7 +34,6 @@ from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
-    AdminRequest,
     CreateRequest,
     DailyReportListRequest,
     DocCreateRequest,
@@ -91,7 +90,7 @@ class ApiContract(_Api):
     spend: Spend
     trajectories: Trajectories
     harnesses: Harnesses
-    adminState: AdminState
+    admin: Admin
     contractReport: ContractReport
     readyReport: ReadyReport
     jobs: Jobs
@@ -118,7 +117,6 @@ class ApiContract(_Api):
         | DailyReportListRequest
         | DocPutRequest
         | GraphqlRequest
-        | AdminRequest
         | HarnessesRequest
     ]
     answers: list[

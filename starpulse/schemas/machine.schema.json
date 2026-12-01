@@ -59,6 +59,18 @@
         "items": {"$ref": "#/$defs/writer"}
       }
     },
+    "policy": {
+      "description": "Who may do what to a task beyond the moves its events allow, by role: `operator`, `actor` (a workflow, as the task actor), `holder` (the agent session holding the task), `non_holder` (any other agent session) or `anyone`. `close_with_reason` names who may close a task to its final state with a reason; absent, none may.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "close_with_reason": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["operator", "actor", "holder", "non_holder", "anyone"]}
+        }
+      }
+    },
     "cues": {
       "description": "The workflows a machine event cues, each with how its failure resolves.",
       "type": "array",

@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 RESUME_GRACE_S = 120.0
 _SOCKET_TIMEOUT_S = 30.0
 _RESUME_TIMEOUT_S = 120.0
+#: Seconds an end waits for its reap, which for a Done task also removes the task's worktree, branches and clone.
+_END_TIMEOUT_S = 600.0
 
 
 def attested(text: str) -> str:
@@ -71,23 +73,23 @@ def resume_with(command: Sequence[str]) -> Callable[[Registration, str], bool]:
     return resume
 
 
-def end_with(command: Sequence[str]) -> Callable[[str, str], None] | None:
+def end_with(command: Sequence[str]) -> Callable[[str, str], bool] | None:
     """End a task's sessions by running `command` with `{task}` in an element replaced by the task id and `{lane}` by the
-    lane the task entered, empty when the caller names none; none when empty."""
+    lane the task entered, empty when the caller names none; none when empty. The call says whether `command` exited 0,
+    so a reap that failed (hc unreachable) is run again."""
     if not command:
         return None
 
-    def end(task: str, lane: str = "") -> None:
+    def end(task: str, lane: str = "") -> bool:
         argv = [part.replace("{task}", task).replace("{lane}", lane) for part in command]
         try:
-            done = subprocess.run(
-                argv, capture_output=True, timeout=_RESUME_TIMEOUT_S, check=False
-            )  # fixed argv, no shell
+            done = subprocess.run(argv, capture_output=True, timeout=_END_TIMEOUT_S, check=False)  # fixed argv, no shell
         except (OSError, subprocess.TimeoutExpired) as exc:
             logger.warning("bridge: ending %s failed: %s", task, exc)
-            return
+            return False
         if done.returncode:
             logger.warning("bridge: ending %s exited %d", task, done.returncode)
+        return not done.returncode
 
     return end
 

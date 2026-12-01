@@ -72,7 +72,7 @@ export function App() {
   const [drillSlot, setDrillSlot] = useState<HTMLElement | null>(null);
   const prefs = useSyncExternalStore(admin.subscribe, admin.get);
   // a bare address opens the view the Admin chose; one that names a view opens that
-  const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().view));
+  const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn));
   // the Star Map is desktop-only: a phone width shows the Kanban in its place, and widening the page returns to what was chosen
   const phone = usePhone();
   const view = shownView(chosen, phone);
@@ -117,7 +117,7 @@ export function App() {
   const choose = useCallback((target: ViewName) => {
     moved.current = true;
     const v = shownView(target, onPhone());
-    const url = `${location.pathname}${viewSearch(location.search, v, admin.get().view)}`;
+    const url = `${location.pathname}${viewSearch(location.search, v, admin.get().opensOn)}`;
     cancelAnimationFrame(pendingView.current);
     if (!reveal(v)) {
       history.replaceState(null, "", url);
@@ -132,7 +132,7 @@ export function App() {
     const first = chosen;
     void admin.loaded.then(() => {
       const bare = new URLSearchParams(location.search).get("view") === null && !retired(location.pathname, location.hash);
-      if (bare && !moved.current && admin.get().view !== first) choose(admin.get().view);
+      if (bare && !moved.current && admin.get().opensOn !== first) choose(admin.get().opensOn);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, against the view the page opened on
   }, []);

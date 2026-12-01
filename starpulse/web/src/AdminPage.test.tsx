@@ -26,8 +26,13 @@ afterEach(() => {
 
 describe("the Admin view", () => {
   it("draws an Autopilot card holding the switch and scheduler's quiet hours, on and in the window's zone, and the Board card holds neither", async () => {
-    const status = { enabled: true, harness: "claude", quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" }, sampledAt: null, dimensions: [] };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/api/admin") ? new Response(JSON.stringify(status)) : new Response("{}", { status: 503 }))));
+    const admin = { autopilot: true, harness: "claude", quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" } };
+    const scheduler = { data: { scheduler: { position: 1, status: { enabled: true, harness: "claude", sampledAt: null, dimensions: [] } } } };
+    const answers: Record<string, unknown> = { "/api/admin": admin, "/graphql": scheduler };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const known = Object.keys(answers).find((path) => String(url).endsWith(path));
+      return known ? new Response(JSON.stringify(answers[known])) : new Response("{}", { status: 503 });
+    }));
 
     await act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} />));
     await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });

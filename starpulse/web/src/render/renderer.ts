@@ -502,7 +502,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       const at = levelParams(location.search);
       path = startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
       if (drilled(path)) path = BOARD;
-      if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().view));
+      if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
       keep("fv.path", path);
     }
     if (first) unlaid = true;

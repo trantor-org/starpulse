@@ -1,18 +1,15 @@
-"""The settings a page puts: the scheduler's admission and Admin's display, theme and Board choices."""
+"""The settings a page puts: Admin's settings and the harness config."""
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.contracts.api.dto.admin import Board, Display, Theme
-from starpulse.contracts.api.dto.requests import (
-    AdminRequest,
-    HarnessesRequest,
-    SchedulerRequest,
-)
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
+from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
 from starpulse.views.application.commands.guard import with_request
 
@@ -22,18 +19,20 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 
 logger = logging.getLogger(__name__)
 
+
 _ADMIN_USAGE = (
-    'admin takes {"enabled": true|false}, {"harness": "<name>"} and/or '
-    '{"quietHours": {"start", "end", "timezone"}|null} and/or {"sessionCap": <whole number above zero>|null} and/or '
-    '{"cpuLimit": <percent above 0, at most 100>|null} and/or {"memoryLimit": <percent above 0, at most 100>|null} and/or '
-    '{"display": {"scale", "motion", "view", "density", "clock"}} and/or '
-    '{"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}} and/or '
-    '{"theme": {"pack", "bg", "packs", "bgs"}}'
+    'admin takes any of {"autopilot": true|false, "harness": "<name>", "quietHours": {"start", "end", "timezone"}|null, '
+    '"sessionCap": <whole number above zero>|null, "cpuLimit": <percent above 0, at most 100>|null, '
+    '"memoryLimit": <percent above 0, at most 100>|null, "theme": {"pack", "background", "imported"}, '
+    '"prefs": {"scale", "motion", "opensOn", "density", "clock"}, '
+    '"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}}; pauses are the scheduler\'s to set'
 )
 _LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
+#: The fields a write may name but never null: each holds a value, and none clears it.
+_VALUED = ("autopilot", "harness", "theme", "prefs", "board")
 
 
-def _set_scheduler(request: SchedulerRequest, runtime: Runtime | Remote) -> tuple[int, dict[str, Any]] | None:
+def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> tuple[int, dict[str, Any]] | None:
     named = request.model_fields_set
     try:  # the request model has refused every other bad value, so only a quiet-hours window can fail here, first
         if "quietHours" in named:
@@ -47,62 +46,64 @@ def _set_scheduler(request: SchedulerRequest, runtime: Runtime | Remote) -> tupl
             runtime.set_limits(limits)
     except ValueError as exc:
         return 400, {"error": str(exc)}
-    if request.enabled is not None:
-        runtime.set_enabled(request.enabled)
+    if request.autopilot is not None:
+        runtime.set_enabled(request.autopilot)
     return None
 
 
-_NAMED_VALUES = ("enabled", "display", "board", "theme")
-
-
-def _kept_model[M: BaseModel](kept: dict[str, Any], model: type[M]) -> M:
-    name = model.__name__.lower()
-    try:
-        return model.model_validate(kept.get(name, {}))
-    except ValidationError as exc:
-        logger.warning("admin settings: kept %s is invalid: %s", name, exc)
-        return model()
-
-
-def _kept(store: DisplaySettings) -> tuple[Display, Board, Theme]:
+def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, Board]:
     kept = store.read()
-    return _kept_model(kept, Display), _kept_model(kept, Board), _kept_model(kept, Theme)
+
+    def one[M: Prefs | Theme | Board](model: type[M], key: str) -> M:
+        try:
+            return model.model_validate(kept.get(key, {}))
+        except ValidationError as exc:  # fail closed: a value the models refuse is no choice made
+            logger.warning("admin settings: kept %s is invalid: %s", key, exc)
+            return model()
+
+    return one(Prefs, "prefs"), one(Theme, "theme"), one(Board, "board")
+
+
+def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
+    pauses = runtime.served_status().get("pauses") or []
+    return {p["harness"]: datetime.fromtimestamp(p["until"], UTC).isoformat().replace("+00:00", "Z") for p in pauses}
 
 
 def _state(runtime: Runtime | Remote, store: DisplaySettings) -> dict[str, Any]:
-    display, board, theme = _kept(store)
+    prefs, theme, board = _kept(store)
     return {
-        **runtime.served_status(),
-        "display": display.model_dump(),
-        "board": board.model_dump(),
+        **runtime.settings(),
+        "pauses": _pauses(runtime),
         "theme": theme.model_dump(),
+        "prefs": prefs.model_dump(),
+        "board": board.model_dump(),
     }
 
 
-@with_request(AdminRequest, "Admin's settings")
-def _put_admin(request: AdminRequest, runtime: Runtime | Remote, store: DisplaySettings) -> tuple[int, dict[str, Any]]:
+def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:
+    return kept if patch is None else kept.model_copy(update={k: getattr(patch, k) for k in patch.model_fields_set})
+
+
+def _patched_board(kept: Board, patch: Board | None) -> Board:
+    if patch is None:
+        return kept
+    return kept.model_copy(update={view: _patched(getattr(kept, view), getattr(patch, view)) for view in patch.model_fields_set})
+
+
+@with_request(Admin, "Admin's settings")
+def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> tuple[int, dict[str, Any]]:
     named = request.model_fields_set
-    if not named or any(getattr(request, field) is None for field in _NAMED_VALUES if field in named):
+    if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
         return 400, {"error": _ADMIN_USAGE}
     if refusal := _set_scheduler(request, runtime):
         return refusal
-    if {"display", "board", "theme"} & named:
-        display, board, theme = _kept(store)
-        if request.display is not None:
-            display = display.model_copy(update=request.display.model_dump(exclude_none=True))
-        if request.board is not None:
-            board = board.model_copy(
-                update={
-                    view: getattr(board, view).model_copy(update=patch.model_dump(exclude_none=True))
-                    for view, patch in request.board
-                    if patch is not None
-                }
-            )
+    if {"prefs", "theme", "board"} & named:
+        prefs, theme, board = _kept(store)
         store.write(
             {
-                "display": display.model_dump(),
-                "board": board.model_dump(),
-                "theme": (request.theme or theme).model_dump(),
+                "prefs": _patched(prefs, request.prefs).model_dump(),
+                "theme": _patched(theme, request.theme).model_dump(),
+                "board": _patched_board(board, request.board).model_dump(),
             }
         )
     return 200, _state(runtime, store)
@@ -111,9 +112,8 @@ def _put_admin(request: AdminRequest, runtime: Runtime | Remote, store: DisplayS
 def admin(
     source: str, method: str, raw: bytes, runtime: Runtime | Remote | None, store: DisplaySettings | None
 ) -> tuple[int, dict[str, Any]]:
-    """Read (`GET`) the scheduler's state with the display, Board and theme every device shares, or set (`PUT`) any of the
-    scheduler's settings (`scheduler`'s body), `{"display": {...}}` and/or `{"board": {...}}` with only the fields that change and/or
-    `{"theme": {...}}` whole, for a browser at `source`.
+    """Read (`GET`) every setting the Admin view governs, or set (`PUT`) any of them, naming only the fields that
+    change, for a browser at `source`.
 
     A read answers any address; a write answers only the `writers` networks. A body with anything wrong changes nothing.
     """

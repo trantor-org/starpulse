@@ -20,8 +20,11 @@ from starpulse.board.model import criteria, lane_writes
 from starpulse.board.model.seam import OPERATOR, Written
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
+from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import replay
+from starpulse.event_log.readmodel.search_row import SearchIndex
+from starpulse.event_log.readmodel.write_through import RowWriter
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
 from starpulse.machine_engine.model.board_lanes import lane_id
 
@@ -302,7 +305,7 @@ def appended(
         return
     history = write.history
 
-    def events(row: Record, revisions: int) -> list[Event]:
+    def events(row: Record, revisions: Callable[[], int]) -> list[Event]:
         if after is None:
             return [] if row["archived"] else _events({}, None, note)
         base = before if before is not None else _replayed(row)
@@ -318,10 +321,17 @@ def appended(
             {**base, **held}, {**held, **after}, note
         )
         if write.reason and revises_plan(row["state"], row["plan"], after.get("plan") or "", write.unstarted or ()):
-            found.append(("PlanRevised", {"ordinal": revisions + 1, "reason": write.reason}))
+            found.append(("PlanRevised", {"ordinal": revisions() + 1, "reason": write.reason}))
         return found
 
-    history.append(task, actor, events, created=after if created else None, head=head)
+    history.append(
+        task,
+        actor,
+        events,
+        created=after if created else None,
+        head=head,
+        comments=after is not None and before is None,
+    )
 
 
 class TaskHistory:
@@ -330,9 +340,14 @@ class TaskHistory:
     def __init__(self) -> None:
         self._store: EventStore | None = None
         self._engine: Engine | None = None
+        self._writer = RowWriter()
 
-    def attach(self, engine: Engine) -> None:
-        self._store, self._engine = EventStore(engine), engine
+    def attach(
+        self, engine: Engine, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None
+    ) -> None:
+        """Append to `engine`'s History. Given the `drawn` machines and the `search` index, a write also saves the card
+        fields and search entry of the row it writes, as the projector would."""
+        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn, search)
 
     def recorded(
         self, write: Callable[..., Written], *, unstarted: Collection[str] | None = None, moves: bool = False
@@ -396,44 +411,71 @@ class TaskHistory:
         self,
         task: str,
         actor: str,
-        events: Callable[[Record, int], list[Event]],
+        events: Callable[[Record, Callable[[], int]], list[Event]],
         *,
         created: Record | None = None,
         head: int | None = None,
+        comments: bool = True,
     ) -> None:
-        """Append what `events` makes of the replay of `task`'s History at the head read, at that head; a created task's
-        `TaskCreated` of `created` at none. A `head` the History has moved past raises `StaleVersion`. Inside a feed's
-        `lane_writes.recording`, a move's lane row is written in the same transaction, so a move it fails to record is refused."""
+        """Append what `events` makes of `task`'s row at the head read, at that head; a created task's `TaskCreated` of
+        `created` at none. `events` takes the row and a count of the plan revisions the History holds, read when asked. A
+        `head` the History has moved past raises `StaleVersion`.
+
+        The row, its criteria, card fields and search entry are saved in the transaction that appends, from the row read
+        and the Events appended, so a read finds them at once and the projector skips the Events. A row behind the History
+        (the projector has not folded it) is replayed instead, and left to the projector. The row lists its comments only
+        when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
+        a move it fails to record is refused."""
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return
-        held = store.head(KIND, task)
-        if head is not None and held != head:
-            raise StaleVersion(f"{task} moved from {head} to {held}")
-        head = held
-        if created is not None:
-            if head:
-                raise Refused(f"{task} already has a History")
-            batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
-        elif not head:
-            raise Refused(f"{task} has no History, so it takes no write")
-        else:
-            stored = store.read(KIND, task)
-            batch = events(replay(stored, strict=False), sum(1 for event in stored if event.type == "PlanRevised"))
-        if not batch:
-            return
-        new = [self._new(kind, payload, actor) for kind, payload in batch]
-        moved = next((payload["to"] for kind, payload in batch if kind == "Transitioned"), None)
         recorder = lane_writes.recorder()
+        prepared: tuple[str, float, Callable[[Any], bool]] | None = None  # a move's lane record, made before a lock opens
         try:
-            if moved is None or recorder is None:
-                store.append(KIND, task, head, new)
-                return
-            at = time.time()
-            record = recorder(task, str(moved), at)
-            with engine.begin() as db:  # the move and its lane row land together, or neither does
-                store.append(KIND, task, head, new, at=at, connection=db)
-                record(db)
+            while True:
+                lane = None
+                with engine.begin() as db:
+                    db.exec_driver_sql(
+                        "BEGIN IMMEDIATE"
+                    )  # the head, the row and the append are read and written under one lock
+                    held = store.head_in(db, KIND, task)
+                    if head is not None and held != head:
+                        raise StaleVersion(f"{task} moved from {head} to {held}")
+                    row, seq, legacy, write = None, 0, "", True
+                    if created is not None:
+                        if held:
+                            raise Refused(f"{task} already has a History")
+                        batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
+                    elif not held:
+                        raise Refused(f"{task} has no History, so it takes no write")
+                    else:
+                        row, seq = rows.load_at(db, task, with_comments=comments)
+                        if row is not None and row["version"] == held:
+                            legacy = row["legacy"]
+                            batch = events(row, lambda: store.count_in(db, KIND, task, "PlanRevised"))
+                        else:
+                            row, stored = None, store.read_in(db, KIND, task)
+                            batch = events(
+                                replay(stored, strict=False),
+                                lambda: sum(1 for event in stored if event.type == "PlanRevised"),
+                            )
+                            legacy, write = None, False
+                    if not batch:
+                        return
+                    moved = next((str(payload["to"]) for kind, payload in batch if kind == "Transitioned"), None)
+                    if moved is not None and recorder is not None and (prepared is None or prepared[0] != moved):
+                        lane = moved  # the record reads the read model: made once the lock is released, then the write redone
+                    else:
+                        new = [self._new(kind, payload, actor) for kind, payload in batch]
+                        at, record = (prepared[1], prepared[2]) if prepared else (time.time(), None)
+                        appended = store.append(KIND, task, held, new, at=at, connection=db, legacy=legacy)
+                        if write:
+                            self._writer.write(db, appended, row, seq)
+                        if record is not None:
+                            record(db)  # the move and its lane row land together, or neither does
+                        return
+                at = time.time()
+                prepared = (lane, at, recorder(task, lane, at))
         except LegacyStream as error:
             raise Refused(str(error)) from error
         except (OSError, SQLAlchemyError, InvalidPayload) as error:

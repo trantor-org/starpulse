@@ -23,7 +23,7 @@ describe("theme store", () => {
     first.addPack(custom);
     first.addBg("Dusk", { ...SLATE, surface: "#2a1f3d" });
     const again = new ThemeStore(() => {}, s.fetcher);
-    again.adopt({ theme: JSON.parse(JSON.stringify(saved(s))) });
+    again.adopt({ theme: JSON.parse(JSON.stringify(s.puts.at(-1)!.theme)) });
     expect(again.get()).toEqual(first.get());
     expect(saved(s)).toEqual(first.get());
     expect(s.puts).toHaveLength(3);
@@ -41,9 +41,9 @@ describe("theme store", () => {
   it("saves an imported pack with its background and switches to both", () => {
     const store = new ThemeStore(() => {}, server().fetcher);
     store.addPack(custom, { ...SLATE, surface: "#1f2a1f" });
-    const { pack, bg, packs, bgs } = store.get();
+    const { pack, background, packs, bgs } = store.get();
     expect(packs.map((p) => p.pack.name)).toEqual(["Mine"]);
-    expect(bgs.map((b) => b.id)).toEqual([bg]);
+    expect(bgs.map((b) => b.id)).toEqual([background]);
     expect(pack).toBe(packs[0].id);
   });
 
@@ -52,17 +52,17 @@ describe("theme store", () => {
   });
 
   it("drops an unknown pack or background to its default", () => {
-    expect(loadTheme({ pack: "gone", bg: "gone", packs: [], bgs: [] })).toEqual(THEME_DEFAULTS);
+    expect(loadTheme({ pack: "gone", background: "gone", imported: [] })).toEqual(THEME_DEFAULTS);
   });
 
   it("falls back to the default when the active upload is deleted", () => {
     const store = new ThemeStore(() => {}, server().fetcher);
     store.addPack(custom, { ...SLATE, surface: "#1f2a1f" });
-    const { pack, bg } = store.get();
+    const { pack, background } = store.get();
     store.deletePack(pack);
-    store.deleteBg(bg);
+    store.deleteBg(background);
     expect(store.get().pack).toBe(THEME_DEFAULTS.pack);
-    expect(store.get().bg).toBe(THEME_DEFAULTS.bg);
+    expect(store.get().background).toBe(THEME_DEFAULTS.background);
     expect(store.get().packs).toEqual([]);
   });
 
@@ -85,7 +85,7 @@ describe("theme store", () => {
   it("names the server's reason when it refuses, and draws the theme the server holds", async () => {
     const apply = vi.fn<(t: Tokens) => void>();
     const fetcher = (async (_url: string, init?: { method?: string }) =>
-      init?.method === "PUT" ? new Response(JSON.stringify({ error: "no such pack" }), { status: 400 }) : new Response(JSON.stringify({ theme: THEME_DEFAULTS }))) as never;
+      init?.method === "PUT" ? new Response(JSON.stringify({ error: "no such pack" }), { status: 400 }) : new Response(JSON.stringify({ theme: { pack: "starpulse", background: "slate", imported: [] } }))) as never;
     const store = new ThemeStore(apply, fetcher);
     store.choosePack("nord");
     await settle();

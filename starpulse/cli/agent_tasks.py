@@ -312,10 +312,13 @@ def move(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
 
 
 def _move_write(args: argparse.Namespace, environ: Mapping[str, str], base: str, task: str) -> tuple[int, dict[str, Any]]:
-    """Write `task` into the column `args.to` as `PUT /api/tasks/{id}` says, over the status it has now."""
+    """Write `task` into the column `args.to` as `PUT /api/tasks/{id}` says, over the status it has now, with the
+    `--reason` a close to Done carries."""
     current = _read_record(argparse.Namespace(server=args.server, task=task), environ)
     changes = {"status": args.to.replace("_", " ").title()}
-    return agent_wire.put(base, f"/api/tasks/{task}", {"base": {"status": current["status"]}, "changes": changes, **writer(args, environ)})
+    reason = {"reason": args.reason} if args.reason else {}
+    body = {"base": {"status": current["status"]}, "changes": changes, **reason, **writer(args, environ)}
+    return agent_wire.put(base, f"/api/tasks/{task}", body)
 
 
 def _move_each(args: argparse.Namespace, environ: Mapping[str, str], base: str) -> dict[str, Any]:
