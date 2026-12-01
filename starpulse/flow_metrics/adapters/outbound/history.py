@@ -184,12 +184,13 @@ def machine_row(entry_id: str, fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
-    """Bound the -wal file and refresh the planner statistics, as each pooled connection opens.
+    """Bound the -wal file, skip the per-commit -wal fsync and refresh the planner statistics, as each pooled connection opens.
 
     The server exits without disposing its pool, so a connection-close hook never runs; opening is when SQLite's own
     guidance runs `optimize`, and 0x10000 makes it look at every table, not only those this connection has touched.
     """
     dbapi_connection.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT}")
+    dbapi_connection.execute("PRAGMA synchronous=NORMAL")
     dbapi_connection.execute("PRAGMA optimize=0x10002")
 
 

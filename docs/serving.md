@@ -630,7 +630,7 @@ type = "native"
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
 #            | { to = "Done", while = true }   ... and a write that leaves the task in Done
 #            | { write = true }                every write, whatever the task's state
-#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, pull_proof, matrix_profile, qa_verdict, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
+#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, pull_proof, matrix_profile, qa_verdict, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
 #              none_of over a list of them
 #   unless_actor = ["temporal/reconciler"]         actors the rule does not judge: operator, agent, <instance>/<workflow>
 # [[board.guards]]

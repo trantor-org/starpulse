@@ -121,8 +121,6 @@ ACTOR = "starpulse/task-actor"
 BOARD = "board"
 #: The machine whose phase is the work an In Progress task is in; a refusal wake is its event.
 IN_PROGRESS = "in-progress"
-#: The phrase of the Review refusal for a task whose `references:` names no pull request.
-_NO_PR_REFERENCE = "names no pull request"
 #: What the task actor comments when the board refuses a task's release to Ready, before the refusal.
 LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
@@ -3142,11 +3140,6 @@ class TaskActor:
         repeat what the task's comments already hold."""
         agent = self._feed.task(name, lean=True)
         reason = refusal.rstrip(".")
-        if _NO_PR_REFERENCE in reason and self._open_branch_pull(name):  # the link is the fault, not the work
-            if self._faults.get(name) != (agent["state"], reason):  # parked once per fault, not on each retry
-                self._faults[name] = (agent["state"], reason)
-                self._park_on_fault(name, reason, "has an open pull request its references do not name")
-            return
         heads = ", ".join(sorted(head[:12] for head in self._heads(agent).values()))
         note = (
             f"Review refused: {reason}. The task actor tries the move again when the task or its pull request changes; "
@@ -3161,13 +3154,6 @@ class TaskActor:
         written = self._apply(name, {}, note)
         if not written.ok:
             logger.warning("task actor: the Review refusal of %s was not commented: %s", name, written.output)
-
-    def _open_branch_pull(self, name: str) -> bool:
-        keys = self._feed.keys
-        if not (keys and self._board_repo):
-            return False
-        open_pulls = self._store.find(repo=self._board_repo, state="OPEN", bodies=False)
-        return any(keys.for_branch(record.get("headRefName")) == name for record in open_pulls)
 
     def _comment_texts(self, name: str) -> set[str]:
         try:
