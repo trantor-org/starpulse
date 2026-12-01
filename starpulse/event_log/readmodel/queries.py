@@ -56,6 +56,7 @@ SUMMARY = (
     tasks.c.size,
     tasks.c.mode,
     tasks.c.start_criteria,
+    tasks.c.ask,
     tasks.c.created_at,
     tasks.c.entered_at,
     tasks.c.updated_at,

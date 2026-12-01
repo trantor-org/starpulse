@@ -44,6 +44,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskPutRequest,
 )
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.operator_ask import in_description
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -195,6 +196,8 @@ def _edited(
                 "current": {field: current[field] for field in stale},
             }
         todo = {field: value for field, value in fields.items() if value != current[field]}
+        if "description" in todo and lane == feed.roles.attention and (asked := in_description(todo["description"])) != current.get("ask"):
+            todo["ask"] = asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
         if who.actor == OPERATOR and lane != agent["state"]:  # the task actor makes the operator's move from the request
             todo.pop("status", None)
             comment = f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()

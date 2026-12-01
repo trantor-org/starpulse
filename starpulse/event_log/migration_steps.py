@@ -18,6 +18,7 @@ from starpulse.contracts.classification import from_labels
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS, Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
+from starpulse.machine_engine.model.board_lanes import lane_id
 
 Step = Callable[[Row], Sequence[NewEvent]]
 
@@ -162,6 +163,22 @@ def start_criteria(row: Row) -> list[NewEvent]:
     if row["start_criteria"] or not entries:
         return []
     return [NewEvent("FieldsEdited", {"changes": {"start_criteria": entries}}, MIGRATION, MIGRATION)]
+
+
+@step("ask-field")
+def asked(row: Row) -> list[NewEvent]:
+    """The edit that gives a Needs attention Task the ask its description's `## Needs attention` paragraph holds; a Task
+    whose paragraph is no ask (the task actor's reason, a legacy account), like a legacy Task, stays unmigrated and is
+    reported."""
+    from starpulse.contracts.operator_ask import in_description  # noqa: PLC0415 -- importing the board loads no pydantic
+
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    if row["ask"] or lane_id(row["state"]) != "needs_attention":
+        return []
+    if (ask := in_description(row["description"])) is None:
+        raise CannotUpcast("its Needs attention paragraph is not an ask of happened, blocker, options and question")
+    return [NewEvent("FieldsEdited", {"changes": {"ask": ask}}, MIGRATION, MIGRATION)]
 
 
 def _declared(description: str) -> list[dict[str, Any]]:

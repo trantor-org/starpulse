@@ -16,6 +16,7 @@ from starpulse.board.model.seam import OPERATOR
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.event_log.readmodel.fold import BrokenHistory, replay
+from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import StartCriteria
 from starpulse.event_log.store import EventStore, NewEvent
 
@@ -64,6 +65,7 @@ class _Record(TypedDict, total=False):
     notes: str
     finalSummary: str
     needsAttention: str
+    ask: OperatorAsk | None
     comments: list[dict[str, JsonValue]]
     assignee: str
     session: str

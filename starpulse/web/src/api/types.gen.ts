@@ -587,6 +587,10 @@ export interface RawTask {
    */
   aliases?: string[];
   /**
+   * What a park for the operator asks, as four fields; absent until a park asks.
+   */
+  ask?: OperatorAsk | null;
+  /**
    * The session that last claimed a Board task; empty when none has, absent off the Board.
    */
   assignee?: string | null;
@@ -778,6 +782,24 @@ export interface RawTask {
    */
   workable_since?: number | null;
   [k: string]: unknown;
+}
+/**
+ * What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five
+ * options (the first is the recommendation) and the one question only the operator can answer.
+ */
+export interface OperatorAsk {
+  blocker: string;
+  happened: string;
+  /**
+   * @minItems 2
+   * @maxItems 5
+   */
+  options:
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string];
+  question: string;
 }
 /**
  * The event the task actor awaits for a held working task, which the card draws in place of an idle session.
@@ -2865,6 +2887,7 @@ export interface EditBase {
     [k: string]: JsonValue;
   };
   adrNeeded?: string;
+  ask?: OperatorAsk | null;
   assignee?: string;
   definitionOfDone?: ChecklistItem[];
   dependencies?: string[];
@@ -2927,6 +2950,7 @@ export interface Changes {
   };
   adrNeeded?: string;
   appendNotes?: string;
+  ask?: OperatorAsk | null;
   assignee?: string;
   brief?: Brief;
   definitionOfDone?: ChecklistItem[];

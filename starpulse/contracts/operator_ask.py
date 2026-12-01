@@ -1,0 +1,89 @@
+"""The ask a park puts to the operator: four fields, stored on the task, and the paragraph they render as."""
+
+import re
+from typing import Annotated, Any, TypedDict
+
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
+
+__all__ = ["ASK", "OperatorAsk", "from_text", "in_description", "parse", "render"]
+
+
+def _one_line(text: str) -> str:
+    if "\n" in text:
+        raise ValueError("must be one line")
+    return text
+
+
+def _option(text: str) -> str:
+    if ";" in text:
+        raise ValueError("must not hold `;`, which separates the options")
+    return _one_line(text)
+
+
+def _question(text: str) -> str:
+    _one_line(text)
+    if not text.endswith("?"):
+        raise ValueError("must end with a question mark")
+    return text
+
+
+_Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_one_line)]
+_Option = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_option)]
+_Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_question)]
+
+
+class OperatorAsk(TypedDict):
+    """What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five
+    options (the first is the recommendation) and the one question only the operator can answer."""
+
+    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
+    happened: _Line
+    blocker: _Line
+    options: Annotated[list[_Option], Field(min_length=2, max_length=5)]
+    question: _Question
+
+
+ASK = TypeAdapter(OperatorAsk)
+_PARTS = re.compile(r"^(?P<happened>.*?)\bBlocker:(?P<blocker>.*?)\bOptions:(?P<rest>.*)$", re.DOTALL)
+_LINK_URL = re.compile(r"\]\([^)]*\)")  # a link's URL may hold a `?`, never a sentence end
+_SENTENCE_END = re.compile(r"(?<=[.!])\s+")
+
+
+def from_text(text: str) -> dict[str, Any]:
+    """The fields of the paragraph `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`, each one the text
+    holds; a field it lacks is absent, so the shape refuses it by name."""
+    parts = _PARTS.match(text.strip())
+    if parts is None:
+        return {"happened": text.strip()}
+    rest = parts["rest"].strip()
+    unlinked = _LINK_URL.sub(lambda link: "]" + "_" * (len(link[0]) - 1), rest)
+    ends = [end.start() for end in _SENTENCE_END.finditer(unlinked)]
+    options, question = (rest[: ends[-1]], rest[ends[-1] :]) if ends else (rest, None)
+    fields = {
+        "happened": parts["happened"].strip().rstrip("."),
+        "blocker": parts["blocker"].strip().rstrip("."),
+        "options": [option.strip() for option in options.rstrip(". ").split(";")],
+    }
+    return fields | ({"question": question.strip()} if question is not None else {})
+
+
+def parse(text: str) -> OperatorAsk | None:
+    """The ask `text` holds in full, else None."""
+    try:
+        return ASK.validate_python(from_text(text))
+    except ValidationError:
+        return None
+
+
+_ATTENTION = re.compile(r"(?ms)^## Needs attention[ \t]*\n+(?P<paragraph>.*?)(?:\n[ \t]*\n|^## |\Z)")
+
+
+def in_description(description: str) -> OperatorAsk | None:
+    """The ask the first paragraph of the description's `## Needs attention` section holds in full, else None."""
+    found = _ATTENTION.search(description)
+    return parse(found["paragraph"].strip()) if found else None
+
+
+def render(ask: OperatorAsk) -> str:
+    """The paragraph the operator reads: `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`."""
+    return f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}. Options: {'; '.join(ask['options'])}. {ask['question']}"

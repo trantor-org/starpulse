@@ -49,6 +49,7 @@ TASK_KEYS = (
     "waiting_on",
     "criteria",
     "start_criteria",
+    "ask",
     "pause_reason",
     "readable",
     "source",

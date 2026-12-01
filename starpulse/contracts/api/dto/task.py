@@ -8,6 +8,7 @@ from starpulse.contracts.adapters import Move
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
 from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import StartCriteria
 
 
@@ -152,6 +153,9 @@ class RawTask(_Api):
     mode: Mode | None = Field(default=None, description="Whether a person attends a Board task's session; absent until set.")
     start_criteria: StartCriteria | None = Field(
         default=None, description="The events a Waiting Board task waits on, or an operator answer; absent off the Board."
+    )
+    ask: OperatorAsk | None = Field(
+        default=None, description="What a park for the operator asks, as four fields; absent until a park asks."
     )
     source: str | None = Field(
         default=None,

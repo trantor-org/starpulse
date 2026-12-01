@@ -621,6 +621,7 @@ def _record_of(text: str) -> dict[str, Any]:
         "notes": notes,
         "finalSummary": _section(_FINAL_SUMMARY, body),
         "needsAttention": _section(_NEEDS_ATTENTION, body),
+        "ask": frontmatter.get("ask") or None,
         "comments": comments,
         "assignee": assignee_of(frontmatter),
         "session": assignee_of(frontmatter) or _session(notes, comments),
@@ -810,6 +811,13 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
         frontmatter["members"] = value  # `_land` lifts it out of the file: only the History keeps it
+    elif field == "ask":
+        from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        if value:
+            frontmatter["ask"] = ASK.validate_python(value)
+        else:
+            frontmatter.pop("ask", None)
     elif field == "startCriteria":
         from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
 
@@ -856,6 +864,19 @@ def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], 
         if not _set_front(frontmatter, field, value, spelled):
             body = _set_body(task, body, field, value)
     return body
+
+
+def _asked(ask: Any) -> str:
+    """The paragraph `ask` renders as, empty for none."""
+    from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return render(ask) if ask else ""
+
+
+def _parsed(reason: str) -> Mapping[str, Any] | None:
+    from starpulse.contracts.operator_ask import parse  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return parse(reason)
 
 
 def _said(meta: Mapping[str, Any], key: str) -> str:
@@ -911,7 +932,8 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "plan": row["plan"],
         "notes": row["notes"],
         "finalSummary": row["final_summary"],
-        "needsAttention": _said(meta, "needsAttention"),
+        "needsAttention": _asked(row["ask"]) or _said(meta, "needsAttention"),
+        "ask": row["ask"],
         "comments": comments,
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
@@ -932,7 +954,7 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
     if record.get("uuids"):
         frontmatter["uuids"] = record["uuids"]
     spelled = {lane_id(record["status"]): record["status"]}
-    for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", "ask", *_LISTS):
         if record.get(field):
             _set_front(frontmatter, field, record[field], spelled)
     frontmatter |= {
@@ -1007,7 +1029,7 @@ def _editor(
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
         if attention and reason and lane_id(status) == lane_id(attention):
-            changes = {**changes, "needsAttention": reason}
+            changes = {**changes, "needsAttention": reason, "ask": _parsed(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
         changes = {field: value for field, value in changes.items() if field != "planReason"}
