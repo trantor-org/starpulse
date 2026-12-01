@@ -9,7 +9,7 @@ keeps the store read-only. What the worker projects, and what `serve` must say b
   and takes those from the database again (`refresh_on_save`, at a request), so a pull request read never answers from before a save;
 - the actor's `/metrics` text is kept in the `METRICS` worker state for `serve` to relay.
 
-Nothing here beats: a stalled worker shows in the sweeper's `readers` kind, an exit in the supervisor.
+Nothing here beats: an exit shows in the supervisor.
 """
 
 import json

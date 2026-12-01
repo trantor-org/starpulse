@@ -176,9 +176,7 @@ def default_starters(
     context or a `[[runs]]` instance whose adapter the config cannot load."""
     from starpulse.runtime.assembly import (
         assemble,
-        board_kinds,
         declared,
-        github_kinds,
         own_pull_merged,
         worker_board,
     )
@@ -262,11 +260,8 @@ def default_starters(
     def lane_metrics(own: threading.Event) -> Callable[[], None]:
         # the api worker serves the text these followers keep in the log, so their catch-up and sweep stay off its GIL
         from starpulse.board.adapters import lane_metrics as followers
-        from starpulse.board.adapters.search import SearchIndex
 
-        board, feed = shared()
-        search = SearchIndex.open(log.engine, config.search) if config.search.embeddings_url else None
-        followers.start(feed, log, own, vectors=search.embed_missing if search is not None else None)
+        followers.start(log, own)
         return lambda: logger.info("lane-metrics: the board config is read at start; restart to apply a change")
 
     def conformance(own: threading.Event) -> Callable[[], None]:
@@ -299,7 +294,6 @@ def default_starters(
             log,
             own,
             load=load,
-            contexts=[*board_kinds(shared), *github_kinds(config, log)],
         )
 
     def bridge(own: threading.Event) -> Callable[[], None]:
