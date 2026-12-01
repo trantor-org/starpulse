@@ -218,14 +218,27 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
 
     Not `strict`, a Task field this release does not hold is passed over rather than refused, so a worker a reload is
     replacing serves the History its replacement's release writes. A fold whose row the read model persists stays strict:
-    a row persisted without the field would never fold it again."""
+    a row persisted without the field would never fold it again.
+
+    On a row a skipped legacy event left legacy, an Event naming history that event held is passed over, so one such
+    Event cannot stall the projector; a row with no legacy Event refuses it."""
     rule = _RULES.get(event.type)
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
-        rule(row, event if strict else _known(event))
+        applied = event if strict else _known(event)
+        if row["legacy"]:  # a skipped legacy event may have held what this one refers to
+            trial = copy.deepcopy(row)
+            try:
+                rule(trial, applied)
+            except BrokenHistory:
+                pass
+            else:
+                row.update(trial)
+        else:
+            rule(row, applied)
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at

@@ -293,13 +293,7 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         parts.append(f"{part} ({link})")
     if not parts:
         return None
-    merged = merged_at(facts, agent)
-    if (
-        agent["state"] == facts.roles.working
-        and merged is not None
-        and merged < work_floor(facts, agent)
-        and not nothing_to_fix(facts, agent)
-    ):
+    if before_work_floor(facts, agent, merged_at(facts, agent)):
         return None  # the merge predates the work floor: a reopened task's earlier delivery proves nothing
     # the board's guard wants the evidence to name every cited pull request: a reference is named as one, not proof
     if references := [url for url in agent["prs"] if url not in proved]:
@@ -322,6 +316,17 @@ def work_floor(facts: TaskFacts, agent: Agent) -> float:
     """When the working lane's shipped work stops counting: the task's last entry other than an answer out of Needs
     attention, kept in memory on each entry. A task with none counts every merge: the feed's newest event time is no entry."""
     return facts.memory(agent["id"]).get("work_floor") or 0.0
+
+
+def before_work_floor(facts: TaskFacts, agent: Agent, merged: float | None) -> bool:
+    """Whether a merge at `merged` is a reopened working task's earlier delivery: it predates the work floor and the
+    holder found something left to do."""
+    return (
+        agent["state"] == facts.roles.working
+        and merged is not None
+        and merged < work_floor(facts, agent)
+        and not nothing_to_fix(facts, agent)
+    )
 
 
 def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -405,6 +410,8 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
     if (closed := closed_unmerged(facts, agent)) is None:
         return None
     if successors := superseding(facts, agent):
+        if any(before_work_floor(facts, agent, epoch(record["mergedAt"])) for record in successors):
+            return None  # a successor merged before the reopen is the earlier delivery, not this one
         merged = "; ".join(
             f"{record['repo']}#{record['number']} merged" + (f" as {record['mergeSha']}" if record["mergeSha"] else "")
             for record in successors
