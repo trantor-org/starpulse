@@ -2696,7 +2696,7 @@ class TaskActor:
 
     def covering(self, name: str) -> list[str]:
         """The owner of each open incident whose scope selects `name`, whatever its lane: none covers its own owner or a
-        task an owner depends on, an incident narrowed to failing pull requests covers none, and an owner's Done closes
+        task an owner depends on, directly or through another dependency, an incident narrowed to failing pull requests covers none, and an owner's Done closes
         its incident."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
@@ -2706,9 +2706,20 @@ class TaskActor:
             for owner, scope in self._open_incidents()
             if not scope.get("failingPull")
             and name != owner["id"]
-            and name not in owner.get("dependencies", ())
+            and name not in self._dependency_closure(owner["id"])
             and Reach(tuple(scope["kinds"]), tuple(scope["areas"])).selects(agent)
         ]
+
+    def _dependency_closure(self, owner: str) -> set[str]:
+        """Every task `owner` waits on, directly or through another dependency: parking one of them on the owner's incident
+        would make the owner wait on itself."""
+        seen: set[str] = set()
+        pending = list((self._feed.task(owner, lean=True) or {}).get("dependencies", ()))
+        while pending:
+            if (dep := pending.pop()) not in seen and dep != owner:
+                seen.add(dep)
+                pending.extend((self._feed.task(dep, lean=True) or {}).get("dependencies", ()))
+        return seen
 
     def _open_incidents(self) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Each open task recording an incident, with the incident's scope."""
@@ -2790,9 +2801,9 @@ class TaskActor:
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
     ) -> dict[str, str]:
         """Park on `owner` each held working task `reach` covers that does not wait on it yet: never the owner, a task it
-        depends on, or a task a session that opened the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
+        depends on directly or transitively, or a task a session that opened the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
         Answers each parked task's holder."""
-        exempt = {owner, *(self._feed.task(owner, lean=True) or {}).get("dependencies", ())}
+        exempt = {owner, *self._dependency_closure(owner)}
         comment = f"Waiting on {owner}: {source} reaches this task; it is released when {owner} is Done."
         parked: dict[str, str] = {}
         for agent in self._feed.open_tasks():
