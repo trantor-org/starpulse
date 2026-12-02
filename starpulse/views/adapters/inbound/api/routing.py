@@ -14,6 +14,7 @@ from starpulse.views.adapters.inbound.api import (
     board,
     daily_reports,
     docs,
+    incidents,
     jobs,
     machines,
     milestones,
@@ -77,6 +78,7 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *jobs.routes(api),
         *admin.routes(api),
         *steps.routes,
+        *incidents.routes(api),
         *view_queries.routes,
         *openapi.routes,
     ]

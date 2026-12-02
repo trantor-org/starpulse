@@ -175,24 +175,36 @@ alone writes a session's consumer; with no bridge running they exit unavailable.
 
 #### Incidents
 
-`starpulse incident open <type> <key>` tells the sessions of a shared fault, with no event in the log:
-it publishes `incident.<type>.<key>` (each token as `subscribe` writes one) to the NATS server as a plain message, which
-the bridge's one stream also keeps (it takes `incident.>` beside the board's own subjects, an existing stream gaining it at
-the bridge's start), so it works while the board's API is down. When NATS does not answer (the server is `serve`'s child, so a stopped `serve`
-takes it down too) the verb still succeeds with `published` false once it holds the owner task, and exits 3 only when
-the board did not answer either. The owner task is the board's own: the verb
-creates one filed under source `incident.<type>.<key>` and claims it, so a second finder finds the open task, holds
-nothing and publishes nothing. While the board is down the publish goes out with `task` null and the verb leaves the
-task to the finder's rerun, which creates it and publishes again with its id; a finder's rerun with its task already
-made only publishes again. A task in the done state no longer holds the incident. `--failing-pull` narrows the tasks that wait to those with an open pull request whose checks read failing, and the incident's body names them as `parked`, so only their sessions are woken by it, never the rest of the reach.
+`starpulse incident open <type> <key>` tells the sessions of a shared fault through the task actor. The verb asks the
+actor to open the incident (`PUT /api/incidents`, kept in the event log's `incidents.requested` state until the actor
+makes it, so an open asked while the actor is down is made when it returns) and touches no task itself. The actor holds
+the owner task: it joins the open one recorded for source `incident.<type>.<key>` (each token as `subscribe` writes
+one), else files one, so two finders never make two; `--owner <task>` names an existing open task instead. It records
+the incident and its scope on the owner task's memory, labels it `incident`, parks the tasks the scope covers on it and
+publishes
+`incident.<type>.<key>` to the NATS server as a plain message, which the bridge's one stream also keeps (it takes
+`incident.>` beside the board's own subjects, an existing stream gaining it at the bridge's start). A second open of the
+same type and key joins the recorded owner: it parks only a task not yet waiting on it, and publishes only when it parked
+one. A server whose task actor is off answers 501, and the verb fails.
+
+Only the board-down type, `starpulse`, publishes straight to NATS from the verb, so it works while the board's API is
+down: the publish goes out with `task` null and the finder's rerun once the board returns has the actor file the owner and
+park; with the board up the actor still records and parks for it but does not publish it. When NATS does not answer (the
+server is `serve`'s child, so a stopped `serve` takes it down too) that verb still succeeds with `published` false once
+the actor was asked, and exits 3 only when the board did not answer either. The verb prints
+`requested` (the task actor was asked) and `published` (the verb itself published). A task in the done state no longer
+holds the incident. `--failing-pull` narrows the tasks that wait to those with an open pull request whose checks read
+failing, and the incident's body names their holders as `parked`, so only their sessions are woken by it, never the rest
+of the reach.
 
 The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
-`kinds` (`kind-*` label) and any listed `areas` (`area-*` label), in the working lane, the only one a task can wait from. A table must name at least one selector, and a type with no table reaches none. With the owner
-task made or found, the verb parks each task in reach on it (`task park --until-task`), with a comment naming the
-incident, so the session is told by the task's move on its consumer and by the comment; the task actor releases it when
-the owner task is Done, as for any dependency. The owner task, the finder's own task and a task no session holds never
-wait. The verb prints `waiting` (the tasks parked) and `refused` (each task the board refused, with its reason), and a
-rerun parks the tasks that began since. A raw publish to the subject, with no verb, has no owner task.
+`kinds` (`kind-*` label) and any listed `areas` (`area-*` label), in the working lane, the only one a task can wait from.
+A table must name at least one selector, and a type with no table reaches none. The actor parks each held task in reach
+on the owner (adding it to the task's dependencies), with a comment naming the incident, so the session is told by the
+task's move on its consumer and by the comment; the actor releases it when the owner task is Done, as for any
+dependency. The owner, a task the owner depends on, a task a finder holds, a task no session holds and a task in Review
+or Needs attention never wait. The actor's `covering(task)` read answers the owners of the open incidents whose scope
+selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
 The same reach subscribes the sessions to the incident: the bridge gives the holder of a working-lane task in a type's
 reach the subject `incident.<type>.>` beside the task's own, and drops it when the task leaves the working lane or

@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
+from starpulse.event_log.incident_scope import token
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry
@@ -30,7 +31,6 @@ INCIDENT = "incident."
 INCIDENTS = f"{INCIDENT}>"
 
 _PULL = re.compile(r"/pull/(\d+)")
-_UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 def stream_subjects(board: str) -> list[str]:
@@ -42,11 +42,6 @@ def stream_subjects(board: str) -> list[str]:
 def wake_subject(board: str) -> str:
     """The core subject outside the stream that `starpulse subscribe` signals once a session's route is registered."""
     return f"starpulse-wake.{board}"
-
-
-def token(value: object) -> str:
-    """`value` as one subject token: a run of characters NATS reads as structure (`.`, `*`, `>`, space) becomes `_`."""
-    return _UNSAFE.sub("_", str(value)).strip("_")
 
 
 def pull_number(entry: Entry) -> str | None:

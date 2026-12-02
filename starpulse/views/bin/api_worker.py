@@ -19,19 +19,20 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
-from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
 from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge.metrics import metrics_of as bridge_metrics_of
 from starpulse.bridge.subjects import CHECKPOINT, STREAMS
+from starpulse.event_log import incident_requests
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
@@ -39,6 +40,7 @@ from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
 from starpulse.event_log.recorder_lag import metrics_of as history_lag_metrics_of
 from starpulse.event_log.wake import StopEvent
+from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.pulls.adapters.inbound.delivery import (
     PROJECTION as PULLS_PROJECTION,
 )
@@ -48,11 +50,11 @@ from starpulse.pulls.adapters.inbound.delivery import (
     metrics_of,
     refresh_on_save,
 )
+from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
 from starpulse.runs.application.queries import projection as runs_projection
 from starpulse.runs.model import opt_in
-from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.scheduler.adapters.exposition import autopilot_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
@@ -214,6 +216,7 @@ def serve_page(
         views=config.views,
         start_session=starter(config.session_start_url),
         dispatch=dispatcher(log),
+        open_incident=partial(incident_requests.request, log) if config.task_actor else None,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         events=cloudevents,
