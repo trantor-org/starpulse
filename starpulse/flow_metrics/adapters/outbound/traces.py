@@ -7,11 +7,10 @@ from sqlalchemy import Connection, Engine, func, select
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import signal_folds
 from starpulse.event_log.tables import traces as table
 from starpulse.flow_metrics.model.traces import cluster_key
 
-__all__ = ["close", "clusters", "of_task", "since", "write"]
+__all__ = ["clusters", "of_task", "since", "write"]
 
 
 def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]], unfinished: bool) -> None:
@@ -49,17 +48,6 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
             set_={c.name: insert.excluded[c.name] for c in table.c if c.name not in table.primary_key.columns},
         )
     )
-
-
-def close(db: Connection, harness: str, session: str) -> None:
-    """Store the case `session` left open as an unfinished Trace, from the ledger its last fold stored."""
-    state = db.execute(
-        select(signal_folds.c.result).where(
-            signal_folds.c.view == "ledger", signal_folds.c.harness == harness, signal_folds.c.session == session
-        )
-    ).scalar()
-    if state and state.get("open_case"):
-        write(db, harness, session, [state["open_case"]], unfinished=True)
 
 
 def clusters(engine: Engine) -> list[dict[str, Any]]:

@@ -19,6 +19,11 @@ A qa lens's verdict does too: `type` is `VerdictRecorded`, there is no `machine`
 carries `lens`, `round`, `outcome` (`PASS` or `CHANGES`) and an optional `reason`. A verdict missing any of the three,
 or one with another outcome, is refused. It lands on the `task:verdicts` stream with the producer as its `source`.
 
+A CI producer opens an incident the same way: `type` is `IncidentOpen`, there is no `machine` or `subject`, and `data`
+carries the `situation` to open. Only a situation `[bridge.situations.<name>]` names opens one, as the incident of the
+type and scope it declares, keyed by the situation's name; any other answers 400 and opens nothing. The task actor makes
+the open, so a 201 means the request is kept.
+
 Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine, actor or source the producer may not
 use), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
 posts the batch again and the log keeps each entry once).
@@ -35,7 +40,7 @@ from pydantic import ValidationError
 
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.adapters import CloudEvent, VerdictEvent
-from starpulse.event_log import verdict_events
+from starpulse.event_log import incident_requests, verdict_events
 from starpulse.event_log.events import STREAM
 from starpulse.runs.adapters.inbound.ingest import run_event, token_owner
 from starpulse.runs.model import run_events
@@ -43,6 +48,7 @@ from starpulse.runs.model.config import MAX_BATCH
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.incident_scope import Situation
     from starpulse.runs.model.config import Producer
 
 #: The structured and batch content types the ingest takes.
@@ -78,6 +84,7 @@ class CloudEventsIngest:
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
         placed: Callable[[str, str, int], None] | None = None,
+        situations: Mapping[str, Situation] | None = None,
     ) -> None:
         self._producers, self._tokens, self._log, self._machines, self._clock = (
             producers,
@@ -87,6 +94,7 @@ class CloudEventsIngest:
             clock,
         )
         self._placed = placed
+        self._situations = situations or {}
 
     def owner(self, authorization: str | None) -> str | None:
         """The producer the bearer token belongs to, or None."""
@@ -116,6 +124,13 @@ class CloudEventsIngest:
         except _Refused as refused:
             return refused.status, {"error": str(refused)}
         for stream, event_id, fields in entries:
+            if stream == incident_requests.REQUESTED:
+                try:
+                    incident_requests.request(self._log, event_id, fields)
+                except Exception:
+                    logger.warning("CloudEventsIngest: the incident request %s was not kept", event_id, exc_info=True)
+                    return 503, {"error": "the event log did not take the event; send it again"}
+                continue
             cursor = self._log.publish(stream, fields, event_id=event_id)
             if cursor is None:
                 return 503, {"error": "the event log did not take the event; send it again"}
@@ -148,6 +163,9 @@ class CloudEventsIngest:
             return run_events.STREAM, f"{producer.name}/{parsed.id}", self._run_entry(producer, parsed)
         if parsed.machine is None and parsed.type == verdict_events.EVENT:
             return verdict_events.STREAM, f"{producer.name}/{parsed.id}", self._verdict_entry(producer, parsed)
+        if parsed.machine is None and parsed.type == incident_requests.EVENT:
+            source, row = self._incident_entry(producer, parsed)
+            return incident_requests.REQUESTED, source, row
         fields = self._machine_entry(producer, parsed)
         return STREAM, fields["event_id"], fields
 
@@ -198,6 +216,23 @@ class CloudEventsIngest:
         except ValidationError as invalid:
             raise _Refused(400, _reason(invalid)) from None
         return fields
+
+    def _incident_entry(self, producer: Producer, event: CloudEvent) -> tuple[str, dict[str, Any]]:
+        """The incident source and request row of an incident open for a configured situation."""
+        name = (event.data or {}).get("situation")
+        if not isinstance(name, str) or (situation := self._situations.get(name)) is None:
+            raise _Refused(
+                400,
+                f"data.situation {name!r} is not one `[bridge.situations]` names: {', '.join(self._situations) or 'none'}",
+            )
+        reach = situation.reach
+        return f"incident.{situation.type}.{name}", {
+            "type": situation.type,
+            "key": name,
+            "owner": "",
+            "finder": producer.name,
+            **({"kinds": list(reach.kinds), "areas": list(reach.areas)} if reach else {}),
+        }
 
     def _machine_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `machine:events` fields of one machine CloudEvent."""

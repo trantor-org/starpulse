@@ -2723,7 +2723,7 @@
           "graphql"
         ],
         "operationId": "post_graphql",
-        "description": "The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  frozen: Frozen\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n}\n```",
+        "description": "The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  frozen: Frozen\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n}\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -6640,6 +6640,13 @@
             },
             "type": "array"
           },
+          "links": {
+            "description": "Each link the task holds, whatever its role, oldest first, as the link table stores it.",
+            "items": {
+              "$ref": "#/components/schemas/TaskLink"
+            },
+            "type": "array"
+          },
           "previousLane": {
             "anyOf": [
               {
@@ -6851,6 +6858,7 @@
           "entered",
           "description",
           "prs",
+          "links",
           "lanePath",
           "machinePath",
           "planRevisions",
@@ -12712,6 +12720,35 @@
           "checked"
         ],
         "title": "TaskCriterion",
+        "type": "object"
+      },
+      "TaskLink": {
+        "description": "One link a task holds to a change, as stored.",
+        "properties": {
+          "role": {
+            "description": "What the link says of the change: `delivers`, `cites` or `holds`.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The change the link names, as stored (`change:github:acme/widgets:7`).",
+            "type": "string"
+          },
+          "requestedBy": {
+            "description": "Who asked for the link.",
+            "type": "string"
+          },
+          "at": {
+            "description": "Seconds since the epoch the link was written.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "ref",
+          "requestedBy",
+          "at"
+        ],
+        "title": "TaskLink",
         "type": "object"
       },
       "TaskMachineState": {

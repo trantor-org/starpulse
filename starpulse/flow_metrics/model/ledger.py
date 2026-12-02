@@ -6,12 +6,12 @@ the stretch not yet settled (the tail), and the `carry` the settled stretch ends
 gives what folding the whole session gives.
 
 `apply` merges an export into the tail, settles a prefix of it, and returns the rows of the whole session. A prefix
-settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, every
-call of either part has a request that began at or before it in the same part, and the prefix is older than
-`settle_s` behind the newest signal. A signal at or before the last cut is dropped, so an export replayed a day later
-changes nothing, and one whose key the tail holds is dropped as a replay. A signal later than `settle_s` to arrive, or a
-request whose stream ran longer than that, is not folded as the whole session would have: the ledger gives up exactness
-there rather than keep every signal.
+settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, and
+every call of either part has a request that began at or before it in the same part. There is no settle window: order
+is not tracked, only the state a signal's spend was in. A session that ends settles its whole tail. A signal at or
+before the last cut is dropped, so an export replayed a day later changes nothing, and one whose key the tail holds is
+dropped as a replay. A signal that arrives after the cut it belongs before is not folded as the whole session would
+have: the ledger gives up exactness there rather than keep every signal.
 
 The carry is the task and first task named, the skill in force, the last shell command a call ran (the repeat
 check), each task's first claim and compaction times, and the claims and compactions that came before any task was
@@ -31,8 +31,6 @@ from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "last_claim", "spend_of", "steps_of"]
 
-#: How far behind its newest signal a session's signals settle, longer than a model request or a tool call runs.
-SETTLE_S = 600.0
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "StrReplace"}
 _CALLS = {"tool", "skill", "decision"}
 
@@ -129,10 +127,9 @@ def _start(s: Signal) -> float:
     return s.time - s.seconds if s.kind == "request" or s.kind in _CALLS else s.time
 
 
-def _settle_point(raw: list[Signal], settled: bool, settle_s: float) -> int:
+def _settle_point(raw: list[Signal], settled: bool) -> int:
     """How many of `raw`, oldest first, can settle: the most of them that is a cut (see the module docstring), or 0."""
     n = len(raw)
-    horizon = raw[-1].time - settle_s if raw else math.inf
     after = [(math.inf, math.inf, math.inf)] * (n + 1)  # the earliest start of any signal, request and call after i
     for i in range(n - 1, -1, -1):
         start, s = _start(raw[i]), raw[i]
@@ -150,7 +147,7 @@ def _settle_point(raw: list[Signal], settled: bool, settle_s: float) -> int:
             )
         )
     for p in range(n - 1, 0, -1):
-        ends_first = raw[p - 1].time <= horizon and raw[p - 1].time < after[p][0]
+        ends_first = raw[p - 1].time < after[p][0]
         rest_owned = after[p][1] <= after[p][2]
         prefix_owned = before[p][0] <= before[p][1] or (not settled and before[p][0] < math.inf)
         if ends_first and rest_owned and prefix_owned:
@@ -163,10 +160,10 @@ def apply(
     incoming: Iterable[Signal],
     keys: TaskKeys | None,
     analytics: Analytics | None = None,
-    settle_s: float = SETTLE_S,
+    ended: bool = False,
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
-    brings; see the module docstring."""
+    brings, and settled whole when the session `ended`; see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "last_claim": None}
     cut, tail = held["cut"], held["tail"]
     seen, fresh, latest = {s["key"] for s in tail}, [], held["last_claim"]
@@ -178,7 +175,7 @@ def apply(
             fresh.append(s)
     raw = sorted([*map(signal_of, tail), *fresh], key=lambda s: s.time)
     settled, carry = held["rows"], held["carry"]
-    p = _settle_point(raw, bool(settled), settle_s)
+    p = len(raw) if ended else _settle_point(raw, bool(settled))
     if p:
         added, carry = _fold(raw[:p], carry, keys, analytics)
         settled, cut = [*settled, *added], raw[p - 1].time
@@ -257,18 +254,34 @@ def _spent(row: dict[str, Any]) -> bool:
     return row["step"]["captured"] and row["step"]["origin"] != "auxiliary"
 
 
-def given(state: dict[str, Any] | None, folded: Folded) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+def given(
+    state: dict[str, Any] | None, folded: Folded
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str], list[str]]:
     """The captured, non-auxiliary steps of `folded` that the session's stored `state` (None for its first export) has
     not given out yet: those a task's Stays take, which name a task at or after the session's first naming signal, and
-    those none does; and the request keys to store under `given`, of the steps past the settle cut a later export may
-    meet again, so each step is given out once."""
+    those none does; then the request keys to store under `given`, of the steps past the settle cut a later export may
+    meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending step
+    is taken, once, by the export that names it."""
     cut = state["cut"] if state else None
     held = set(state.get("given", ())) if state else set()
+    waiting = set(state.get("pending", ())) if state else set()
     taken: list[dict[str, Any]] = []
     untaken: list[dict[str, Any]] = []
-    for row in folded.rows:
-        step = row["step"]
-        if _spent(row) and (cut is None or step["at"] > cut) and step["key"] not in held:
-            (taken if step["task"] and row["named"] else untaken).append(step)
     now = folded.state["cut"]
-    return taken, untaken, [r["step"]["key"] for r in folded.rows if now is None or r["step"]["at"] > now]
+    kept: list[str] = []
+    pending: list[str] = []
+    for row in folded.rows:
+        if not _spent(row):
+            continue
+        step = row["step"]
+        named = bool(step["task"] and row["named"])
+        if step["key"] in waiting:
+            if named:
+                taken.append(step)
+        elif (cut is None or step["at"] > cut) and step["key"] not in held:
+            (taken if named else untaken).append(step)
+        if now is None or step["at"] > now:
+            kept.append(step["key"])
+            if not named:
+                pending.append(step["key"])
+    return taken, untaken, kept, pending

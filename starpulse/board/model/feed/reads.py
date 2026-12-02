@@ -175,6 +175,11 @@ class ReadMethods:
         """The pages of the pull requests the task has a `delivers` link to: the ones it ships through."""
         return [url for role, url in self._links(task_id) if role in DELIVERS]
 
+    def links(self, task_id: str) -> list[dict[str, Any]]:
+        """Every link the task holds, of any role, with who asked for it and when; none for a task the Board does not hold."""
+        row = self._found(task_id)[1]
+        return [] if row is None else self._read_model.links(row["uuid"])
+
     def _links(self, task_id: str) -> list[tuple[str, str]]:
         row = self._found(task_id)[1]
         return [] if row is None else self._pull_links([row]).get(str(row["id"]), [])

@@ -28,6 +28,15 @@ class Reach:
         )
 
 
+@dataclass(frozen=True)
+class Situation:
+    """A situation a CI producer may open an incident for (`[bridge.situations.<name>]`): the incident `type`, and a
+    `reach` of its own when it is not the type's."""
+
+    type: str
+    reach: Reach | None = None
+
+
 def token(value: object) -> str:
     """`value` as one subject token: a run of characters NATS reads as structure (`.`, `*`, `>`, space) becomes `_`."""
     return _UNSAFE.sub("_", str(value)).strip("_")

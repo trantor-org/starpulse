@@ -6,13 +6,13 @@ from contextlib import contextmanager
 from typing import Any
 
 from pydantic_core import from_json
-from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
+from sqlalchemy import Connection, Engine, Select, func, or_, select, text, union_all
 
 from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import EventStore
-from starpulse.event_log.tables import checkpoints
+from starpulse.event_log.tables import checkpoints, task_links
 
 lazy from starpulse.event_log.readmodel.projector import CHECKPOINT  # the projector loads the adapter models a board read never needs
 
@@ -119,6 +119,12 @@ class ReadModel:
             for alias in item["aliases"]
         }
 
+    def alias_names(self) -> list[str]:
+        """Every alias a Task lists, archived Tasks included, read as one aggregate row."""
+        found = text("SELECT json_group_array(DISTINCT value) FROM starpulse_tasks, json_each(starpulse_tasks.aliases)")
+        with self._reading() as db:
+            return from_json(db.execute(found).scalar_one())
+
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
         """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` and `members` by id, archived Tasks
         included, or those of `ids` alone; an unset kind, size, milestone or profile is None."""
@@ -144,6 +150,13 @@ class ReadModel:
             for task, role, ref in db.execute(queries.LINKED, {"uuids": list(uuids), "roles": list(roles)}):
                 found.setdefault(task, []).append((role, ref))
         return found
+
+    def links(self, uuid: str) -> list[dict[str, Any]]:
+        """Every link of the task with UUID `uuid`, of any role, oldest first, as stored."""
+        query = select(task_links.c.role, task_links.c.ref, task_links.c.requested_by, task_links.c.at)
+        with self._reading() as db:
+            found = db.execute(query.where(task_links.c.task == uuid).order_by(task_links.c.at, task_links.c.ref))
+            return [{"role": role, "ref": ref, "requestedBy": by, "at": at} for role, ref, by, at in found]
 
     def citing(self, ref: str) -> list[str]:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order."""

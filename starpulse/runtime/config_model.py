@@ -9,7 +9,7 @@ coercion), and refuses the first violation as one line naming its key; a check t
 """
 
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, IPvAnyNetwork, StringConstraints, field_validator, model_validator
 
@@ -256,6 +256,18 @@ class IncidentReachFile(_Table):
     )
 
 
+class IncidentSituationFile(_Table):
+    """The `[bridge.situations.<name>]` table."""
+
+    type: str = Field(description="The incident type a producer's open of this situation makes (`ci`).")
+    kinds: list[str] = Field(
+        default_factory=list, description="Reach a held task whose `kind` field is any of these, instead of the type's."
+    )
+    areas: list[str] = Field(
+        default_factory=list, description="Reach a held task with any of these `area-*` labels, instead of the type's."
+    )
+
+
 class BridgeFile(_Table):
     """The `[bridge]` table."""
 
@@ -304,6 +316,16 @@ class BridgeFile(_Table):
         ),
     )
 
+    situations: dict[str, IncidentSituationFile] = Field(
+        default_factory=dict,
+        description=(
+            "The incidents a producer may open through the CloudEvents ingest (an `IncidentOpen` event naming one in "
+            "`data.situation`), by situation name, `[bridge.situations.<name>]`: its incident `type`, which is also "
+            "its key's source, and optionally `kinds` and `areas` that replace the type's reach. The name is the "
+            "incident's key. An event naming any other situation is refused."
+        ),
+    )
+
     quiet_moves: dict[str, list[str]] = Field(
         default_factory=dict,
         description=(
@@ -347,6 +369,15 @@ class BridgeFile(_Table):
             )
         parse_reach({kind: reach.model_dump() for kind, reach in value.items()})
         return value
+
+    @model_validator(mode="after")
+    def _situations_open_a_reaching_incident(self) -> Self:
+        for name, situation in self.situations.items():
+            if name != token(name) or situation.type != token(situation.type):
+                raise ValueError(f"situations.{name} and its type must be subject tokens (letters, digits, `_`, `-`)")
+            if not (situation.kinds or situation.areas or situation.type in self.incidents):
+                raise ValueError(f"situations.{name} declares no kinds or areas and incidents.{situation.type} is absent")
+        return self
 
     @field_validator("subscriptions")
     @classmethod

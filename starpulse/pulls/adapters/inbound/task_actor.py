@@ -76,6 +76,7 @@ from starpulse.board.model.seam import (
     COMMENT_CAP,
     FLAGGED,
     HELD,
+    OPERATOR,
     TaskEditor,
     TaskReader,
     Written,
@@ -2094,8 +2095,8 @@ class TaskActor:
 
     def _freeze(self, agent: dict[str, Any], fact: str, request: str) -> None:
         """Carry out a request to freeze the task or to lift its freeze, or answer it with one comment when the freeze or
-        its requester forbids it. Freezing is open to the operator and any agent; lifting it to the operator and the
-        requester the freeze names."""
+        its requester forbids it. Freezing is open to the operator and to an agent on a task a session started; lifting it
+        to the operator and the requester the freeze names."""
         name, frozen = agent["id"], agent.get("frozen") or {}
         freezing = fact == "freeze_requested"
         who = requested_by(request) or "unknown"
@@ -2103,6 +2104,11 @@ class TaskActor:
         changes: dict[str, Any] = {}
         if freezing and frozen:
             text = f"Freeze refused: {name} is already frozen by {frozen['by']}: {frozen['reason']}."
+        elif freezing and who != OPERATOR and not self._port.started(name):
+            text = (
+                f"Freeze refused: {name} was never started, and a freeze is not an intake hold. Put a suggestion in the "
+                "digest, or park a design question in Needs attention (`backlog-task park --question`)."
+            )
         elif freezing:
             at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M")
             changes = {"frozen": {"by": who, "at": at, "reason": reason}}
@@ -2607,12 +2613,30 @@ class TaskActor:
             logger.warning("task actor: a dispatch of %s to %s was not pinned: %s", session, name, written.output)
             return
         self._hold(name, session)
+        self._park_claim_on_incidents(name)
         if answered and not self._wake_holder(
             name,
             HOLDER_RESUME,
             f"Operator answer recorded: read it with `starpulse task show {name} --text` and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
+
+    def _park_claim_on_incidents(self, name: str) -> None:
+        """Park a claimed task on the owner of each open incident whose scope covers it, so it never starts into the fault."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return
+            waits = list(agent.get("dependencies", ()))
+            owners = [owner for owner in self.covering(name) if owner not in waits]
+            if owners:
+                self._apply(
+                    name,
+                    {"dependencies": [*waits, *owners]},
+                    "Waiting on "
+                    + ", ".join(f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task" for owner in owners)
+                    + "; released when each is Done.",
+                )
 
     def _redispatch(self, name: str, session: str, rebind: bool) -> None:
         """The retry of a dispatch whose write the board refused as locked: it runs again from the task and session as they
@@ -2695,7 +2719,9 @@ class TaskActor:
         return None
 
     def _open_incident(self, source: str, row: Mapping[str, Any]) -> None:
-        reach, failing = self._incidents.get(row["type"]), bool(row.get("failingPull"))
+        # a situation's own scope, when it declares one, replaces the type's
+        reach = Reach(tuple(row["kinds"]), tuple(row["areas"])) if "kinds" in row else self._incidents.get(row["type"])
+        failing = bool(row.get("failingPull"))
         with self._lock:
             owner = self._incident_owner(source, row)
             if owner is None:

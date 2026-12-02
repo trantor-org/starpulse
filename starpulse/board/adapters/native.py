@@ -1518,10 +1518,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
 def _next_id(view: TaskView, prefix: str, retired: _Retired) -> str:
     """`<prefix>-N` with N one past the highest on the board, its completed, archived and retired tasks included."""
     number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.I)
-    highest = retired.highest(number)
-    for taken in view.taken():
-        if found := number.fullmatch(taken):
-            highest = max(highest, int(found[1]))
+    highest = max(retired.highest(number), view.highest(prefix))
     return f"{prefix}-{highest + 1}"
 
 

@@ -197,6 +197,8 @@ holds the incident. `--failing-pull` narrows the tasks that wait to those with a
 failing, and the incident's body names their holders as `parked`, so only their sessions are woken by it, never the rest
 of the reach.
 
+A CI producer opens one through the CloudEvents ingest (`IncidentOpen`) for a situation `[bridge.situations.<name>]` names, with that table's `type` and optional `kinds`/`areas` in place of the type's reach (Sources).
+
 The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
 `kinds` (`kind-*` label) and any listed `areas` (`area-*` label), in the working lane, the only one a task can wait from.
 A table must name at least one selector, and a type with no table reaches none. The actor parks each held task in reach
@@ -846,6 +848,12 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `kinds` (list of text): Reach a held task whose `kind` field is any of these (`execute`).
 - `areas` (list of text): Reach a held task with any of these `area-*` labels (`starpulse`).
 
+#### IncidentSituationFile
+
+- `type` (text, required): The incident type a producer's open of this situation makes (`ci`).
+- `kinds` (list of text): Reach a held task whose `kind` field is any of these, instead of the type's.
+- `areas` (list of text): Reach a held task with any of these `area-*` labels, instead of the type's.
+
 #### SubscriptionRulesFile
 
 - `claim` (list of text): Subjects a session subscribes to when it claims a task of this kind, relative to the board and with the task as `{task}`: `task.{task}.>`.
@@ -860,6 +868,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `board` (text, default `"trantor"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A kind with no table subscribes to nothing; a session leaving the task drops the task's subjects.
 - `incidents` (table of `IncidentReachFile` table): The sessions `starpulse incident open <type> <key>` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
+- `situations` (table of `IncidentSituationFile` table): The incidents a producer may open through the CloudEvents ingest (an `IncidentOpen` event naming one in `data.situation`), by situation name, `[bridge.situations.<name>]`: its incident `type`, which is also its key's source, and optionally `kinds` and `areas` that replace the type's reach. The name is the incident's key. An event naming any other situation is refused.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Empty runs none.
