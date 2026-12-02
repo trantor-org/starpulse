@@ -16,7 +16,7 @@ from nats.errors import MaxPayloadError
 from nats.js.errors import BadRequestError
 from pydantic import ValidationError
 
-from starpulse.bridge import ingest
+from starpulse.bridge import down_incidents, ingest
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.delivery import Delivery, JetStreamMailbox, Route
 from starpulse.bridge.metrics import Published
@@ -165,6 +165,12 @@ def start(
         target=run, args=(log, publisher, board, subscriber, stop, wake), name="bridge", daemon=True
     ).start()
     threading.Thread(target=serve, args=(url, board, subscriber, stop), name="bridge-requests", daemon=True).start()
+    threading.Thread(
+        target=down_incidents.follow,
+        args=(Publisher(url, stream, stream_subjects(board)), stream, log, stop),
+        name="bridge-down-incidents",
+        daemon=True,
+    ).start()
     if events:
         threading.Thread(
             target=ingest.apply, args=(url, board, events, stop), name="bridge-ingest", daemon=True

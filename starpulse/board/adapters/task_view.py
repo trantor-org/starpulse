@@ -2,6 +2,7 @@
 and the dependency graph. A task is held nowhere else: no file of it is written (D2)."""
 
 import copy
+import re
 import threading
 from collections.abc import Collection
 from typing import Any
@@ -64,14 +65,16 @@ class TaskView:
         """The ids of the unarchived tasks in the `done` lane, of any age, as the read model has folded them."""
         return [] if self._model is None or not done else self._model.held_done(done)
 
-    def taken(self) -> list[str]:
-        """Every id and key a task has a History under, and every alias a task lists: the names a new task cannot take."""
-        store = self._store
-        if store is None:
-            return []
+    def highest(self, prefix: str) -> int:
+        """The highest N of a `<prefix>-N` any task is stored, keyed or aliased under, in any case, 0 when none."""
+        store, model = self._store, self._model
+        if store is None or model is None:
+            return 0
+        number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.I)
         with self._lock:
-            aliases = {*self._aliases, *(alias.casefold() for alias in (self._model.aliased() if self._model else ()))}
-        return [*store.heads(KIND), *store.keyed(), *aliases]
+            aliases = list(self._aliases)
+        found = (number.fullmatch(alias) for alias in [*aliases, *model.alias_names()])
+        return max([store.highest_numbered(KIND, prefix), *(int(match[1]) for match in found if match)])
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}

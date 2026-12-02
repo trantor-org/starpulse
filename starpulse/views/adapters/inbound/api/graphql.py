@@ -861,6 +861,11 @@ async def _stays(agent: strawberry.Parent[dict], info: strawberry.Info, machine:
     return await _worker(info, info.context["api"].history.stays, _history_key(agent, info), machine)
 
 
+@task("links")
+async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
+    return await _worker(info, info.context["feed"].links, agent["id"])
+
+
 @task("traces")
 async def _traces(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     return await _worker(info, info.context["api"].history.traces, _history_key(agent, info))

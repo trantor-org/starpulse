@@ -1258,6 +1258,11 @@ type Task {
   prs: [PullRequest!]!
 
   """
+  Each link the task holds, whatever its role, oldest first, as the link table stores it.
+  """
+  links: [TaskLink!]!
+
+  """
   The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.
   """
   previousLane: String
@@ -1425,6 +1430,21 @@ input TaskFilter {
 
   """With `machine`: the tasks in this state of it."""
   machineState: String = null
+}
+
+"""One link a task holds to a change, as stored."""
+type TaskLink {
+  """What the link says of the change: `delivers`, `cites` or `holds`."""
+  role: String!
+
+  """The change the link names, as stored (`change:github:acme/widgets:7`)."""
+  ref: String!
+
+  """Who asked for the link."""
+  requestedBy: String!
+
+  """Seconds since the epoch the link was written."""
+  at: Float!
 }
 
 """Where a task stands now on one machine."""

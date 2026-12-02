@@ -1865,6 +1865,10 @@ export interface GraphTask {
    * The task's lane changes, oldest first; none for a task the history has never seen.
    */
   lanePath: LaneStep[];
+  /**
+   * Each link the task holds, whatever its role, oldest first, as the link table stores it.
+   */
+  links: TaskLink[];
   machinePath: MachinePath;
   /**
    * Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.
@@ -2027,6 +2031,28 @@ export interface LaneStep {
    */
   from?: string | null;
   to: string;
+  [k: string]: unknown;
+}
+/**
+ * One link a task holds to a change, as stored.
+ */
+export interface TaskLink {
+  /**
+   * Seconds since the epoch the link was written.
+   */
+  at: number;
+  /**
+   * The change the link names, as stored (`change:github:acme/widgets:7`).
+   */
+  ref: string;
+  /**
+   * Who asked for the link.
+   */
+  requestedBy: string;
+  /**
+   * What the link says of the change: `delivers`, `cites` or `holds`.
+   */
+  role: string;
   [k: string]: unknown;
 }
 /**

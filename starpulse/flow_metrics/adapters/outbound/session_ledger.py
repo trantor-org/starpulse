@@ -12,10 +12,11 @@ the `spend` fold's settled steps. A part is the slice of such a list one fold ad
 is its parts in revision order, then what the `signal_folds` row holds. A fold rewrites a part only to drop what left the
 list or to change what a fold changed in place, as a session naming its first task names its settled steps'.
 
-The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`) and keeps the case still
-open in the `ledger` row, so `close` writes it, marked unfinished, when its session ends. It also adds each Model step
+The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
+tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step
 the export brought to its task's Stays (`flow_metrics.adapters.outbound.stays`), once: the `ledger` row keeps under
-`given` the steps past its settle cut it already gave out.
+`given` the steps past its settle cut it already gave out, and under `pending` those no Stay took, so a later export
+that names one gives it once.
 """
 
 import json
@@ -155,13 +156,11 @@ class SessionLedger:
         return ledger.last_claim(state)
 
     def close(self, harness: str, session: str) -> None:
-        """Store the case the session left open as an unfinished Trace. Raises when the database does."""
-        with self._engine.connect() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")
-            traces.close(db, harness, session)
-            db.commit()
+        """Settle the whole tail of the session that ended and store the case it left open as an unfinished Trace. Raises
+        when the database does."""
+        self._advance(harness, session, [], ended=True)
 
-    def _advance(self, harness: str, session: str, batch: list[Signal]) -> list[dict[str, Any]]:
+    def _advance(self, harness: str, session: str, batch: list[Signal], ended: bool = False) -> list[dict[str, Any]]:
         with self._engine.connect() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")  # the read below and the write after it are one step of the session
             held = db.execute(
@@ -169,6 +168,8 @@ class SessionLedger:
                     signal_folds.c.view == LEDGER, signal_folds.c.harness == harness, signal_folds.c.session == session
                 )
             ).first()
+            if ended and not held:
+                return []
             parts = _parts(db, harness, session)
             # a copy, as `apply` changes rows in place and `_store` compares its result with the parts as stored
             state = held and {
@@ -176,11 +177,13 @@ class SessionLedger:
                 "rows": json.loads(json.dumps([*chain(*parts[LEDGER].values()), *held.result.get("rows", ())])),
                 "tail": [*chain(*parts[TAIL].values()), *held.result.get("tail", ())],
             }
-            folded = ledger.apply(state, batch, self._keys, self._analytics)
-            ended = cases_of(folded.rows)
-            current = ended.pop() if ended else None
-            traces.write(db, harness, session, ended, unfinished=False)
-            taken, untaken, given = ledger.given(state, folded)
+            folded = ledger.apply(state, batch, self._keys, self._analytics, ended)
+            finished = cases_of(folded.rows)
+            current = finished.pop() if finished else None
+            traces.write(db, harness, session, finished, unfinished=False)
+            if ended and current:
+                traces.write(db, harness, session, [current], unfinished=True)
+            taken, untaken, given, pending = ledger.given(state, folded)
             stays.spend(db, taken)
             settled = folded.state["rows"]
             grown = {
@@ -189,7 +192,7 @@ class SessionLedger:
                 "spend": ledger.spend_of(folded._replace(rows=settled), harness, session)["steps"],
             }
             results: dict[str, Any] = {
-                LEDGER: {**folded.state, "rows": [], "tail": [], "open_case": current, "given": given},
+                LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
                 "steps": ledger.steps_of(folded.rows),
                 "cost": ledger.cost_of(folded.rows),
                 "spend": ledger.spend_of(folded._replace(rows=folded.rows[len(settled) :]), harness, session),

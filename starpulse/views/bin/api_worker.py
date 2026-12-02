@@ -204,6 +204,7 @@ def serve_page(
             log,
             {**feed.machines, **GITHUB_MACHINES},
             placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys).place_through,
+            situations=config.bridge.situations,
         )
         if producer_tokens
         else None

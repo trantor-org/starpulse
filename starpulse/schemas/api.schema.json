@@ -3864,6 +3864,13 @@
           },
           "type": "array"
         },
+        "links": {
+          "description": "Each link the task holds, whatever its role, oldest first, as the link table stores it.",
+          "items": {
+            "$ref": "#/$defs/TaskLink"
+          },
+          "type": "array"
+        },
         "machinePath": {
           "$ref": "#/$defs/MachinePath",
           "description": "The task's path on a machine the page draws, an error for any other."
@@ -4092,6 +4099,7 @@
         "entered",
         "description",
         "prs",
+        "links",
         "lanePath",
         "machinePath",
         "planRevisions",
@@ -10045,6 +10053,35 @@
         "checked"
       ],
       "title": "TaskCriterion",
+      "type": "object"
+    },
+    "TaskLink": {
+      "description": "One link a task holds to a change, as stored.",
+      "properties": {
+        "at": {
+          "description": "Seconds since the epoch the link was written.",
+          "type": "number"
+        },
+        "ref": {
+          "description": "The change the link names, as stored (`change:github:acme/widgets:7`).",
+          "type": "string"
+        },
+        "requestedBy": {
+          "description": "Who asked for the link.",
+          "type": "string"
+        },
+        "role": {
+          "description": "What the link says of the change: `delivers`, `cites` or `holds`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "ref",
+        "requestedBy",
+        "at"
+      ],
+      "title": "TaskLink",
       "type": "object"
     },
     "TaskMachineState": {

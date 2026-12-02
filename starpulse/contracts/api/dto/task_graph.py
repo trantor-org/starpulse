@@ -232,6 +232,15 @@ class TaskMachineState(_Api):
     since: float = Field(..., description="Seconds since the epoch the task entered `state`.")
 
 
+class TaskLink(_Api):
+    """One link a task holds to a change, as stored."""
+
+    role: str = Field(..., description="What the link says of the change: `delivers`, `cites` or `holds`.")
+    ref: str = Field(..., description="The change the link names, as stored (`change:github:acme/widgets:7`).")
+    requestedBy: str = Field(..., description="Who asked for the link.")
+    at: float = Field(..., description="Seconds since the epoch the link was written.")
+
+
 class GraphTask(_Api):
     """One open task as a card draws it."""
 
@@ -268,6 +277,9 @@ class GraphTask(_Api):
     )
     description: str
     prs: list[PullRequest] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
+    links: list[TaskLink] = Field(
+        ..., description="Each link the task holds, whatever its role, oldest first, as the link table stores it."
+    )
     previousLane: str | None = Field(
         None,
         description="The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.",
