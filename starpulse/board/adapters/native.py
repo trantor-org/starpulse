@@ -9,6 +9,7 @@ import fcntl
 import hashlib
 import importlib
 import json
+import logging
 import os
 import re
 import shlex
@@ -98,6 +99,8 @@ if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.search_row import SearchIndex
 
+logger = logging.getLogger(__name__)
+
 #: Where the board lives, relative to the config's directory (or the working directory without a config).
 DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
@@ -132,6 +135,7 @@ _SETTINGS = {
     "alive",
     "enqueued",
     "closed",
+    "milestone_closed",
     "archived",
     "frozen",
     "halted",
@@ -1699,7 +1703,7 @@ def _reason(holds: Callable[[str], list[str]]) -> Callable[[str], str | None]:
 
 
 def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[..., None]:
-    """The `parked`, `released`, `idle`, `returned`, `enqueued`, `closed`, `archived`, `frozen`, `halted` or `entered` command
+    """The `parked`, `released`, `idle`, `returned`, `enqueued`, `closed`, `milestone_closed`, `archived`, `frozen`, `halted` or `entered` command
     (the last on any lane entry the board records, by whoever moves the task), run in `base` with `{id}` replaced by the
     task's id, after the task actor moves a task from the working lane to Waiting, from Waiting to Ready, sees its holder
     go idle (with `{verdict}` replaced by the idle step; on `released`, by the lane it entered) or writes or clears its `frozen` fact (`freeze` or `thaw`), sends it from Review
@@ -1720,6 +1724,8 @@ def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[
             elif unreachable and done.returncode == GRACE_EXIT:
                 error = HolderInGrace
             raise error(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
+        for line in done.stdout.splitlines():
+            logger.info("board hook %s said: %s", shlex.join(argv), line)
 
     return notice
 

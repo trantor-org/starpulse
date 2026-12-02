@@ -126,6 +126,7 @@ ACTOR = "starpulse/task-actor"
 BOARD = "board"
 #: The machine whose phase is the work an In Progress task is in; a refusal wake is its event.
 IN_PROGRESS = "in-progress"
+MILESTONE = "milestone"
 #: What the task actor comments when the board refuses a task's release to Ready, before the refusal.
 LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
@@ -590,6 +591,7 @@ class TaskActor:
         self._tell = notices.get("parked", _ignore)
         self._released = notices.get("released", _ignore)
         self._closed = notices.get("closed", _ignore)
+        self._milestone_closed = notices.get("milestone_closed", _ignore)
         self._halted = notices.get("halted", _ignore)
         self._archived = notices.get("archived", _ignore)
         self._frozen = notices.get("frozen", _ignore)
@@ -3292,6 +3294,7 @@ class TaskActor:
                 )
             if target == roles.done:
                 self._notice(self._closed, name, "was closed but the board was not told")
+                self._close_milestone(name)
             if self._is_closed(target):
                 self._notice(self._archived, name, "was archived but the board was not told")
             return True
@@ -3319,6 +3322,21 @@ class TaskActor:
     def _refused_by(self, written: Written) -> None:
         with self._metrics:
             self._refusals[written.rule or OTHER_REFUSAL] += 1
+
+    def _close_milestone(self, name: str) -> None:
+        """Publish `MILESTONE_CLOSED` and queue the board's archive hook when the move of `name` to Done left its milestone
+        no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open."""
+        roles = self._feed.roles
+        agent = self._feed.task(name, lean=True)
+        if agent is None or not (milestone := str(agent.get("milestone") or "")):
+            return
+        wanted = milestone.casefold()
+        for other in self._feed.open_tasks(("milestone",)):
+            if other["id"] != name and other["milestone"].casefold() == wanted and other["state"] != roles.done:
+                return
+        if self._log is not None:
+            machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
+        self._notice(lambda _task: self._milestone_closed(milestone), name, f"closed milestone {milestone} but the board was not told")
 
     def _is_closed(self, target: str) -> bool:
         roles = self._feed.roles

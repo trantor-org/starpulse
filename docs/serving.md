@@ -629,6 +629,7 @@ type = "native"
 # owned = "my-owned {id}"  # exits 0 when an open task owns the task's red required check and the command parked the task on it; the bridge then acks the task's `checks.failing` event with no line, and a nonzero exit, a fault or a 60 s timeout delivers it
 # enqueued = "my-enqueued {id}"  # runs when a same-lane route fires (an `ENQUEUE` that leaves the task where it is), such as queueing a green Review pull request for merge
 # closed = "my-closed {id}"  # runs after the task actor moves a task to Done, so the board can file what follows the close (see Task actor)
+# milestone_closed = "my-milestone-closed {id}"  # runs after the task actor moves a milestone's last open task to Done ({id}: the milestone's id), so the board can archive the milestone; the actor also publishes `MILESTONE_CLOSED` on the `milestone` machine (see Task actor)
 # archived = "my-archived {id}"  # runs after the task actor archives a task, so the board can close the pull requests it leaves open (see Task actor)
 # validate = "my_checks:task_write"  # may refuse a task write before it lands (see docs/adapters.md)
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
