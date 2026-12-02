@@ -16,6 +16,7 @@ from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events
+from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_admitted, follow_failed
 from starpulse.event_log.wake import StopEvent
@@ -32,6 +33,7 @@ from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coales
 from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime.config import Config
+from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
@@ -88,6 +90,18 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool
         return bool(holder) and harness.activity(holder, time.time())["state"] == "idle"
 
     return ended
+
+
+def _incident_publisher(config: Config) -> Callable[[str, bytes], None] | None:
+    if not config.bridge.enabled:
+        return None
+
+    def publish(subject: str, body: bytes) -> None:
+        from starpulse.bridge.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
+
+        publish_incident(config.bridge.port, config.bridge.board, subject, body)
+
+    return publish
 
 
 def archiving(board: Board) -> tuple[Callable[..., Any], Callable[..., Any]]:
@@ -177,6 +191,9 @@ def start_delivery(
             sequences=config.sequences,
             awaits=config.awaits,
             log=log,
+            publish=_incident_publisher(config),
+            create=owner_creator(board, ACTOR),
+            incidents=config.bridge.incidents,
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
@@ -203,6 +220,7 @@ def start_delivery(
         )
         follow_admitted(actor.admitted, log, stop)
         follow_failed(actor.start_failed, log, stop)
+        follow_requested(actor.incidents_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
     projected = None
     if config.pull_requests:

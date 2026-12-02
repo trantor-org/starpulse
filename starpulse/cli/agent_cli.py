@@ -81,8 +81,9 @@ read from the transcript files and never stored.
 NATS stream to the calling session's consumer, or remove it, beside the subjects its task's kind gives (`[bridge.subscriptions.<kind>]`).
 `subscribe` also registers the calling session's Claude Code inbox socket and token (owner-only, beside the config) so the bridge can notify it,
 never for another session named by `--session`.
-`incident open <type> <key>` publishes the fault to NATS without the server and then files its owner task there; a
-board that is down leaves the task for the finder's rerun, and a NATS server that is down leaves `published` false. `--owner <task>` makes an existing task the owner instead.
+`incident open <type> <key>` asks the task actor to open the incident: the actor files the fault's owner task, or joins the
+one it has, parks the tasks the type reaches on it and publishes it. Only the board-down type (`starpulse`) publishes to
+NATS from the CLI, so a board that is down leaves the incident for the finder's rerun. `--owner <task>` makes an existing task the owner instead.
 `skills` reads no server: it copies the bundled skills into the project or, with `--user`, the home directory.
 """
 
@@ -1356,22 +1357,22 @@ def _parser() -> argparse.ArgumentParser:
     incident_open = leaf(
         incident_verbs,
         "open",
-        "publish `incident.<type>.<key>` straight to NATS, working while the board is down, and create and claim its "
-        "owner task: one per type and key, joined (nothing published) when another session holds it, left null while "
-        "the board is down until the finder reruns the verb",
+        "ask the task actor to open `incident.<type>.<key>`: it files the owner task, one per type and key, parks the "
+        "tasks the type reaches on it and publishes it; only the board-down type `starpulse` publishes straight to "
+        "NATS, working while the board is down, its incident left to the finder's rerun",
         _later("starpulse.cli.agent_incident", "open_incident"),
-        ("subject", "task", "holder", "published"),
+        ("subject", "requested", "published"),
         (0, 1, 2, 3),
     )
     incident_open.add_argument("type", help="the kind of fault (`ci`)")
     incident_open.add_argument("key", help="which one (`wedged`)")
     incident_open.add_argument(
-        "--owner", help="an existing task that owns the fault, instead of creating and dispatching to one"
+        "--owner", help="an existing open task that owns the fault, instead of a filed one"
     )
     incident_open.add_argument(
         "--failing-pull",
         action="store_true",
-        help="hold only the in-reach tasks with an open pull request whose checks read failing",
+        help="the task actor holds only the in-reach tasks with an open pull request whose checks read failing",
     )
     incident_open.add_argument(
         "--config", type=Path, help="the TOML config file; default starpulse.toml when it exists"

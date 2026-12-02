@@ -1063,6 +1063,77 @@
         }
       }
     },
+    "/api/incidents": {
+      "put": {
+        "summary": "Open an incident through the task actor",
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "put_api_incidents",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "put": {
         "summary": "Create tasks",
@@ -7338,6 +7409,67 @@
           "states"
         ],
         "title": "HeldSkill",
+        "type": "object"
+      },
+      "IncidentRequest": {
+        "additionalProperties": false,
+        "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "type": "string"
+          },
+          "failingPull": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "key"
+        ],
+        "title": "IncidentRequest",
         "type": "object"
       },
       "JobListRequest": {

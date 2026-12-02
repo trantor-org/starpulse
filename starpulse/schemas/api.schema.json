@@ -4652,6 +4652,67 @@
       "title": "HeldSkill",
       "type": "object"
     },
+    "IncidentRequest": {
+      "additionalProperties": false,
+      "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing.",
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "failingPull": {
+          "default": false,
+          "type": "boolean"
+        },
+        "harness": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "pattern": "^[A-Za-z0-9_-]{1,128}$",
+          "type": "string"
+        },
+        "owner": {
+          "default": "",
+          "type": "string"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "key"
+      ],
+      "title": "IncidentRequest",
+      "type": "object"
+    },
     "JobListRequest": {
       "additionalProperties": false,
       "description": "`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.",
@@ -11226,6 +11287,9 @@
           },
           {
             "$ref": "#/$defs/HarnessesRequest"
+          },
+          {
+            "$ref": "#/$defs/IncidentRequest"
           }
         ]
       },

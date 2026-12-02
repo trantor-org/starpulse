@@ -33,6 +33,9 @@ class Services:
     """Starts a task's session in the harness the page picked."""
     dispatch: Callable[[str, str, str], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces)`."""
+    open_incident: Callable[[str, dict[str, Any]], None] | None = None
+    """Asks the task actor to open the incident a source names, with its `type`, `key`, `owner`, `finder` and
+    `failingPull`; None refuses `PUT /api/incidents`."""
     entrypoint: Callable[[str], str] | None = None
     """The `claude_code.entrypoint` of a session's running process, empty when none runs: a project thread's is `sdk-cli`."""
     live: Callable[[str], bool] | None = None

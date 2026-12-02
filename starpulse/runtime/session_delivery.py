@@ -20,8 +20,9 @@ task's red check rather than waiting on the task actor's Review move, which only
 says an open task already owns is acked with no line: the board's `owned` hook parked the task on that owner, and its
 merge re-runs the checks. A failing match sends the line, so the holder is woken as without the hook.
 
-An `incident.<type>.<key>` event, which `starpulse incident open` publishes straight to NATS, is one line naming its owner task
-and finder; one older than `INCIDENT_FRESH_S`, one whose owner task is done or archived, and one that names the
+An `incident.<type>.<key>` event, which the task actor publishes when it opens one (the board-down type, `starpulse
+incident open` itself), is one line naming its owner task and finder; one older than `INCIDENT_FRESH_S`, one whose owner
+task is done or archived, and one that names the
 `parked` holders it woke (`--failing-pull`) for another consumer are acked with no line.
 
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the

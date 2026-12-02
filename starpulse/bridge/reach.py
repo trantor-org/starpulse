@@ -4,22 +4,9 @@ A task is in reach when it is in the working lane, the only one a task can wait 
 declares: any one of its `kinds` (the task's `kind` field) and any one of its `areas` (`area-*` labels).
 """
 
-from dataclasses import dataclass
 from typing import Any
 
-
-@dataclass(frozen=True)
-class Reach:
-    kinds: tuple[str, ...] = ()
-    areas: tuple[str, ...] = ()
-
-    def covers(self, agent: dict[str, Any], working: str) -> bool:
-        labels = set(agent.get("labels", ()))
-        return (
-            agent["state"] == working
-            and (not self.kinds or agent.get("kind") in self.kinds)
-            and (not self.areas or any(f"area-{area}" in labels for area in self.areas))
-        )
+from starpulse.event_log.incident_scope import Reach
 
 
 def parse_reach(table: dict[str, Any]) -> dict[str, Reach]:

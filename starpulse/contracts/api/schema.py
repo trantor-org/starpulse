@@ -40,6 +40,7 @@ from starpulse.contracts.api.dto.requests import (
     DocListRequest,
     DocPutRequest,
     HarnessesRequest,
+    IncidentRequest,
     JobListRequest,
     MachineListRequest,
     MilestoneCreateRequest,
@@ -118,6 +119,7 @@ class ApiContract(_Api):
         | DocPutRequest
         | GraphqlRequest
         | HarnessesRequest
+        | IncidentRequest
     ]
     answers: list[
         Edited
