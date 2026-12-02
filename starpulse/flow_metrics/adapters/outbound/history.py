@@ -261,16 +261,20 @@ class HistoryStore:
         if key is None:
             return None, None
         c = _machine_events.c
-        rows = db.execute(
-            select(c.occurred_at, c.event, c.state)
-            .where(or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            .order_by(*_STEP_ORDER)
-        ).all()
+        mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
+        newest = db.execute(
+            select(c.occurred_at, c.state).where(*mine).order_by(*(column.desc() for column in _STEP_ORDER)).limit(1)
+        ).first()
         if machine is None:
-            return None, (rows[-1][0], rows[-1][2] or "") if rows else None
-        path, _ = machine_steps(machine, [tuple(r) for r in rows])
-        before = path[-1]["state"] if path else Transitions(machine).initial
-        last = (path[-1]["at"], path[-1]["state"]) if path else None
+            return None, (newest[0], newest[1] or "") if newest else None
+        if newest is None:
+            return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
+        if newest[1] is None:  # a row recorded before states were kept: place the path from its start
+            rows = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            path, _ = machine_steps(machine, [tuple(r) for r in rows])
+            before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
+        else:
+            before, last = newest[1], (newest[0], newest[1])
         return _after(Transitions(machine), before, row["event"], None), last
 
     def record_lane(

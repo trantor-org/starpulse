@@ -5,6 +5,7 @@ moved, never on a commit that moved something else (its own checkpoint included)
 
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -36,13 +37,19 @@ class Signals:
         with self._moved:
             return self._watched.setdefault(sql, [value, 0])[1]
 
-    def wait(self, sql: str, seen: int, stop: StopEvent) -> None:
-        """Return when the value of `sql` moved past `seen` or `stop` is set; no timer ends it."""
+    def wait(self, sql: str, seen: int, stop: StopEvent, timeout: float | None = None) -> None:
+        """Return when the value of `sql` moved past `seen`, `stop` is set or `timeout` seconds pass (none: no timer)."""
         stop.listen(self._notify)  # before the check below, so a stop between the check and the wait is not lost
+        deadline = None if timeout is None else time.monotonic() + timeout
         try:
             with self._moved:
                 while self._watched[sql][1] == seen and not stop.is_set():
-                    self._moved.wait()
+                    if deadline is None:
+                        self._moved.wait()
+                    elif (left := deadline - time.monotonic()) > 0:
+                        self._moved.wait(left)
+                    else:
+                        return
         finally:
             stop.unlisten(self._notify)
 

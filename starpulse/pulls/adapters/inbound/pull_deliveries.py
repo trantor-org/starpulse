@@ -26,7 +26,7 @@ from starpulse.github.adapters.outbound.queue import SqlQueue
 from starpulse.github.adapters.outbound.rest import connect_client
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
-from starpulse.github.ports.events import OpenWatch, Queue, Stop
+from starpulse.github.ports.events import OpenWake, Queue, Stop
 from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, kept_required, refresh
@@ -300,27 +300,20 @@ def start(
     engine: Engine,
     stop: Stop,
     store: PullStore,
-    open_watch: OpenWatch,
+    open_wake: OpenWake,
     merged: Callable[[float], None] | None = None,
     checked: Callable[[], None] | None = None,
 ) -> None:
     """Follow the inbox in the main store `engine` opens on a thread until `stop` is set, with a cursor of its own beside the
     `events` one, handing each `URGENT` delivery's write to `merged` and each finished main checks run to `checked` (`consume`). With a token, a second
     thread and cursor (`READS`) make the pull request, push and ruleset reads (`consume_reads`) with a client of its own; the store's owner disposes `engine`."""
-    url = engine.url
     token_env = config.github.reconcile_token_env
 
     def thread(name: str, queue: SqlQueue, step: Callable[[], None]) -> None:
-        watch = open_watch(url.database) if url.get_backend_name() == "sqlite" and url.database else None
-
-        def work() -> None:
-            try:
-                follow(queue, stop, watch, step, name)
-            finally:
-                if watch is not None:
-                    watch.close()
-
-        threading.Thread(target=work, name=name.replace(" ", "-"), daemon=True).start()
+        wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
+        threading.Thread(
+            target=follow, args=(queue, stop, wake, step, name), name=name.replace(" ", "-"), daemon=True
+        ).start()
 
     def connected() -> PullReads:
         return PullReads(connect_client(lambda: os.environ.get(token_env or ""), app_jwt, caller="pull_deliveries"), SqlCursors(engine))

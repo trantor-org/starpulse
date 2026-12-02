@@ -144,6 +144,8 @@ _NEAR_KEPT = (
 #: and `open` adds the tasks lacking one, so a pass with nothing to embed reads one empty table, never every task. Created
 #: with the index, the `CREATE IF NOT EXISTS` of the others.
 _PENDING_TABLE = "starpulse_task_pending"
+#: The pending set's size and sum: it moves when a task is marked pending or embedded, so `keep_embedding` wakes for those only.
+_PENDING_SIGNAL = f"SELECT count(*), coalesce(sum(task_row), 0) FROM {_PENDING_TABLE}"
 _CREATE_PENDING = f"CREATE TABLE IF NOT EXISTS {_PENDING_TABLE} (task_row INTEGER PRIMARY KEY)"
 _MARK_PENDING = text(f"INSERT OR IGNORE INTO {_PENDING_TABLE} (task_row) VALUES (:row)")
 _CLEAR_PENDING = text(f"DELETE FROM {_PENDING_TABLE} WHERE task_row = :row")
@@ -682,7 +684,7 @@ class SearchIndex:
         return stored
 
     def keep_embedding(self, stop: StopEvent, log: "EventLog") -> None:
-        """Run `embed_pending` now and after each commit to the event log (a task change writes its index row) until
+        """Run `embed_pending` now and each time the pending set moves (a task change marks its index row) until
         `stop` is set; a failed pass is logged and retried after `_RETRY` seconds."""
 
         def catch_up() -> None:
@@ -695,7 +697,7 @@ class SearchIndex:
                     # adr-exempt: retry
                     stop.wait(_RETRY)
 
-        log.run_on_wake(stop, catch_up, "StarPulse: the search embedding pass failed")
+        log.run_on_wake(stop, catch_up, "StarPulse: the search embedding pass failed", _PENDING_SIGNAL)
 
     def _query_vector(self, query: str, wait: bool) -> array.array | None:
         """`query`'s held vector, else (with `wait`) its embedding, else None with the embedding started in the
