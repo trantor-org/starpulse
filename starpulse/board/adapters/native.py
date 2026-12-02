@@ -1160,8 +1160,10 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
             return noted
         names = shelf.names(task)
         dependents = shelf.dependents(names)
+        # The dependent's lane gate may judge it ungated once this archive unlinks it; the task actor releases it.
+        ungated = replace(guard, rules=(), validate=None)
         for dependent in dependents:
-            if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), guard, actor)).ok:
+            if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
                 return unlinked
         held = shelf.view.row(task)
         appended(str(row["id"]), None, actor, head=None if held is None else held["version"])
