@@ -379,12 +379,18 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
       jobsRead.catch(() => {});
       const resp = await (early ? Promise.race([early.read, late]) : post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: limit }));
       read = resp.ok ? ((await resp.json()) as { data?: Read }).data : undefined;
-      jobs = await jobsRead;
-      if (!read || !jobs) throw new Error("the board's reads failed");
+      if (!read) throw new Error("the board's read failed");
+      jobs = await jobsRead.catch(() => null);
     } catch {
       return end();
     }
+    // the tasks read is kept while the jobs read alone is asked once more; a second failure drops the connection
+    if (!jobs && !over) {
+      await new Promise((wait) => setTimeout(wait, retryWait(1)));
+      jobs = over ? null : await readJobs(post).catch(() => null);
+    }
     if (over) return;
+    if (!jobs) return end();
     held = hold(read, jobs);
     [fresh, attempts] = [true, 0];
     const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));
