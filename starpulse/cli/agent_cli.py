@@ -177,6 +177,10 @@ def _json_list(text: str) -> list[Any]:
     return value
 
 
+def _names(value: str) -> list[str]:
+    return [name.strip() for name in value.split(",") if name.strip()]
+
+
 def _later(module: str, name: str) -> Verb:
     """A verb's handler, imported when it runs: the parser lists every verb, yet one run pays for only its own module."""
 
@@ -1370,6 +1374,12 @@ def _parser() -> argparse.ArgumentParser:
         "--failing-pull",
         action="store_true",
         help="the task actor holds only the in-reach tasks with an open pull request whose checks read failing",
+    )
+    incident_open.add_argument(
+        "--kinds", type=_names, help="comma-separated task kinds the incident holds, instead of the type's `kinds`"
+    )
+    incident_open.add_argument(
+        "--areas", type=_names, help="comma-separated `area-*` labels the incident holds, instead of the type's `areas`"
     )
     incident_open.add_argument(
         "--config", type=Path, help="the TOML config file; default starpulse.toml when it exists"

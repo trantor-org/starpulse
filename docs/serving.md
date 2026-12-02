@@ -201,7 +201,10 @@ A CI producer opens one through the CloudEvents ingest (`IncidentOpen`) for a si
 
 The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
 `kinds` (`kind-*` label) and any listed `areas` (`area-*` label), in the working lane, the only one a task can wait from.
-A table must name at least one selector, and a type with no table reaches none. The actor parks each held task in reach
+A table must name at least one selector. The open's own `--kinds` and `--areas` (comma-separated) replace the table as
+the incident's scope when either is passed, so a fault in one area holds only that area; the actor records the scope on
+the owner, a join keeps the first open's, and an open whose scope selects nothing (no flag and no table for its type) is
+refused with exit 1 before any owner is filed. A board-wide incident passes every kind. The actor parks each held task in reach
 on the owner (adding it to the task's dependencies), with a comment naming the incident, so the session is told by the
 task's move on its consumer and by the comment; the actor releases it when the owner task is Done, as for any
 dependency. The owner, a task the owner depends on, a task a finder holds, a task no session holds and a task in Review

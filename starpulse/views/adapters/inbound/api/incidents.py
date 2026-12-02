@@ -1,7 +1,7 @@
 """The incident opens an agent asks of the task actor.
 
 - `PUT /api/incidents`: ask the task actor to open `incident.<type>.<key>`; it files the incident's owner task, or
-  joins the one it has, records the incident on it, parks the working tasks the type's scope covers on it, and publishes
+  joins the one it has, records the incident on it, parks the working tasks its scope (`kinds` and `areas`, else the type's) covers on it, and publishes
   it. The answer is 202
   `{"accepted": true}` once the request is kept; the opens land as the actor makes them.
 """
@@ -38,6 +38,8 @@ def routes(api: Api) -> list[ApiRoute]:
             "owner": owner["id"] if owner else "",
             "finder": incident.session,
             **({"failingPull": True} if incident.failing_pull else {}),
+            **({"kinds": incident.kinds} if incident.kinds else {}),
+            **({"areas": incident.areas} if incident.areas else {}),
         }
         open_incident(f"incident.{incident.type}.{incident.key}", row)
         return 202, {"accepted": True}

@@ -3203,13 +3203,15 @@ export interface HarnessTierRequest {
  * `PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,
  * with `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open
  * task to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks
- * read failing.
+ * read failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.
  */
 export interface IncidentRequest {
   actor?: string | null;
+  areas?: string[];
   failingPull?: boolean;
   harness?: string | null;
   key: string;
+  kinds?: string[];
   owner?: string;
   session?: string | null;
   type: string;

@@ -37,6 +37,13 @@ class Situation:
     reach: Reach | None = None
 
 
+def chosen(kinds: list[str] | None, areas: list[str] | None, default: Reach | None) -> Reach | None:
+    """The scope an open selects: the `kinds` and `areas` it passed, else the type's `default`; `None` when it selects
+    nothing, since an empty scope would hold every task."""
+    found = default if kinds is None and areas is None else Reach(tuple(kinds or ()), tuple(areas or ()))
+    return found if found and (found.kinds or found.areas) else None
+
+
 def token(value: object) -> str:
     """`value` as one subject token: a run of characters NATS reads as structure (`.`, `*`, `>`, space) becomes `_`."""
     return _UNSAFE.sub("_", str(value)).strip("_")

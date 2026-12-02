@@ -84,7 +84,7 @@ from starpulse.board.model.seam import (
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, start_requests
 from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.incident_scope import Reach, token
+from starpulse.event_log.incident_scope import Reach, chosen, token
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
@@ -2734,9 +2734,12 @@ class TaskActor:
         return None
 
     def _open_incident(self, source: str, row: Mapping[str, Any]) -> None:
-        # a situation's own scope, when it declares one, replaces the type's
-        reach = Reach(tuple(row["kinds"]), tuple(row["areas"])) if "kinds" in row else self._incidents.get(row["type"])
         failing = bool(row.get("failingPull"))
+        # the scope the open passed (a situation's own, or `--kinds`/`--areas`) replaces the type's
+        reach = chosen(row.get("kinds"), row.get("areas"), self._incidents.get(row["type"]))
+        if reach is None:
+            logger.warning("task actor: the incident %s selects no kind or area, so it was not opened", source)
+            return
         with self._lock:
             owner = self._incident_owner(source, row)
             if owner is None:
@@ -2746,8 +2749,8 @@ class TaskActor:
             scope = {
                 "source": source,
                 "finder": row["finder"],
-                "kinds": list(reach.kinds) if reach else [],
-                "areas": list(reach.areas) if reach else [],
+                "kinds": list(reach.kinds),
+                "areas": list(reach.areas),
                 **({"failingPull": True} if failing else {}),
             }
             recorded = self._memory.of(owner).get(INCIDENT_LABEL)
@@ -2756,7 +2759,8 @@ class TaskActor:
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
                 self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
             finders = {row["finder"], kept["finder"]}
-            parked = self._park_on_incident(owner, source, reach, finders, failing) if reach else {}
+            stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
+            parked = self._park_on_incident(owner, source, stored, finders, failing)
         # a join publishes only when it parked a task, unless no publish of the incident has gone out yet
         if (
             self._publish is None

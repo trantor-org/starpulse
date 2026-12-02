@@ -15,6 +15,7 @@ from starpulse.cli import agent_wire
 from starpulse.cli.agent_subscribe import bridge
 from starpulse.cli.agent_tasks import record_call, writer
 from starpulse.event_log.incident_requests import BOARD_DOWN
+from starpulse.event_log.incident_scope import chosen
 
 
 def _publish(port: int, board: str, subject: str, body: bytes) -> None:
@@ -26,15 +27,25 @@ def _publish(port: int, board: str, subject: str, body: bytes) -> None:
 
 def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, key: str) -> None:
     base, path = agent_wire.server_url(args.server, environ), "/api/incidents"
-    body = {"type": kind, "key": key, **({"owner": args.owner} if args.owner else {}), **writer(args, environ)}
+    body = {
+        "type": kind,
+        "key": key,
+        **({"owner": args.owner} if args.owner else {}),
+        **({"kinds": args.kinds} if args.kinds else {}),
+        **({"areas": args.areas} if args.areas else {}),
+        **writer(args, environ),
+    }
     status, reply = agent_wire.put(base, path, body | ({"failingPull": True} if args.failing_pull else {}))
     record_call(base, path, status, reply, ok=(202,), noun="task")
 
 
 def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Ask the task actor to open `incident.<type>.<key>`: the actor files the incident's owner task, or joins the one it
-    has, records the incident on it, parks the working tasks the type's `[bridge.incidents.<type>]` reach covers on it
-    (released when it is Done) and publishes it to NATS; the finder's own task is never parked.
+    has, records the incident on it, parks the working tasks its scope covers on it (released when it is Done) and
+    publishes it to NATS; the finder's own task is never parked.
+
+    The scope is `--kinds` and `--areas`, else the type's `[bridge.incidents.<type>]` reach; one selecting nothing is
+    refused before any request, so no owner is filed.
 
     With `--owner` that open task is the owner and none is filed. Only the board-down type (`starpulse`) publishes
     straight to NATS from here, so it works with the board down, and its body names no `task`. Its NATS server not
@@ -49,6 +60,10 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
         raise agent_wire.CliError("refused", "an incident's type and key each need a letter, digit, `_` or `-`")
     source = f"incident.{kind}.{key}"
     config = bridge(args)
+    if chosen(args.kinds, args.areas, config.incidents.get(kind)) is None:
+        raise agent_wire.CliError(
+            "refused", f"incident {kind} selects no kind or area: pass `--kinds` or `--areas`, or declare `[bridge.incidents.{kind}]`"
+        )
     requested = False
     try:
         _request(args, environ, kind, key)
