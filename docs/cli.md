@@ -307,21 +307,16 @@ and `imported` (the changes the store holds afterwards that it did not before, s
 names the file and line; a flag the command does not allow, a file or config that cannot be read, or a board the config
 does not assemble exits 2.
 
-## Converting earlier history
+## Writing old tasks' pull-request links
 
-`starpulse convert-history --spend-from EPOCH --counted-from EPOCH [--config starpulse.toml]` gives the history a store
-held before Trajectories its path, Stays, Traces and pull-request links, once. It is not an agent verb. Every task the
-board or the retired list knows gets its missing rows back from the event log archive, each point gets the state its
-event left the task in and the machine version active then, and each state the task left becomes a reconstructed Stay.
-Only the board's machines and the lane path convert; the harness and CI machines keep their rows as they are.
-A Stay entered before `--spend-from` (when the session folds start) has unknown spend, never zero. Each session's steps
-fold gives its Traces, the moves before `--counted-from` (the first move the live daily report counted) give the daily
-report's earlier rows, and each pull request the PR store holds links the task its branch names (`delivers`) and each
-other task its title names (`cites`).
+`starpulse convert-history [--config starpulse.toml] [--dry-run]` writes the pull-request links an old task lacks, once.
+It is not an agent verb. Each pull request the PR store holds links the task its branch names (`delivers`) and each
+other task its title names (`cites`), unless the task already holds the link. It reconstructs no state, Stay or Trace.
 
-Every write is idempotent, so a second run writes nothing. A task with no event anywhere is counted under `no_history`.
-It prints one JSON line: `store` and the counts it found and wrote, with `seconds`. Stop `serve` first for a run on a
-live store. A flag it does not allow, or a config or board that cannot be read, exits 2.
+Every write is idempotent, so a second run writes nothing, and `--dry-run` counts the links a run would write and writes
+none. It prints one JSON line: `store`, `pull_requests` (the pull requests it read) and `links` (written) or
+`would_write` (a dry run). Stop `serve` first for a run on a live store. A flag it does not allow, or a config or board
+that cannot be read, exits 2.
 
 ## Replaying history against the machines
 

@@ -135,6 +135,8 @@ def maintain(
             projector.catch_up()
             report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
             logger.info("migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy))
+            if report.legacy:
+                logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
             for name in ROUTING:
                 logger.info("migrate: routing field %s held by %d open tasks before and %d after", name, report.before[name], report.after[name])
             for key, (before, after) in report.keys.items():
