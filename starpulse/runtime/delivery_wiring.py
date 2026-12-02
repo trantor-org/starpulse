@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.adapters.holder_idle import follow_holder_idle, started
-from starpulse.board.adapters.task_links import TaskLinks, hold_by_link
+from starpulse.board.adapters.task_links import TaskLinks, deliver_by_branch, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.board.model.seam import (
     Board,
@@ -23,22 +23,24 @@ from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, TaskActor, moves_of
+from starpulse.pulls.adapters.outbound.card_prs import restater, saved
+from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
-from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.runtime.config import Config
 from starpulse.runtime.session_delivery import session_gone
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from sqlalchemy import Engine
+
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
-    from sqlalchemy import Engine
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 
 _MERGEABLE_TIMEOUT = 10.0
@@ -144,6 +146,9 @@ def start_delivery(
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             hold=lambda task, session: hold_by_link(TaskLinks(log.engine), ReadModel(log.engine))(task, session),
+            link=lambda task, url: deliver_by_branch(
+                TaskLinks(log.engine), ReadModel(log.engine), _change_text, feed.relinked
+            )(task, url),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             holds=board.holds,
             read=board.read,
@@ -228,3 +233,8 @@ def start_delivery(
         if not (feed.roles.waiting and feed.roles.ready):
             raise ValueError("[release] needs a board that edits tasks and draws waiting and ready lanes")
     return actor, projected
+
+
+def _change_text(url: str) -> str:
+    ref = GitHubAdapter().change_ref(url)
+    return f"change:{ref.adapter}:{ref.id}"
