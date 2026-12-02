@@ -1014,14 +1014,14 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     return cursor
 
 
-def store_engine(url: str) -> Engine:
-    """An engine on the store at `url` that waits on a locked SQLite database as long as the server does."""
+def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
+    """An engine on the store at `url` that waits on a locked SQLite database `busy_timeout` seconds, by default as long
+    as the server does."""
+    connect_args = {"timeout": _SQLITE_BUSY_TIMEOUT if busy_timeout is None else busy_timeout}
     if make_url(url).database in (None, "", ":memory:"):  # one in-memory database per connection: no pool to size
-        engine = create_engine(url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT})
+        engine = create_engine(url, connect_args=connect_args)
     else:
-        engine = create_engine(
-            url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT}, pool_size=_POOL_SIZE, max_overflow=_POOL_OVERFLOW
-        )
+        engine = create_engine(url, connect_args=connect_args, pool_size=_POOL_SIZE, max_overflow=_POOL_OVERFLOW)
     event.listen(engine, "connect", _sqlite_pragmas)
     return engine
 

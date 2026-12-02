@@ -259,7 +259,7 @@ def _completed(task: str, feed: BoardFeed, complete: TaskCompleter) -> tuple[int
 
 
 def _freeze_requested(
-    task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor
+    task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor, started: Callable[[str], bool]
 ) -> tuple[int, dict[str, Any]]:
     """Record a request that the task actor freeze `task`, or lift its freeze: the actor alone writes `frozen`."""
     if (agent := held_task(feed, task)) is None:
@@ -267,7 +267,8 @@ def _freeze_requested(
     freezing = request.freeze is not None
     first = f"{FREEZE_REQUEST} {request.freeze}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
-    if not freezing and (frozen := agent.get("frozen")) and (refusal := unfreeze_refusal(task, frozen, by)):
+    frozen = agent.get("frozen")
+    if not freezing and frozen and (refusal := unfreeze_refusal(task, frozen, by, started=started(task))):
         return 409, {"error": refusal}
     comment = f"{first}\n{REQUESTED_BY} {by}"
     written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
@@ -544,7 +545,7 @@ def put_task(
     if request.park is not None:
         return park_task(task, request.park, request.comment or "", who, feed, board.read, board.edit)
     if request.freeze is not None or request.unfreeze is not None:
-        return _freeze_requested(task, request, who, feed, board.edit)
+        return _freeze_requested(task, request, who, feed, board.edit, started)
     if request.reopen is not None:
         return _reopened(task, request.reopen, who, feed, board.reopen, landed, opened)
     if request.completed is not None:

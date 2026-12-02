@@ -738,10 +738,10 @@ def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
 
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     """The task's newest `ARCHIVE_REQUEST` comment, else at its session's settle the answer that chose archive to the
-    closed-unmerged ask, so the choice archives whether or not the session wrote the request. The comment waits while an
-    own pull request is open or merged: the pull request's closed event carries it out, its merge drops it."""
+    closed-unmerged ask, so the choice archives whether or not the session wrote the request. An open own pull request
+    does not hold it: the `archived` hook closes the pull request. A merged one drops it (`archive_dropped`)."""
     if held := _archive_comment(facts, agent):
-        return None if _own_pull_states(facts, agent) & {"OPEN", "MERGED"} else held
+        return None if "MERGED" in _own_pull_states(facts, agent) else held
     if not facts.settling(agent["id"]):
         return None
     if (closed := closed_unmerged(facts, agent)) is None:

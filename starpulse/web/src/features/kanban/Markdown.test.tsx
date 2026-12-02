@@ -45,6 +45,12 @@ describe("Md", () => {
     expect(host.querySelector("a.tl")!.getAttribute("href")).toBe("?view=kanban&task=CAP-12");
   });
 
+  it("draws a task's text with the TASK prefix when the board's read named none", () => {
+    setTaskPrefix(undefined as unknown as string);
+
+    expect(texts(dom("see TASK-12"), "a.tl")).toEqual(["TASK-12"]);
+  });
+
   it("draws a fence with its language, a pipe table with right-aligned cells and a list", () => {
     const host = dom("```yaml\na: <1>\n\nb: 2\n```\n\n| a | b |\n|:-- | --: |\n| 1 | 2 |\n\n1. step\n   - a\n   - b\n2. next");
 

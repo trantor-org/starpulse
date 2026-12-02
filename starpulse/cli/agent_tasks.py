@@ -448,7 +448,7 @@ def task_freeze(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
 
 
 def task_unfreeze(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """Ask the task actor to lift the task's freeze: it answers the operator or the freezer, and refuses anyone else."""
+    """Ask the task actor to lift the task's freeze: it answers the operator, the freezer or, for a never-started task, anyone."""
     return _kept(_lifecycle(args, environ, f"/api/tasks/{args.task}", {"unfreeze": True}, put=True), LIFECYCLE_KEYS)
 
 

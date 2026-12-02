@@ -2109,7 +2109,7 @@ class TaskActor:
             text = f"Frozen by {who}: {reason}"
         elif not frozen:
             text = f"Unfreeze refused: {name} is not frozen."
-        elif refusal := unfreeze_refusal(name, frozen, who):
+        elif refusal := unfreeze_refusal(name, frozen, who, started=self._started(name)):
             text = f"Unfreeze refused: {refusal}."
         else:
             changes = {"frozen": {}}
@@ -2560,6 +2560,8 @@ class TaskActor:
             agent = self._feed.task(name, lean=True)
             roles = self._feed.roles
             if agent is None or not session or agent["state"] not in (roles.ready, roles.attention, roles.working):
+                why = "no session" if not session else "no feed row" if agent is None else f"state {agent['state']}"
+                logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
                 return
             holder = str((self._read(name) or {}).get("assignee") or "")
             if holder and not same_session(holder, session):
@@ -2572,9 +2574,16 @@ class TaskActor:
             answered = False
             if parked and not rebound:
                 text = needs_attention_text((self._feed.task(name) or {}).get("description", ""))
-                if _unstarted_why(session) in text:
-                    return  # the replay of the dispatch the task is parked for, which never started
                 answered = _AGENT_ANSWER in text
+                if not answered and _unstarted_why(session) in text:
+                    logger.info(
+                        "task actor: a dispatch of %s to %s was not acted on: the replay of the dispatch it is parked for"
+                        " (holder %s)",
+                        session,
+                        name,
+                        holder or "none",
+                    )
+                    return  # the replay of the dispatch the task is parked for, which never started; an answer ends it
             if not rebound:
                 self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
             moving = agent["state"] != roles.working and not rebound
