@@ -1247,8 +1247,13 @@ class TaskActor:
             # an answer out of Needs attention is no new delivery: work merged while parked stays shipped
             if agent["state"] == roles.working and left != roles.attention:
                 kept["work_floor"] = entered
+                kept["open_at_floor"] = [
+                    url
+                    for url in agent.get("prs", ())
+                    if (record := pull_record(self._store, url)) and record["state"] == "OPEN"
+                ]
             elif agent["state"] not in (roles.working, roles.attention):
-                kept["work_floor"] = None
+                kept["work_floor"] = kept["open_at_floor"] = None
             self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
         self._watch(name, agent)
         for url in agent.get("prs", ()):

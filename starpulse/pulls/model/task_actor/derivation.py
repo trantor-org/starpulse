@@ -337,7 +337,9 @@ def nothing_to_fix(facts: TaskFacts, agent: Agent) -> bool:
 
 def work_floor(facts: TaskFacts, agent: Agent) -> float:
     """When the working lane's shipped work stops counting: the task's last entry other than an answer out of Needs
-    attention, kept in memory on each entry. A task with none counts every merge: the feed's newest event time is no entry."""
+    attention, kept in memory on each entry with the pull requests open at it (`open_at_floor`): one of those closed
+    as superseded is this entry's work, whatever merged it. A task with none counts every merge: the feed's newest
+    event time is no entry."""
     return facts.memory(agent["id"]).get("work_floor") or 0.0
 
 
@@ -433,7 +435,11 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
     if (closed := closed_unmerged(facts, agent)) is None:
         return None
     if successors := superseding(facts, agent):
-        if any(before_work_floor(facts, agent, epoch(record["mergedAt"])) for record in successors):
+        opened = facts.memory(agent["id"]).get("open_at_floor") or ()
+        if any(
+            url not in opened and before_work_floor(facts, agent, epoch(record["mergedAt"]))
+            for url, record in zip(proof_prs(facts, agent), successors, strict=True)
+        ):
             return None  # a successor merged before the reopen is the earlier delivery, not this one
         merged = "; ".join(
             f"{record['repo']}#{record['number']} merged" + (f" as {record['mergeSha']}" if record["mergeSha"] else "")
