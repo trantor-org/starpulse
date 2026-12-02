@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterable
 from itertools import chain
 from typing import Any
 
-from sqlalchemy import Connection, delete, insert, select, text, update
+from sqlalchemy import Connection, Select, delete, insert, select, text, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -39,7 +39,7 @@ from starpulse.flow_metrics.adapters.outbound import stays, traces
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.traces import cases_of
 
-__all__ = ["LEDGER", "REVISION", "VIEWS", "SessionLedger", "whole_spend"]
+__all__ = ["LEDGER", "REVISION", "VIEWS", "SessionLedger", "folded_past", "whole_spend"]
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +103,19 @@ def _store(
         db.execute(
             insert(signal_fold_parts).values(view=view, harness=harness, session=session, part=part, result=fresh)
         )
+
+
+def folded_past(view: str, cursor: int, through: int, *columns: str) -> Select:
+    """The `view` folds written after revision `cursor` up to `through`, oldest first, read by the index on both."""
+    return (
+        select(*(signal_folds.c[name] for name in columns))
+        .where(
+            signal_folds.c.view == view,
+            signal_folds.c.folded_through > cursor,
+            signal_folds.c.folded_through <= through,
+        )
+        .order_by(signal_folds.c.folded_through)
+    )
 
 
 class SessionLedger:

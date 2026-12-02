@@ -20,6 +20,7 @@ STATE = "bridge.metrics"
 class Published:
     def __init__(self, log: EventLog) -> None:
         self._log = log
+        self._counted = False
         self._registry = CollectorRegistry()
         self._counter = Counter(
             "starpulse_bridge_published",
@@ -32,12 +33,17 @@ class Published:
         """Count one message on `starpulse.<board>.<entity>.<id>.<event>`; `keep` writes the exposition."""
         *_, entity, _, event = subject.split(".")
         self._counter.labels(entity, event).inc()
+        self._counted = True
 
     def keep(self) -> None:
         """Keep the exposition for the Page API: one write per batch of entries, not per entry, so a backlog behind a
-        contended database does not hold the bridge from a later entry such as a task's move to Done."""
+        contended database does not hold the bridge from a later entry such as a task's move to Done. A batch that
+        counted nothing changed no exposition, so it writes nothing."""
+        if not self._counted:
+            return
         try:
             self._log.put_state(STATE, generate_latest(self._registry).decode())
+            self._counted = False
         except Exception:
             logger.warning("bridge: the metrics were not kept", exc_info=True)
 

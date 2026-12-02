@@ -22,7 +22,7 @@ from starpulse.event_log.table_registry import is_stamped
 from starpulse.event_log.tables import settings, signal_folds, task_phase_spend, task_sessions
 from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS, whole_spend
+from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS, folded_past, whole_spend
 from starpulse.flow_metrics.model import cells, spend
 from starpulse.views.adapters.outbound import skill_cost, task_spend
 
@@ -33,7 +33,6 @@ log = logging.getLogger(__name__)
 #: The settings key holding the revision every fold at or below it has been counted into the skill-cost series.
 CURSOR = "skill_cost_cursor"
 _COUNTED = "counted"
-
 _LINKED = task_sessions.join(
     signal_folds,
     and_(
@@ -247,22 +246,11 @@ class SignalFolds:
             return 0
         with self._engine.connect() as db:
             rows = db.execute(
-                select(
-                    signal_folds.c.harness,
-                    signal_folds.c.session,
-                    signal_folds.c.first_at,
-                    signal_folds.c.last_at,
-                    signal_folds.c.folded_through,
-                    signal_folds.c.result,
-                )
-                .where(
-                    signal_folds.c.view == "cost",
-                    signal_folds.c.folded_through > cursor,
-                    signal_folds.c.folded_through <= through,
-                )
-                .order_by(signal_folds.c.folded_through)
+                folded_past("cost", cursor, through, "harness", "session", "first_at", "last_at", "folded_through", "result")
             ).all()
-        tasks = self._titled({cost["task"] for row in rows for cost in row.result}) if rows else {}
+        if not rows:  # no cost fold moved: the cursor stays, and the rescan reads nothing
+            return 0
+        tasks = self._titled({cost["task"] for row in rows for cost in row.result})
         for row in rows:
             with self._engine.begin() as db:
                 before = db.execute(
@@ -289,8 +277,7 @@ class SignalFolds:
                     )
                 )
         self._events.set_setting(CURSOR, through)
-        if rows:
-            self._events.put_state(skill_cost.STATE, skill_cost.exposition())
+        self._events.put_state(skill_cost.STATE, skill_cost.exposition())
         return len(rows)
 
     def follow(self, stop: StopEvent) -> None:

@@ -22,7 +22,6 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.wake import StopEvent
-from starpulse.event_log.watch import open_watch
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
     Publisher,
@@ -172,7 +171,7 @@ def start(
     announce_saves(store, log, stop)  # `serve` holds records in memory and takes each save from the database again
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, resume=resume)
     if config.github:  # a delivery writes its record whether or not a task cites the pull request
-        pull_deliveries.start(config, log.engine, stop, store, open_watch, delivery.merge_received, delivery.main_checked)
+        pull_deliveries.start(config, log.engine, stop, store, log.signal_wake, delivery.merge_received, delivery.main_checked)
     stop.listen(delivery.stop)
     delivery.start()
     if stop.is_set():  # `listen` does not call for a stop already set, and a stop during `start` met the old loops

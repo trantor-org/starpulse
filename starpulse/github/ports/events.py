@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from starpulse.github.model.delivery import Delivery
 
-__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWatch", "Queue", "Reader", "Stop", "Watch"]
+__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Queue", "Reader", "Stop", "Wake"]
 
 
 @dataclass(frozen=True)
@@ -24,22 +24,23 @@ class Stop(Protocol):
 
     def is_set(self) -> bool: ...
 
+    def wait(self, timeout: float | None = None) -> bool: ...
+
     def listen(self, callback: Callable[[], None]) -> None: ...
 
     def unlisten(self, callback: Callable[[], None]) -> None: ...
 
 
-class Watch(Protocol):
-    """A file watch: `fileno` is readable when the file may have changed, and `drain` clears it."""
+class Wake(Protocol):
+    """What ends the consumer's wait: `version` is read before a look, and `wait` returns when the inbox signal moved past
+    it, `timeout` seconds pass (none: no timer) or `stop` is set."""
 
-    def fileno(self) -> int: ...
+    def version(self) -> int: ...
 
-    def drain(self) -> None: ...
-
-    def close(self) -> None: ...
+    def wait(self, seen: int, stop: Stop, timeout: float | None = None) -> None: ...
 
 
-OpenWatch = Callable[[str], Watch | None]
+OpenWake = Callable[[str], Wake | None]
 
 
 class Queue(Protocol):

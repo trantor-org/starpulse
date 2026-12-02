@@ -254,12 +254,18 @@ class SqlQueue:
             for row in rows
         ]
 
+    @property
+    def signal(self) -> str:
+        """A statement whose value moves when `look` may have: a new inbox row, or a pending row's due time."""
+        consumer = self._consumer.replace("'", "''")
+        return (
+            f"SELECT (SELECT coalesce(max(id), 0) FROM {inbox.name}), "
+            f"(SELECT min(next_attempt_at) FROM {github_inbox_state.name} WHERE consumer = '{consumer}' AND status = 'pending')"
+        )
+
     def look(self) -> tuple[int, float | None]:
-        """The newest inbox id and `due_in`, in one read: a consumer whose last look saw neither move has nothing to claim.
-        A SQLite look takes the write lock first, which waits out a commit the file watch announced before it is visible."""
+        """The newest inbox id and `due_in`, in one read: a consumer whose last look saw neither move has nothing to claim."""
         with self._engine.connect() as db:
-            if self._sqlite:
-                db.exec_driver_sql("BEGIN IMMEDIATE")
             head = db.execute(select(func.coalesce(func.max(inbox.c.id), 0))).scalar_one()
             earliest = db.execute(
                 select(func.min(state.next_attempt_at)).where(

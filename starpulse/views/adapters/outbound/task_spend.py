@@ -20,7 +20,7 @@ from starpulse.event_log.table_registry import definition, is_stamped, stamp_of,
 from starpulse.event_log.tables import settings, signal_folds, task_phase_spend, task_sessions
 from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, whole_spend
+from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, folded_past, whole_spend
 from starpulse.flow_metrics.model import spend
 
 __all__ = ["CURSOR", "FAMILY", "STAMP", "TaskSpend"]
@@ -89,11 +89,7 @@ class TaskSpend:
             return 0
         with engine.connect() as db:
             rows = db.execute(
-                select(signal_folds.c.harness, signal_folds.c.session, signal_folds.c.result).where(
-                    signal_folds.c.view == "spend",
-                    signal_folds.c.folded_through > cursor,
-                    signal_folds.c.folded_through <= through,
-                )
+                folded_past("spend", cursor, through, "harness", "session", "result")
             ).all()
             read = dict(zip(((row.harness, row.session) for row in rows), whole_spend(db, [row.result for row in rows])))
             changed = {key: spend.named(result) for key, result in read.items()}
@@ -110,6 +106,8 @@ class TaskSpend:
                     if task in tasks:
                         linked[task].add((harness, session))
             phases = _phases_of(db, linked, read)
+        if stamped and not changed:  # no spend fold moved: the cursor stays, and the rescan reads nothing
+            return 0
         with engine.begin() as db:
             if changed:
                 db.execute(

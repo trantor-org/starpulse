@@ -407,7 +407,6 @@ def default_starters(
     def github_events(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.ingest import Producer
         from starpulse.event_log.readmodel.read_model import ReadModel
-        from starpulse.event_log.watch import open_watch
         from starpulse.github.adapters.inbound import consumer
         from starpulse.runs.adapters.inbound.status_resync import Resync
 
@@ -426,7 +425,7 @@ def default_starters(
             log.engine,
             Producer(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board, token),
             _PullLinks(ReadModel(log.engine)),
-            open_watch,
+            log.signal_wake,
             Resync(log, woodpecker),
         )
 

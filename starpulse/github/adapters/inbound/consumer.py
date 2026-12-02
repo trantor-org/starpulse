@@ -10,7 +10,6 @@ dead at once when the ingest refuses the event for good.
 
 import logging
 import os
-import selectors
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -23,7 +22,7 @@ from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.queue import SqlQueue
 from starpulse.github.adapters.outbound.rest import RateLimited, connect
 from starpulse.github.model.events import CONSUMER, HANDLED, REFUSED, cloudevent, facts_of, run_event_of
-from starpulse.github.ports.events import Entry, Ingest, Links, OpenWatch, Queue, Stop, Watch
+from starpulse.github.ports.events import Entry, Ingest, Links, OpenWake, Queue, Stop, Wake
 
 __all__ = ["consume", "follow", "run", "start"]
 
@@ -99,62 +98,48 @@ def run(
     ingest: Ingest,
     links: Links,
     stop: Stop,
-    watch: Watch | None,
+    wake: Wake | None,
     checks: HeadChecks | None = None,
     resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
-    """Consume once, then again whenever the inbox commits (`watch`) or a retry falls due, until `stop` is set."""
-    follow(queue, stop, watch, lambda: consume(queue, ingest, links, checks, resync), "github events")
+    """Consume once, then again whenever the inbox signal moves (`wake`) or a retry falls due, until `stop` is set."""
+    follow(queue, stop, wake, lambda: consume(queue, ingest, links, checks, resync), "github events")
 
 
-def follow(queue: Queue, stop: Stop, watch: Watch | None, step: Callable[[], None], name: str) -> None:
-    """Call `step` once, then again whenever the inbox commits (`watch`) or a retry of `queue` falls due, until `stop`
+def follow(queue: Queue, stop: Stop, wake: Wake | None, step: Callable[[], None], name: str) -> None:
+    """Call `step` once, then again whenever the inbox signal moves (`wake`) or a retry of `queue` falls due, until `stop`
     is set. `name` prefixes the log lines of the consumer.
 
-    The watch fires on any write to the store, this consumer's own included, so a pass runs only when `queue.look` shows
-    a newer inbox row than the last pass saw, or a delivery due now; any other commit costs that one read. A look reads
-    under the write lock, so it waits for a commit the watch announced before it is visible. Without a watch (a Postgres
-    store, or a platform with neither inotify nor kqueue) no commit announces a row, so every wake runs a pass, one
-    each `FALLBACK_S` or sooner when a retry falls due, and it says so once."""
-    stopped, signal = os.pipe()
-
-    def wake() -> None:
-        os.write(signal, b"x")
-
-    stop.listen(wake)
-    selector = selectors.DefaultSelector()
-    selector.register(stopped, selectors.EVENT_READ)
-    if watch is None:
-        logger.warning("%s: no file watch on the inbox; consuming every %ss", name, FALLBACK_S)
-    else:
-        selector.register(watch.fileno(), selectors.EVENT_READ)
+    The signal moves on a new inbox row or a change of the earliest pending due time, so a commit that touched neither
+    wakes no look, and a look reads without the write lock. A pass runs only when `queue.look` shows a newer inbox row
+    than the last pass saw, or a delivery due now. Without a wake (a Postgres store, or a log with no file) no commit
+    announces a row, so every wake runs a pass, one each `FALLBACK_S` or sooner when a retry falls due, and it says so
+    once."""
+    if wake is None:
+        logger.warning("%s: no signal on the inbox; consuming every %ss", name, FALLBACK_S)
     seen = None
-    try:
-        while not stop.is_set():
-            wait = None if watch else FALLBACK_S
-            try:
-                head, due = queue.look()
-                if watch is None or head != seen or due == 0:
-                    seen = head  # read before the pass, so a row saved during it runs the next
-                    step()
-                    due = queue.due_in()
-                if due is not None:
-                    wait = due if wait is None else min(wait, due)
-            except Exception:
-                logger.exception("%s: pass failed", name)
-                seen, wait = None, RETRY_S
-            selector.select(wait)
-            if watch is not None:
-                watch.drain()
-    finally:
-        stop.unlisten(wake)
-        selector.close()
-        os.close(stopped)
-        os.close(signal)
+    while not stop.is_set():
+        moved = wake.version() if wake else 0  # read before the look, so a commit during the pass wakes the next wait
+        timeout = None if wake else FALLBACK_S
+        try:
+            head, due = queue.look()
+            if wake is None or head != seen or due == 0:
+                seen = head  # read before the pass, so a row saved during it runs the next
+                step()
+                due = queue.due_in()
+            if due is not None:
+                timeout = due if timeout is None else min(timeout, due)
+        except Exception:
+            logger.exception("%s: pass failed", name)
+            seen, timeout = None, RETRY_S
+        if wake:
+            wake.wait(moved, stop, timeout)
+        else:
+            stop.wait(timeout)
 
 
 def start(
-    config: Any, stop: Stop, engine: Engine, ingest: Ingest, links: Links, open_watch: OpenWatch,
+    config: Any, stop: Stop, engine: Engine, ingest: Ingest, links: Links, open_wake: OpenWake,
     resync: Callable[[str, bytes], None] | None = None,
 ) -> Callable[[], None]:
     """The `github-events` context: consume the inbox in the main store `engine` opens on a thread until `stop` is set; the store's owner disposes `engine`. The listener's
@@ -175,15 +160,10 @@ def start(
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     checks = HeadChecks(GitHubReader(connect(token, caller="consumer"))) if publishes_checks else None
 
-    url = engine.url
-    watch = open_watch(url.database) if url.get_backend_name() == "sqlite" and url.database else None
+    wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
 
     def work() -> None:
-        try:
-            run(queue, ingest, links, stop, watch, checks, resync)
-        finally:
-            if watch is not None:
-                watch.close()
+        run(queue, ingest, links, stop, wake, checks, resync)
 
     threading.Thread(target=work, name="github-events", daemon=True).start()
     return lambda: None
