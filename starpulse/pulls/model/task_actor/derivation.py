@@ -37,6 +37,7 @@ ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
 #: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
 DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
+DELIVERS_LINK_ASK = "Re-run deliver from its worktree to link the pull request, then resume it. Which?"
 DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
 #: The options a Needs attention ask offers for a task whose session ended with work left.
 RESTART_OR_RESCOPE = ("restart it in a new session", "rescope the task")
@@ -123,6 +124,7 @@ class TaskFacts(Protocol):
     def note_hold(self, agent: Agent, reasons: tuple[str, ...], prefix: str = HELD) -> None: ...
     def pin_held(self, name: str, on: bool) -> None: ...
     def held(self, name: str, on: bool) -> None: ...
+    def keep_holds(self, name: str, reasons: tuple[str, ...]) -> None: ...
 
 
 def epoch(text: str) -> float | None:
@@ -789,13 +791,16 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
     facts.pin_held(agent["id"], False)
     facts.held(agent["id"], False)
     if unmet(facts, agent) or agent["start_criteria"]:
+        facts.keep_holds(agent["id"], ())
         return None
     if waiting := facts.waiting_on(agent):
+        facts.keep_holds(agent["id"], ())
         facts.pin_held(agent["id"], True)
         facts.note_hold(agent, (waiting,))
         return None
     if (reasons := held_by(facts, agent["id"])) is None:
         return None  # the board's hook is still running: its result derives the task again
+    facts.keep_holds(agent["id"], reasons)
     if reasons:
         facts.held(agent["id"], True)
         facts.note_hold(agent, reasons)

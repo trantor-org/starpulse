@@ -173,6 +173,7 @@ def summary_agent(
         "updated_at": summary["updated_at"],
         "workable": workable,
         "workable_since": summary["entered_at"] if workable else None,
+        **({"holds": list(holds)} if (holds := summary["actor_memory"].get("holds")) else {}),
         **({"resume_held": True} if summary["actor_memory"].get("resume_held") else {}),  # absent keeps an idle snapshot slim
     }
 

@@ -163,6 +163,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "moves": _review_held(_agent_moves(agent), pulls.values(), roles_of(snapshot).review),
         "released": agent.get("released"),
         "frozen": agent.get("frozen"),
+        "holds": list(agent.get("holds", [])),  # why the holds hook withholds it, as the hook printed them
         "resume_held": bool(agent.get("resume_held")),  # its holder is gone and the task actor holds its resume
         "updated_at": agent.get("updated_at", entered),  # a Done task's slim dot keeps only when it entered Done
     }

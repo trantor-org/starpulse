@@ -11,10 +11,7 @@ from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
-from starpulse.event_log.store import EventStore
-from starpulse.event_log.tables import checkpoints, task_links
-
-lazy from starpulse.event_log.readmodel.projector import CHECKPOINT  # the projector loads the adapter models a board read never needs
+from starpulse.event_log.tables import task_links
 
 
 class ReadModel:
@@ -230,13 +227,6 @@ class ReadModel:
     def since(self, seq: int, limit: int = 1000) -> list[dict[str, Any]]:
         """Summaries of the Tasks changed after `seq`, archived ones included, in the order they changed."""
         return self._summaries(queries.since(seq, limit))
-
-    def lagging(self) -> bool:
-        """Whether a Task Event is stored past the projector's checkpoint, as through a refold: a row may not yet hold its
-        Task's History."""
-        folded = select(checkpoints.c.position).where(checkpoints.c.name == CHECKPOINT).scalar_subquery()
-        with self._reading() as db:
-            return EventStore.stored_after(db, "task", func.coalesce(folded, 0))
 
     def position(self) -> int:
         """The stream position of the newest change; 0 when no Task has one."""

@@ -116,6 +116,11 @@ class RawTask(_Api):
         description="The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; "
         "null when it holds none.",
     )
+    holds: list[str] | None = Field(
+        default=None,
+        description="Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; "
+        "null when it withholds none.",
+    )
     labels: list[str] | None = None
     dependencies: list[str] | None = Field(default=None, description="A task's dependencies, as task ids.")
     references: list[str] | None = Field(default=None, description="A task's references: the links and paths its record names, a pull request among them.")

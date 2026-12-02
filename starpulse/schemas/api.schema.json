@@ -7185,6 +7185,21 @@
           "default": null,
           "description": "The freeze the task actor holds the task in; no move of it lands until it is lifted."
         },
+        "holds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none."
+        },
         "id": {
           "description": "The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.",
           "type": "string"

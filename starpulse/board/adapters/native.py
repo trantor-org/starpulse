@@ -437,7 +437,7 @@ def _land(
     shelf: _Shelf,
     task: str,
     before: str | None,
-    head: int,
+    head: int | None,
     frontmatter: dict,
     body: str,
     guard: Guard,
@@ -479,7 +479,7 @@ def _land(
 
 
 def _commit(
-    task: str, text: str, actor: str, before: str | None, members: dict | None, head: int, rehydrates: bool
+    task: str, text: str, actor: str, before: str | None, members: dict | None, head: int | None, rehydrates: bool
 ) -> None:
     """Append to the History of the task `text` replaces `before` with, at `head`, the Events that write is: what it
     changed in the task, so a field the History holds beyond its rendering is never overwritten. A completed task
@@ -1083,7 +1083,14 @@ def _editor(
                 "",
                 guard.waiting,
             }
+            leaving = lane_id(str(frontmatter.get("status") or "")) == guard.waiting and lane_id(status) not in {
+                "",
+                guard.waiting,
+                lane_id(attention or ""),
+            }
             body = _apply(task, frontmatter, body, link(_shaped(frontmatter, changes)), spelled)
+            if leaving and "ask" not in changes:  # a wait on a task ends with its question moot: the holder reads the recorded answer
+                frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
             # the operator's answer, whose comment records the `Operator answer (...)` line that releases the task.
             answered = any("Operator answer (" in text for text in texts)
@@ -1348,16 +1355,11 @@ class _Retired:
                 )
         return None if held in (None, text) else f"{task} is already retired with other text"
 
-    def take(self, task: str, lane: str) -> Written | None:
-        """Return the retired `task` to the board in `lane`, its History rehydrated, and drop its row; None when it is not
-        retired."""
-        if not (kept := self.rows(task)):
-            return None
-        appended(kept[0]["task"], {**_record_of(kept[0]["text"]), "status": lane}, OPERATOR, rehydrates=True)
-        assert self.engine is not None  # rows found one
+    def drop(self, task: str) -> None:
+        """Delete the retired `task`'s row, once it is back on the board."""
+        assert self.engine is not None  # a retired task was found
         with self.engine.begin() as db:
-            db.execute(delete(retired_tasks).where(retired_tasks.c.task == kept[0]["task"]))
-        return Written(True, f"Restored task {task}")
+            db.execute(delete(retired_tasks).where(retired_tasks.c.task == task))
 
 
 def _retirer(shelf: _Shelf, retired: _Retired, roles: StateRoles, prefix: str) -> TaskRetirer:
@@ -1403,27 +1405,31 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
             False, f"{task} was archived in {held}, which the active definition lacks and no migrations entry names"
         )
 
+    def enter(key: str, text: str, held: str, lane: str, head: int | None) -> Written:
+        """`text` back on the board in `lane`: a lane other than the one it was held in is entered through the guard."""
+        if lane == held:
+            appended(key, _record_of(text), OPERATOR, rehydrates=True, head=head)
+            return Written(True, "")
+        frontmatter, body = _split(text)
+        return _land(shelf, key, text, head, _stamped(shelf, frontmatter | {"status": lane}), body, guard, OPERATOR)
+
     def restore(task: str, /) -> Written:
         if kept := retired.rows(task):
             held = str(_split(kept[0]["text"])[0].get("status") or "")
             if (lane := landing(held)) is None:
                 return lacked(task, held)
-            return retired.take(task, lane) or Written(False, f"{task} is not retired")
-        if (row := shelf.view.row(task)) is None:
-            return Written(False, f"{task} has no History and is not retired")
-        held = str(row["state"] or "")
-        if not row["archived"] or lane_id(held) == shelf.done:
-            return Written(False, f"{task} is already on the board")
-        if (lane := landing(held)) is None:
-            return lacked(task, held)
-        text = shelf.text(row)
-        if lane == held:
-            appended(str(row["id"]), _record_of(text), OPERATOR, rehydrates=True, head=row["version"])
-            return Written(True, f"Restored task {task}")
-        frontmatter, body = _split(text)
-        landed = _land(
-            shelf, str(row["id"]), text, row["version"], _stamped(shelf, frontmatter | {"status": lane}), body, guard, OPERATOR
-        )
+            landed = enter(kept[0]["task"], kept[0]["text"], held, lane, None)
+            if landed.ok:
+                retired.drop(kept[0]["task"])
+        else:
+            if (row := shelf.view.row(task)) is None:
+                return Written(False, f"{task} has no History and is not retired")
+            held = str(row["state"] or "")
+            if not row["archived"] or lane_id(held) == shelf.done:
+                return Written(False, f"{task} is already on the board")
+            if (lane := landing(held)) is None:
+                return lacked(task, held)
+            landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])
         return Written(True, f"Restored task {task}", warnings=landed.warnings) if landed.ok else landed
 
     return restore

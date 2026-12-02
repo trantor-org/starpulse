@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Connection, Engine, ScalarSelect, bindparam, exists, func, insert, literal_column, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, ScalarSelect, bindparam, func, insert, literal_column, select, text
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store.tables import stream_events
@@ -337,12 +337,6 @@ class EventStore:
     def keys_of(db: Connection, subjects: Collection[str]) -> dict[str, str]:
         """The key each of the task streams `subjects` carries in its `TaskKeyed` Event; a stream with none is left out."""
         return dict(db.execute(_KEYS, {"subjects": list(subjects)}).all())
-
-    @staticmethod
-    def stored_after(db: Connection, subject_kind: str, position: ColumnElement[int] | int) -> bool:
-        """Whether an Event of `subject_kind` is stored past `position`, read inside the caller's transaction `db`."""
-        query = select(exists().where(stream_events.c.subject_kind == subject_kind, stream_events.c.id > position))
-        return bool(db.execute(query).scalar())
 
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:

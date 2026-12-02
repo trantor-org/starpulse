@@ -464,8 +464,6 @@ class Loop:
             return f"{paused} is paused"
         if not self._room():
             return "no account has room"
-        if self._feed.lagging():  # a half-folded table shows a finished task in the lane it left
-            return "the read model has Task Events to fold"
         return None
 
     def run_forever(self, stop: StopEvent) -> None:
@@ -505,12 +503,19 @@ class Loop:
 
     def _next_due(self, now: float) -> float | None:
         """Seconds to the earliest deadline the loop must wake for with no event, or None: the end of a
-        sessions-full wait, a credit pause, or a started session's `STALE_S` without a move
+        sessions-full wait, a credit pause, an unanswered start's cooldown, or a started session's `STALE_S` without a move
         (`_gone` closes its run on that tick; a tool use is no wanted event, so a session that died unclaimed wakes none).
         A move since the deadline was read only makes that tick find the run still at work, and the next call re-reads.
         A stale deadline that fell between two calls is due now when `_gone` would close its run, so the tick is not lost."""
         due = [self._full[1]] if self._full[1] > now else []
         due += [row["until"] for row in self._paused.values() if row["until"] > now]
+        if self._log is not None:  # a start still cooling is not pending until its cooldown ends, so that end wakes the loop
+            wants, granted = start_requests.wanted(self._log), start_requests.admitted(self._log)
+            due += [
+                self._starts[task] + START_COOLDOWN
+                for task, row in wants.items()
+                if row["verb"] == "start" and row["at"] != granted.get(task) and self._cooling(task, now)
+            ]
         for task, run in list(self._running.items()):
             if not run.claimed:
                 seen = self._feed.machine_task(HARNESS.name, task)
