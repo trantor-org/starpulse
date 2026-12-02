@@ -30,6 +30,7 @@ __all__ = [
     "migrate",
     "migrate_chain",
     "require_migrated",
+    "revision",
     "settled",
 ]
 
@@ -117,6 +118,12 @@ def _recorded(db: Connection, version_table: str = VERSION_TABLE) -> str | None:
     if not inspect(db).has_table(version_table):
         return None
     return db.execute(text(f"SELECT version_num FROM {version_table}")).scalar()
+
+
+def revision(engine: Engine) -> str:
+    """The revision the store `engine` opens records, empty for a store never migrated."""
+    with engine.connect() as db:
+        return _recorded(db) or ""
 
 
 def migrate(engine: Engine, board: str | None = None) -> None:

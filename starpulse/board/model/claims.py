@@ -14,8 +14,9 @@ def assignee_of(frontmatter: Mapping[str, Any]) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def unfreeze_refusal(task: str, frozen: Mapping[str, Any], who: str) -> str:
-    """Why `who` may not lift `task`'s freeze `frozen`, else empty: only the operator and the freezer it names may."""
-    if who in (OPERATOR, frozen["by"]):
+def unfreeze_refusal(task: str, frozen: Mapping[str, Any], who: str, *, started: bool) -> str:
+    """Why `who` may not lift `task`'s freeze, else empty: the operator, the freezer and, for an agent's freeze of a
+    never-started task, anyone."""
+    if who in (OPERATOR, frozen["by"]) or (frozen["by"] != OPERATOR and not started):
         return ""
     return f"{task} is frozen by {frozen['by']}, and only they or the operator can lift it"

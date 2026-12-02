@@ -25,7 +25,7 @@ lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.contracts.routing import FIELDS as ROUTING
 lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import migrate, settled as at_head
+lazy from starpulse.event_log.migrate import migrate, revision, settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
@@ -34,6 +34,7 @@ lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.readmodel.snapshot_store import build as build_snapshots
 lazy from starpulse.event_log.readmodel.snapshot_store import built as snapshots_built
 lazy from starpulse.event_log.store import EventStore
+lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
 lazy from starpulse.event_log.tables import scheduler_runs
 lazy from starpulse.github.adapters.outbound.carry_over import carry_over
 lazy from starpulse.runtime.assembly import declared
@@ -48,6 +49,13 @@ logger = logging.getLogger(__name__)
 RETIRED_SUFFIX = ".imported"
 #: The setting that records the old inbox file carried into the store, so a second run copies nothing.
 INBOX_CARRIED = "github_inbox_carried"
+#: How long a migrate waits on the live server's write lock, in seconds: far past the server's own 30 s wait, as a
+#: refold that gave up mid-release left the store at a revision the live release lacked (2026-11-28). The release's
+#: migrate budget bounds the whole run.
+_BUSY_TIMEOUT = 600.0
+#: The stamp family recording the schema revision whose refold finished, so a migrate that committed a revision and then
+#: failed or died is found by `settled` and finished by the next one.
+_REFOLD = "refold"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -92,12 +100,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def settled(url: str) -> bool:
-    """Whether `maintain` has nothing to change: the store is at the chain's head and the stored snapshot holds the stamp
-    of its table definition. It writes nothing, and reads no stamp of a store behind the head, which may hold none of
-    the tables."""
+    """Whether `maintain` has nothing to change: the store is at the chain's head, the stored snapshot holds the stamp
+    of its table definition, and the refold of the head revision finished. It writes nothing, and reads no stamp of a
+    store behind the head, which may hold none of the tables."""
     engine = store_engine(url)
     try:
-        return at_head(engine) and snapshots_built(engine)
+        return at_head(engine) and snapshots_built(engine) and _refolded(engine)
     finally:
         engine.dispose()
 
@@ -126,7 +134,7 @@ def maintain(
     a migration, and `starpulse replay` repairs a named Task. The stored snapshot is emptied only when its own table
     definition changed.
     """
-    engine = store_engine(url)
+    engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
@@ -144,12 +152,25 @@ def maintain(
             projector.catch_up()
             projector.restate_all()
             build_snapshots(engine)
+            _record_refold(engine)
         if base is not None:
             import_files(log, base, base / (state_dir or ""))
         if inbox_files is not None:
             _carry_inbox(log, inbox_files)
     finally:
         engine.dispose()
+
+
+def _refolded(engine: Engine) -> bool:
+    with engine.connect() as db:
+        return is_stamped(db, _REFOLD, stamp_of(revision(engine)))
+
+
+def _record_refold(engine: Engine) -> None:
+    stamp = stamp_of(revision(engine))
+    with engine.begin() as db:
+        clear_stamp(db, _REFOLD)
+        write_stamp(db, _REFOLD, stamp)
 
 
 def import_files(log: EventLog, base: Path, state_dir: Path) -> None:

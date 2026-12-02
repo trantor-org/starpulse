@@ -24,6 +24,7 @@ from sqlalchemy.engine import Engine
 from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
 from starpulse.github.adapters.outbound import verdicts as metrics
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
+from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.inbox import SqlInbox
 from starpulse.github.adapters.outbound.queue import Backlog, backlogs
 from starpulse.github.adapters.outbound.rest import Client, connect_client
@@ -230,7 +231,7 @@ def start(
 
     threading.Thread(target=server.serve_forever, name="github-intake", daemon=True).start()
     if redelivery:
-        args = (redelivery, inbox, time.time())
+        args = (redelivery, inbox, SqlCursors(engine), time.time())
         threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()
     else:
         log.warning("github start: no reconcile_token_env, so no failed delivery is redelivered")

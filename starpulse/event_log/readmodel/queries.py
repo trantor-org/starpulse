@@ -366,18 +366,18 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 
 
 @lru_cache(maxsize=32)  # a statement per selection, as `listed`; a client picks the selection, so the memo is bounded
-def cards(done: str, shape: Shape) -> Select[Any]:
+def cards(done: str, shape: Shape, parts: bool = False) -> Select[Any]:
     """The live Tasks (`live`, changed since the bound `since`), in id order, each as its card's JSON text `card`, an
-    object of `shape`'s fields (`CARD_JSON`) under their response keys, beside the parts of its row the fields SQL
-    leaves to the feed are drawn from: `lane`, `assignee`, `labels` as JSON text, the meta's `profile` and `awaited`, `skill` and
-    `substate`."""
+    object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of its row the
+    fields SQL leaves to the feed are drawn from: `lane`, `assignee`, `labels` as JSON text, the meta's `profile` and
+    `awaited`, `skill` and `substate`."""
     values = [_OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name](done) for _, name, sub in shape]
     card = func.json_object(
         *(part for (key, _, _), value in zip(shape, values, strict=True) for part in (literal(key), value))
     )
-    return (
-        select(
-            card.label("card"),
+    columns = [card.label("card")]
+    if parts:
+        columns += [
             _lane(tasks.c.state).label("lane"),
             tasks.c.assignee,
             type_coerce(tasks.c.labels, String).label("labels"),  # JSON text: decoded only for a card with no profile
@@ -385,10 +385,8 @@ def cards(done: str, shape: Shape) -> Select[Any]:
             _at(tasks.c.actor_memory, "$.awaited").label("awaited"),
             tasks.c.skill,
             tasks.c.substate,
-        )
-        .where(live(done, bindparam("since", type_=Float)))
-        .order_by(tasks.c.id)
-    )
+        ]
+    return select(*columns).where(live(done, bindparam("since", type_=Float))).order_by(tasks.c.id)
 
 
 def _json_value(cell: ColumnElement[Any]) -> ColumnElement[Any]:

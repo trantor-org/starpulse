@@ -2,7 +2,7 @@
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
-lands the task in a lane answers with that lane's bound skill.
+lands the task in a lane answers with that lane's bound skill. FastMCP owns the protocol; `LaneTools` owns the lane.
 """
 
 import contextlib
@@ -12,12 +12,19 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
+from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_context
+from fastmcp.server.providers import Provider
+from fastmcp.tools import Tool
+from fastmcp.tools.base import ToolResult
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
+from mcp.types import TextContent, ToolListChangedNotification
+from pydantic import Field
 
 lazy from starpulse.cli import agent_cli, agent_wire
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send
@@ -26,10 +33,9 @@ lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.board.model.policy_diff import policy_of
 lazy from starpulse.contracts.task_keys import native_keys
 
-__all__ = ["LaneTools", "lane_argv", "main", "serve", "served_lanes"]
+__all__ = ["LaneTools", "lane_argv", "lane_server", "main", "served_lanes"]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
-_PROTOCOL = "2025-03-26"
 
 
 class LaneTools:
@@ -47,34 +53,18 @@ class LaneTools:
         self._task, self._lanes, self._lane_of, self._run, self._skill_text = task, lanes, lane_of, run, skill_text
         self._scoped, self._api, self._send = scoped, api, send
 
-    def handle(self, message: dict[str, Any]) -> list[dict[str, Any]]:
-        """The messages that answer one request (none for a notification)."""
-        method, ident = message.get("method", ""), message.get("id")
-        if ident is None:
-            return []
-        if method == "initialize":
-            lane = self._lane_of()
-            self._scope(lane)
-            result: dict[str, Any] = {
-                "protocolVersion": _PROTOCOL,
-                "capabilities": {"tools": {"listChanged": True}},
-                "serverInfo": {"name": "starpulse-lane", "version": "1"},
-                "instructions": self._entered(lane),
-            }
-        elif method == "tools/list":
-            result = {"tools": [*map(_listed, self._exits()), *map(_listed_api, self._api(self._lane_of()))]}
-        elif method == "tools/call":
-            params = message.get("params")
-            reply, entered = self._call(params if isinstance(params, dict) else {})
-            return [
-                {"jsonrpc": "2.0", "id": ident, "result": reply},
-                *([{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}] if entered else []),
-            ]
-        elif method == "ping":
-            result = {}
-        else:
-            return [{"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"no method {method}"}}]
-        return [{"jsonrpc": "2.0", "id": ident, "result": result}]
+    def start(self) -> str:
+        """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
+        lane = self._lane_of()
+        self._scope(lane)
+        return self._entered(lane)
+
+    def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
+        """The name, description and input schema of each tool the held lane serves."""
+        return [
+            *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits()),
+            *((t.name, t.description, t.schema) for t in self._api(self._lane_of())),
+        ]
 
     def _scope(self, lane: str | None) -> None:
         """Scope the harness's tools to `lane`; a lane that cannot be read leaves the scope as it was."""
@@ -95,48 +85,79 @@ class LaneTools:
         lane = self._lane_of()
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
-    def _call_api(self, name: str, arguments: object) -> dict[str, Any]:
+    def _call_api(self, name: str, arguments: object) -> tuple[str, bool]:
         api = self._api(self._lane_of())
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
             held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api]) or "none"
-            return _text(f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True)
+            return f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True
         refusal = _refused(tool.schema, arguments)
         if refusal:
-            return _text(f"{name}: {refusal}", True)
+            return f"{name}: {refusal}", True
         status, body = self._send(tool, dict(arguments))  # type: ignore[arg-type]
-        return _text(body if isinstance(body, str) else json.dumps(body), status >= 400)
+        return body if isinstance(body, str) else json.dumps(body), status >= 400
 
-    def _call(self, params: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-        name, arguments = params.get("name", ""), params.get("arguments", {})
+    def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
+        """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
         tool = next((tool for tool in self._exits() if tool["name"] == name), None)
         if tool is None:
-            return self._call_api(name, arguments), False
+            return *self._call_api(name, arguments), False
         refusal = _refused(tool["schema"], arguments)
         if refusal:
-            return _text(f"{name}: {refusal}", True), False
-        document = self._run(lane_argv(tool, self._task, arguments))
+            return f"{name}: {refusal}", True, False
+        document = self._run(lane_argv(tool, self._task, arguments))  # type: ignore[arg-type]
         if "error" in document or document.get("ok") is False:
-            return _text(json.dumps(document), True), False
+            return json.dumps(document), True, False
         lane = self._lane_of()
         self._scope(lane)
-        return _text(self._entered(lane), False), True
+        return self._entered(lane), False, True
 
 
-def _listed(tool: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "name": tool["name"],
-        "description": f"Fire {tool['event']}: the task moves to {tool['to']}.",
-        "inputSchema": tool["schema"],
-    }
+class _LaneTool(Tool):
+    """One tool of the held lane: FastMCP lists it and routes its call to `LaneTools`, which validates and refuses."""
+
+    lane: Any = Field(exclude=True)
+
+    def to_mcp_tool(self, **overrides: Any) -> Any:
+        return super().to_mcp_tool(**{"title": None, "_meta": None, **overrides})
+
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        text, error, entered = self.lane.call(self.name, arguments)
+        if entered:
+            await get_context().send_notification(ToolListChangedNotification())
+        return ToolResult(content=[TextContent(type="text", text=text)], is_error=error)
 
 
-def _listed_api(tool: ApiTool) -> dict[str, Any]:
-    return {"name": tool.name, "description": tool.description, "inputSchema": tool.schema}
+class _LaneProvider(Provider):
+    """Builds the held lane's tools on each request, so a lane the task moved into lists its own."""
+
+    def __init__(self, lane: LaneTools) -> None:
+        super().__init__()
+        self._lane = lane
+
+    def _tool(self, name: str, description: str, schema: Mapping[str, Any]) -> _LaneTool:
+        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=self._lane)
+
+    async def _list_tools(self) -> Sequence[Tool]:
+        return [self._tool(*listed) for listed in self._lane.listed()]
+
+    async def _get_tool(self, name: str, version: Any = None) -> Tool | None:
+        """Any name: a call outside the held lane reaches `LaneTools`, which refuses it naming the lane's tools."""
+        return self._tool(name, "", {"type": "object"})
 
 
-def _text(text: str, error: bool) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}], "isError": error}
+def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
+    """The server for `tools`: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the wire."""
+    server = FastMCP(
+        "starpulse-lane",
+        instructions=instructions,
+        version="1",
+        providers=[_LaneProvider(tools)],
+        dereference_schemas=False,
+    )
+    for method in ("prompts/list", "resources/list", "logging/setLevel"):
+        server._mcp_server._request_handlers.pop(method, None)  # an advertised capability follows its handler
+    return server
 
 
 def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
@@ -201,38 +222,22 @@ def _skill_text(root: Path, name: str) -> str:
     return f"Invoke the skill `{name}`."
 
 
-def serve(tools: LaneTools, stdin: TextIO, stdout: TextIO) -> None:
-    """Answer each JSON-RPC line of `stdin`; a line that is not a request, or a request that fails, gets an error reply."""
-    for line in stdin:
-        if not line.strip():
-            continue
-        try:
-            message = json.loads(line)
-            if not isinstance(message, dict):
-                raise ValueError("a request is a JSON object")
-        except ValueError as exc:
-            replies = [{"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}]
-        else:
-            try:
-                replies = tools.handle(message)
-            except (OSError, ValueError, KeyError) as exc:
-                replies = [{"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32000, "message": str(exc)}}]
-        for reply in replies:
-            print(json.dumps(reply), file=stdout, flush=True)
-
-
-
 def served_lanes(base: str) -> dict[str, Any]:
     """Each lane's surface, read off the Board's policy rows the server at `base` serves."""
     _, body = agent_wire.get(base, "/api/machines/board")
     return lanes_of(policy_of(body.get("policies", {})))
 
-def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> int:
-    """Serve the lane tools of the task the current branch is for over stdio, one JSON-RPC message a line."""
+
+def main(argv: list[str]) -> int:
+    """Serve the lane tools of the task the current branch is for over stdio."""
 
     root = Path.cwd()
     branch = subprocess.run(  # noqa: S603 - a fixed argv
-        ["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, cwd=root, check=False  # noqa: S607
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        check=False,  # noqa: S607
     ).stdout.strip()
     base = agent_wire.server_url(None, os.environ)
     try:
@@ -264,5 +269,5 @@ def main(argv: list[str], stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
     )
-    serve(tools, stdin, stdout)
+    lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0

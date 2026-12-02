@@ -119,7 +119,8 @@ class TaskPutRequest(_Writer):
     board), `retired: true` (the finished task goes off the board into the history store's retired tasks),
     `interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one
     reason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this
-    reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it).
+    reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it;
+    anyone may lift an agent's freeze of a never-started task).
 
     A move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the
     writer's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the

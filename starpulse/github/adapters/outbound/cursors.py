@@ -27,7 +27,7 @@ class Cursor:
 
 
 class SqlCursors:
-    """One `Cursor` for each name: `deliveries`, and `pull-rows:<repository>` for each repository."""
+    """One `Cursor` for each name: `deliveries`, `redelivery` (the start of the last finished start-up redelivery pass), and `pull-rows:<repository>` for each repository."""
 
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
