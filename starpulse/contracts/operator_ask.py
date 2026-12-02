@@ -5,7 +5,7 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
 
-__all__ = ["ASK", "OperatorAsk", "from_text", "in_description", "parse", "render"]
+__all__ = ["ASK", "OperatorAsk", "fallback_ask", "from_text", "in_description", "paragraph_in", "parse", "render"]
 
 
 def _one_line(text: str) -> str:
@@ -92,3 +92,20 @@ def in_description(description: str) -> OperatorAsk | None:
 def render(ask: OperatorAsk) -> str:
     """The paragraph the operator reads: `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`."""
     return f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}. Options: {'; '.join(ask['options'])}. {ask['question']}"
+
+
+def fallback_ask(paragraph: str) -> OperatorAsk:
+    """The ask a paragraph that is no ask becomes: the fields it holds, the rest a default that names the gap."""
+    default: OperatorAsk = {
+        "happened": "It was parked for the operator",
+        "blocker": "its text names no blocker",
+        "options": ["Resume the work", "Close the task"],
+        "question": "Which should it be?",
+    }
+    try:
+        found = {key: value for key, value in from_text(paragraph).items() if value}
+        return ASK.validate_python(
+            default | found | {"happened": found.get("happened", default["happened"]).rstrip(".")}
+        )
+    except ValueError:
+        return default

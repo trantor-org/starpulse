@@ -167,38 +167,19 @@ def start_criteria(row: Row) -> list[NewEvent]:
     return [NewEvent("FieldsEdited", {"changes": {"start_criteria": entries}}, MIGRATION, MIGRATION)]
 
 
-def _fallback_ask(paragraph: str) -> dict[str, Any]:
-    """The ask a paragraph that is no ask becomes: the fields it holds, the rest a default that names the gap."""
-    from starpulse.contracts.operator_ask import ASK, from_text  # noqa: PLC0415 -- importing the board loads no pydantic
-
-    default = {
-        "happened": "It was parked for the operator",
-        "blocker": "its park predates the ask field, so it names no blocker",
-        "options": ["Resume the work", "Close the task"],
-        "question": "Which should it be?",
-    }
-    try:
-        found = {key: value for key, value in from_text(paragraph).items() if value}
-        return ASK.validate_python(
-            default | found | {"happened": found.get("happened", default["happened"]).rstrip(".")}
-        )
-    except ValueError:
-        return default
-
-
 @step("ask-field")
 def asked(row: Row) -> list[NewEvent]:
     """The edit that gives a Needs attention Task the ask its description's `## Needs attention` paragraph holds; a Task
     whose paragraph is no ask (the task actor's reason, a legacy account) gets a fallback ask that keeps the paragraph as
     what happened. A legacy Task stays unmigrated and is reported."""
-    from starpulse.contracts.operator_ask import in_description, paragraph_in  # noqa: PLC0415 -- importing the board loads no pydantic
+    from starpulse.contracts.operator_ask import fallback_ask, in_description, paragraph_in  # noqa: PLC0415 -- importing the board loads no pydantic
 
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
     if row["ask"] or lane_id(row["state"]) != "needs_attention":
         return []
     paragraph = " ".join(paragraph_in(row["description"]).split())
-    ask = in_description(row["description"]) or _fallback_ask(paragraph)
+    ask = in_description(row["description"]) or fallback_ask(paragraph)
     return [NewEvent("FieldsEdited", {"changes": {"ask": ask}}, MIGRATION, MIGRATION)]
 
 

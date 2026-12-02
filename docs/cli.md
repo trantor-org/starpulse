@@ -307,17 +307,6 @@ and `imported` (the changes the store holds afterwards that it did not before, s
 names the file and line; a flag the command does not allow, a file or config that cannot be read, or a board the config
 does not assemble exits 2.
 
-## Writing old tasks' pull-request links
-
-`starpulse convert-history [--config starpulse.toml] [--dry-run]` writes the pull-request links an old task lacks, once.
-It is not an agent verb. Each pull request the PR store holds links the task its branch names (`delivers`) and each
-other task its title names (`cites`), unless the task already holds the link. It reconstructs no state, Stay or Trace.
-
-Every write is idempotent, so a second run writes nothing, and `--dry-run` counts the links a run would write and writes
-none. It prints one JSON line: `store`, `pull_requests` (the pull requests it read) and `links` (written) or
-`would_write` (a dry run). Stop `serve` first for a run on a live store. A flag it does not allow, or a config or board
-that cannot be read, exits 2.
-
 ## Replaying history against the machines
 
 `starpulse conform [--config starpulse.toml] [--since WHEN] [--machine NAME]...` replays the history the config's

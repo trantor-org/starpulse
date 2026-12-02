@@ -432,13 +432,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     moves.resync(Date.now() / 1000);
     resynced = true;
   };
-  /** A hidden tab stops animating, so it drops the stream; on return the stream's fresh snapshot places everyone at once, replaying nothing missed. */
+  /** The moves and the phase branches place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
+  const placeAsStands = () => {
+    replace = true;
+    moves.resync(Date.now() / 1000);
+  };
+  /** A hidden tab keeps its stream, so the HUD and the kanban stay current; only the canvas draws no frame, and on return it places what changed meanwhile as it stands. */
   const onVisibility = () => {
-    if (document.hidden) {
-      stream?.close();
-      stream = null;
-      resync();
-    } else stream ??= openStream(connection); // the page already holds a Board: the kept one is older
+    if (!document.hidden) placeAsStands();
   };
 
   // ---- data: every machine's tasks and the runs instances' workflows, pushed by the stream ----
@@ -462,7 +463,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     window.setTimeout(simTick, 250);
   };
   function onLive(on: boolean) {
-    if (!on) resync(); // the reconnect's snapshot places what the drop missed, as a returning tab's does
+    if (!on) resync(); // the reconnect's snapshot places what the drop missed, as a returning tab's frame does
   }
   /** The dot and its note follow what the stream says it is doing; a note keeps the time of the last data drawn, which the Board still shows. */
   function onLink(next: Link) {
@@ -1177,8 +1178,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     clock += last ? Math.min(now - last, 100) / 1000 : 0;
     // A window that stayed visible but ran a requested frame long late (occluded, throttled, blurred) kept its stream open and banked every move; its first frame back places them as they stand.
     if (requestedAt && now - requestedAt > STALL_MS) {
-      [replace, requestedAt] = [true, 0];
-      moves.resync(Date.now() / 1000);
+      requestedAt = 0;
+      placeAsStands();
     }
     last = now;
     T = Date.now() / 1000;

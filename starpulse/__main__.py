@@ -6,8 +6,7 @@ delivery (`starpulse.cli.github_inbox`), `event-log prune` runs one pass of the 
 (`starpulse.runtime.event_log_prune`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
 (`starpulse.runtime.rehearse`), `import-history` adds a
-board's earlier lane changes to the store (`starpulse.runtime.history_import`), `convert-history` writes the PR links an old
-task lacks once (`starpulse.runtime.history_conversion`), and `conform` replays the recorded
+board's earlier lane changes to the store (`starpulse.runtime.history_import`), and `conform` replays the recorded
 history against the machines the project declares (`starpulse.runtime.conform`); each reads the rest of the
 line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a verb that reads the
 running server as JSON (`starpulse.cli.agent_cli`), and `starpulse help --agent` lists them.
@@ -41,7 +40,6 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "parity": _lazy("starpulse.runtime.parity"),
     "rehearse": _lazy("starpulse.runtime.rehearse"),
     "import-history": _lazy("starpulse.runtime.history_import"),
-    "convert-history": _lazy("starpulse.runtime.history_conversion"),
     "import-board": _lazy("starpulse.runtime.board_import"),
     "doc-index": _lazy("starpulse.runtime.doc_index"),
     "conform": _lazy("starpulse.runtime.conform"),
