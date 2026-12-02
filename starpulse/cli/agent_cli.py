@@ -620,7 +620,7 @@ def _parser() -> argparse.ArgumentParser:
         "import-history", help="add a board's earlier lane changes to the store, once each", add_help=False
     )
     verbs.add_parser(
-        "convert-history", help="give every task's earlier history its path, Stays, Traces and PR links, once", add_help=False
+        "convert-history", help="write the PR links an old task lacks, once", add_help=False
     )
     verbs.add_parser("import-board", help="import the board and its recorded runs, verified by replay", add_help=False)
     verbs.add_parser(

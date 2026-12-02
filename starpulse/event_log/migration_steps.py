@@ -137,7 +137,9 @@ def routed(row: Row) -> list[NewEvent]:
     legacy. A value its field refuses stays in `meta` alone, and the report's counts show the gap."""
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
-    changes = {name: value for name, value in routing.held(row["meta"]).items() if value is not None and row.get(name) is None}
+    changes = {
+        name: value for name, value in routing.held(row["meta"]).items() if value is not None and row.get(name) is None
+    }
     return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
 
 
@@ -165,19 +167,38 @@ def start_criteria(row: Row) -> list[NewEvent]:
     return [NewEvent("FieldsEdited", {"changes": {"start_criteria": entries}}, MIGRATION, MIGRATION)]
 
 
+def _fallback_ask(paragraph: str) -> dict[str, Any]:
+    """The ask a paragraph that is no ask becomes: the fields it holds, the rest a default that names the gap."""
+    from starpulse.contracts.operator_ask import ASK, from_text  # noqa: PLC0415 -- importing the board loads no pydantic
+
+    default = {
+        "happened": "It was parked for the operator",
+        "blocker": "its park predates the ask field, so it names no blocker",
+        "options": ["Resume the work", "Close the task"],
+        "question": "Which should it be?",
+    }
+    try:
+        found = {key: value for key, value in from_text(paragraph).items() if value}
+        return ASK.validate_python(
+            default | found | {"happened": found.get("happened", default["happened"]).rstrip(".")}
+        )
+    except ValueError:
+        return default
+
+
 @step("ask-field")
 def asked(row: Row) -> list[NewEvent]:
     """The edit that gives a Needs attention Task the ask its description's `## Needs attention` paragraph holds; a Task
-    whose paragraph is no ask (the task actor's reason, a legacy account), like a legacy Task, stays unmigrated and is
-    reported."""
-    from starpulse.contracts.operator_ask import in_description  # noqa: PLC0415 -- importing the board loads no pydantic
+    whose paragraph is no ask (the task actor's reason, a legacy account) gets a fallback ask that keeps the paragraph as
+    what happened. A legacy Task stays unmigrated and is reported."""
+    from starpulse.contracts.operator_ask import in_description, paragraph_in  # noqa: PLC0415 -- importing the board loads no pydantic
 
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
     if row["ask"] or lane_id(row["state"]) != "needs_attention":
         return []
-    if (ask := in_description(row["description"])) is None:
-        raise CannotUpcast("its Needs attention paragraph is not an ask of happened, blocker, options and question")
+    paragraph = " ".join(paragraph_in(row["description"]).split())
+    ask = in_description(row["description"]) or _fallback_ask(paragraph)
     return [NewEvent("FieldsEdited", {"changes": {"ask": ask}}, MIGRATION, MIGRATION)]
 
 
@@ -215,7 +236,9 @@ def block_criteria(description: str) -> tuple[list[dict[str, Any]], list[str]]:
             unconverted.append(str(raw["id"]))
             continue
         entry: dict[str, Any] = {"id": str(raw["id"]), "kind": "event", "subject": subject}
-        entry |= {key: str(raw[name]) for key, name in (("commit", "commit"), ("expectBy", "expect_by")) if raw.get(name)}
+        entry |= {
+            key: str(raw[name]) for key, name in (("commit", "commit"), ("expectBy", "expect_by")) if raw.get(name)
+        }
         entry |= {"acceptMet": True} if raw.get("accept_met") is True else {}
         if entry["id"] in {each["id"] for each in entries} or not _holds(entry):
             unconverted.append(entry["id"])
