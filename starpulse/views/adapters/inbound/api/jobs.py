@@ -12,7 +12,7 @@ from starlette.responses import Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole_body
+from starpulse.views.adapters.inbound.api.writing import written, whole_body
 from starpulse.views.application.commands.jobs import job_record, jobs_list
 from starpulse.views.model.encoding import encode
 
@@ -32,7 +32,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/jobs",
             ("POST",),
-            guarded(
+            written(
                 "jobs",
                 whole_body(lambda client, raw: jobs_list(client, raw, api.feed.run_list, api.snapshots.position)),
             ),

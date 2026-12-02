@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starpulse.contracts.api.dto.requests import StepsRequest
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole
+from starpulse.views.adapters.inbound.api.writing import written, whole
 from starpulse.views.adapters.outbound import agent_steps
 from starpulse.views.application.commands.guard import with_request
 
@@ -24,4 +24,4 @@ def _write(request: Request) -> tuple[int, dict]:
     return record(client(request), whole(request))
 
 
-routes: list[ApiRoute] = [WriteRoute("/steps", ("POST",), guarded("ingest", _write))]
+routes: list[ApiRoute] = [WriteRoute("/steps", ("POST",), written("ingest", _write))]

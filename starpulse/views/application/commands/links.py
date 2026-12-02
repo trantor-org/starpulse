@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
+from pydantic import ValidationError
+
 from starpulse.board.adapters.item_uuid import stamp_task
 from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
@@ -44,10 +46,12 @@ def _change(ref: str, forges: Forges) -> ChangeRef | str:
     return named
 
 
-def _target(request: LinkPutRequest, forges: Forges) -> ChangeRef | _Answer:
+def _target(request: LinkPutRequest, forges: Forges) -> ChangeRef:
     if request.ref is not None:
         named = _change(request.ref, forges)
-        return named if isinstance(named, ChangeRef) else (400, {"error": named})
+        if not isinstance(named, ChangeRef):
+            raise LinkRefused("unknown-adapter", 400, {"error": named})
+        return named
     assert request.url is not None
     reasons: list[str] = []
     for forge in forges.values():
@@ -55,7 +59,7 @@ def _target(request: LinkPutRequest, forges: Forges) -> ChangeRef | _Answer:
             return forge.change_ref(request.url)
         except ValueError as error:
             reasons.append(str(error))
-    return 400, {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)}
+    raise LinkRefused("unrecognised-url", 400, {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
 def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
@@ -91,6 +95,14 @@ def _holding(feed: BoardFeed, handle: str, session: str, harness: str) -> _Answe
     }
 
 
+class LinkRefused(Exception):
+    """A link ask the task actor refused: its `reason` (a `link-refused` event's), the HTTP `status` and `body` the route answers."""
+
+    def __init__(self, reason: str, status: int, body: dict[str, Any]) -> None:
+        super().__init__(body["error"])
+        self.reason, self.status, self.body = reason, status, body
+
+
 class _Named(NamedTuple):
     uuid: str
     handle: str
@@ -109,6 +121,50 @@ def _task(tasks: ReadModel, token: str, read: TaskReader, store: EventStore) -> 
     return _Named(uuid, handle)
 
 
+def write_link(
+    request: LinkPutRequest,
+    token: str,
+    feed: BoardFeed,
+    tasks: ReadModel,
+    links: TaskLinks,
+    forges: Forges,
+    read: TaskReader,
+    store: EventStore,
+    frozen: Callable[[str], None],
+) -> tuple[dict[str, Any], bool]:
+    """The link `request` asks for the task `token` names, and whether it was written (else it was already stored);
+    raises `LinkRefused`. A link written to a frozen task tells `frozen`, so the new pull request gets the freeze's check;
+    a raise is logged."""
+    if not isinstance(found := _task(tasks, token, read, store), _Named):
+        raise LinkRefused("unknown-task", *found)
+    uuid, handle = found
+    ref, who = _text(_target(request, forges)), f"session:{request.harness}:{request.session}"
+    try:
+        with EDIT_LOCK:
+            if refused := _holding(feed, handle, request.session, request.harness):
+                raise LinkRefused("not-holder" if refused[0] == 403 else "unknown-task", *refused)
+            link, written = links.put(uuid, request.role, ref, who)
+    except DeliveredElsewhere as other:
+        owner = tasks.task(other.task)
+        body = {
+            "error": f"{ref} already delivers another task",
+            "ref": ref,
+            "task": other.task,
+            "handle": str(owner["id"]) if owner is not None else other.task,
+        }
+        raise LinkRefused("delivered-elsewhere", 409, body) from None
+    except StaleVersion:
+        raise LinkRefused("links-moved", 409, {"error": f"{handle}'s links moved while this was written: send it again"}) from None
+    if written and (read(handle) or {}).get("frozen"):  # the file, not the read model, which lags a committed freeze
+        try:
+            frozen(handle)
+        except Exception:
+            logger.exception("the frozen hook for %s failed after its link %s was stored", handle, ref)
+    if written:
+        feed.relinked(handle)
+    return _link(link, handle, forges), written
+
+
 @with_request(LinkPutRequest, "Linking a task")
 def put_link(
     request: LinkPutRequest,
@@ -121,37 +177,43 @@ def put_link(
     store: EventStore,
     frozen: Callable[[str], None],
 ) -> _Answer:
-    """`PUT /api/tasks/{id}/links`: 201 with the link written, 200 with the link already stored, else its refusal.
-    A link written to a frozen task tells `frozen`, so the new pull request gets the freeze's check; a raise is logged."""
-    if not isinstance(found := _task(tasks, token, read, store), _Named):
-        return found
-    uuid, handle = found
-    if isinstance(target := _target(request, forges), tuple):
-        return target
-    ref, who = _text(target), f"session:{request.harness}:{request.session}"
+    """`PUT /api/tasks/{id}/links`: 201 with the link written, 200 with the link already stored, else its refusal."""
     try:
-        with EDIT_LOCK:
-            if refused := _holding(feed, handle, request.session, request.harness):
-                return refused
-            link, written = links.put(uuid, request.role, ref, who)
-    except DeliveredElsewhere as other:
-        owner = tasks.task(other.task)
-        return 409, {
-            "error": f"{ref} already delivers another task",
-            "ref": ref,
-            "task": other.task,
-            "handle": str(owner["id"]) if owner is not None else other.task,
+        link, written = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
+    except LinkRefused as refused:
+        return refused.status, refused.body
+    return (201 if written else 200), link
+
+
+def answer_link(
+    ask: Mapping[str, Any],
+    feed: BoardFeed,
+    tasks: ReadModel,
+    links: TaskLinks,
+    forges: Forges,
+    read: TaskReader,
+    store: EventStore,
+    frozen: Callable[[str], None],
+) -> tuple[str, str, dict[str, Any]]:
+    """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
+    is published under and its data, naming the `request`."""
+    token = str(ask["task"])
+    try:
+        request = LinkPutRequest.model_validate({key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask})
+        link, _ = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
+    except (LinkRefused, ValidationError) as fault:
+        refused = fault if isinstance(fault, LinkRefused) else LinkRefused("invalid-request", 400, {"error": "; ".join(e["msg"] for e in fault.errors())})
+        found = tasks.task(token)
+        detail = {key: value for key, value in refused.body.items() if key != "error"}
+        data = {
+            "request": ask["request"],
+            "task": str(found["uuid"]) if found is not None and found["uuid"] else None,
+            "reason": refused.reason,
+            "error": refused.body["error"],
+            "detail": detail or None,
         }
-    except StaleVersion:
-        return 409, {"error": f"{handle}'s links moved while this was written: send it again"}
-    if written and (read(handle) or {}).get("frozen"):  # the file, not the read model, which lags a committed freeze
-        try:
-            frozen(handle)
-        except Exception:
-            logger.exception("the frozen hook for %s failed after its link %s was stored", handle, ref)
-    if written:
-        feed.relinked(handle)
-    return (201 if written else 200), _link(link, handle, forges)
+        return "link-refused", str(found["id"]) if found is not None else token, data
+    return "link-written", link["handle"], {**link, "request": ask["request"]}
 
 
 @with_request(LinkDeleteRequest, "Removing a task's link")

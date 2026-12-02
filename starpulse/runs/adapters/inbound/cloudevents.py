@@ -24,6 +24,10 @@ carries the `situation` to open. Only a situation `[bridge.situations.<name>]` n
 type and scope it declares, keyed by the situation's name; any other answers 400 and opens nothing. The task actor makes
 the open, so a 201 means the request is kept.
 
+A session's link ask is one too: `type` is `link-requested`, there is no `machine` and `data` carries `task`, `role`, exactly
+one of `ref` and `url`, `session` and `harness`; one with no `task` is refused. It lands on the `task:link-requests` stream
+with the CloudEvent id as its `request`, for the task actor to answer.
+
 Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine, actor or source the producer may not
 use), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
 posts the batch again and the log keeps each entry once).
@@ -40,7 +44,7 @@ from pydantic import ValidationError
 
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.adapters import CloudEvent, VerdictEvent
-from starpulse.event_log import incident_requests, verdict_events
+from starpulse.event_log import incident_requests, link_events, verdict_events
 from starpulse.event_log.events import STREAM
 from starpulse.runs.adapters.inbound.ingest import run_event, token_owner
 from starpulse.runs.model import run_events
@@ -166,6 +170,8 @@ class CloudEventsIngest:
         if parsed.machine is None and parsed.type == incident_requests.EVENT:
             source, row = self._incident_entry(producer, parsed)
             return incident_requests.REQUESTED, source, row
+        if parsed.machine is None and parsed.type == link_events.EVENT:
+            return link_events.STREAM, f"{producer.name}/{parsed.id}", self._link_entry(producer, parsed)
         fields = self._machine_entry(producer, parsed)
         return STREAM, fields["event_id"], fields
 
@@ -233,6 +239,13 @@ class CloudEventsIngest:
             "finder": producer.name,
             **({"kinds": list(reach.kinds), "areas": list(reach.areas)} if reach else {}),
         }
+
+    def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
+        """The `task:link-requests` fields of a link ask: the task actor answers a fault in the rest with a refusal."""
+        data = event.data or {}
+        if not isinstance(data.get("task"), str) or not data["task"]:
+            raise _Refused(400, "a link ask carries data with the task it links")
+        return link_events.entry(event.id, data, self._at(event), producer.name)
 
     def _machine_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `machine:events` fields of one machine CloudEvent."""

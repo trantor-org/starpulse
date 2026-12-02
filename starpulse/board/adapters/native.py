@@ -1780,6 +1780,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     _create(root, base.resolve().name)
     docs_index = index_of(root)
     link = _doc_linker(docs_index)
+    restore_doc = native_docs.restorer(root, docs_index)
     migrations: Mapping[str, str] = {}
     labelled: Mapping[str, str] = {}
     if "machine" in settings:
@@ -1850,14 +1851,14 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "create_doc": native_docs.creator(root, docs_index),
             "edit_doc": native_docs.editor(root, docs_index),
             "archive_doc": native_docs.archiver(root, docs_index),
-            "restore_doc": native_docs.restorer(root, docs_index),
+            "restore_doc": restore_doc,
             "move_doc": native_docs.mover(root, docs_index),
             "milestones": stored_milestones.lister(stored),
             "read_milestone": stored_milestones.reader(stored),
             "create_milestone": stored_milestones.creator(stored, root),
             "edit_milestone": stored_milestones.editor(stored, root),
             "archive_milestone": stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names)),
-            "restore_milestone": stored_milestones.restorer(stored),
+            "restore_milestone": stored_milestones.restorer(stored, restore_doc),
         }
 
     made = project_board(
@@ -1910,7 +1911,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
-    reopen_milestone = stored_milestones.reopener(lambda: retired.engine)
+    reopen_milestone = stored_milestones.reopener(lambda: retired.engine, restore_doc)
 
     def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
         def land(task: str, *rest: Any, **named: Any) -> Written:

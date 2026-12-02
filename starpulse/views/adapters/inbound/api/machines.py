@@ -16,7 +16,7 @@ from starlette.responses import Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole, whole_body
+from starpulse.views.adapters.inbound.api.writing import written, whole, whole_body
 from starpulse.views.application.commands.machines import (
     create_machine,
     delete_machine,
@@ -45,17 +45,17 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/machines",
             ("POST",),
-            guarded("machines", whole_body(lambda client, raw: machines_list(client, raw, documents, store))),
+            written("machines", whole_body(lambda client, raw: machines_list(client, raw, documents, store))),
         ),
-        WriteRoute("/machines", ("PUT",), guarded("machine_create", whole_body(lambda who, raw: create_machine(who, raw, documents, store)))),
+        WriteRoute("/machines", ("PUT",), written("machine_create", whole_body(lambda who, raw: create_machine(who, raw, documents, store)))),
         WriteRoute(
             "/machines/{name}",
             ("PUT",),
-            guarded("machine_put", lambda request: put_machine(client(request), whole(request), request.path_params["name"], documents, store)),
+            written("machine_put", lambda request: put_machine(client(request), whole(request), request.path_params["name"], documents, store)),
         ),
         WriteRoute(
             "/machines/{name}",
             ("DELETE",),
-            guarded("machine_retire", lambda request: delete_machine(client(request), request.path_params["name"], store)),
+            written("machine_retire", lambda request: delete_machine(client(request), request.path_params["name"], store)),
         ),
     ]

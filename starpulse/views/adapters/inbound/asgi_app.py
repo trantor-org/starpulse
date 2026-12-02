@@ -1,6 +1,6 @@
 """The page as an ASGI app: the page and its assets, the `/graphql` subscriptions and every `/api` route.
 
-Each handler is a Starlette route and runs (blocking) on a worker thread, so the handlers stay plain functions of a
+Each handler is a Starlette endpoint served as a FastAPI route and runs (blocking) on a worker thread, so the handlers stay plain functions of a
 request; a stream hands its frames to the event loop one at a time. A server such as Hypercorn runs the app, over
 HTTP/1.1 or HTTP/2.
 """
@@ -21,15 +21,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from anyio import CancelScope, CapacityLimiter, to_thread
+from fastapi import Depends, FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
-from starlette.applications import Starlette
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.middleware import Middleware
 from starlette.requests import Request as Incoming
 from starlette.responses import PlainTextResponse
 from starlette.responses import Response as Reply
-from starlette.routing import Mount, Route
+from starlette.exceptions import HTTPException
+from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.board.model.seam import Board
@@ -39,9 +40,11 @@ from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS
+from starpulse.views.adapters.inbound.api.fast_route import FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
+from starpulse.views.adapters.inbound.api.writing import WriteRefused, refuse_write, write_guard
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
@@ -377,9 +380,10 @@ class PageApp:
         self._quiet = asyncio.Event()
         self._quiet.set()
         # In match order: `/api`, `/metrics` and `/intake` first, the pages, and the files last, since a request a route matches
-        # by path alone is that route's 405 only while no later route matches it in full.
+        # by path alone is that route's 405 only while no later route matches it in full; a path under `/api` no route names
+        # reaches no file (`_Served`) and is a 404.
         table = [
-            Mount("/api", routes=[self._route(route, "/api") for route in api]),
+            *(self._route(route, "/api") for route in api),
             *(self._route(route, "") for route in metrics),
             *(Route(path, self._page, methods=["GET"]) for path in ("/", "/board", "/runs")),
             Route("/swagger", swagger, methods=["GET"]),
@@ -390,15 +394,25 @@ class PageApp:
             _Admitted, workers=self._workers, reserve=self._reserve, streams=self._streams, inflight=self._inflight
         )
         fresh = [] if caught_up is None else [Middleware(_CaughtUp, caught_up=caught_up, workers=self._workers)]
-        self._app = Starlette(
-            routes=table, middleware=[Middleware(Gzip), admitted, *fresh], lifespan=self._scrape_rendered
+        self._app = FastAPI(
+            routes=table,
+            middleware=[Middleware(Gzip), admitted, *fresh],
+            lifespan=self._scrape_rendered,
+            title="StarPulse API",
+            version="1",
+            openapi_url=None,
+            docs_url=None,
+            redoc_url=None,
+            telemetry={"tracing": False, "metrics": False, "logs": False},  # `_Traced` and `_Observed` are the page's own
         )
+        self._app.add_exception_handler(WriteRefused, refuse_write)
+        self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on
         self._app.state.pump = self.pump  # and a stream writes its frames through this
 
     @contextlib.asynccontextmanager
-    async def _scrape_rendered(self, _: Starlette) -> AsyncIterator[None]:
+    async def _scrape_rendered(self, _: FastAPI) -> AsyncIterator[None]:
         # the server accepts only after this: a replacement child's first scrape reads this render, never every gauge cold
         # an uncached exposition renders per scrape, so a render here would be thrown away
         if (seams := self._app.state.api) is not None and seams.services.scrape_cache_s:
@@ -407,6 +421,10 @@ class PageApp:
             except Exception:  # a gauge that fails fails its scrape, as before, never the child's start
                 logger.exception("StarPulse: the first /metrics render failed")
         yield
+
+    @property
+    def fastapi(self) -> FastAPI:
+        return self._app
 
     @property
     def open_streams(self) -> int:
@@ -494,17 +512,19 @@ class PageApp:
                 return
             yield frame
 
-    def _route(self, route: ApiRoute, prefix: str) -> Route:
-        """`route` as a Starlette route at its own path; each request but a stream's is a span, and a read is observed
-        in the request-duration histogram, under `prefix` and its path template."""
+    def _route(self, route: ApiRoute, prefix: str) -> FastRoute:
+        """`route` as a FastAPI route at its own path; each request but a stream's is a span, and a read is observed
+        in the request-duration histogram, under `prefix` and its path template. A write under `/api` has the one write
+        guard; the GraphQL query and the token-guarded intakes beside it answer to their own."""
         at = route.path
         traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
         match route:
             case ReadRoute(_, handler, params):
                 observed = Middleware(_Observed, route=prefix + at, params=params)
-                return Route(at, handler, methods=["GET"], middleware=[observed, traced])
+                return FastRoute(prefix + at, handler, methods=["GET"], middleware=[observed, traced])
             case WriteRoute(_, methods, handler):
-                return Route(at, handler, methods=list(methods), middleware=[traced])
+                guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake and `/graphql` answer to their own
+                return FastRoute(prefix + at, handler, methods=list(methods), dependencies=guard, middleware=[traced])
 
     async def _page(self, request: Incoming) -> Reply:
         return await self._files.get_response("index.html", request.scope)
@@ -517,6 +537,13 @@ class PageApp:
 
     async def _file(self, request: Incoming) -> Reply:
         return await self._files.get_response(request.path_params["path"], request.scope)
+
+
+async def _plain_refusal(_: Incoming, refusal: Exception) -> Reply:
+    assert isinstance(refusal, HTTPException)
+    if refusal.status_code in (204, 304):
+        return Reply(status_code=refusal.status_code, headers=refusal.headers)
+    return PlainTextResponse(refusal.detail, refusal.status_code, refusal.headers)
 
 
 def _not_found() -> Reply:
