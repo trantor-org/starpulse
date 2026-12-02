@@ -1271,6 +1271,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   `[release] settle = "pin-bump"`, every dependency's pin bump has merged (the rule in Release).
 - `deps_done_with_pr`: `deps_done` holds and `pr_ready` holds (the task cites a ready or merged pull request). A state lists it before `deps_done` to
   return a task that has a delivery to another lane than the one a task without one returns to.
+- `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, its `## Needs attention` section asks nothing, and a dependency reached `Done` after the task entered the lane. A state that
+  holds the operator's questions maps it to a resume, so a task parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done.
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
 - `pr_unfinished_alive`, `pr_unfinished_restart` and `pr_unfinished_dead`: a cited pull request is open and a draft,
