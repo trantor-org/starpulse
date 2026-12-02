@@ -11,7 +11,7 @@ from starpulse.event_log.tables import signal_folds
 from starpulse.event_log.tables import traces as table
 from starpulse.flow_metrics.model.traces import cluster_key
 
-__all__ = ["close", "clusters", "of_task", "write"]
+__all__ = ["close", "clusters", "of_task", "since", "write"]
 
 
 def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]], unfinished: bool) -> None:
@@ -95,6 +95,25 @@ def of_task(engine: Engine, task: str) -> list[dict[str, Any]]:
                 (~table.c.unfinished).label("finished"),
             )
             .where(table.c.task_uuid == task_uuid.of(task))
+            .order_by(table.c.started_at)
+        ).all()
+    return [dict(row._mapping) for row in found]
+
+
+def since(engine: Engine, at: float) -> list[dict[str, Any]]:
+    """Each case that ended at or after `at`, oldest first: its harness, session, task UUID, Activities and
+    when it started and ended."""
+    with engine.connect() as db:
+        found = db.execute(
+            select(
+                table.c.harness,
+                table.c.session,
+                table.c.task_uuid,
+                table.c.activities,
+                table.c.started_at,
+                table.c.ended_at,
+            )
+            .where(table.c.ended_at >= at)
             .order_by(table.c.started_at)
         ).all()
     return [dict(row._mapping) for row in found]
