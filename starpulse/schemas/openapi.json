@@ -7421,7 +7421,7 @@
       },
       "IncidentRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing.",
+        "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -7471,6 +7471,20 @@
           "failingPull": {
             "default": false,
             "type": "boolean"
+          },
+          "kinds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "areas": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
