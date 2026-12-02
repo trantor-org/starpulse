@@ -15,9 +15,10 @@ from starpulse.board.model.seam import (
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import lane_events
+from starpulse.event_log import lane_events, link_events
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.store import EventStore
 from starpulse.event_log.start_requests import follow_admitted, follow_failed
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
@@ -44,6 +45,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
+lazy from starpulse.views.application.commands.links import answer_link
 
 _MERGEABLE_TIMEOUT = 10.0
 
@@ -163,6 +165,16 @@ def start_delivery(
             link=lambda task, url: deliver_by_branch(
                 TaskLinks(log.engine), ReadModel(log.engine), _change_text, feed.relinked
             )(task, url),
+            answer_link=lambda ask: answer_link(
+                ask,
+                feed,
+                ReadModel(log.engine),
+                TaskLinks(log.engine),
+                {"github": GitHubAdapter()},
+                board.read,
+                EventStore(log.engine),
+                board.notices.get("frozen", lambda _task: None),
+            ),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             holds=board.holds,
             read=board.read,
@@ -221,6 +233,7 @@ def start_delivery(
         follow_admitted(actor.admitted, log, stop)
         follow_failed(actor.start_failed, log, stop)
         follow_requested(actor.incidents_requested, log, stop)
+        link_events.follow(actor.link_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
     projected = None
     if config.pull_requests:

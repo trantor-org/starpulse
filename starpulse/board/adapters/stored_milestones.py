@@ -17,6 +17,7 @@ from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.model.seam import (
     RETRO_MARKER,
+    DocRestorer,
     MilestoneArchiver,
     MilestoneCreator,
     MilestoneEditor,
@@ -194,8 +195,11 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
     return archive
 
 
-def restorer(engine: Engines) -> MilestoneRestorer:
-    """A board writer that returns an archived stored milestone to the open ones with its `milestone-restored` event."""
+def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
+    """A board writer that returns an archived stored milestone to the open ones with its `milestone-restored` event.
+
+    Each spec the milestone names comes back with it, a spec already open left as it is.
+    """
 
     def restore(milestone: str, /) -> Written:
         if (found := _stored(engine, milestone)) is None:
@@ -205,15 +209,17 @@ def restorer(engine: Engines) -> MilestoneRestorer:
         if not row.archived:
             return Written(False, f"{milestone} is already open")
         _write(bound, milestone, "milestone-restored", {}, {"archived": False})
+        for spec in _record(row)["specs"]:
+            restore_doc(spec)
         return Written(True, f"Restored milestone {milestone}")
 
     return restore
 
 
-def reopener(engine: Engines) -> Callable[[str], None]:
+def reopener(engine: Engines, restore_doc: DocRestorer) -> Callable[[str], None]:
     """Restores the archived milestone named by id or title in any case, unless an open one has that name: a task in it
     is open again, and a milestone reads archived only while every task in it is done."""
-    restore = restorer(engine)
+    restore = restorer(engine, restore_doc)
 
     def reopen(name: str) -> None:
         wanted = name.strip().casefold()

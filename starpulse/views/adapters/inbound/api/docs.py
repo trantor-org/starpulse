@@ -12,7 +12,7 @@ from starlette.responses import Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole, whole_body
+from starpulse.views.adapters.inbound.api.writing import written, whole, whole_body
 from starpulse.views.application.commands.docs import create_doc, delete_doc, doc_record, docs_list, put_doc
 from starpulse.views.model.encoding import encode
 
@@ -31,16 +31,16 @@ def routes(api: Api) -> list[ApiRoute]:
 
     return [
         ReadRoute("/docs/{id:path}", record),
-        WriteRoute("/docs", ("POST",), guarded("docs", whole_body(lambda client, raw: docs_list(client, raw, board)))),
-        WriteRoute("/docs", ("PUT",), guarded("doc_create", whole_body(lambda client, raw: create_doc(client, raw, board)))),
+        WriteRoute("/docs", ("POST",), written("docs", whole_body(lambda client, raw: docs_list(client, raw, board)))),
+        WriteRoute("/docs", ("PUT",), written("doc_create", whole_body(lambda client, raw: create_doc(client, raw, board)))),
         WriteRoute(
             "/docs/{id:path}",
             ("PUT",),
-            guarded("doc_put", lambda request: put_doc(client(request), whole(request), request.path_params["id"], board)),
+            written("doc_put", lambda request: put_doc(client(request), whole(request), request.path_params["id"], board)),
         ),
         WriteRoute(
             "/docs/{id:path}",
             ("DELETE",),
-            guarded("doc_archive", lambda request: delete_doc(client(request), request.path_params["id"], board)),
+            written("doc_archive", lambda request: delete_doc(client(request), request.path_params["id"], board)),
         ),
     ]

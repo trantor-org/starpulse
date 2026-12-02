@@ -29,7 +29,7 @@ from starpulse.event_log.store import EventStore
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.adapters.inbound.api.answering import answer, client, on_worker, query, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import TaskWrite, guarded, whole, whole_body
+from starpulse.views.adapters.inbound.api.writing import TaskWrite, written, whole, whole_body
 from starpulse.views.application.commands.links import delete_link, put_link
 from starpulse.views.application.commands.duplicates import Duplicates
 from starpulse.views.application.commands.moves import (
@@ -142,16 +142,16 @@ def routes(api: Api) -> list[ApiRoute]:
     return [
         ReadRoute("/task-records", task_records, params=frozenset({"ids"})),
         ReadRoute("/retired", retired, params=frozenset({"before", "fields", "limit", "milestone", "task"})),
-        *(WriteRoute(path, ("POST",), guarded(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),
+        *(WriteRoute(path, ("POST",), written(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),
         WriteRoute(
             "/tasks",
             ("PUT",),
-            guarded("create", whole_body(lambda client, raw: create_task(client, raw, create, feed, duplicates, board))),
+            written("create", whole_body(lambda client, raw: create_task(client, raw, create, feed, duplicates, board))),
         ),
         WriteRoute(
             "/tasks/{id:path}/links",
             ("PUT",),
-            guarded(
+            written(
                 "task_link_put",
                 lambda request: put_link(
                     client(request),
@@ -170,7 +170,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/{id:path}/links",
             ("DELETE",),
-            guarded(
+            written(
                 "task_link_delete",
                 lambda request: delete_link(
                     client(request), whole(request), request.path_params["id"], feed, tasks, TaskLinks(api.history.engine), forges, board.read, store
@@ -180,7 +180,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/{id:path}",
             ("PUT",),
-            guarded(
+            written(
                 "task_put",
                 lambda request: put_task(
                     client(request),
@@ -201,7 +201,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/{id:path}",
             ("DELETE",),
-            guarded(
+            written(
                 "task_delete",
                 lambda request: delete_task(
                     client(request), whole(request) or b"{}", feed.locate(request.path_params["id"])[0], feed, board

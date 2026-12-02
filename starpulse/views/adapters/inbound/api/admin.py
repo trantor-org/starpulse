@@ -13,7 +13,7 @@ from starlette.responses import Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole
+from starpulse.views.adapters.inbound.api.writing import written, whole
 from starpulse.views.application.commands.settings import admin as admin_command
 from starpulse.views.model.encoding import encode
 
@@ -34,4 +34,4 @@ def routes(api: Api) -> list[ApiRoute]:
     def change(request: Request) -> tuple[int, dict]:
         return admin_command(client(request), "PUT", whole(request), services.scheduler, services.display)
 
-    return [ReadRoute("/admin", status), WriteRoute("/admin", ("PUT",), guarded("admin", change))]
+    return [ReadRoute("/admin", status), WriteRoute("/admin", ("PUT",), written("admin", change))]

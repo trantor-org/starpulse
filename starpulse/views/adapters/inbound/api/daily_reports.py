@@ -7,7 +7,7 @@
 from typing import TYPE_CHECKING
 
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole_body
+from starpulse.views.adapters.inbound.api.writing import written, whole_body
 from starpulse.views.application.commands.daily_reports import daily_reports_list
 
 if TYPE_CHECKING:  # annotation only
@@ -20,6 +20,6 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/daily-reports",
             ("POST",),
-            guarded("daily_reports", whole_body(lambda client, raw: daily_reports_list(client, raw, history))),
+            written("daily_reports", whole_body(lambda client, raw: daily_reports_list(client, raw, history))),
         ),
     ]

@@ -12,7 +12,7 @@ from starlette.responses import Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole, whole_body
+from starpulse.views.adapters.inbound.api.writing import written, whole, whole_body
 from starpulse.views.application.commands.milestones import (
     create_milestone,
     delete_milestone,
@@ -40,17 +40,17 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/milestones",
             ("POST",),
-            guarded("milestones", whole_body(lambda client, raw: milestones_list(client, raw, board))),
+            written("milestones", whole_body(lambda client, raw: milestones_list(client, raw, board))),
         ),
         WriteRoute(
             "/milestones",
             ("PUT",),
-            guarded("milestone_create", whole_body(lambda client, raw: create_milestone(client, raw, board))),
+            written("milestone_create", whole_body(lambda client, raw: create_milestone(client, raw, board))),
         ),
         WriteRoute(
             "/milestones/{id:path}",
             ("PUT",),
-            guarded(
+            written(
                 "milestone_put",
                 lambda request: put_milestone(client(request), whole(request), request.path_params["id"], board),
             ),
@@ -58,7 +58,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/milestones/{id:path}",
             ("DELETE",),
-            guarded(
+            written(
                 "milestone_archive", lambda request: delete_milestone(client(request), request.path_params["id"], board)
             ),
         ),

@@ -37,7 +37,7 @@ The adopted socket's backlog and options stay as the manager set them, `--host` 
 startup line and the board's instance name (`starpulse-<port>`) name the socket's port. A `.socket` unit's
 `ListenStream=` sets that address; `Accept=no` (the default) hands the server the listening socket itself.
 
-The page is a Starlette ASGI app (`PageApp`) served by Hypercorn on one socket, on its own thread. The plain port
+The page is a FastAPI app (`PageApp`) serving every route of the table as one flat route (`FastRoute`), with no Starlette mount, served by Hypercorn on one socket, on its own thread. The plain port
 answers HTTP/1.1, and HTTP/2 to a client that opens with the HTTP/2 preface (prior knowledge, `curl
 --http2-prior-knowledge`); a TLS port negotiates `h2` or `http/1.1` through ALPN, and also serves HTTP/3 on a QUIC (UDP) socket bound to the same
 address and port number (the `aioquic` package, Hypercorn's `h3` extra). Every response over TCP carries `alt-svc: h3=":<port>"; ma=3600`,
@@ -366,7 +366,8 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
 GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute; the Ledger's banner reads it.
                    No checks (and ok) when the server runs with no config to check
-GET /api/openapi   The OpenAPI 3.1 document of every route (`starpulse/schemas/openapi.json`)
+GET /api/openapi   The OpenAPI 3.1 document of every route (`starpulse/schemas/openapi.json`); the one FastAPI generates from
+                   the routes it serves is `starpulse/schemas/openapi.fastapi.json`, and CI diffs both
 GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
 GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,

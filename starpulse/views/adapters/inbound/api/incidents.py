@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starpulse.contracts.api.dto.requests import IncidentRequest
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import guarded, whole
+from starpulse.views.adapters.inbound.api.writing import written, whole
 from starpulse.views.application.commands.guard import with_request
 
 if TYPE_CHECKING:  # annotation only
@@ -45,4 +45,4 @@ def routes(api: Api) -> list[ApiRoute]:
     def write(http: Request) -> tuple[int, dict]:
         return request(client(http), whole(http))
 
-    return [WriteRoute("/incidents", ("PUT",), guarded("ingest", write))]
+    return [WriteRoute("/incidents", ("PUT",), written("ingest", write))]

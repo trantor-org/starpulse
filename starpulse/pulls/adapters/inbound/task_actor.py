@@ -82,7 +82,7 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import incident_requests, start_requests
+from starpulse.event_log import incident_requests, link_events, start_requests
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import Reach, token
 from starpulse.event_log.kept_text import kept
@@ -434,6 +434,7 @@ class TaskActor:
         holds: Callable[[str], Sequence[str]] = _no_holds,
         notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         link: Callable[[str, str], None] = lambda _task, _url: None,
+        answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
@@ -594,6 +595,7 @@ class TaskActor:
         self._frozen = notices.get("frozen", _ignore)
         self._returned = notices.get("returned", _ignore)
         self._link = link
+        self._answer_link = answer_link
         self._branches_read: set[str] = set()
         self._alive = alive
         self._enqueued = notices.get("enqueued", _ignore)
@@ -2666,6 +2668,19 @@ class TaskActor:
             self._hold(name, None)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
+
+    def link_requested(self, ask: Mapping[str, Any]) -> None:
+        """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named
+        holds the task named, and publish `link-written`, or `link-refused` with its reason and no link, on the task's topic
+        (`task.<uuid>.link-written`), naming the ask's `request`. Nothing is answered without a log or a writer."""
+        if self._answer_link is None or self._log is None:
+            return
+        event, task, data = self._answer_link(ask)
+        answered = machine_events.publish(
+            link_events.MACHINE, event, actor=ACTOR, task=task, event_id=f"{ask.get('source')}/{event}/{ask['request']}", data=data, log=self._log
+        )
+        if answered is None:
+            logger.warning("task actor: the log refused the %s of link ask %s", event, ask["request"])
 
     def incidents_requested(self) -> None:
         """Make each incident open an agent asked for, then take the request back: the actor records the incident on its

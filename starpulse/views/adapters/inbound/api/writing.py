@@ -1,5 +1,5 @@
-"""What every write route shares: the refusal of a request another web page may have sent, the body read, the answer
-and the token-guarded push."""
+"""What every write route shares: the guard that refuses a request another web page may have sent or an address that may
+not write, the body read, the answer and the token-guarded push."""
 
 import functools
 import time
@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse, Response
 from starpulse.board.model import write_steps
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker
 from starpulse.views.adapters.outbound import write_durations
-from starpulse.views.application.commands.guard import RETRY_AFTER_S, write_refusal
+from starpulse.views.application.commands.guard import RETRY_AFTER_S, may_write, source_refusal, write_refusal
 from starpulse.views.model.encoding import encode
 
 TaskWrite = Callable[[str, bytes], tuple[int, dict]]
@@ -74,10 +74,14 @@ def answered(request: Request, kind: str, body: dict, status: int) -> Response:
     return answer(request, encode(kind, body), status, retry_after=RETRY_AFTER_S if status == 503 else None)
 
 
-def refused(request: Request) -> Response | None:
-    """The refusal of a write another web page may have sent, or None."""
+def _cross_site(request: Request) -> tuple[int, dict[str, str]] | None:
     headers = request.headers
-    refusal = write_refusal(headers.get("Origin"), headers.get("Host"), headers.get("Content-Type"))
+    return write_refusal(headers.get("Origin"), headers.get("Host"), headers.get("Content-Type"))
+
+
+def refused(request: Request) -> Response | None:
+    """The refusal of a write another web page may have sent, or None; `/graphql` takes it for its POST."""
+    refusal = _cross_site(request)
     return None if refusal is None else answer(request, encode("error", refusal[1]), refusal[0])
 
 
@@ -90,13 +94,10 @@ def whole(request: Request) -> bytes:
     return body(request, int(request.headers.get("Content-Length") or 0))
 
 
-def guarded(kind: str, work: Callable[[Request], tuple[int, dict]]) -> Callable[[Request], Awaitable[Response]]:
-    """`work` as a `kind` body, unless another web page may have sent the request."""
+def written(kind: str, work: Callable[[Request], tuple[int, dict]]) -> Callable[[Request], Awaitable[Response]]:
+    """`work` as a `kind` body, on a worker; `write_guard` has refused a write it must not answer before it runs."""
 
     def handle(request: Request) -> Response:
-        refusal = refused(request)
-        if refusal is not None:
-            return refusal
         status, answered_body = work(request)
         return answered(request, kind, answered_body, status)
 
@@ -119,3 +120,25 @@ def pushed(request: Request, kind: str, ingest: Pushed, limit: int) -> Response:
         return answer(request, encode(kind, {"error": f"a body is at most {limit} bytes"}), 413, close=True)
     status, result = ingest(request.headers.get("Authorization"), body(request, max(declared, 0)))
     return answered(request, kind, result, status)
+
+
+class WriteRefused(Exception):
+    """A write the guard refused: the status and the `error` body it is answered with."""
+
+    def __init__(self, status: int, body: dict[str, str]) -> None:
+        super().__init__(status)
+        self.status, self.body = status, body
+
+
+async def write_guard(request: Request) -> None:
+    """The one guard of every write route, a dependency of each: a write another web page may have sent, or from an
+    address outside `writers`, raises `WriteRefused` before the handler reads a byte of the body."""
+    refusal = _cross_site(request)
+    if refusal is None and not may_write(source := client(request)):
+        refusal = source_refusal("A write", source)
+    if refusal is not None:
+        raise WriteRefused(*refusal)
+
+
+async def refuse_write(request: Request, refusal: WriteRefused) -> Response:
+    return answer(request, encode("error", refusal.body), refusal.status)

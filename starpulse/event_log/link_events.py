@@ -1,0 +1,47 @@
+"""The link asks a session's `deliver` made and the task actor has not yet answered: the `task:link-requests` stream.
+
+`deliver` publishes a CloudEvent of type `EVENT` on `ingest.<board>`; the ingest appends it here with the producer as its
+`source` and the CloudEvent id as its `request`. The task actor reads each entry as it is appended, writes the link or
+refuses it, and answers with a `link-written` or `link-refused` entry of the `MACHINE` on `machine:events`, which the bridge
+publishes on `starpulse.<board>.task.<uuid>.<event>`. A request appended while the actor was down is not answered:
+`deliver` stops waiting for it and asks again.
+"""
+
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.event_log import Tail
+
+if TYPE_CHECKING:
+    from starpulse.event_log.event_log import Entry, EventLog
+
+STREAM = "task:link-requests"
+#: The CloudEvents `type` of a link ask, which carries `task`, `role`, one of `ref` and `url`, `session` and `harness` in `data`.
+EVENT = "link-requested"
+#: The machine the task actor's answers are published under.
+MACHINE = "task-link"
+WRITTEN = "link-written"
+REFUSED = "link-refused"
+logger = logging.getLogger(__name__)
+
+
+def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict[str, Any]:
+    """The fields of a link ask: its `data` as the session sent it, the CloudEvent id as `request`, and its producer."""
+    return {**data, "request": request, "time": at, "source": source}
+
+
+def follow(requested: Callable[[Mapping[str, Any]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
+    """Call `requested` with the fields of each ask appended from now on, on a thread until `stop`; a raise is logged."""
+
+    def handle(entry: Entry) -> None:
+        try:
+            requested(entry.fields)
+        except Exception:  # an ask that fails is dropped, and `deliver` stops waiting for its answer
+            logger.exception("link requests: answering %s failed", entry.fields.get("request"))
+
+    thread = threading.Thread(target=Tail.live(log, STREAM).run, args=(handle, stop), name="task-actor-links", daemon=True)
+    thread.start()
+    return thread
