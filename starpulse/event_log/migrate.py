@@ -11,6 +11,7 @@ A SQLite store is opened by many owners (the log, the history, the pulls readers
 or process), so the chain runs under SQLite's write lock: the first opener builds the schema and the rest find it done.
 """
 
+import re
 import threading
 from functools import cache
 from pathlib import Path
@@ -46,6 +47,8 @@ _RETIRED = ("starpulse_summary_basis", "starpulse_source_instances", "starpulse_
 _FLOOR_TABLE = "_".join(("starpulse", "reader", "floor"))
 #: Alembic's environment is process-global, so two threads of one process cannot run the chain at once.
 _RUNNING = threading.Lock()
+#: A revision id a chain writes: numbered before generated ids, Alembic's twelve hex digits since.
+_REVISION_ID = re.compile(r"\d+|[0-9a-f]{12}")
 
 
 class StoreNotMigrated(RuntimeError):
@@ -74,8 +77,15 @@ def _revisions(migrations: Path = _MIGRATIONS) -> frozenset[str]:
 
 
 def _squashed(recorded: str | None) -> bool:
-    """Whether the store records a revision of the chain before the squash, which this release no longer holds."""
-    return recorded is not None and recorded not in _revisions() and recorded <= PRE_SQUASH_HEAD
+    """Whether the store records a revision of the chain before the squash, which this release no longer holds: those were
+    numbered, so a generated id a newer release wrote never reads as one, however it sorts."""
+    return (
+        recorded is not None
+        and recorded not in _revisions()
+        and recorded.isdigit()
+        and len(recorded) == len(PRE_SQUASH_HEAD)
+        and recorded <= PRE_SQUASH_HEAD
+    )
 
 
 def _below_squash(recorded: str | None) -> bool:
@@ -87,8 +97,9 @@ def _ahead(recorded: str | None) -> bool:
 
 
 def _newer(recorded: str | None) -> bool:
-    """Whether the store records a numbered revision past the head, one a newer release's chain migrated it to."""
-    return recorded is not None and recorded.isdigit() and int(recorded) > int(_head() or 0)
+    """Whether the store records a revision a newer release's chain migrated it to: one this chain lacks, numbered past
+    the squash or generated, since the chain holds every revision a release before it wrote."""
+    return _ahead(recorded) and _REVISION_ID.fullmatch(recorded or "") is not None
 
 
 def _settled(db: Connection) -> bool:
@@ -140,7 +151,10 @@ def migrate(engine: Engine, board: str | None = None) -> None:
         if recorded == PRE_SQUASH_HEAD:
             for table in _RETIRED:
                 db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
-            db.execute(text(f"UPDATE {VERSION_TABLE} SET version_num = :base"), {"base": ScriptDirectory(str(_MIGRATIONS)).get_base()})
+            db.execute(
+                text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
+                {"base": ScriptDirectory(str(_MIGRATIONS)).get_base()},
+            )
         command.upgrade(alembic_config(db, board=board), "head")
         db.commit()
 
