@@ -244,7 +244,7 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
         }
     (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
     shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base, document.get("prefix") or _prefix(base))
-    return {**shown, "members": record.get("members") or {}}
+    return {**shown, "members": record.get("members") or {}, **_links(record)}
 
 
 def _without_done_dependencies(base: str, views: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -282,7 +282,13 @@ def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, A
         **described,
         "final_summary": linkify(record.get("finalSummary", ""), base, document["prefix"], view["prs"]),
         "members": record.get("members") or {},
+        **_links(record),
     }
+
+
+def _links(record: dict[str, Any]) -> dict[str, list[str]]:
+    """The task's linked docs and references, which a reader of the default JSON would otherwise take for none."""
+    return {"documentation": list(record.get("documentation") or []), "references": list(record.get("references") or [])}
 
 
 def moves(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

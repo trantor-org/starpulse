@@ -85,23 +85,30 @@ class LaneTools:
         lane = self._lane_of()
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
-    def _call_api(self, name: str, arguments: object) -> tuple[str, bool]:
-        api = self._api(self._lane_of())
+    def _call_api(self, name: str, arguments: object) -> tuple[str, bool, bool]:
+        """The reply to an API tool's call, whether it is an error, and whether the write it made moved the task to
+        another lane, which rescopes the harness's tools."""
+        lane = self._lane_of()
+        api = self._api(lane)
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
             held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api]) or "none"
-            return f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True
+            return f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True, False
         refusal = _refused(tool.schema, arguments)
         if refusal:
-            return f"{name}: {refusal}", True
+            return f"{name}: {refusal}", True, False
         status, body = self._send(tool, dict(arguments))  # type: ignore[arg-type]
-        return body if isinstance(body, str) else json.dumps(body), status >= 400
+        text = body if isinstance(body, str) else json.dumps(body)
+        if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
+            return text, status >= 400, False
+        self._scope(moved)
+        return text, False, True
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
         tool = next((tool for tool in self._exits() if tool["name"] == name), None)
         if tool is None:
-            return *self._call_api(name, arguments), False
+            return self._call_api(name, arguments)
         refusal = _refused(tool["schema"], arguments)
         if refusal:
             return f"{name}: {refusal}", True, False

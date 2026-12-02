@@ -160,5 +160,8 @@ class ActorFacts:
     def pin_held(self, name: str, on: bool) -> None:
         (self._actor._pin_held.add if on else self._actor._pin_held.discard)(name)
 
+    def keep_holds(self, name: str, reasons: tuple[str, ...]) -> None:
+        self._actor._memory.keep(name, holds=list(reasons) or None)
+
     def held(self, name: str, on: bool) -> None:
         (self._actor._held.add if on else self._actor._held.discard)(name)

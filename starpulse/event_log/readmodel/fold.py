@@ -53,6 +53,10 @@ class BrokenHistory(ValueError):
     """An Event names something the History before it never made."""
 
 
+class UnheldField(BrokenHistory):
+    """An Event sets a Task field this release does not hold: no skipped legacy Event could have made it."""
+
+
 def _blank(event: StoredEvent) -> Row:
     row: Row = {"id": event.subject_id, "version": 0, "created_at": event.at, "entered_at": event.at, "updated_at": event.at}
     row |= dict.fromkeys(TEXT_FIELDS, "")
@@ -78,7 +82,7 @@ def _blank(event: StoredEvent) -> Row:
 def _set(row: Row, values: dict[str, Any]) -> None:
     for name, value in values.items():
         if name not in _HELD:
-            raise BrokenHistory(f"{row['id']}: {name!r} is not a Task field")
+            raise UnheldField(f"{row['id']}: {name!r} is not a Task field")
         if name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
         else:
@@ -223,7 +227,8 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
     a row persisted without the field would never fold it again.
 
     On a row a skipped legacy event left legacy, an Event naming history that event held is passed over, so one such
-    Event cannot stall the projector; a row with no legacy Event refuses it."""
+    Event cannot stall the projector; a row with no legacy Event refuses it. A strict fold refuses a Task field this
+    release does not hold on a legacy row too, so a batch rolls back rather than persisting a row that dropped it."""
     rule = _RULES.get(event.type)
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
@@ -235,6 +240,8 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
             trial = copy.deepcopy(row)
             try:
                 rule(trial, applied)
+            except UnheldField:
+                raise
             except BrokenHistory:
                 pass
             else:

@@ -101,6 +101,7 @@ from starpulse.pulls.model.task_actor.derivation import (
     ATTENTION_QUESTION,
     DEFAULT_ASK,
     DEFAULT_OPTIONS,
+    DELIVERS_LINK_ASK,
     DONE_HELD,
     FACTS,
     FAULT,
@@ -2947,15 +2948,17 @@ class TaskActor:
                     return
                 if self._restarted(name, now):
                     self._memory.keep(name, resumes=None)
-                    if not self._own_prs(now) and self._feed.machine_task("deliver", name):
+                    if not self._own_prs(now) and self._branch_pull(name):
                         self._attend(
                             name,
-                            "its deliver ran but wrote no delivers link, so no pull request is its own",
-                            ask="Re-run deliver from its worktree to link the pull request, then resume it.",
+                            "its branch has a pull request no delivers link names, so none is its own",
+                            ask=DELIVERS_LINK_ASK,
                             options=("resume it to re-run deliver", "link the pull request by hand"),
                         )
                     else:
-                        self._attend(name, "it settled idle again after its one nudge with no progress")
+                        self._attend(
+                            name, f"it settled idle again after its one nudge with no progress: {self._fault_seen(name, now)}"
+                        )
                     return
             self._send_restart(name)
             return
@@ -2964,6 +2967,20 @@ class TaskActor:
             if latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
         self._send_nudge(name, lambda: self._memory.keep(name, resumes=self._memory.tally(progress, _ONE_TRY)))
+
+    def _branch_pull(self, name: str) -> bool:
+        """Whether a pull request, in any state, is headed by the branch `name` names."""
+        keys = self._feed.keys
+        pulls = self._store.find(bodies=False) if keys else ()
+        return any(keys.for_branch(pull.get("headRefName")) == name for pull in pulls)
+
+    def _fault_seen(self, name: str, agent: dict[str, Any]) -> str:
+        """What the board observed of a task that went idle with no progress, for the ask that names it."""
+        if self._own_prs(agent):
+            return "its linked pull request has not changed since the nudge, so nothing moved it"
+        phase = self._feed.machine_task("deliver", name)
+        shipped = f"its deliver is at {phase['state']}" if phase else "no deliver ran"
+        return f"{shipped} and no pull request has its branch, so nothing shipped"
 
     def _asking(self, name: str) -> bool:
         """Whether the holder's own park is in flight: its newest comment not the actor's is an ask request whose move

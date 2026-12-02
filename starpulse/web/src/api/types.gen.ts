@@ -644,6 +644,10 @@ export interface RawTask {
    */
   frozen?: Frozen | null;
   /**
+   * Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none.
+   */
+  holds?: string[] | null;
+  /**
    * The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.
    */
   id: string;

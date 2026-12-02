@@ -183,6 +183,10 @@ def asked(row: Row) -> list[NewEvent]:
     return [NewEvent("FieldsEdited", {"changes": {"ask": ask}}, MIGRATION, MIGRATION)]
 
 
+# A Needs attention task renewed before the ask was stored holds ask null though its `ask-field` marker is set; a new name runs once more.
+step("ask-field-renewed")(asked)
+
+
 def _declared(description: str) -> list[dict[str, Any]]:
     """The mappings of the description's legacy `start_criteria` block that carry an id, as written."""
     section = _SECTION.search(description)
