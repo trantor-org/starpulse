@@ -565,6 +565,8 @@ class TaskActor:
         self._awake: set[str] = set()
         #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
         self._settles: dict[str, int] = {}
+        #: Each holder's prompts, session starts and ends so far: a queued blocked-Stop check parks only its own turn.
+        self._turns: dict[str, int] = {}
         #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the
         #: next derivation that reads one settles it again, as its holder may never settle again. An archived task is
         #: never one: no derivation reads it, and each move of its kept session would end that session again.
@@ -2213,22 +2215,25 @@ class TaskActor:
             (self._awake.add if event in WOKE else self._awake.discard)(name)
             if event in _PROMPTED:
                 self._settles.pop(name, None)
+                self._turns[name] = self._turns.get(name, 0) + 1
             elif event == _SETTLED:
                 self._settles[name] = self._settles.get(name, 0) + 1
                 if self._settles[name] > _BLOCKED_STOPS:
                     self._settles.pop(name)
-                    self._queue(name, lambda: self._stop_looped(name))
+                    turn = self._turns.get(name, 0)
+                    self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
                 self._memory.keep(name, resumed=None)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
 
-    def _stop_looped(self, name: str) -> None:
+    def _stop_looped(self, name: str, turn: int) -> None:
         """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
-        Needs attention, as the session cannot end the turn the hook keeps resuming."""
+        Needs attention, as the session cannot end the turn the hook keeps resuming. A prompt since the count was met began
+        another turn, which the blocked ones do not park."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] != self._feed.roles.working:
+            if agent is None or agent["state"] != self._feed.roles.working or self._turns.get(name, 0) != turn:
                 return
             self._attend(
                 name,
@@ -2417,14 +2422,15 @@ class TaskActor:
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
         by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
-        The stop of a restart (a `Restart checkpoint` the task's latest comment) is dropped the same way.
+        The stop of a restart (a `Restart checkpoint` the task's latest comment) is dropped the same way, once per checkpoint.
         An `unreachable` nudge after the one resume parks the task on the fault, never drops it.
         A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
         resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            unreachable = unreachable or self._memory.has(name, "unreachable")  # a deferred resume keeps its reason
-            self._memory.keep(name, resume_held=None, unreachable=None)
+            unreachable = unreachable or self._memory.has(name, "unreachable")  # a deferred resume keeps its reasons
+            entered = entered or self._memory.has(name, "entered")
+            self._memory.keep(name, resume_held=None, unreachable=None, entered=None)
             roles = self._feed.roles
             parked = agent is not None and agent["state"] == roles.attention
             if agent is None or agent["state"] not in (roles.working, roles.attention):
@@ -2466,10 +2472,9 @@ class TaskActor:
             if count >= _ONE_TRY and not reentered:
                 if parked:
                     return
-                if self._restart_stopped(
-                    agent
-                ):  # the restart's own start answers it, and the session has its one resume anew
-                    self._memory.keep(name, resumes=None, resumed=True)
+                if checkpoint := self._restart_checkpoint(name, agent):  # the restart's own start answers it, and the
+                    # session has its one resume anew; the checkpoint excuses this one stop only
+                    self._memory.keep(name, resumes=None, resumed=True, restart_spent=checkpoint)
                     return
                 self._memory.keep(name, resumes=None)
                 self._park_on_fault(
@@ -2479,18 +2484,25 @@ class TaskActor:
         if not self._admitted(name, "resume"):
             logger.info("task actor: %s has no live session and its resume waits for the scheduler's admission", name)
             with self._lock:  # held: a reconciler reading the task row leaves it to the gate rather than starting a session past it
-                self._memory.keep(name, resume_held=True, unreachable=True if unreachable else None)
+                self._memory.keep(
+                    name,
+                    resume_held=True,
+                    unreachable=True if unreachable else None,
+                    entered=True if entered else None,
+                )
             return
         with self._lock:
             self._memory.keep(name, resumed=True)  # before the start, so a start heard during the hook's wait clears it
-        if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable)):
+        if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable, entered=entered)):
             with self._lock:
                 self._memory.count(name, key, count + 1)
 
-    def _restart_stopped(self, agent: dict[str, Any]) -> bool:
-        """Whether the end heard is the stop of a restart, whose checkpoint is the task's latest comment: the client
-        resumes the same session itself, so the end is no loss of the holder."""
-        return (self._comments(agent) or [""])[-1].startswith(RESTART_CHECKPOINT)
+    def _restart_checkpoint(self, name: str, agent: dict[str, Any]) -> str | None:
+        """The restart checkpoint when the end heard is the stop of that restart: the task's latest comment, not yet spent
+        on an earlier stop. The client resumes the same session itself, so the end is no loss of the holder."""
+        latest = (self._comments(agent) or [""])[-1]
+        spent = self._memory.of(name).get("restart_spent")
+        return latest if latest.startswith(RESTART_CHECKPOINT) and latest != spent else None
 
     def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
         """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume

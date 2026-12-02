@@ -725,14 +725,16 @@ ask_requested = _requested(ASK_REQUEST)
 _archive_comment = _requested(ARCHIVE_REQUEST)
 
 
-def _own_pull_states(facts: TaskFacts, agent: Agent) -> set[str]:
-    return {record["state"] for url in facts.own_prs(agent) if (record := facts.record(url))}
+def _own_pull_states(facts: TaskFacts, agent: Agent) -> set[str] | None:
+    """The states of the task's own pull requests, None while any has no record: an unread one may be open or merged."""
+    records = [facts.record(url) for url in facts.own_prs(agent)]
+    return None if not all(records) else {record["state"] for record in records if record}
 
 
 def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
     """The comment that answers the task's newest `ARCHIVE_REQUEST` when an own pull request merged: the request
     abandons work that landed, so it is never carried out and its requester is told."""
-    if _archive_comment(facts, agent) is None or "MERGED" not in _own_pull_states(facts, agent):
+    if _archive_comment(facts, agent) is None or "MERGED" not in (_own_pull_states(facts, agent) or ()):
         return None
     return f"{ARCHIVE_DROPPED} a pull request of the task merged, so it is not abandoned"
 
@@ -742,7 +744,10 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     closed-unmerged ask, so the choice archives whether or not the session wrote the request. An open own pull request
     does not hold it: the `archived` hook closes the pull request. A merged one drops it (`archive_dropped`)."""
     if held := _archive_comment(facts, agent):
-        return None if "MERGED" in _own_pull_states(facts, agent) else held
+        if (states := _own_pull_states(facts, agent)) is None:
+            facts.unsettled()
+            return None
+        return None if "MERGED" in states else held
     if not facts.settling(agent["id"]):
         return None
     if (closed := closed_unmerged(facts, agent)) is None:
