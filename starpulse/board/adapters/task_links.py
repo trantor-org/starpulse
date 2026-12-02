@@ -15,7 +15,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
 from starpulse.event_log.tables import task_links
 
-__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "hold_by_link"]
+__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "deliver_by_branch", "hold_by_link"]
 
 KIND = "task-link"
 WRITER = "task-actor"
@@ -128,3 +128,23 @@ def hold_by_link(links: TaskLinks, tasks: ReadModel) -> Callable[[str, str | Non
             logger.warning("no holds link for %s: its stream moved", name)
 
     return hold
+
+
+def deliver_by_branch(
+    links: TaskLinks, tasks: ReadModel, ref_of: Callable[[str], str], relinked: Callable[[str], None]
+) -> Callable[[str, str], None]:
+    """The task actor's `link` seam: store the pull request at `url` as a `delivers` link of the task `name`, which the
+    pull request's branch names, and tell `relinked`. A task with no UUID, a stream that moved or a pull request another
+    task delivers is logged and skipped."""
+
+    def link(name: str, url: str) -> None:
+        if not (uuid := str(((tasks.task(name) or {}).get("meta") or {}).get("uuid") or "")):
+            logger.warning("no delivers link for %s: the task has no uuid", name)
+            return
+        try:
+            if links.put(uuid, "delivers", ref_of(url), WRITER)[1]:
+                relinked(name)
+        except (StaleVersion, DeliveredElsewhere, ValueError) as error:
+            logger.warning("no delivers link of %s for %s: %s", url, name, error)
+
+    return link

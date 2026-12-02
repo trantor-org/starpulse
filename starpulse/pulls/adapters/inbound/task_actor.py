@@ -429,6 +429,7 @@ class TaskActor:
         unpublished: Callable[[str], str | None] = lambda _subject: None,
         holds: Callable[[str], Sequence[str]] = _no_holds,
         notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
+        link: Callable[[str, str], None] = lambda _task, _url: None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
@@ -579,6 +580,8 @@ class TaskActor:
         self._archived = notices.get("archived", _ignore)
         self._frozen = notices.get("frozen", _ignore)
         self._returned = notices.get("returned", _ignore)
+        self._link = link
+        self._branches_read: set[str] = set()
         self._alive = alive
         self._enqueued = notices.get("enqueued", _ignore)
         #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
@@ -1558,9 +1561,28 @@ class TaskActor:
         """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
         return self._owns_failure(name) or any(map(self._owns_failure, self._seen[name][1]))
 
+    def _link_branches(self) -> set[str]:
+        """Link each pull request seen once whose branch names an open task and that no task links: a task's session
+        asks for no link when another opened the pull request, or the task is not held. A task may deliver several."""
+        keys, linked = self._feed.keys, set[str]()
+        if keys is None:
+            return linked
+        for record in self._store.find(held_only=True, bodies=False):
+            url = f"https://github.com/{record['repo']}/pull/{record['number']}"
+            if url in self._branches_read or url in self._by_pr:
+                continue
+            name = keys.for_branch(record.get("headRefName"))
+            if name is not None and not self._feed.is_open(name):
+                continue  # the task may be created after its pull request: read it again
+            self._branches_read.add(url)
+            if name is not None and not self._feed.is_done(name):  # a finished task's branch is a reused one
+                self._link(name, url)
+                linked.add(name)
+        return linked
+
     def _read_pulls(self) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""
-        touched: set[str] = set()
+        touched = self._link_branches()
         watched = {url: set(names) for url, names in self._by_pr.items()}
         for closed, successor in self._successors.items():  # its merge closes the tasks the closed one asked about
             watched.setdefault(successor, set()).update(self._by_pr.get(closed, ()))
