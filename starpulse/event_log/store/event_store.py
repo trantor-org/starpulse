@@ -41,9 +41,9 @@ def streams_keyed(db: Connection, keys: Collection[str]) -> dict[str, str]:
 
 
 _KEYED = select(stream_keyed(bindparam("key")))
+_NAMED = "SELECT subject_id AS name FROM starpulse_stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
 _HIGHEST = text(
-    "SELECT max(CAST(substr(name, :cut) AS INTEGER)) FROM ("
-    "SELECT subject_id AS name FROM starpulse_stream_events WHERE subject_kind = :kind "
+    f"SELECT max(CAST(substr(name, :cut) AS INTEGER)) FROM ({' UNION ALL '.join(_NAMED.format(n=n) for n in range(3))} "
     "UNION ALL SELECT json_extract(payload, '$.key') FROM starpulse_stream_events WHERE type = 'TaskKeyed') "
     "WHERE lower(name) GLOB :glob AND substr(name, :cut) NOT GLOB '*[^0-9]*'"
 )
@@ -323,10 +323,13 @@ class EventStore:
             return {subject: version for subject, version in db.execute(query)}
 
     def highest_numbered(self, subject_kind: str, prefix: str) -> int:
-        """The highest N of a `<prefix>-N` any stream of `subject_kind` is stored under or any `TaskKeyed` Event names, in any
-        case, 0 when none; one aggregate row, never a row per stream, which sqlite3 hands over one GIL retake at a time."""
+        """The highest N of a `<prefix>-N` any stream of `subject_kind` is stored under, in its lower, upper or capitalized
+        case, or any `TaskKeyed` Event names, in any case, 0 when none; one aggregate row, never a row per stream, which
+        sqlite3 hands over one GIL retake at a time. A stream name is read by index range, never every Event."""
         glob = "".join(f"[{char}]" if char in "*?[" else char for char in prefix.lower())
-        found = _HIGHEST.bindparams(kind=subject_kind, glob=f"{glob}-[0-9]*", cut=len(prefix) + 2)
+        cased = [f"{case}-" for case in (prefix.lower(), prefix.upper(), prefix.capitalize())]
+        ranges = {f"{edge}{n}": name for n, low in enumerate(cased) for edge, name in (("lo", low), ("hi", f"{low[:-1]}."))}
+        found = _HIGHEST.bindparams(kind=subject_kind, glob=f"{glob}-[0-9]*", cut=len(prefix) + 2, **ranges)
         with self._engine.connect() as db:
             return db.execute(found).scalar_one() or 0
 

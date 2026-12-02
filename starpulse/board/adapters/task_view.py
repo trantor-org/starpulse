@@ -66,7 +66,8 @@ class TaskView:
         return [] if self._model is None or not done else self._model.held_done(done)
 
     def highest(self, prefix: str) -> int:
-        """The highest N of a `<prefix>-N` any task is stored, keyed or aliased under, in any case, 0 when none."""
+        """The highest N of a `<prefix>-N` any task is keyed or aliased under in any case, or a stream is named by in lower, upper
+        or capitalized case, 0 when none."""
         store, model = self._store, self._model
         if store is None or model is None:
             return 0
