@@ -32,7 +32,7 @@ function server(read: typeof READ = READ) {
   const open: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
   const pings: Record<string, () => void> = {};
   const gone = new Set<string>();
-  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false };
+  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false };
   const never = (init?: RequestInit) => new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
   const post = async (url: string, init?: RequestInit) => {
@@ -62,7 +62,7 @@ function server(read: typeof READ = READ) {
         cancel: quiet,
       }));
     }
-    if (url === "/api/jobs") return Response.json(JOBS);
+    if (url === "/api/jobs") return control.hangJobs ? never(init) : Response.json(JOBS);
     return Response.json({ data: read });
   };
   const push = (field: string, data: unknown) =>
@@ -389,6 +389,53 @@ describe("openStream", () => {
       await settle();
 
       expect(s.reads()).toBe(2);
+      stream.close();
+    });
+
+    it("retries a jobs read that stalls on its own, keeping the tasks read it already has", async () => {
+      const timeouts: AbortController[] = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+        const timer = new AbortController();
+        timeouts.push(timer);
+        return timer.signal;
+      });
+      const s = server();
+      s.control.hangJobs = true;
+      const skies: Snapshot[] = [];
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+      expect([s.reads(), skies.length]).toEqual([1, 0]);
+
+      s.control.hangJobs = false;
+      timeouts[1]?.abort(new DOMException("timed out", "TimeoutError"));
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+
+      expect([s.reads(), lanes(skies.at(-1)!)]).toEqual([1, ["TASK-1:ready"]]);
+      stream.close();
+    });
+
+    it("drops the connection and reads the board again when the jobs read keeps failing", async () => {
+      const timeouts: AbortController[] = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+        const timer = new AbortController();
+        timeouts.push(timer);
+        return timer.signal;
+      });
+      const s = server();
+      s.control.hangJobs = true;
+      const links: string[] = [];
+      const stream = openStream({ snapshot: () => {}, live: () => {}, link: (l) => void links.push(l) }, s.post);
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+      timeouts[1]?.abort(new DOMException("timed out", "TimeoutError"));
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      timeouts[2]?.abort(new DOMException("timed out", "TimeoutError"));
+      await settle();
+
+      expect([s.reads(), links.at(-1)]).toEqual([2, "retrying"]);
       stream.close();
     });
   });

@@ -5,8 +5,8 @@ a fold writes what it added. A row still holding them inline is read as before a
 nothing is backfilled. The release before this one does not read the table, so after a rollback it folds a session
 moved out on from an empty settled history: a rollback is not safe once a fold has run.
 
-Revision ID: 0102
-Revises: 0101
+Revision ID: 0105
+Revises: 0104
 """
 
 from collections.abc import Sequence
@@ -14,8 +14,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0102"
-down_revision: str | tuple[str, ...] | None = "0101"
+revision: str = "0105"
+down_revision: str | tuple[str, ...] | None = "0104"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

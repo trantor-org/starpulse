@@ -2,8 +2,8 @@
 
 The release before this one no longer writes the column, so a downgrade adds it back holding 0.
 
-Revision ID: 0105
-Revises: 0104
+Revision ID: 0102
+Revises: 0101
 """
 
 from collections.abc import Sequence
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0105"
-down_revision: str | tuple[str, ...] | None = "0104"
+revision: str = "0102"
+down_revision: str | tuple[str, ...] | None = "0101"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
