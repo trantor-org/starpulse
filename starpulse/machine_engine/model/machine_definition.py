@@ -81,6 +81,7 @@ WAIT_FACTS = (
     "deps_done",
     "deps_done_with_pr",
     "deps_done_started",
+    "deps_done_unasked",
     "deps_unresolved",
     "criteria_met",
     "criteria_met_started",

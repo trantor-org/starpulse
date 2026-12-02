@@ -26,6 +26,7 @@ from starpulse.board.model.markdown import (
     WAIT_REQUEST,
     attention_reason,
     needs_attention_reason,
+    needs_attention_text,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE
@@ -804,6 +805,17 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent) if pr_ready(facts, agent) else None
 
 
+def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
+    """`deps_done` for a Needs attention task with dependencies and no question pending, once one reached Done after the
+    task entered the lane: one already Done then, as on an operator's move there, never held it."""
+    if not agent["dependencies"] or needs_attention_text(agent["description"]):
+        return None
+    since = entered(agent)
+    if not any((dep := facts.task(name)) and entered(dep) > since for name in agent["dependencies"]):
+        return None
+    return deps_done(facts, agent)
+
+
 def held_by(facts: TaskFacts, name: str) -> tuple[str, ...] | None:
     """Why the board withholds the task's `deps_done`, a hold that raises holds it with that error; None while the
     board's hook still runs."""
@@ -958,6 +970,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "deps_done": by_start(deps_done, started=False),
     "deps_done_with_pr": deps_done_with_pr,
     "deps_done_started": by_start(deps_done, started=True),
+    "deps_done_unasked": deps_done_unasked,
     "deps_unresolved": deps_unresolved,
     "criteria_met": by_start(criteria_met, started=False),
     "criteria_met_started": by_start(criteria_met, started=True),
