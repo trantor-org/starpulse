@@ -1,0 +1,67 @@
+{
+  "additionalProperties": false,
+  "description": "A session's ask that the task actor link a pull request to its task; the `task:link-requests` entry's fields.",
+  "properties": {
+    "request": {
+      "description": "The CloudEvent id of the ask, which the actor's answer names.",
+      "minLength": 1,
+      "title": "Request",
+      "type": "string"
+    },
+    "task": {
+      "description": "The task key the session asks to link.",
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "role": {
+      "default": "",
+      "description": "How the task relates to the url, such as `delivers`; empty when none was given.",
+      "title": "Role",
+      "type": "string"
+    },
+    "url": {
+      "default": "",
+      "description": "The pull request's URL; empty when the ask named a `ref` instead.",
+      "title": "Url",
+      "type": "string"
+    },
+    "ref": {
+      "default": "",
+      "description": "The pull request's ref (`change:<adapter>:<id>`); empty when the ask named a `url`.",
+      "title": "Ref",
+      "type": "string"
+    },
+    "session": {
+      "default": "",
+      "description": "The harness session that asked; empty when it named none.",
+      "title": "Session",
+      "type": "string"
+    },
+    "harness": {
+      "default": "",
+      "description": "The harness (`claude`) of that session; empty when none was named.",
+      "title": "Harness",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the ask was received, in epoch seconds.",
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "source": {
+      "default": "",
+      "description": "The producer that posted it through the CloudEvents ingest.",
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request",
+    "task",
+    "time"
+  ],
+  "title": "LinkRequest",
+  "type": "object"
+}

@@ -19,6 +19,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
+from alembic.util import to_tuple
 from sqlalchemy import Connection, Engine, inspect, text
 
 from starpulse.event_log.tables import VERSION_TABLE
@@ -28,6 +29,7 @@ __all__ = [
     "PRE_SQUASH_HEAD",
     "StoreNotMigrated",
     "alembic_config",
+    "chain",
     "migrate",
     "migrate_chain",
     "require_migrated",
@@ -74,6 +76,14 @@ def _head(migrations: Path = _MIGRATIONS) -> str | None:
 @cache
 def _revisions(migrations: Path = _MIGRATIONS) -> frozenset[str]:
     return frozenset(rev.revision for rev in ScriptDirectory(str(migrations)).walk_revisions())
+
+
+def chain() -> tuple[str | None, dict[str, list[str]]]:
+    """The chain this release ships: its one head (None for an empty or forked chain) and each revision's parents."""
+    scripts = ScriptDirectory(str(_MIGRATIONS))
+    heads = scripts.get_heads()
+    parents = {rev.revision: [*to_tuple(rev.down_revision, ())] for rev in scripts.walk_revisions()}
+    return (heads[0] if len(heads) == 1 else None), parents
 
 
 def _squashed(recorded: str | None) -> bool:

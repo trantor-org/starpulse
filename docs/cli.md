@@ -430,6 +430,8 @@ refused naming the bridge release (`migrate.BRIDGE_RELEASE`), the release that c
 a test fails a migration that both adds and drops, or drops a column the release before it still declares. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
 the rollback steps refuse such a target before the install. `migrate` drops the floor table an older release left.
 
+`starpulse revisions` prints one JSON line, `{"head": <revision or null>, "revisions": {<revision>: [<parent>, ...]}}`: the chain the installed release ships, which a deploy reads to tell whether that release opens a store at a revision. It reads no store and no config; `head` is null for an empty or forked chain.
+
 A new migration starts from `./.venv/bin/alembic -c starpulse/starpulse/event_log/migrations/alembic.ini revision -m "<what it does>"`,
 which gives it a generated revision id, so two pull requests adding one from the same parent never take the same id. Two
 heads on `main` merge as the policy chain's do: `reconcile-alembic-heads` writes the merge revision. The existing

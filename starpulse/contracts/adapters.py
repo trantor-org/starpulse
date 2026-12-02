@@ -31,6 +31,7 @@ __all__ = [
     "CommitRef",
     "Dag",
     "LaneEvent",
+    "LinkRequest",
     "MachineEvent",
     "Move",
     "Pool",
@@ -568,6 +569,20 @@ class VerdictEvent(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
+class LinkRequest(_Contract):
+    """A session's ask that the task actor link a pull request to its task; the `task:link-requests` entry's fields."""
+
+    request: str = Field(min_length=1, description="The CloudEvent id of the ask, which the actor's answer names.")
+    task: str = Field(min_length=1, description="The task key the session asks to link.")
+    role: str = Field(default="", description="How the task relates to the url, such as `delivers`; empty when none was given.")
+    url: str = Field(default="", description="The pull request's URL; empty when the ask named a `ref` instead.")
+    ref: str = Field(default="", description="The pull request's ref (`change:<adapter>:<id>`); empty when the ask named a `url`.")
+    session: str = Field(default="", description="The harness session that asked; empty when it named none.")
+    harness: str = Field(default="", description="The harness (`claude`) of that session; empty when none was named.")
+    time: float = Field(ge=0, allow_inf_nan=False, description="When the ask was received, in epoch seconds.")
+    source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
+
+
 class _Ref(_Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
@@ -620,6 +635,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "run-events": RunEvent,
     "lane-events": LaneEvent,
     "verdict-events": VerdictEvent,
+    "link-requests": LinkRequest,
     "bridge-messages": BridgeMessage,
     "runs": Dag,
     "pools": Pool,
@@ -635,6 +651,7 @@ EVENT_STREAMS: dict[str, str] = {
     "runs:events": "run-events",
     "board:lanes": "lane-events",
     "task:verdicts": "verdict-events",
+    "task:link-requests": "link-requests",
 }
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}
