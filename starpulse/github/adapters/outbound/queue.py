@@ -171,7 +171,10 @@ class SqlQueue:
         newest_first = inbox.c.id.desc() if self._sqlite else inbox.c.id
         with self._engine.connect() as db:
             floor = db.execute(
-                select(inbox.c.id).where(self._held).order_by(newest_first).limit(1)
+                select(inbox.c.id)
+                .where(exists().where(state.consumer == self._consumer), self._held)  # no row of its own: no walk of the inbox
+                .order_by(newest_first)
+                .limit(1)
             ).scalar_one_or_none()
         if floor is None and self._floor is None:
             newest = (

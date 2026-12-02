@@ -34,6 +34,12 @@ def stream_keyed(key: str | ColumnElement) -> ScalarSelect[str]:
     return keyed.order_by(stream_events.c.id.desc()).limit(1).scalar_subquery()
 
 
+def streams_keyed(db: Connection, keys: Collection[str]) -> dict[str, str]:
+    """`stream_keyed` of each of `keys` some stream carries, in one read."""
+    found = select(stream_events.c.subject_id, _KEY).where(stream_events.c.type == "TaskKeyed", _KEY.in_(list(keys))).order_by(stream_events.c.id)
+    return {key: subject for subject, key in db.execute(found)}  # the newest of several wins
+
+
 _KEYED = select(stream_keyed(bindparam("key")))
 _HIGHEST = text(
     "SELECT max(CAST(substr(name, :cut) AS INTEGER)) FROM ("

@@ -1,10 +1,12 @@
 """A task's stored UUID, the one name each table that names a task gives it: a writer resolves it from the key it is
 given, and a reader shows the key the task answers to now."""
 
+from collections.abc import Collection
+
 from sqlalchemy import ColumnElement, Connection, bindparam, column, delete, func, select, table, update
 
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
-from starpulse.event_log.store import stream_keyed
+from starpulse.event_log.store import stream_keyed, streams_keyed
 
 #: Each durable table that names a task; the read model's `machine_tasks` and `task_criteria` name it the same way.
 TABLES = (
@@ -23,6 +25,16 @@ def of(key: str | None | ColumnElement) -> ColumnElement[str]:
     stored under its key and of a task no stream holds; null for a null key."""
     folded = select(board_keys.c.token).where(board_keys.c.task_id == key, board_keys.c.kind == "uuid").scalar_subquery()
     return func.coalesce(folded, stream_keyed(key), key)
+
+
+def tokens(db: Connection, keys: Collection[str]) -> dict[str, list[str]]:
+    """The keys of `keys` under the UUID `of` gives each, for a reader to ask many tasks of a table in one query."""
+    named = dict(db.execute(select(board_keys.c.task_id, board_keys.c.token).where(board_keys.c.task_id.in_(keys), board_keys.c.kind == "uuid")).all())
+    streams = streams_keyed(db, [key for key in keys if key not in named])
+    grouped: dict[str, list[str]] = {}
+    for key in keys:
+        grouped.setdefault(named.get(key) or streams.get(key) or key, []).append(key)
+    return grouped
 
 
 def key_of(uuid: ColumnElement) -> ColumnElement[str]:
