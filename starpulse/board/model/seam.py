@@ -222,7 +222,7 @@ class Attacher(Protocol):
     ) -> None: ...
 
 
-NOTICES = ("parked", "released", "returned", "enqueued", "closed", "archived", "frozen", "halted")
+NOTICES = ("parked", "released", "returned", "enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
 """The names of the board's notice hooks (`Board.notices`), each run by the config command of the same name."""
 
 
