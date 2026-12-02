@@ -3636,14 +3636,18 @@ class TaskActor:
             self._sum += seconds
 
     def _note_hold(self, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
-        """Comment the hold's reasons on the task under `prefix`, once until they or its lane change."""
+        """Comment the hold's reasons on the task under `prefix`, once until they change: a lane change or a restart
+        clears `_tried`, so a comment that is already the task's newest is not written again."""
         name, sent = agent["id"], (agent["state"], "hold", reasons)
         if self._tried.get(name) == sent:
             return
         self._tried[name] = sent
         logger.info("task actor: %s is held: %s", name, "; ".join(reasons))
+        comment = _hold_comment(prefix, reasons)
+        if (texts := self._comments(agent)) and texts[-1].strip() == comment:
+            return
         try:
-            written = self._edit(name, {}, _hold_comment(prefix, reasons), actor=ACTOR)
+            written = self._edit(name, {}, comment, actor=ACTOR)
         except Exception as error:
             written = Written(False, str(error))
         if not written.ok:
