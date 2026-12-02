@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from pydantic_core import from_json
-from sqlalchemy import Connection, Engine, Select, func, or_, select, text, union_all
+from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 
 from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
@@ -120,10 +120,10 @@ class ReadModel:
         }
 
     def alias_names(self) -> list[str]:
-        """Every alias a Task lists, archived Tasks included, read as one aggregate row."""
-        found = text("SELECT json_group_array(DISTINCT value) FROM starpulse_tasks, json_each(starpulse_tasks.aliases)")
+        """Every alias a Task lists, archived Tasks included, from the narrow key table: reading them off the wide
+        task rows scanned every one of them, minutes when the pages were not cached."""
         with self._reading() as db:
-            return from_json(db.execute(found).scalar_one())
+            return list(db.execute(select(board_keys.c.token).where(board_keys.c.kind == "alias")).scalars())
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
         """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` and `members` by id, archived Tasks

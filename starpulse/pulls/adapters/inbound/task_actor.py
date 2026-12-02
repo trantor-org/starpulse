@@ -156,9 +156,10 @@ _NUDGES = 3
 _BLOCKED_STOPS = 5
 #: Seconds between two progress lines of the start recovery.
 _PROGRESS_S = 30.0
-#: The prefix of the deadline key that settles a holder again once its deliver grace has ended.
+#: The prefix of the deadline key that settles a holder again once its deliver grace or an unanswered confirm has ended.
 _GRACE = "grace:"
-#: Seconds after a settle refused inside the deliver grace that it is settled again: just past the grace (180).
+#: Seconds after a settle refused inside the deliver grace, or whose confirm timed out, that it is settled again: just
+#: past the grace (180).
 _GRACE_S = 190.0
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
 _START_BOUND_S = 300.0
@@ -2959,7 +2960,8 @@ class TaskActor:
             logger.info("task actor: %s settled but its holder was not confirm: %s", name, error)
             with self._lock:
                 self._memory.keep(name, busy=True)
-                if isinstance(error, HolderInGrace):  # no event ends the grace: its end is the deadline's
+                # no event ends the grace or an unanswered confirm: its end is the deadline's
+                if isinstance(error, (HolderInGrace, subprocess.TimeoutExpired)):
                     self._deadlines.arm(_GRACE + name, self._wall() + _GRACE_S)
             return False
         with self._lock:
