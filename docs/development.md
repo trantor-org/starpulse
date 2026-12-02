@@ -18,7 +18,10 @@ on any worker: tests that stub the checkout's `static` directory share it throug
 `tests/page_stub.py`. CI sizes `-n` to its runner's memory with `ci/xdist_workers.py`.
 CI runs the suite as one pytest session: `ci/run.sh python-tests` syncs one locked venv and starts work-stealing xdist
 workers (`-n <workers> --dist worksteal`). On the build host the count fits the `tests.slice` memory budget
-(`ci/xdist_workers.py --slice`); on any other runner it follows the runner's memory limit. A `select` job runs
+(`ci/xdist_workers.py --slice`); on any other runner it follows the runner's memory limit. A selection of a known test count (`PYTEST_TESTS`, from the
+coverage map's per-file counts) runs serially under 200 tests and on one worker per 110 above that, up to that count
+(`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`.
+A `select` job runs
 `ci/select_tests.py` once and prints `python=false` when it selects no test, which skips the run, and `python=true` with
 the targets otherwise (the nightly and a manual dispatch select the whole suite). The `static-checks` job runs
 `lint-imports` and `ruff check` (the pyflakes rules, so an unused import or an undefined name fails) beside the other short checks. The `python` job, the ruleset's required check, passes when `select` did and

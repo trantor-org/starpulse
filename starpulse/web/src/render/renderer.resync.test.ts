@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 
-const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
+const push = vi.hoisted(() => ({ opened: 0, closed: 0, handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
 const log = vi.hoisted(() => [] as string[]);
 
 vi.mock("../api/stream", () => ({
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn() };
+    push.opened++;
+    return { close: () => void push.closed++ };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -75,6 +76,7 @@ describe("the Star Map seen again", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     push.handlers = null;
+    push.opened = push.closed = 0;
     hidden = false;
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
@@ -112,13 +114,36 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
-  it("places what changed while the tab was hidden as it stands, once the returning tab's snapshot arrives", async () => {
+  it("keeps the HUD and kanban current while the tab is hidden, on the one stream", async () => {
+    const hud = new HudStore();
+    const { renderer } = await import("./renderer");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    const r = renderer(cv, hud, { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.handlers!.snapshot(snap("ready"));
+    await frames();
+    const laneOf = () => hud.get().cards?.find((c) => c.id === "TASK-1")?.lane;
+    await vi.dynamicImportSettled();
+    push.handlers!.snapshot(snap("ready"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(laneOf()).toBe("ready");
+    setHidden(true);
+    push.handlers!.snapshot(snap("review"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(laneOf()).toBe("review"); // current before the tab is shown again
+    setHidden(false);
+    expect([push.opened, push.closed]).toEqual([1, 0]);
+    r.stop();
+  });
+
+  it("places what changed while the tab was hidden as it stands, replaying none of it on return", async () => {
     const r = await open();
     setHidden(true);
-    setHidden(false);
-    // the frames drawn before the fresh snapshot still show the last sky, so nothing is placed afresh yet
-    expect(await frames()).not.toContain("resync");
+    push.handlers!.snapshot(snap("in_progress"));
     push.handlers!.snapshot(snap("review"));
+    setHidden(false);
     const did = await frames();
     expect(did.indexOf("resync")).toBeGreaterThanOrEqual(0);
     expect(did.indexOf("resync")).toBeLessThan(did.indexOf("place"));
