@@ -11,6 +11,7 @@ from starpulse.event_log.store.event_store import (
     Upcasters,
     stream_keyed,
     stream_of,
+    streams_keyed,
 )
 from starpulse.event_log.store.tables import NEWEST_EVENT, metadata
 
@@ -26,5 +27,6 @@ __all__ = [
     "StoredEvent",
     "Upcasters",
     "stream_keyed",
+    "streams_keyed",
     "stream_of",
 ]

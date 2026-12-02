@@ -4,10 +4,10 @@ branch, or another session moving the task it parked back to In Progress."""
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, bindparam, func, select
 
 from starpulse.event_log import events
 from starpulse.event_log.events import STREAM as MACHINE_STREAM
@@ -76,35 +76,48 @@ def started(engine: Engine, task: str) -> bool:
         return db.execute(found).first() is not None
 
 
-def _newest(engine: Engine, task: str, until: float) -> tuple[str, dict[str, str], float] | None:
-    """The newest harness event of `task` up to `until`, a stop apart, the data its log entry holds and when it occurred: one
-    indexed lookup."""
-    c = machine_events.c
-    newest = (
-        select(c.event, log_events.c.fields, c.occurred_at)
-        .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == c.event_id))
-        .where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event != STOPPED, c.occurred_at <= until)
-        .order_by(c.occurred_at.desc(), c.id.desc())
-        .limit(1)
+_BATCH = 500
+_HARNESS = machine_events.c.machine == HARNESS_MACHINE
+_TRAIL = (
+    select(machine_events.c.event, log_events.c.fields)
+    .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == machine_events.c.event_id))
+    .where(
+        machine_events.c.task_uuid == task_uuid.of(bindparam("task")),
+        _HARNESS,
+        machine_events.c.event.in_((DISPATCHED, ENDED)),
+        machine_events.c.occurred_at <= bindparam("until"),
     )
-    with engine.connect() as db:
-        row = db.execute(newest).first()
-    return None if row is None else (row.event, (row.fields or {}).get("data") or {}, row.occurred_at)
+    .order_by(machine_events.c.occurred_at.desc(), machine_events.c.id.desc())
+)
+
+
+def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str, tuple[str, dict[str, str], float]]:
+    """The newest harness event of each of `tasks` that has one up to `until`, a stop apart, with the data its log entry
+    holds and when it occurred, a batch of tasks to one lookup: a start over every task a day archived cost a lookup each."""
+    found: dict[str, tuple[str, dict[str, str], float]] = {}
+    for at in range(0, len(tasks), _BATCH):
+        chunk = tasks[at : at + _BATCH]
+        with engine.connect() as db:
+            keyed = task_uuid.tokens(db, chunk)
+            rank = func.row_number().over(partition_by=machine_events.c.task_uuid, order_by=(machine_events.c.occurred_at.desc(), machine_events.c.id.desc()))
+            ranked = (
+                select(machine_events.c.task_uuid, machine_events.c.event, log_events.c.fields, machine_events.c.occurred_at, rank.label("rank"))
+                .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == machine_events.c.event_id))
+                .where(machine_events.c.task_uuid.in_(list(keyed)), _HARNESS, machine_events.c.event != STOPPED, machine_events.c.occurred_at <= until)
+                .subquery()
+            )
+            for row in db.execute(select(ranked).where(ranked.c.rank == 1)):
+                for key in keyed[row.task_uuid]:
+                    found[key] = (row.event, (row.fields or {}).get("data") or {}, row.occurred_at)
+    return found
 
 
 def _unended_dispatch(engine: Engine, task: str, until: float) -> dict[str, str] | None:
     """The data of the newest dispatch of `task` up to `until` whose session no later end names, whatever harness events
     its session sent since: one indexed lookup."""
-    c = machine_events.c
-    trail = (
-        select(c.event, log_events.c.fields)
-        .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == c.event_id))
-        .where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event.in_((DISPATCHED, ENDED)), c.occurred_at <= until)
-        .order_by(c.occurred_at.desc(), c.id.desc())
-    )
     ends: list[str] = []
     with engine.connect() as db:
-        for event, fields in db.execute(trail):
+        for event, fields in db.execute(_TRAIL, {"task": task, "until": until}):
             session = str(((fields or {}).get("data") or {}).get("session") or "")
             if event == ENDED:
                 ends.append(session)
@@ -204,7 +217,9 @@ def follow_holder_idle(
             tasks, shut, ready_tasks, attention = working(), closed(), unstarted(), parked()
             for task in attention:
                 lanes.setdefault(task, "needs_attention")
-            newest = {task: _newest(log.engine, task, started) or ("", {}, 0.0) for task in [*tasks, *shut, *ready_tasks]}
+            every = [*tasks, *shut, *ready_tasks]
+            found = _newest_many(log.engine, every, started)
+            newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
             for task, (event, *_) in newest.items():
                 session(task, event)  # a session at work before this call reads awake until its next harness event
             # pinned before any settle, so the settle is judged against the holder the dispatch named

@@ -11,7 +11,7 @@ states:
   closed: {}
 events:
   PUSHED:
-    - {from: [opened, failing, passing, closed], to: running}
+    - {from: [opened, running, failing, passing, closed], to: running}
   CHECKS_PASSED:
     - {from: running, to: passing}
   CHECKS_FAILED:
@@ -19,9 +19,9 @@ events:
   RERUN:
     - {from: failing, to: running}
   CONFLICTED:
-    - {from: [passing, failing], to: conflicting}
+    - {from: [running, passing, failing], to: conflicting}
   REBASED:
-    - {from: [opened, passing, failing, conflicting], to: running}
+    - {from: [opened, running, passing, failing, conflicting], to: running}
   MERGED:
     - {from: passing, to: merged}
   PR_OPENED:
