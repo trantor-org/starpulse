@@ -196,6 +196,7 @@ def start_delivery(
             closed=actor.closed,
             covered=actor.answered_since,
             parked=actor.parked,
+            moved_in=actor.entered_parked,
             session=actor.session_moved,
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),

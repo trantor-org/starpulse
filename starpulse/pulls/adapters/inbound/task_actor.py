@@ -87,6 +87,7 @@ from starpulse.event_log import start_requests
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
@@ -2167,6 +2168,19 @@ class TaskActor:
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
         return open_ + list(self._feed.settled())
+
+    def entered_parked(self) -> dict[str, float]:
+        """The In Progress tasks whose last lane change came from the attention or done lane, with when it came: a holder not
+        heard since that move was never woken by it when the move landed while the server restarted, since no lane event
+        is read again after one. `follow_holder_idle` reads them once its actor is indexed."""
+        roles = self._feed.roles
+        from_lanes = {lane_id(roles.attention), lane_id(roles.done)}
+        with self._lock:
+            return {
+                agent["id"]: agent["entered"]
+                for agent in self._feed.open_tasks(("previous", "entered_at"))
+                if agent["state"] == roles.working and agent.get("previous") in from_lanes
+            }
 
     def closed(self) -> list[str]:
         """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the Done tasks archived in the last

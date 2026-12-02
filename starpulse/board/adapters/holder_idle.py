@@ -128,6 +128,7 @@ def follow_holder_idle(
     closed: Callable[[], list[str]] = list,
     covered: Callable[[str, float], bool] = lambda _task, _at: False,
     parked: Callable[[], list[str]] = list,
+    moved_in: Callable[[], dict[str, float]] = dict,
     session: Callable[[str, str], None] = lambda _task, _event: None,
     gone: Callable[[str], str] = lambda _task: "",
     turn_ended: Callable[[str], bool] = lambda _task: False,
@@ -151,7 +152,8 @@ def follow_holder_idle(
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
     `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
     dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
-    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. A task of
+    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. A task of `moved_in` (In Progress, its last lane change from a parked lane, and when) whose newest such
+    event is older than the move is woken through `entered`, which a live tail never reads for a move made while the actor was down: its holder, not heard since, is woken once the actor is indexed, again at each start until it is. A task of
     `working` whose newest such event is a session's own (no end or dispatch, and not none), and whose holder `gone` names (its process died
     while the actor was down, so no exit watch saw it end), gets a `SESSION_ENDED` for that holder, logged, in place of
     any settle: the live tail then ends its lease and its task as for any end. Nothing is called before `ready`, and the live tail's rows wait for it."""
@@ -220,7 +222,15 @@ def follow_holder_idle(
             holders = {task: holder for task in tasks if newest[task][0] not in ("", ENDED, DISPATCHED) and (holder := gone(task))}
             # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
             lost = {task for task in tasks if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)}
-            for task in [task for task in tasks if (newest[task][0] == SETTLED and task not in holders) or task in lost]:
+            # a task moved from a parked lane while no follower read the move (a restart) wakes its holder like a live move does
+            woken = {
+                task
+                for task, at in moved_in().items()
+                if task in newest and newest[task][0] not in (ENDED, DISPATCHED) and newest[task][2] < at and task not in holders
+            }
+            for task in woken:
+                (entered or settled)(task)
+            for task in [task for task in tasks if task not in woken and ((newest[task][0] == SETTLED and task not in holders) or task in lost)]:
                 settled(task)
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
             # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it
