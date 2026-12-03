@@ -25,6 +25,7 @@ from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
+from starpulse.contracts import task_graphql
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
@@ -139,6 +140,9 @@ def serve_page(
     host: Host,
 ) -> None:
     """Build the Page API and serve it on `listening` until stopped: in the `starpulse worker api` child."""
+    for name, query in config.views.items():
+        if (refused := task_graphql.refusal(query)) is not None:
+            parser.exit(1, f"view {name!r}: {refused}\n")
     tracing.configure(os.environ)
     guard.writers = config.writers
     producer_tokens, opted_in = ready
