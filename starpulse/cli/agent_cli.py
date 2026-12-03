@@ -245,9 +245,9 @@ def _machines(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str,
 
 def _machine(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """One machine's states with the live count and the tasks in each, and its transitions."""
-    drawn_flows = agent_wire.flows(args, environ)["flows"]
-    if (flow := next((f for f in drawn_flows if f["name"] == args.name), None)) is None:
-        drawn = ", ".join(f["name"] for f in drawn_flows)
+    base = agent_wire.server_url(args.server, environ)
+    if (flow := agent_wire.get_machine(base, args.name)) is None:
+        drawn = ", ".join(_machine_names(base))
         raise agent_wire.CliError("not_found", f"{args.name} is not a machine; the server draws {drawn}")
     machine = flow["machine"]
     tasks: dict[str, list[str]] = {state["id"]: [] for state in machine["states"]}
@@ -343,12 +343,16 @@ def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
     raise agent_wire.CliError("unavailable", f"{base} closed the change stream")
 
 
+def _machine_names(base: str) -> list[str]:
+    drawn = agent_wire.graphql(base, "query { board { machines { name } } }", {})["board"]["machines"]
+    return [machine["name"] for machine in drawn]
+
+
 def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dict[str, Any]]:
     """One line per task change the server announces after the position it is read at, `{event: "task", data}` with
     `data` the `tasks` change; `--machine` keeps the changes on that machine and `--task` that task's."""
     base = agent_wire.server_url(args.server, environ)
-    drawn = agent_wire.graphql(base, "query { board { machines { name } } }", {})["board"]["machines"]
-    flows = [machine["name"] for machine in drawn]
+    flows = _machine_names(base)
     if args.machine and args.machine not in flows:
         raise agent_wire.CliError("not_found", f"{args.machine} is not a machine; the server draws {', '.join(flows)}")
     position = agent_wire.graphql(base, "query { tasks { position } }", {})["tasks"]["position"]

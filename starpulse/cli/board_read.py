@@ -33,6 +33,10 @@ _ONE = (
     f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} {_DETAIL} "
     "phase substate skill { name states current next { kind name } } } } }"
 )
+#: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
+_ONE_MACHINE = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} "
+_BOARD_HELD = "tasks { items { id state } }"
+_MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state } }"
 _ACTIVE_ROLES = ("ready", "working", "review", "attention", "verifying")
 
 
@@ -59,6 +63,17 @@ def read_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
         "domains": runs.get("domains", []),
         "now": time.time(),
     }
+
+
+def read_machine(base: str, name: str) -> dict[str, Any] | None:
+    """The flow of the machine `name`, each of its tasks as its id and state, or None when the server draws no such
+    machine. A whole-board read outlasts the client's timeout on a busy server, so this asks for no other machine."""
+    held = _BOARD_HELD if name == "board" else _MACHINE_HELD
+    data = agent_wire.graphql(base, f"{_ONE_MACHINE}{held} }}", {"name": name}, whole=True)
+    if not (machines := data["board"]["machines"]):
+        return None
+    tasks = data["tasks"]
+    return _flow(machines[0], tasks.get("items", []), [{"machine": name, **row} for row in tasks.get("machineTasks", [])])
 
 
 def read_task(base: str, task_id: str) -> dict[str, Any]:

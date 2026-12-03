@@ -443,10 +443,9 @@ async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info
 
 
 @task_list("machineTasks")
-async def _machine_tasks(info: strawberry.Info) -> list[dict]:
-    return [
-        {"machine": machine, **agent} for machine, agent in await _worker(info, info.context["feed"].machine_agents)
-    ]
+async def _machine_tasks(info: strawberry.Info, only: str | None = None) -> list[dict]:
+    placed = await _worker(info, info.context["feed"].machine_agents, only)
+    return [{"machine": name, **agent} for name, agent in placed]
 
 
 _HISTORY_ONLY = frozenset(
@@ -588,7 +587,7 @@ def _link(link: dict) -> dict:
 
 
 @board("machines")
-def _machines(info: strawberry.Info) -> list[dict]:
+def _machines(info: strawberry.Info, only: str | None = None) -> list[dict]:
     machines = info.context["feed"].machines
     names = ("board", *(name for name in machines if name != "board"))
     return [
@@ -599,6 +598,7 @@ def _machines(info: strawberry.Info) -> list[dict]:
             "submachines": [_link(link) for link in machines[name].get("submachines", ())],
         }
         for name in names
+        if only in (None, name)
     ]
 
 
