@@ -16,13 +16,12 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
-from alembic.util import to_tuple
 from sqlalchemy import Connection, Engine, inspect, text
 
 from starpulse.event_log.tables import VERSION_TABLE
+
+lazy from alembic import command
+lazy from alembic.config import Config as AlembicConfig
 
 __all__ = [
     "BRIDGE_RELEASE",
@@ -51,6 +50,9 @@ _FLOOR_TABLE = "_".join(("starpulse", "reader", "floor"))
 _RUNNING = threading.Lock()
 #: A revision id a chain writes: numbered before generated ids, Alembic's twelve hex digits since.
 _REVISION_ID = re.compile(r"\d+|[0-9a-f]{12}")
+#: A revision script's two assignments, read as text so the check of a store never imports Alembic.
+_REVISION_LINE = re.compile(r"^revision\b[^=\n]*=\s*\"(\w+)\"", re.MULTILINE)
+_DOWN_LINE = re.compile(r"^down_revision\b[^=\n]*=(.*)$", re.MULTILINE)
 
 
 class StoreNotMigrated(RuntimeError):
@@ -69,21 +71,37 @@ def alembic_config(db: Connection, migrations: Path = _MIGRATIONS, *, board: str
 
 
 @cache
+def _graph(migrations: Path = _MIGRATIONS) -> dict[str, list[str]]:
+    """Each revision of the chain in `migrations` mapped to the revisions it revises."""
+    graph: dict[str, list[str]] = {}
+    for script in sorted((migrations / "versions").glob("*.py")):
+        source = script.read_text()
+        if found := _REVISION_LINE.search(source):
+            down = _DOWN_LINE.search(source)
+            graph[found.group(1)] = re.findall(r"\"(\w+)\"", down.group(1)) if down else []
+    return graph
+
+
+def _heads(migrations: Path = _MIGRATIONS) -> list[str]:
+    graph = _graph(migrations)
+    return sorted(set(graph) - {parent for parents in graph.values() for parent in parents})
+
+
 def _head(migrations: Path = _MIGRATIONS) -> str | None:
-    return ScriptDirectory(str(migrations)).get_current_head()
+    heads = _heads(migrations)
+    if len(heads) > 1:
+        raise RuntimeError(f"{migrations} holds several heads: {', '.join(heads)}")
+    return heads[0] if heads else None
 
 
-@cache
 def _revisions(migrations: Path = _MIGRATIONS) -> frozenset[str]:
-    return frozenset(rev.revision for rev in ScriptDirectory(str(migrations)).walk_revisions())
+    return frozenset(_graph(migrations))
 
 
 def chain() -> tuple[str | None, dict[str, list[str]]]:
     """The chain this release ships: its one head (None for an empty or forked chain) and each revision's parents."""
-    scripts = ScriptDirectory(str(_MIGRATIONS))
-    heads = scripts.get_heads()
-    parents = {rev.revision: [*to_tuple(rev.down_revision, ())] for rev in scripts.walk_revisions()}
-    return (heads[0] if len(heads) == 1 else None), parents
+    heads = _heads()
+    return (heads[0] if len(heads) == 1 else None), dict(_graph())
 
 
 def _squashed(recorded: str | None) -> bool:
@@ -163,7 +181,7 @@ def migrate(engine: Engine, board: str | None = None) -> None:
                 db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
             db.execute(
                 text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
-                {"base": ScriptDirectory(str(_MIGRATIONS)).get_base()},
+                {"base": next(rev for rev, parents in _graph().items() if not parents)},
             )
         command.upgrade(alembic_config(db, board=board), "head")
         db.commit()

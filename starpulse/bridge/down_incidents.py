@@ -31,7 +31,12 @@ SUBJECTS = f"{INCIDENT}{incident_requests.BOARD_DOWN}.>"
 
 def _request(log: EventLog, message: Any) -> None:
     """Ask the actor to record the incident `message` carries, then move the cursor past it. An unreadable message is
-    logged and passed; a busy store raises, for the caller to ask again before any message after it."""
+    logged and passed; a busy store raises, for the caller to ask again before any message after it. One at or before
+    the cursor is a replay (an ordered consumer reset before it delivered anything restarts at sequence 1) and is
+    dropped."""
+    sequence = message.metadata.sequence.stream
+    if sequence <= (log.checkpoints.load(CURSOR)[0] or 0):
+        return
     try:
         body = json.loads(message.data)
         row = {"type": body["type"], "key": body["key"], "finder": body["finder"]}
@@ -39,7 +44,7 @@ def _request(log: EventLog, message: Any) -> None:
         logger.exception("bridge: the board-down incident %s is unreadable", message.subject)
     else:
         incident_requests.request(log, message.subject, row)
-    log.checkpoints.save(CURSOR, message.metadata.sequence.stream)
+    log.checkpoints.save(CURSOR, sequence)
 
 
 def follow(link: Publisher, stream: str, log: EventLog, stop: StopEvent) -> None:

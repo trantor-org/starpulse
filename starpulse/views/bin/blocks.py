@@ -35,5 +35,6 @@ class ApiConfig(Protocol):
     webhook_token_env: str | None
     tls: tuple[Path, Path] | None
     writers: tuple[IPv4Network | IPv6Network, ...]
+    views: Mapping[str, str]
 
     def session_harness(self) -> SessionHarness: ...

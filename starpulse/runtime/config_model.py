@@ -17,7 +17,6 @@ from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
-from starpulse.contracts import task_graphql
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
@@ -141,17 +140,11 @@ class ViewFile(_Table):
     query: str = Field(
         description=(
             "The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads and a "
-            "named query for the first load. Config load parses it and validates it against the task schema "
-            "(`schemas/tasks.graphql`); the operation names label `/graphql`'s request metrics."
+            "named query for the first load. The api worker parses it and validates it against the task schema "
+            "(`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label "
+            "`/graphql`'s request metrics."
         )
     )
-
-    @field_validator("query")
-    @classmethod
-    def _query_runs(cls, query: str) -> str:
-        if (refused := task_graphql.refusal(query)) is not None:
-            raise ValueError(refused)
-        return query
 
 
 class ProducerFile(_Table):
