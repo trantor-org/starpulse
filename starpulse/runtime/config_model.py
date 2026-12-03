@@ -297,8 +297,8 @@ class BridgeFile(_Table):
         default_factory=dict,
         description=(
             "The subjects a session subscribes to, by the `kind` field of the task it holds, "
-            "`[bridge.subscriptions.<kind>]`. A kind with no table subscribes to nothing; a session leaving the task "
-            "drops the task's subjects."
+            "`[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` "
+            "table's, or nothing without one; a session leaving the task drops the task's subjects."
         ),
     )
 
