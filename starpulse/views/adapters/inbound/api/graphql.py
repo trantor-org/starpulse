@@ -193,7 +193,9 @@ class TaskFilter:
         description="True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open\n"
         "tasks and the Done ones it still draws, and archived tasks too when `ids`, `finishedWithinDays` or `similarTo` names them.",
     )
-    q: str | None = strawberry.field(default=None, description="The tasks whose id, title or a label holds it, case aside.")
+    q: str | None = strawberry.field(
+        default=None, description="The tasks whose id, title or a label holds it, case aside."
+    )
     label: str | None = strawberry.field(default=None, description="The tasks carrying this label.")
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
@@ -210,7 +212,9 @@ class TaskFilter:
     machine: str | None = strawberry.field(
         default=None, description="The tasks this machine holds (`board` for every board task)."
     )
-    machineState: str | None = strawberry.field(default=None, description="With `machine`: the tasks in this state of it.")
+    machineState: str | None = strawberry.field(
+        default=None, description="With `machine`: the tasks in this state of it."
+    )
 
 
 def _named(narrowing: Any) -> dict[str, Any]:
@@ -222,7 +226,9 @@ def _named(narrowing: Any) -> dict[str, Any]:
     return named
 
 
-def _keeps(agent: dict, narrowing: Mapping[str, Any], placed: Mapping[str, str] | None, finished: tuple[str, float]) -> bool:
+def _keeps(
+    agent: dict, narrowing: Mapping[str, Any], placed: Mapping[str, str] | None, finished: tuple[str, float]
+) -> bool:
     """Whether `agent` holds every field `narrowing` names: `placed` is each task's state on the filter's machine, and
     `finished` the done lane and the time a task must have entered it at or after."""
     state = placed.get(agent["id"]) if placed is not None else None
@@ -297,7 +303,9 @@ async def _tasks(
     days = narrowing.get("finishedWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
     if limit is not None and narrowing.keys() <= {"archived", "milestone"} and narrowing.get("archived"):
-        milestone = narrowing.get("milestone")  # a page of the archive reads that many rows of one index range, never every archived task
+        milestone = narrowing.get(
+            "milestone"
+        )  # a page of the archive reads that many rows of one index range, never every archived task
         items = (await _worker(info, feed.archived_cards, None, None, milestone, offset + limit))[offset:]
         total = await _worker(info, feed.archived_count, milestone)
         listed = {agent["id"]: agent for agent in items}
@@ -313,6 +321,10 @@ async def _tasks(
     listed = {agent["id"]: agent for agent in items}
     info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
     return {"position": position, "items": items, "total": len(found)}
+
+
+#: The nested fields with a resolver that `ViewMethods.cards` writes all the same.
+_WRITTEN = frozenset({("PullRequest", "files")})
 
 
 class _Spliced(list):
@@ -342,7 +354,9 @@ def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str]
             return None
         name = node.name.value
         field = kind.fields.get(name)
-        if field is None or (name not in names if names is not None else _resolved(field)):
+        if field is None or (
+            name not in names if names is not None else _resolved(field) and (kind.name, name) not in _WRITTEN
+        ):
             return None
         sub = None
         if node.selection_set is not None:
@@ -435,7 +449,18 @@ async def _machine_tasks(info: strawberry.Info) -> list[dict]:
 
 
 _HISTORY_ONLY = frozenset(
-    {"id", "lanePath", "machinePath", "machineStates", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
+    {
+        "id",
+        "lanePath",
+        "machinePath",
+        "machineStates",
+        "planRevisions",
+        "events",
+        "stays",
+        "traces",
+        "sessions",
+        "__typename",
+    }
 )
 #: The fields the task's id alone answers: its spend reads the fold rows by that id.
 _ID_ONLY = frozenset({"id", "spend", "__typename"})
@@ -1049,9 +1074,7 @@ def _change(change: Any, _info: Any, **_: Any) -> Any:
 
 
 for _field in SCHEMA.subscription_type.fields.values():  # type: ignore[union-attr]
-    _field.resolve = (
-        _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrences`
-    )
+    _field.resolve = _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrences`
 
 
 def _resolved(field: Any) -> bool:
@@ -1303,7 +1326,9 @@ async def _run(request: Request, operation: list[str]) -> Response:
         body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
     response = answer(request, body, 200 if succeeded else 400)
     if spans:
-        response.headers["server-timing"] = _server_timing({key: (end - start) * 1000 for key, (start, end) in spans.items()})
+        response.headers["server-timing"] = _server_timing(
+            {key: (end - start) * 1000 for key, (start, end) in spans.items()}
+        )
     return response
 
 

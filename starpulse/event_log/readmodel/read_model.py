@@ -92,11 +92,13 @@ class ReadModel:
         with self._reading() as db:
             return from_json(db.execute(queries.listed(done, frozenset(columns), workable, criteria, only is not None), bound).scalar_one())
 
-    def cards(self, done: str, since: float, shape: queries.Shape, *, parts: bool = False) -> list[Any]:
+    def cards(
+        self, done: str, since: float, shape: queries.Shape, *, parts: bool = False, attention: str = ""
+    ) -> list[Any]:
         """The live Tasks as `queries.cards` has them: each card's JSON text of `shape`, and with `parts` the row
         parts the feed draws the rest of its fields from."""
         with self._reading() as db:
-            return db.execute(queries.cards(done, shape, parts), {"since": since}).all()
+            return db.execute(queries.cards(done, shape, parts, attention), {"since": since}).all()
 
     def archived(
         self,
