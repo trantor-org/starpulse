@@ -1009,7 +1009,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 - `needsOperator` lists the `kind-decide` tasks in the eligible lane, each with its task and title. Admission starts one
   last (see Fit and Order); its session frames the choice and parks for the operator's answer. It is `[]` when there
   are none.
-- `blockedBy` lists every gate holding admission back now, each as `{name, use, limit}` for `cpu`, `memory`, `sessions` or
+- `blockedBy` lists every gate holding admission back now, each as `{name, use, limit}` for `sessions`, `cpu`, `memory` or
   `review`, in that order (`next.reason` still names the first). While the start service refuses a start with "N of M task
   sessions are live" it adds `{name: "start-limit", use: N, limit: M, count}`, where `count` is the refusals since the
   last accepted start. It is `[]` when nothing holds.
@@ -1079,7 +1079,8 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   that prior.
 - **Fit.** A task whose profile names no tier with a weight is refused as `no agent profile`, since its session would
   run on whatever model the harness defaults to. Any other task is admitted only if its demand is at most the headroom
-  (limit less use) on every dimension; otherwise the decision names the first dimension it overfits. A task labelled
+  (limit less use) on every dimension; otherwise the decision names the first dimension it overfits, in the order
+  sessions, cpu, memory, review, so a `cpu` refusal of a new session means a slot was free. A task labelled
   `kind-decide` fits against the headroom less the demand of every other admitted task, so it never takes room a
   mitigation, bug or story task needs.
 - **Order.** The admitted tasks go first by class: the tasks labelled `regression`, then a bug another open task waits on,
