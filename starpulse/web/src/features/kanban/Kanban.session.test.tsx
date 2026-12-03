@@ -54,11 +54,15 @@ describe("a working card's session activity", () => {
       card("TASK-2", "in_progress", "@agent-b", { sessionActivity: { state: "unknown" }, awaiting: { event: "deliver machine" } }),
       card("TASK-3", "in_progress", "@agent-c", { sessionActivity: { state: "working", last_turn_at: turn(5) }, awaiting: { event: "checks", pr: 7 } }),
       card("TASK-4", "in_progress", "@agent-d", { sessionActivity: { state: "idle", last_turn_at: turn(120) } }),
+      card("TASK-5", "in_progress", "@agent-e", { slotHeld: true }),
+      card("TASK-6", "in_progress", "@agent-f", { slotHeld: true, awaiting: { event: "checks", pr: 8 } }),
     ]);
 
     expect(sess("TASK-1")?.textContent).toBe("awaiting checks on #7");
     expect(sess("TASK-2")?.textContent).toBe("awaiting deliver machine");
     expect(sess("TASK-3")).toBeNull();
     expect(sess("TASK-4")?.textContent).toBe("session idle 2m");
+    expect(sess("TASK-5")?.textContent).toBe("waiting for a session slot");
+    expect(sess("TASK-6")?.textContent).toBe("awaiting checks on #8");
   });
 });

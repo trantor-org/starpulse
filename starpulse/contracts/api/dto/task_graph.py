@@ -327,6 +327,9 @@ class GraphTask(_Api):
     awaiting: Awaiting | None = Field(
         None, description="What the task actor awaits for the task (checks, a record, a machine); null when nothing."
     )
+    slotHeld: bool | None = Field(
+        None, description="The task actor holds the task's start or resume until a session slot is free."
+    )
     frozen: Frozen | None = Field(None, description="Who froze the task, when and why; null for a task no one froze.")
     resumeHeld: bool = Field(
         ..., description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor."

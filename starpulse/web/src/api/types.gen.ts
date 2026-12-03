@@ -1599,6 +1599,10 @@ export interface GraphTask {
    */
   skill?: TaskSkill | null;
   /**
+   * The task actor holds the task's start or resume until a session slot is free.
+   */
+  slotHeld?: boolean | null;
+  /**
    * Where the task came from: the `source` its creation recorded, empty for none.
    */
   source: string;
@@ -3331,6 +3335,10 @@ export interface RawTask {
    * The skill machine an In Progress task is held in; absent off the held view.
    */
   skill?: HeldSkill | null;
+  /**
+   * A card whose start or resume the task actor holds until a session slot is free; null otherwise.
+   */
+  slot_held?: boolean | null;
   /**
    * The key the producer filed a Board task under (`task create --source`); empty or absent when none.
    */

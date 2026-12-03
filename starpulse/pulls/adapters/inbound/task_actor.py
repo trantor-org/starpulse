@@ -58,7 +58,7 @@ from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, Ho
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.claims import unfreeze_refusal
+from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
     ASK_REQUEST,
@@ -1155,8 +1155,8 @@ class TaskActor:
 
     def _watch(self, name: str, agent: dict[str, Any]) -> bool:
         """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
-        subject whose last event was recorded since the park counts as heard, so an event racing the park releases at
-        once; one before the park counts only for a subject that `accept_met`."""
+        subject heard since the park counts, so an event racing the park releases at once; an earlier event counts only
+        if `accept_met`. A commit wait counts any recorded build containing the commit, before or after the park."""
         gate = criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
         commits = criteria.commits(agent["start_criteria"]) if gate else {}
         accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
@@ -1186,8 +1186,8 @@ class TaskActor:
         return True
 
     def _happened(self, subject: str, commit: str | None, since: float) -> bool:
-        """Whether `subject`'s last event is recorded at or after `since`, and for a wait on `commit`, names a build
-        containing it."""
+        """Whether `subject`'s last event is recorded at or after `since`; a wait on `commit` ignores `since` and is met
+        by any recorded build containing it, before or after the park."""
         if commit is not None:
             return self._latest_sha is not None and self._contains(self._latest_sha(subject), self._merge_of(commit))
         return self._latest is not None and self._latest(subject, since)
@@ -2172,7 +2172,9 @@ class TaskActor:
             text = f"Frozen by {who}: {reason}"
         elif not frozen:
             text = f"Unfreeze refused: {name} is not frozen."
-        elif refusal := unfreeze_refusal(name, frozen, who, started=self._started(name)):
+        elif refusal := unfreeze_refusal(
+            name, frozen, who, started=self._started(name), gone=self._session_gone(freezer_session(frozen))
+        ):
             text = f"Unfreeze refused: {refusal}."
         else:
             changes = {"frozen": {}}
@@ -2918,6 +2920,7 @@ class TaskActor:
             if only and name != only:
                 continue
             with self._lock:
+                self._memory.keep(name, slot_wanted=None)  # the scheduler withdrew the want: the card waits for nothing
                 agent = self._feed.task(name, lean=True)
                 if (
                     agent is not None
@@ -2951,6 +2954,7 @@ class TaskActor:
         )  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
         if self._log is not None:
             start_requests.want(self._log, name, verb)
+            self._memory.keep(name, slot_wanted=True)  # the card draws "waiting for a session slot" from its own read
 
     def _unwant(self, name: str) -> None:
         if self._log is None:
@@ -2959,6 +2963,7 @@ class TaskActor:
         try:
             row = start_requests.wanted(self._log).get(name)
             start_requests.withdraw(self._log, name)
+            self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the start stands: the want's next admission withdraws it again and sends nothing
             logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
             if row is not None:
@@ -3406,7 +3411,7 @@ class TaskActor:
             if (
                 start and self._log is not None
             ):  # the operator moved an unheld task in: the scheduler starts its session
-                start_requests.want(self._log, name, _START)
+                self._want(name, _START)
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,

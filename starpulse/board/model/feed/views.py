@@ -75,7 +75,7 @@ _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 _VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies"})
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
-CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "interactive", "pauseReason"}
+CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "interactive", "pauseReason", "slotHeld"}
 
 
 def _project(value: Any, shape: Shape | None) -> Any:
@@ -174,7 +174,10 @@ def summary_agent(
         "workable": workable,
         "workable_since": summary["entered_at"] if workable else None,
         **({"holds": list(holds)} if (holds := summary["actor_memory"].get("holds")) else {}),
-        **({"resume_held": True} if summary["actor_memory"].get("resume_held") else {}),  # absent keeps an idle snapshot slim
+        **({"slot_wanted": True} if summary["actor_memory"].get("slot_wanted") else {}),
+        **(
+            {"resume_held": True} if summary["actor_memory"].get("resume_held") else {}
+        ),  # absent keeps an idle snapshot slim
     }
 
 
@@ -328,6 +331,8 @@ class ViewMethods:
             return row.id in taken
         if name == "pauseReason":
             return needs_attention_reason(row.waiting) if row.waiting else ""
+        if name == "slotHeld":
+            return True if row.resume_held or row.slot_wanted else None  # any lane: a held move waits at the gate too
         awaited = from_json(row.awaited) if held and row.awaited else None
         return awaited if isinstance(awaited, dict) else None
 

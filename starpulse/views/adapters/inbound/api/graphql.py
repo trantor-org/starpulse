@@ -146,6 +146,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "sessionActivity": ("assignee", "active"),
     "awaiting": ("actor_memory", "assignee", "active"),
     "resumeHeld": ("actor_memory",),
+    "slotHeld": ("actor_memory",),
     "updatedAt": ("updated_at",),
     "startCriteria": ("start_criteria",),
     "ask": ("ask",),
@@ -758,6 +759,11 @@ def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list
 @task("interactive")
 async def _interactive(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return (await _placing(info))["interactive"].get(agent["id"], False)
+
+
+@task("slotHeld")
+def _slot_held(agent: strawberry.Parent[dict]) -> bool | None:
+    return True if agent.get("resume_held") or agent.get("slot_wanted") else None
 
 
 @task("sessionActivity")
