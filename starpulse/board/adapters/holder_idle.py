@@ -14,7 +14,7 @@ from starpulse.event_log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import events as log_events
-from starpulse.event_log.tables import machine_events
+from starpulse.event_log.tables import latest_events
 from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:
@@ -70,24 +70,24 @@ def dispatcher(log: EventLog) -> Callable[[str, str, str, bool], bool]:
 
 def started(engine: Engine, task: str) -> bool:
     """Whether a session was ever dispatched to `task`: the start event is where its started state is read."""
-    c = machine_events.c
+    c = latest_events.c
     found = select(c.id).where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event == DISPATCHED).limit(1)
     with engine.connect() as db:
         return db.execute(found).first() is not None
 
 
 _BATCH = 500
-_HARNESS = machine_events.c.machine == HARNESS_MACHINE
+_HARNESS = latest_events.c.machine == HARNESS_MACHINE
 _TRAIL = (
-    select(machine_events.c.event, log_events.c.fields)
-    .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == machine_events.c.event_id))
+    select(latest_events.c.event, log_events.c.fields)
+    .select_from(latest_events.outerjoin(log_events, log_events.c.event_id == latest_events.c.event_id))
     .where(
-        machine_events.c.task_uuid == task_uuid.of(bindparam("task")),
+        latest_events.c.task_uuid == task_uuid.of(bindparam("task")),
         _HARNESS,
-        machine_events.c.event.in_((DISPATCHED, ENDED)),
-        machine_events.c.occurred_at <= bindparam("until"),
+        latest_events.c.event.in_((DISPATCHED, ENDED)),
+        latest_events.c.occurred_at <= bindparam("until"),
     )
-    .order_by(machine_events.c.occurred_at.desc(), machine_events.c.id.desc())
+    .order_by(latest_events.c.occurred_at.desc(), latest_events.c.id.desc())
 )
 
 
@@ -99,11 +99,11 @@ def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str
         chunk = tasks[at : at + _BATCH]
         with engine.connect() as db:
             keyed = task_uuid.tokens(db, chunk)
-            rank = func.row_number().over(partition_by=machine_events.c.task_uuid, order_by=(machine_events.c.occurred_at.desc(), machine_events.c.id.desc()))
+            rank = func.row_number().over(partition_by=latest_events.c.task_uuid, order_by=(latest_events.c.occurred_at.desc(), latest_events.c.id.desc()))
             ranked = (
-                select(machine_events.c.task_uuid, machine_events.c.event, log_events.c.fields, machine_events.c.occurred_at, rank.label("rank"))
-                .select_from(machine_events.outerjoin(log_events, log_events.c.event_id == machine_events.c.event_id))
-                .where(machine_events.c.task_uuid.in_(list(keyed)), _HARNESS, machine_events.c.event != STOPPED, machine_events.c.occurred_at <= until)
+                select(latest_events.c.task_uuid, latest_events.c.event, log_events.c.fields, latest_events.c.occurred_at, rank.label("rank"))
+                .select_from(latest_events.outerjoin(log_events, log_events.c.event_id == latest_events.c.event_id))
+                .where(latest_events.c.task_uuid.in_(list(keyed)), _HARNESS, latest_events.c.event != STOPPED, latest_events.c.occurred_at <= until)
                 .subquery()
             )
             for row in db.execute(select(ranked).where(ranked.c.rank == 1)):

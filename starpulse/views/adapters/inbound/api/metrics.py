@@ -28,6 +28,7 @@ def render(api: Api) -> str:
         services.storage_metrics,
         services.bridge_metrics,
         services.history_lag_metrics,
+        services.machine_metrics,
         services.follower_lag_metrics,
         services.skill_cost_metrics,
         services.child_cpu_metrics,

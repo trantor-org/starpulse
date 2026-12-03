@@ -185,6 +185,31 @@ machine_events = Table(
     Index("ix_starpulse_machine_events_run", "run", "machine", "occurred_at"),
 )
 
+#: The machines whose events keep no history: `starpulse_latest_events` holds each one's newest event per task or run and
+#: event name, and their moves are counted in the daily report and on `/metrics`. No machine-event row, Stay or
+#: Trajectory point is stored for them.
+LATEST_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
+
+#: The newest event of each (machine in `LATEST_ONLY_MACHINES`, task or run, event name), in `machine_events`' columns:
+#: a newer event of the same name replaces its row, so a task holds at most one row per event name its machine has.
+latest_events = Table(
+    "starpulse_latest_events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("event_id", String, nullable=False, unique=True),
+    Column("run", String),
+    Column("machine", String, nullable=False),
+    Column("event", String, nullable=False),
+    Column("actor", String),
+    Column("occurred_at", Float, nullable=False),
+    Column("sha", String),
+    Column("task_uuid", String),
+    Column("state", String),
+    Column("machine_version", String),
+    Index("ix_starpulse_latest_events_task_uuid", "task_uuid", "machine", "event"),
+    Index("ix_starpulse_latest_events_run", "run", "machine", "event"),
+)
+
 #: The daily report: one row per machine, local day (America/Phoenix, `YYYY-MM-DD`), state left and state entered, with
 #: the moves counted and the seconds each had spent since the move before it. Written as a move is recorded and never
 #: rebuilt; a first state on a machine has `from_state` '' and an unplaced one has `to_state` ''. Read by
