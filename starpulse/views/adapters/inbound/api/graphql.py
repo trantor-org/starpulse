@@ -48,6 +48,7 @@ from graphql import (
 )
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
+from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
 from strawberry.printer import print_schema
@@ -386,7 +387,16 @@ async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
 
 @task_list("settled")
 async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
+    rows = [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
+    spliced = info.context.get("spliced")
+    raw = info._raw_info
+    if spliced is not None and len(raw.field_nodes) == 1 and not raw.field_nodes[0].directives:
+        shape = _plain(get_named_type(raw.return_type), raw.field_nodes[0].selection_set.selections)
+        if shape is not None:  # a plain selection: the entries' JSON is written whole, not field by field
+            token = f"spliced-{uuid4().hex}"
+            spliced[token] = to_json([{key: row[name] for key, name, _ in shape} for row in rows]).decode()
+            return _Spliced([token])
+    return rows
 
 
 @task_list("milestoneDone")
