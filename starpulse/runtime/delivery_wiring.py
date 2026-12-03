@@ -18,8 +18,8 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events, link_events
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.start_requests import follow_admitted, follow_failed
+from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
@@ -178,6 +178,7 @@ def start_delivery(
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             holds=board.holds,
             read=board.read,
+            memories=feed.actor_memories,
             unfinished=board.unfinished,
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             unpublished=board.unpublished,
@@ -193,7 +194,11 @@ def start_delivery(
             owner_source=config.owner_source,
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
             head=GitHubReader(
-                connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), _MERGEABLE_TIMEOUT, caller="task_actor_head")
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_head",
+                )
             ).head,
             closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
             checks=_stranded_checks(pulls, log.engine if log is not None else None),
@@ -258,7 +263,9 @@ def start_delivery(
         if log is not None:  # no log, no card rows
             model = ReadModel(log.engine)
             restate = restater(model, pulls, feed.cited)
-            pulls.subscribe_saves(saved(model, restate))  # the card rows hold each task's pull requests, so a save restates them
+            pulls.subscribe_saves(
+                saved(model, restate)
+            )  # the card rows hold each task's pull requests, so a save restates them
             threading.Thread(
                 target=lambda: (feed.wait_replayed(), restate(model.cited())), name="card-prs-backfill", daemon=True
             ).start()  # a row folded before the card stored them holds none, until a save or a link moves it

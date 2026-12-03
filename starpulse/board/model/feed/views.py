@@ -68,11 +68,15 @@ _UNREAD: dict[str, Any] = {
 }
 #: Every row column and derived part a card can be drawn from: what `BoardFeed.listed` reads unless told less.
 CARD_READS = frozenset({*_UNREAD, "workable", "readable", "links", "active"})
+#: What a `lean` read of a Task holds: the card without its derived verdicts.
+LEAN_READS = CARD_READS - {"workable", "readable", "active"}
+#: What a Task's neighbours read of it: its lane, dependencies, pull requests, criteria, summary, freeze and references.
+DEPENDENCY_READS = LEAN_READS - {"description"}
 #: The reads `read_model_detail` draws from; a read naming none of them takes `_UNDETAILED` instead.
 _DETAILED = frozenset({"description", "criteria", "links", "readable"})
 _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 #: The row columns a card copies as the row holds them: a read of these alone takes each row as its id, lane and them.
-_VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies"})
+_VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies", "actor_memory"})
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
 CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "interactive", "pauseReason", "slotHeld"}
@@ -269,20 +273,35 @@ class ViewMethods:
         with self._lock:
             return {"dags": self._workflow_rows, "cues": list(self._cues)}
 
-    def listed(self, reads: Collection[str] = CARD_READS, *, only: Collection[str] | None = None) -> list[dict]:
+    def tasks_of(self, ids: Collection[str]) -> dict[str, dict]:
+        """The unarchived Tasks `ids` name, a Done one of any age too, by id in one read, with what a digest of a
+        dependency reads (no verdicts or description); a Task named by an alias or not held is left out."""
+        return {agent["id"]: agent for agent in self.listed(DEPENDENCY_READS, only=ids, since=0.0)} if ids else {}
+
+    def actor_memories(self) -> dict[str, dict]:
+        """The memory the task actor keeps on each open Task, by id, in one read."""
+        return {row["id"]: row["actor_memory"] for row in self.listed({"actor_memory"})}
+
+    def listed(
+        self, reads: Collection[str] = CARD_READS, *, only: Collection[str] | None = None, since: float | None = None
+    ) -> list[dict]:
         """The live Tasks as the page's cards, queried on each call and drawn from only what `reads` names of
         `CARD_READS`: the row columns, and the derived `workable`, `criteria`, `readable` verdicts, pull request `links`
         and `active` session; what it leaves out reads as empty. `readable` reads the whole row, as the rules may. A read
-        of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built. With `only`, just those ids."""
-        columns = set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["uuid"] if "links" in reads else [])}
+        of `_VERBATIM` columns alone is each row's id, lane and those columns, with no card built. With `only`, just those ids;
+        with `since`, a Done Task counts when changed at or after it, not after the longest keep."""
+        since = self.done_since() if since is None else since
+        columns = (
+            set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["uuid"] if "links" in reads else [])}
+        )
         if _VERBATIM.issuperset(reads):
-            rows = self._read_model.listed(self._roles.done, self.done_since(), columns, only=only)
+            rows = self._read_model.listed(self._roles.done, since, columns, only=only)
             return [{**row, "state": lane_id(row["state"])} for row in rows]
         summaries = [
             _UNREAD | summary
             for summary in self._read_model.listed(
                 self._roles.done,
-                self.done_since(),
+                since,
                 columns,
                 workable="workable" in reads,
                 criteria="criteria" in reads,
@@ -292,7 +311,9 @@ class ViewMethods:
         pulls = self._pull_links(summaries) if "links" in reads else {}
         detailed = not _DETAILED.isdisjoint(reads)
         agents = [
-            self._hot_agent(summary, summary.get("ready", False), pulls.get(summary["id"], ()), "readable" in reads, detailed)
+            self._hot_agent(
+                summary, summary.get("ready", False), pulls.get(summary["id"], ()), "readable" in reads, detailed
+            )
             for summary in summaries
         ]
         return [self._active(agent) for agent in agents] if "active" in reads else agents
@@ -346,7 +367,12 @@ class ViewMethods:
         return found
 
     def _hot_agent(
-        self, summary: dict, ready: bool, links: Sequence[tuple[str, str]] = (), readable: bool = True, detailed: bool = True
+        self,
+        summary: dict,
+        ready: bool,
+        links: Sequence[tuple[str, str]] = (),
+        readable: bool = True,
+        detailed: bool = True,
     ) -> dict:
         detail = read_model_detail(summary, self._roles.attention, links) if detailed else _UNDETAILED
         agent = (

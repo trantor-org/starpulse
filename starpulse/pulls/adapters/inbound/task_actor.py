@@ -59,6 +59,7 @@ from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
+from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
     ASK_REQUEST,
@@ -441,6 +442,7 @@ class TaskActor:
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
         read: TaskReader = lambda _task: None,
+        memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         idle: Callable[[str, str], None] | None = None,
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
@@ -537,6 +539,7 @@ class TaskActor:
         #: for seconds to minutes, so it never holds a hook thread, and a burst of ends queues here rather than in processes.
         self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
         self._ender: threading.Thread | None = None
+        self._memories = memories
         self._memory = TaskMemory(
             read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""), remember
         )
@@ -1005,9 +1008,10 @@ class TaskActor:
         with self._lock:
             observed = self._clock()
             tasks = self._feed.open_tasks()
+            memories = self._memories() if self._memories else {}
             with self._memory.batched():  # the first boot keeps every task's memory in one write, not one per task
                 for agent in tasks:
-                    self._index(agent)
+                    self._index(agent, memories.get(agent["id"]))
             self._read_pulls()
             if (
                 self._idle is not None
@@ -1019,7 +1023,9 @@ class TaskActor:
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
-                    self._settle_graced(agent["id"])  # a busy hold, its grace deadline lost with the stop, settles again
+                    self._settle_graced(
+                        agent["id"]
+                    )  # a busy hold, its grace deadline lost with the stop, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
             self._derived_moved.set()
@@ -1080,6 +1086,7 @@ class TaskActor:
 
         def derive(batch: Sequence[str], offset: int) -> int:
             moved = 0
+            known = self._batched()
             for done, name in enumerate(batch, offset + 1):
                 if stop is not None and stop.is_set():
                     break  # a stopped actor closes its notices: a move made after would miss its hook
@@ -1090,7 +1097,7 @@ class TaskActor:
                 ):  # the flag holds only under the lock, so no other thread's move reads it
                     if stop is not None and stop.is_set():
                         break  # the stop came while this pass waited for the lock
-                    if not self._unchanged(name):
+                    if not self._unchanged(name, known):
                         self._recovering = True
                         try:
                             self._derive(name, observed)
@@ -1111,6 +1118,16 @@ class TaskActor:
             self._clock() - started,
             len(names) - derived,
         )
+
+    def _ported(self, known: Mapping[str, dict[str, Any]] | None) -> ActorFacts:
+        return self._port if known is None else ActorFacts(self, known)
+
+    def _batched(self) -> dict[str, dict[str, Any]]:
+        """Every open task and each task one depends on, in two reads, for the digests of a pass of recovery. A pass
+        that starts on these reads a task changed since only to digest it differently, which derives it once more."""
+        known = {agent["id"]: agent for agent in self._feed.open_tasks(LEAN_READS)}
+        wanted = {name for agent in known.values() for name in agent["dependencies"]} - known.keys()
+        return known | self._feed.tasks_of(wanted)
 
     def _reporter(self, started: float) -> Callable[[str, int, int], None]:
         """A function that logs how far recovery has come, at most once every `_PROGRESS_S`."""
@@ -1135,7 +1152,9 @@ class TaskActor:
         per task and stopping at the first task a stopped actor reaches. A phase machine keeps every placement it made (tens of thousands, nearly all of closed tasks), and
         `_exit_phase` reads every parent for the task it takes, so each open task is swept once and a closed task's
         placement not at all."""
-        open_ids = {agent["id"] for agent in self._feed.open_tasks(())}
+        agents = {agent["id"]: agent for agent in self._feed.open_tasks({"entered_at"})}
+        memories = self._memories() if self._memories else {}
+        open_ids = agents.keys()
         names = {agent["id"] for agent in tasks} if BOARD in self._links else set()
         for parent in self._links.keys() - {BOARD}:
             names.update(
@@ -1145,7 +1164,8 @@ class TaskActor:
         for done, name in enumerate(swept, 1):
             if stop is not None and stop.is_set():
                 break  # a stopped actor closes its notices: an exit made after would miss its hook
-            if self._exit_owed(name):  # a task owing none waited, live, behind the changes the lock served instead
+            # a task owing none waited, live, behind the changes the lock served instead
+            if self._exit_owed(name, memories.get(name), agents.get(name)):
                 self._yield()
                 with self._lock:
                     if stop is not None and stop.is_set():
@@ -1239,13 +1259,14 @@ class TaskActor:
             sha and commit and self._pins and self._board_repo and self._pins.reaches(self._board_repo, commit, sha)
         )
 
-    def _index(self, agent: dict[str, Any]) -> None:
-        """Take `agent`'s lane, dependencies, pull requests and checked criteria into the indexes."""
+    def _index(self, agent: dict[str, Any], memory: Mapping[str, Any] | None = None) -> None:
+        """Take `agent`'s lane, dependencies, pull requests and checked criteria into the indexes; `memory` is its memory
+        when the caller read it with the rest, else it is read here."""
         name = agent["id"]
         for url in self._seen.get(name, ("", (), (), ()))[2]:
             self._by_pr.get(url, set()).discard(name)
         self._seen[name] = _view(agent)
-        left = self._memory.of(name).get("lane_entered", [""])[0]
+        left = (self._memory.of(name) if memory is None else memory).get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
                 self._end_entered(name, agent["state"])
@@ -1398,27 +1419,35 @@ class TaskActor:
                     self._advance(parent, task, event)  # a refused or lost send leaves no marker: the exit goes again
                     self._memory.keep(task, exited=exited)
 
-    def _exit_owed(self, task: str) -> bool:
-        """Whether `task` owes a phase exit, read without the lock: the sweep takes the lock only for a task that does."""
-        exited = self._memory.of(task).get("exited") or {}
-        return any(self._exit_due(parent, links, task, exited) for parent, links in self._links.items())
+    def _exit_owed(
+        self, task: str, memory: Mapping[str, Any] | None = None, agent: dict[str, Any] | None = None
+    ) -> bool:
+        """Whether `task` owes a phase exit, read without the lock: the sweep takes the lock only for a task that does. A
+        `memory` and `agent` the sweep read with the rest stand for the reads of its own; `_exit_phase` reads them again."""
+        exited = (self._memory.of(task) if memory is None else memory).get("exited") or {}
+        return any(self._exit_due(parent, links, task, exited, agent) for parent, links in self._links.items())
 
     def _exit_due(
-        self, parent: str, links: Sequence[Mapping[str, Any]], task: str, exited: Mapping[str, Any]
+        self,
+        parent: str,
+        links: Sequence[Mapping[str, Any]],
+        task: str,
+        exited: Mapping[str, Any],
+        agent: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], str, list[Any]] | None:
         """The phase `task` is in under `parent`, its exit event and the marker that exit leaves, when it is not sent yet."""
-        phase = self._phase(parent, task)
+        phase = self._phase(parent, task, agent)
         event = self._exit_event(links, phase, task) if phase else None
         if phase and event and exited.get(parent) != (sent := [phase["state"], phase["steps"], event]):
             return phase, event, sent
         return None
 
-    def _phase(self, parent: str, task: str) -> dict[str, Any] | None:
+    def _phase(self, parent: str, task: str, agent: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """The phase `task` is in under lifecycle machine `parent`: the machine's placement, or the Board's lane, whose
         visit is told apart by when the task entered it (`since`, which a skill placement must not precede)."""
         if parent != BOARD:
             return self._feed.machine_task(parent, task)
-        agent = self._feed.task(task, lean=True)
+        agent = agent or self._feed.task(task, lean=True)
         entered = derivation.entered(agent) if agent else 0.0
         return {"state": agent["state"], "steps": entered, "since": entered} if agent else None
 
@@ -1478,26 +1507,27 @@ class TaskActor:
         """Save the checkpoint `_CHECKPOINT_DEBOUNCE_S` after its facts change, and once more on a stop."""
         save_on_change(stop, self._derived_moved, self.checkpoint, _CHECKPOINT_DEBOUNCE_S)
 
-    def _unchanged(self, name: str) -> bool:
+    def _unchanged(self, name: str, known: Mapping[str, dict[str, Any]] | None = None) -> bool:
         """Whether the task's facts digest to what it was last derived on; when they do, arm its deadline, the one thing
-        a derivation leaves in memory that nothing else rebuilds at start."""
-        agent = self._feed.task(name, lean=True)
-        if agent is None or self._derived.get(name) != self._digest(agent):
+        a derivation leaves in memory that nothing else rebuilds at start. `known` holds the tasks read in one batch, by
+        id: a task or dependency in it is not read again."""
+        agent = (known or {}).get(name) or self._feed.task(name, lean=True)
+        if agent is None or self._derived.get(name) != self._digest(agent, known):
             return False
-        self._arm(name, agent)
+        self._arm(name, agent, known)
         return True
 
-    def _digest(self, agent: dict[str, Any]) -> str:
+    def _digest(self, agent: dict[str, Any], known: Mapping[str, dict[str, Any]] | None = None) -> str:
         """A digest of every fact a derivation of the task reads: its record, its dependencies' lanes and checked
         criteria, the state of each pull request it cites, and whether its deadline has passed."""
         name = agent["id"]
         dependencies = []
         for dependency in agent["dependencies"]:
-            other = self._feed.task(dependency, lean=True)
+            other = (known or {}).get(dependency) or self._feed.task(dependency, lean=True)
             dependencies.append((dependency, self._cleared(dependency), other and _view(other)))
         pulls = [(url, self._pull_state(url)) for url in agent["prs"]]
         timed = agent["state"] in self._timed_lanes
-        deadline = derivation.deadline(self._port, agent) if timed else None
+        deadline = derivation.deadline(self._ported(known), agent) if timed else None
         facts = (
             name,
             _view(agent),
@@ -1698,7 +1728,9 @@ class TaskActor:
     @staticmethod
     def _draft_passed(record: dict[str, Any]) -> bool:
         """Whether the record is a draft whose head passed: the ready event that would end it may never have been applied."""
-        passed = checks_verdict(record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"])
+        passed = checks_verdict(
+            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
+        )
         return record["state"] == "OPEN" and record["isDraft"] and passed == "pass"
 
     def _settle_checks(self, url: str, record: dict[str, Any], read: Callable[[dict[str, Any]], None]) -> None:
@@ -2543,7 +2575,9 @@ class TaskActor:
                 return
         if not self._admitted(name, "resume"):
             logger.info("task actor: %s has no live session and its resume waits for the scheduler's admission", name)
-            with self._lock:  # held: a reconciler reading the task row leaves it to the gate rather than starting a session past it
+            with (
+                self._lock
+            ):  # held: a reconciler reading the task row leaves it to the gate rather than starting a session past it
                 self._memory.keep(
                     name,
                     resume_held=True,
@@ -2642,7 +2676,11 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             roles = self._feed.roles
-            if agent is None or not session or agent["state"] not in (roles.ready, roles.attention, roles.working, roles.review):
+            if (
+                agent is None
+                or not session
+                or agent["state"] not in (roles.ready, roles.attention, roles.working, roles.review)
+            ):
                 why = "no session" if not session else "no feed row" if agent is None else f"state {agent['state']}"
                 logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
                 return
@@ -2655,7 +2693,10 @@ class TaskActor:
                 )
                 return
             parked = agent["state"] == roles.attention
-            rebound = rebind and agent["state"] in (roles.attention, roles.review)  # its session runs on under a new id: the task stays where it is, no start to bound
+            rebound = rebind and agent["state"] in (
+                roles.attention,
+                roles.review,
+            )  # its session runs on under a new id: the task stays where it is, no start to bound
             answered = False
             if parked and not rebound:
                 text = needs_attention_text((self._feed.task(name) or {}).get("description", ""))
@@ -3032,7 +3073,8 @@ class TaskActor:
                         )
                     else:
                         self._attend(
-                            name, f"it settled idle again after its one nudge with no progress: {self._fault_seen(name, now)}"
+                            name,
+                            f"it settled idle again after its one nudge with no progress: {self._fault_seen(name, now)}",
                         )
                     return
             self._send_restart(name)
@@ -3785,7 +3827,7 @@ class TaskActor:
             logger.warning("task actor: the hold of %s was not written: %s", name, written.output)
             self._refused_by(written)
 
-    def _arm(self, name: str, agent: dict[str, Any]) -> None:
+    def _arm(self, name: str, agent: dict[str, Any], known: Mapping[str, dict[str, Any]] | None = None) -> None:
         """Arm the deadline wait of a task in a lane that waits on `overdue`, when its deadline is still ahead; drop it
         from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
         change moves the deadline."""
@@ -3796,7 +3838,7 @@ class TaskActor:
             self._dates.pop(name, None)
             return
         self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
-        deadline = derivation.deadline(self._port, agent)
+        deadline = derivation.deadline(self._ported(known), agent)
         if deadline and deadline[0] > self._wall():
             self._deadlines.arm(name, deadline[0])
 
