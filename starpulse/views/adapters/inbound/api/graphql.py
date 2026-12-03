@@ -245,11 +245,11 @@ def _keeps(
 
 def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
     """The cards `narrowing` picks from before it narrows them: the archived ones, the board's, or both when it names
-    tasks by id or finish, the board's first."""
+    tasks by id or finish, the board's first. Ids it names are the only cards read."""
     archived, ids = narrowing.get("archived"), narrowing.get("ids")
     if archived:
         return feed.archived_cards(ids, since)
-    board = feed.listed(*reads)
+    board = feed.listed(*reads, only=ids)
     if archived is False:
         done = lane_id(feed.roles.done)
         settled = {card["id"] for card in feed.archived_cards([a["id"] for a in board if a["state"] == done])}
