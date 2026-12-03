@@ -2042,7 +2042,7 @@ class TaskActor:
                 target = self._moves.get((agent["state"], f"{event}:{derivation.requested_lane(evidence)}"))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
-            entering = target == self._feed.roles.working and fact not in _UNGATED_ENTRIES
+            entering = target == self._feed.roles.working and target != agent["state"] and fact not in _UNGATED_ENTRIES
             if entering and not self._admitted(name, _ENTER):
                 self._unsettled = True  # its facts digest only once admitted: the admission derives it again
                 self._note_hold(agent, ("its move to In Progress waits for the scheduler's admission",), FLAGGED)
