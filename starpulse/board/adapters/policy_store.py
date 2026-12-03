@@ -15,8 +15,9 @@ from pathlib import Path
 from sqlalchemy import JSON, Column, Connection, Engine, Float, ForeignKey, Integer, String, Table, create_engine, delete, inspect, insert, select
 from sqlalchemy.engine import make_url
 
-from starpulse.board.model.policy import Policy
+from starpulse.board.model.policy import Policy, guards_of
 from starpulse.board.model.policy_diff import policy_of, rows
+from starpulse.board.model.rules import load as load_rules
 from starpulse.event_log.tables import metadata
 
 __all__ = ["active", "held", "load", "stored", "versions", "write"]
@@ -46,7 +47,11 @@ def stored(db: Connection) -> Policy:
 
 
 def write(db: Connection, policy: Policy) -> str:
-    """Add `policy` as a version unless the store has it, make it the active one, and return its hash."""
+    """Add `policy` as a version unless the store has it, make it the active one, and return its hash.
+
+    A policy whose rules this wheel's board cannot read is a ValueError and writes nothing: the wheel that writes is the one that
+    serves, so a store it cannot read never reaches a start."""
+    load_rules(guards_of(policy))
     document = rows(policy)
     digest = sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
     now = time.time()
