@@ -17,6 +17,7 @@ const draftsOf = (k: BoardKeeps): Record<KeepView, string> => ({ starmap: String
 export class BoardKeepStore {
   private view: KeepState = { keeps: KEEPS_DEFAULT, drafts: draftsOf(KEEPS_DEFAULT), outcome: { kind: "idle" } };
   private listeners = new Set<() => void>();
+  private sent: Record<KeepView, number> = { starmap: 0, kanban: 0 };
   constructor(private fetcher: typeof apiFetch = apiFetch) {}
 
   get = () => this.view;
@@ -55,13 +56,17 @@ export class BoardKeepStore {
 
   /** `typed` is the hours text sent: a refusal of the field then reads as the range it must be in, with the value it got. */
   private async send(view: KeepView, patch: Record<string, unknown>, typed?: string) {
+    const turn = ++this.sent[view];
+    const draft = this.view.drafts[view];
     const outcome = await writeSettings(this.fetcher, { board: { [view]: patch } });
+    if (turn !== this.sent[view]) return; // a later write of this view answers for it
     if (outcome.kind === "refused" && typed !== undefined && outcome.reason.includes(`board.${view}.hours`)) {
       return this.set({ outcome: { kind: "refused", reason: `board.${view}.hours must be a number of hours from 1 to 720; got "${typed}".` } });
     }
     if (outcome.kind !== "saved") return this.set({ outcome });
     const next = { ...this.view.keeps[view], ...patch } as Keep;
     const keeps = { ...this.view.keeps, [view]: next };
-    this.set({ keeps, drafts: { ...this.view.drafts, [view]: String(next.hours) }, outcome });
+    const drafts = this.view.drafts[view] === draft ? { ...this.view.drafts, [view]: String(next.hours) } : this.view.drafts; // text typed since stays
+    this.set({ keeps, drafts, outcome });
   }
 }

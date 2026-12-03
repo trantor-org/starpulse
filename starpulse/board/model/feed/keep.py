@@ -3,13 +3,16 @@
 import math
 from datetime import datetime
 from typing import Any, NamedTuple
+from zoneinfo import ZoneInfo
 
 from starpulse.board.model.feed.shared import LIVE_WINDOW_S
 
+_DAY_ZONE = ZoneInfo("America/Phoenix")  # the zone the Admin card and the page's `keptSince` name, whatever the host runs in
+
 
 def local_midnight(at: float) -> float:
-    """The start of the local day `at` falls in, in epoch seconds."""
-    return datetime.fromtimestamp(at).astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    """The start of the America/Phoenix day `at` falls in, in epoch seconds."""
+    return datetime.fromtimestamp(at, _DAY_ZONE).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
 
 class Keep(NamedTuple):

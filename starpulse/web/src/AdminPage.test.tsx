@@ -134,7 +134,7 @@ describe("the Board card", () => {
     await mount(store);
 
     expect(host.querySelector("#board h2")?.textContent).toBe("Board how long a Done card stays · shared by every device");
-    expect([...row("Star Map").querySelectorAll("[role=radio]")].map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([["Until midnight", "true"], ["For", "false"], ["Not kept", "false"]]);
+    expect([...row("Star Map").querySelectorAll(".seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Until midnight", "true"], ["For", "false"], ["Not kept", "false"]]);
     expect(row("Star Map").querySelector("input")?.disabled).toBe(true);
     expect(row("Star Map").textContent).toContain("Midnight in America/Phoenix");
     expect(row("Kanban").querySelector("input")?.disabled).toBe(false);
