@@ -2397,8 +2397,8 @@ class TaskActor:
                     count = 0
                     # kept even when `confirm` finds the holder busy
                     self._memory.keep(name, resumes=self._memory.tally(progress, 0))
-        if answered and not opened:
-            return  # the answer ends a decide task whose criteria are all met; one left is execute work to resume
+        if answered and not opened and (agent.get("final_summary") or "").strip():
+            return  # the answer and the final summary end a decide task whose criteria are all met; else its holder records it
         if opened:
             self._nudge(name, opened, ticks, wait_ended)
         else:
