@@ -284,6 +284,7 @@ signal_folds = Table(
     Index("ix_starpulse_signal_folds_last_at", "last_at"),
     Index("ix_starpulse_signal_folds_basis", "basis"),
     Index("ix_starpulse_signal_folds_through", "view", "folded_through"),  # a follower reads the folds past its cursor
+    Index("ix_starpulse_signal_folds_first_at", "first_at"),  # the oldest signal is one seek, not a scan of every fold
 )
 
 #: The parts of a session's fold that only grow, kept apart so a fold writes what it added rather than the whole list:

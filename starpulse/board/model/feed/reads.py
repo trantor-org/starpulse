@@ -63,12 +63,14 @@ class ReadMethods:
         ):
             self._rows.held = (position, {})
 
-    def _found(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
+    def _found(
+        self, task_id: str, load: Callable[[str], Mapping[str, Any] | None] | None = None
+    ) -> tuple[str, Mapping[str, Any] | None]:
         """The key the read model holds `task_id` under, with its row: its own key, else the id it was renamed to. A
         task renamed on disk keeps its old row until its stream is rewritten, so both spellings must find it; an archived
         row yields to the live row the id was renamed to."""
         candidates = (task_id, self._aliases.get(task_id))
-        rows = {key: self._row(key) for key in candidates if key}
+        rows = {key: (load or self._row)(key) for key in candidates if key}
         held = [key for key, row in rows.items() if row is not None]
         live = [key for key in held if not rows[key]["archived"]]
         key = next(iter(live or held), task_id)
@@ -139,6 +141,13 @@ class ReadMethods:
         """The open Board task as `task` has it, `lean` as there, or a settled Done one, which a reopen reaches."""
         key, row = self._found(task_id)
         return None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
+
+    def named(self, task_id: str) -> dict | None:
+        """`held`'s answer for a read that draws nothing of the card: the task's id alone, none for a task `held` lacks."""
+        row = self._found(task_id, self._read_model.stub)[1]
+        if row is None or (row["archived"] and lane_id(row["state"]) != self._roles.done):
+            return None
+        return {"id": str(row["id"])}
 
     def current_id(self, task_id: str) -> str:
         """The id the task answers to now: `task_id` itself unless a rename gave the task another or it is the task's UUID."""
@@ -275,6 +284,10 @@ class ReadMethods:
         saved before its labels were kept has none, and a cold done task has them from the scan after a restart. With a
         read model's query answers, archived Tasks included; `ids` limits them to those tasks."""
         return self._read_model.titled(ids)
+
+    def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict]:
+        """The Tasks of `among` in the (kind, size) `cell`, by id, each with that `kind` and `size`."""
+        return self._read_model.in_cell(cell, among)
 
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,

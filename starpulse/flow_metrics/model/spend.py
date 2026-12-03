@@ -141,7 +141,7 @@ def task_spend(
     weighed = {key: peer for key, peer in others.items() if key[0] not in total} | {
         key: (row["profile"], row["wte"]) for key, row in rows.items()
     }
-    cells = {task: cell_of(tasks, task) or (None, None) for task, _ in weighed}
+    cells = {task: cell_of(tasks, task) or (None, None) for task in {task for task, _ in weighed}}
     peers = {task: (None, None) if is_umbrella(tasks, task) else cell for task, cell in cells.items()}
     own: dict[tuple[Any, str, str], list[float]] = defaultdict(list)
     mixed: dict[tuple[Any, str], list[float]] = defaultdict(list)

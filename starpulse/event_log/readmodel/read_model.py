@@ -14,6 +14,10 @@ from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, task
 from starpulse.event_log.tables import task_links
 
 
+#: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
+_STUB = "SELECT id, archived, state FROM starpulse_tasks WHERE id = ? OR uuid = ?"
+
+
 class ReadModel:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -51,6 +55,12 @@ class ReadModel:
                 select(board_keys.c.task_id).where(board_keys.c.token.in_((task_id, task_id.lower())))
             ).scalar()
             return None if named is None else rows.load(db, named)
+
+    def stub(self, task_id: str) -> Mapping[str, Any] | None:
+        """The id, archived flag and state of the Task `task` finds, without the criteria, comments and links of its whole row."""
+        with self._reading() as db:
+            found = db.exec_driver_sql(_STUB, (task_id, task_id)).mappings().first()
+        return found if found is not None else self.task(task_id)
 
     def resolve(self, token: str) -> str | None:
         """The id of the Task that `token` names, as its id in any case, its UUID or an alias; None when it names none."""
@@ -137,6 +147,11 @@ class ReadModel:
             }
             for item in self._summaries(queries.titled(ids))
         }
+
+    def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict[str, Any]]:
+        """The Tasks of `among` in the (kind, size) `cell`, each as `cell_of` reads its cell from, by id."""
+        with self._reading() as db:
+            return {id_: {"kind": cell[0], "size": cell[1]} for (id_,) in db.exec_driver_sql(*queries.in_cell(*cell, among)).fetchall()}
 
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""

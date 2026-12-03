@@ -7,14 +7,13 @@ Ingest writes the folds (`flow_metrics.adapters.outbound.session_ledger`), so no
 (the session's `counted` row) to the `skill_cost` series.
 """
 
+import json
 import logging
-import threading
 import time
-from collections import ChainMap
-from collections.abc import Callable, Iterable, Mapping
-from typing import Any, NamedTuple
+from collections.abc import Callable, Collection, Iterable, Mapping
+from typing import Any
 
-from sqlalchemy import Connection, and_, bindparam, func, select, text
+from sqlalchemy import and_, bindparam, func, select, text
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.event_log import EventLog
@@ -49,24 +48,22 @@ _OWN = (
 )
 #: Whether a session naming the task began before the floor or is not yet summed into its stored phase rows: without
 #: one those rows are what its folds sum to in the window, and no fold is read or decoded.
-_UNSTORED = select(
-    select(signal_folds.c.session)
-    .select_from(_LINKED)
-    .where(
-        task_sessions.c.task == bindparam("task"),
-        (signal_folds.c.first_at < bindparam("floor")) | (signal_folds.c.folded_through > bindparam("cursor")),
-    )
-    .exists()
+_UNSTORED = text(
+    "SELECT EXISTS (SELECT 1 FROM starpulse_task_sessions AS s"
+    # CROSS JOIN fixes the order: from the task's sessions, never a walk of every spend fold by `view`
+    " CROSS JOIN starpulse_signal_folds AS f ON f.view = 'spend' AND f.harness = s.harness AND f.session = s.session"
+    " WHERE s.task = :task AND (f.first_at < :floor OR f.folded_through > :cursor))"
 )
 _CURSOR = select(settings.c.value).where(settings.c.key == task_spend.CURSOR)
 _ROWS = select(task_phase_spend.c.phase, task_phase_spend.c.row).where(task_phase_spend.c.task == bindparam("task"))
-_PEERS = select(
-    task_phase_spend.c.task,
-    task_phase_spend.c.phase,
-    task_phase_spend.c.profile,
-    task_phase_spend.c.wte,
-    task_phase_spend.c.last_at,
-).where(task_phase_spend.c.last_at >= bindparam("floor"))
+#: Run on the driver's own cursor on each modal open, since SQLAlchemy would wrap every one of thousands of rows: the
+#: tasks with a row in the window, by the `last_at` index, then the window's rows of those among them in the asked
+#: task's cell
+_WINDOW_TASKS = "SELECT DISTINCT task FROM starpulse_task_phase_spend WHERE last_at >= :floor"
+_PEERS = (
+    "SELECT task, phase, profile, wte FROM starpulse_task_phase_spend"
+    " WHERE last_at >= :floor AND task IN (SELECT value FROM json_each(:members))"
+)
 _WINDOW = text(
     "SELECT view, harness, session, first_at, result FROM starpulse_signal_folds"
     " INDEXED BY ix_starpulse_signal_folds_last_at"  # SQLAlchemy's SQLite dialect renders no table hint
@@ -113,21 +110,8 @@ def _inside(view: str, result: Any, since: float) -> Any:
     return result
 
 
-#: How long a kept peer cell index and oldest signal answer reads, in seconds: a peer's labels or rows a spend read
-#: sees can be this old, the asked task's own rows and labels never.
+#: How long the oldest signal's time answers reads, in seconds: a fold only ever moves it earlier.
 PEER_TTL_S = 30.0
-
-
-def _norm_cell(tasks: Mapping[str, Mapping[str, Any]], task: str) -> tuple[str, int] | None:
-    """The cell `task` is pooled in: none for a `batch-umbrella`, which is in no norm cell."""
-    return None if cells.is_umbrella(tasks, task) else cells.cell_of(tasks, task)
-
-
-class _Peers(NamedTuple):
-    floor: float
-    built_at: float
-    cells: dict[tuple[str, int], list[tuple[str, str, str, float, float]]]
-    tasks: Mapping[str, Mapping[str, Any]]
 
 
 class SignalFolds:
@@ -138,13 +122,13 @@ class SignalFolds:
         events: EventLog,
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        in_cell: Callable[[tuple[str, int], Collection[str]], Mapping[str, Mapping[str, Any]]] | None = None,
     ) -> None:
         self._titled = titled  # the board's tasks, by id; without it nothing is counted
         self._events = events
         self._engine = events.engine
         self._clock = clock
-        self._lock = threading.Lock()
-        self._peers: _Peers | None = None
+        self._in_cell = in_cell or (lambda *_: {})  # the board's tasks, of those with rows, in a (kind, size) cell, by id
         self._oldest: tuple[float, float] | None = None  # (read at, the oldest signal's time)
 
     def window(self, since: float, views: Iterable[str] = VIEWS) -> dict[str, list[Any]]:
@@ -172,8 +156,9 @@ class SignalFolds:
         as `window` cuts them, the phase rows with a step in that window of the tasks in its (kind, size) cell (a batch umbrella's, each member's cell),
         as `spend.task_spend` weighs `task` against them, and the board's labels of those tasks and `task`; None while
         the task_spend family is being refolded. A peer's row is its spend over all its sessions, so a task that began
-        before `since` weighs in whole. The cell's rows and labels are kept for `PEER_TTL_S` seconds: only `task`'s own
-        rows and labels are read each call. Without a board (`titled`), no task has a cell and no peers.
+        before `since` weighs in whole. The tasks with a row in the window are read by index and the board's `in_cell` says
+        which of them are in the cell, each call; only those tasks' rows are read, and no archived task of the cell is looked at. Without a board (`titled`,
+        `in_cell`), no task has a cell and no peers.
 
         While the window cuts none of `task`'s sessions and the family has summed each one's fold, its own rows are the
         family's stored ones; else they are summed from its folds."""
@@ -191,35 +176,15 @@ class SignalFolds:
                     for row, fold in zip(own, whole_spend(db, [row.result for row in own]))
                 ]
                 rows = {key: row for key, row in spend.phase_rows(folds).items() if key[0] == task}
-            held = self._peers_of(db, titled, since)
-        mine = titled({task})
-        peers = {
-            (peer, phase): (profile, wte)
-            for cell in set(cells.norm_cells(mine, task))
-            for peer, phase, profile, wte, last_at in held.cells.get(cell, ())
-            if last_at >= since
-        }
-        return rows, peers, ChainMap(dict(mine), held.tasks)
-
-    def _peers_of(
-        self, db: Connection, titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]], since: float
-    ) -> "_Peers":
-        held = self._peers
-        if held is None or since < held.floor or self._clock() - held.built_at > PEER_TTL_S:
-            with self._lock:
-                held = self._peers
-                if held is None or since < held.floor or self._clock() - held.built_at > PEER_TTL_S:
-                    rows = db.execute(_PEERS, {"floor": since}).all()
-                    tasks = titled({row.task for row in rows}) if rows else {}
-                    grouped: dict[tuple[str, int], list[tuple[str, str, str, float, float]]] = {}
-                    for row in rows:
-                        cell = _norm_cell(tasks, row.task)
-                        if cell is not None:
-                            grouped.setdefault(cell, []).append(
-                                (row.task, row.phase, row.profile, row.wte, row.last_at)
-                            )
-                    held = self._peers = _Peers(since, self._clock(), grouped, tasks)
-        return held
+            among = [row[0] for row in db.connection.execute(_WINDOW_TASKS, {"floor": since})]
+            mine = titled({task})
+            weighed: dict[tuple[str, str], tuple[str, float]] = {}
+            peers: dict[str, Mapping[str, Any]] = {}
+            for cell in {cell for cell in cells.norm_cells(mine, task) if cell is not None}:
+                peers |= (members := self._in_cell(cell, among))
+                found = db.connection.execute(_PEERS, {"floor": since, "members": json.dumps(list(members))})
+                weighed |= {(peer, phase): (profile, wte) for peer, phase, profile, wte in found}
+        return rows, weighed, {**peers, **mine}
 
     def oldest(self) -> float | None:
         """The time of the oldest folded signal, None when nothing is folded: the history the views can answer. A

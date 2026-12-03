@@ -4,6 +4,7 @@
 predicate the partial indexes carry, so the cost of a read follows the live board, not the whole History.
 """
 
+import json
 from collections.abc import Callable, Collection
 from functools import lru_cache
 from typing import Any
@@ -462,6 +463,29 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
     query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.meta)
     return query if ids is None else query.where(tasks.c.id.in_(ids))
+
+
+_LABEL = "(SELECT substr(j.value, 6) FROM json_each(t.labels) AS j WHERE j.value LIKE '{}-%' LIMIT 1)"
+_IN_CELL = (
+    f"SELECT t.id FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.id = a.value"  # one parameter, however many tasks
+    " WHERE (t.kind = :kind OR (t.kind IS NULL AND t.labels LIKE :kind_label))"
+    " AND (t.size = :size OR (t.size IS NULL AND t.labels LIKE :size_label))"
+    " AND t.labels NOT LIKE '%\"batch-umbrella\"%'"
+    " AND ((t.labels NOT LIKE '%\"kind-%\"kind-%' AND t.labels NOT LIKE '%\"size-%\"size-%')"
+    f" OR (COALESCE(t.kind, {_LABEL.format('kind')}) = :kind"
+    f" AND COALESCE(CAST(t.size AS TEXT), {_LABEL.format('size')}) = CAST(:size AS TEXT)))"
+)
+
+
+def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str, Any]]:
+    """The driver SQL and parameters for the id of each Task of `among` in the (kind, size) cell, a batch umbrella in none: a Task's
+    `kind` and `size` fields, else its `kind-` and `size-` labels (`flow_metrics.model.cells.cell_of`, the first such
+    label). A plain `LIKE` over the labels prunes the Tasks; one with a single label of each prefix is then in the cell
+    by that match, and only one with two (or more) is tested with `json_each`. It goes to the driver as it is: the
+    answer is read on every task modal, where compiling a statement costs more than running it. Only the Tasks `among`
+    are looked at, each by its primary key: a cell holds every Task ever filed in it, archived ones too."""
+    params = {"ids": json.dumps(list(among)), "kind": kind, "size": size, "kind_label": f'%"kind-{kind}"%', "size_label": f'%"size-{size}"%'}
+    return _IN_CELL, params
 
 
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
