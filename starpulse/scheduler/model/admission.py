@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any
 
 from starpulse.contracts.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
+from starpulse.event_log.incident_scope import INCIDENT_LABEL, dependency_closure, holds
 from starpulse.scheduler.model.config import DIMENSIONS, Scheduler
 from starpulse.scheduler.model.inputs import points
 from starpulse.scheduler.model.ledger import Ledger
@@ -34,6 +35,9 @@ PERCENT_PER_UNIT = 1.0
 NO_PROFILE = "no agent profile"
 #: The refusal of a frozen task: no session starts for it until it is unfrozen, whatever room is left.
 FROZEN = "frozen"
+#: The gate a task meets when an open incident holds it; its decision is `blocked_by` the incident's owner task.
+INCIDENT = INCIDENT_LABEL
+
 #: The label a post-merge QA miss puts on the task it sends back to In Progress: its fix goes before any other work.
 REGRESSION = "regression"
 #: The label a bug blocking deploys, the board or the scheduler carries: it is admitted before any other Ready task.
@@ -95,15 +99,19 @@ class Decision:
 
 
 #: The gates a task meets in the order `decide` tries them, named as the `gate` label of the admission metric.
-GATES = (FROZEN, "profile", *DIMENSIONS)
+GATES = (FROZEN, INCIDENT, "profile", *DIMENSIONS)
 
 
 def gate_verdicts(decision: Decision) -> list[tuple[str, str]]:
     """Each gate `decision` met and what it said: `admitted` for a gate it passed, `refused` for the one that bound.
 
-    The gates are tried in order and the first that binds refuses: the freeze, a missing profile or a dimension the task overfits, so a refused task never met the gates after it.
+    The gates are tried in order and the first that binds refuses: the freeze, an open incident, a missing profile or a dimension the task overfits, so a refused task never met the gates after it.
     """
-    binding = "profile" if decision.blocked_by == NO_PROFILE else decision.blocked_by
+    binding = decision.blocked_by
+    if binding == NO_PROFILE:
+        binding = "profile"
+    elif binding not in GATES and binding is not None:
+        binding = INCIDENT  # the owner task that holds it
     verdicts = []
     for gate in GATES:
         if gate == binding:
@@ -177,8 +185,22 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def _why(blocked_by: str | None) -> str:
-    """The refusal a log line gives: the dimension that is full, the missing profile or the freeze."""
-    return blocked_by if blocked_by in (NO_PROFILE, FROZEN) else f"{blocked_by} full"
+    """The refusal a log line gives: the dimension that is full, the missing profile, the freeze or the incident's owner."""
+    if blocked_by in (NO_PROFILE, FROZEN):
+        return blocked_by
+    return f"{blocked_by} full" if blocked_by in DIMENSIONS else f"held by incident {blocked_by}"
+
+
+def _held_by(task: Mapping[str, Any], incidents: Collection[Mapping[str, Any]], dependencies: Mapping[str, Any]) -> str | None:
+    """The owner of the first open incident that holds `task`, else None."""
+    return next(
+        (
+            owner["id"]
+            for owner in incidents
+            if holds(owner, owner["incident"], task, dependency_closure(owner["id"], lambda name: dependencies.get(name, ())))
+        ),
+        None,
+    )
 
 
 def decide(
@@ -192,12 +214,15 @@ def decide(
     starting: Mapping[str, float] = MappingProxyType({}),
     entering: Collection[str] = (),
     refusals_logged: dict[str, str | None] | None = None,
+    incidents: Collection[Mapping[str, Any]] = (),
 ) -> list[Decision]:
     """A decision for each workable task of `tasks` in `lane`, the admitted first in enforced order, then the refused.
 
     The refused follow in that order too, so the first decision is the task that would start first.
 
-    A frozen task is refused `FROZEN` and holds no room. A task whose profile names no tier in the policy's weights is
+    A frozen task is refused `FROZEN` and holds no room. A task of the policy's lane that an open incident holds
+    (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
+    and holds no room; the owner and the tasks it depends on stay admissible. A task whose profile names no tier in the policy's weights is
     refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
     blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
@@ -217,6 +242,7 @@ def decide(
     session.
     """
     depths, dependents = _depths(tasks), _dependents(tasks)
+    dependencies = {task["id"]: task["dependencies"] for task in tasks}
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
     limits = {reading.name: reading.limit for reading in readings}
     decisions, keys = [], {}
@@ -241,12 +267,15 @@ def decide(
         if task.get("frozen"):
             blocked_by: str | None = FROZEN
             overfit = ()
+        elif task["id"] not in starting and task["state"] == policy.lane and (owner := _held_by(task, incidents, dependencies)):
+            blocked_by = owner
+            overfit = ()
         elif tier_of(task) not in policy.tier_weights:
             blocked_by = NO_PROFILE
             overfit = ()
         else:
             blocked_by = overfit[0] if overfit else None
-        if first and blocked_by not in (NO_PROFILE, FROZEN) and all(need[name] <= limits[name] for name in DIMENSIONS):
+        if first and (blocked_by is None or blocked_by in DIMENSIONS) and all(need[name] <= limits[name] for name in DIMENSIONS):
             held = {name: held[name] + need[name] for name in DIMENSIONS}
         elif blocked_by is None and not _leftover(task):
             reserved = {name: reserved[name] + need[name] for name in DIMENSIONS}

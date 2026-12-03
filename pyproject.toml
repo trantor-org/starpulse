@@ -58,7 +58,10 @@ known_first_party = ["starpulse"]
 
 [build-system]
 requires = ["setuptools>=75"]
-build-backend = "setuptools.build_meta"
+# setuptools reuses the gitignored build/lib across builds, so a migration a branch renamed or deleted would still
+# ship and fork the alembic head; this backend clears build/ before each wheel.
+build-backend = "clean_setuptools"
+backend-path = ["build_backend"]
 
 [tool.setuptools.packages.find]
 where = ["."]

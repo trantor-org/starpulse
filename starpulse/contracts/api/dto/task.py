@@ -40,6 +40,10 @@ class SessionActivity(_Api):
         description="The holder session's latest assistant message with text, cut to 2000 characters with an ellipsis; absent when it has not reported.",
     )
     last_message_at: str | None = Field(default=None, description="When `last_message` was written, ISO 8601; present with it.")
+    session: str | None = Field(
+        default=None,
+        description="The holder session's local transcript id, the key its harness events carry; absent when no running session holds the task.",
+    )
 
 
 class TaskCriterion(_Api):

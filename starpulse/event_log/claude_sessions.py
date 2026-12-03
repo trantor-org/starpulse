@@ -347,8 +347,10 @@ def local_ids(sessions: Path, bridges: Collection[str]) -> set[str]:
 
 def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: float) -> dict[str, Any] | None:
     """`session_activity` of the session holding a task, whether its assignee is the local session id or the claude.ai
-    URL of its bridge; None when the holder is not a running session with a transcript."""
-    return session_activity(transcripts, local_id(sessions, assignee), now=now)
+    URL of its bridge, with that local id as `session`; None when the holder is not a running session with a transcript."""
+    session = local_id(sessions, assignee)
+    activity = session_activity(transcripts, session, now=now)
+    return activity and {**activity, "session": session}
 
 
 def session_activity_of(transcripts: Path, sessions: Path, assignee: str, *, now: float) -> dict[str, Any]:
