@@ -58,6 +58,7 @@ SENT_BACK = "Sent back for operator feedback:"
 #: The opening of the comment a holder records once the feedback it was sent back for is addressed: what changed, or why
 #: nothing did. It is the reply that releases the hold.
 ADDRESSED = "Feedback addressed:"
+SEND_BACK_HOLD = "held after a send-back until the holder replies"
 #: The opening of a reply that says the feedback needs no new commit: it releases a send-back with the head unchanged.
 UNCHANGED = "Feedback addressed: no change"
 #: The `sent_back` memory of a send-back whose reply count could not be read: held until the actor reads it.
@@ -251,6 +252,17 @@ def pushed_since(facts: TaskFacts, agent: Agent, texts: list[str]) -> bool:
     return False
 
 
+def hold_only(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether the send-back hold alone keeps an open own pull request from being ready."""
+    held = feedback_held(facts, agent)
+    return held and any(
+        (record := facts.record(url)) is not None
+        and record["state"] == "OPEN"
+        and why_unready(record, held) == [SEND_BACK_HOLD]
+        for url in facts.own_prs(agent)
+    )
+
+
 def why_unready(record: dict[str, Any], held: bool) -> list[str]:
     """The conditions that keep a pull request record from being ready: draft, conflicting, a mergeability GitHub has not
     settled, checks that are not passed, or held after a send-back until its holder replies."""
@@ -264,7 +276,7 @@ def why_unready(record: dict[str, Any], held: bool) -> list[str]:
             ("conflicting", record["mergeable"] == "CONFLICTING"),
             ("mergeability not settled", record["mergeable"] not in ("MERGEABLE", "CONFLICTING")),
             (f"checks {verdict}", verdict != "pass"),
-            ("held after a send-back until the holder replies", held),
+            (SEND_BACK_HOLD, held),
         )
         if holds
     ]

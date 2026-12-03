@@ -2196,6 +2196,14 @@ class TaskActor:
             return
         self._unready_logged[agent["id"]] = reasons
         logger.info("task actor: %s has a pull request that is not ready: %s", agent["id"], reasons)
+        if derivation.hold_only(self._port, agent):  # the holder cannot know the repair alone does not release it
+            self._note_hold(
+                agent,
+                (
+                    f"its pull request is ready, but the send-back waits on a `{derivation.ADDRESSED} <what changed>` "
+                    f"comment after a new head, or `{derivation.UNCHANGED}` when it needs none",
+                ),
+            )
 
     def working(self) -> list[str]:
         """The open tasks in the working or attention lane, whose holders `follow_holder_idle` checks for a settle or an end
