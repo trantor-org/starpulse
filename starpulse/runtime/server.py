@@ -28,7 +28,7 @@ from starpulse.runtime.listen import held_socket, inherited_socket, listen, list
 from starpulse.runtime.nats_server import bridge_commands
 from starpulse.runtime.supervisor import Supervisor, intake_commands, worker_commands
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.runtime.readiness import forget_starts
+lazy from starpulse.runtime.readiness import forget_starts, record_exit
 
 
 def serve_parser() -> argparse.ArgumentParser:
@@ -113,6 +113,10 @@ def main(argv: list[str] | None = None) -> None:
         refused.append(name)
         interrupt_main()  # wakes `stay_until_stopped`, which stops the other children
 
+    def record(worker: str, code: int | None) -> None:
+        store = database_url(config.database_url, args.config.parent if args.config else Path.cwd())
+        record_exit(store, os.environ[BOOT_ENV], worker, code)
+
     supervisor = Supervisor(
         commands,
         sockets={"api": listening} if "api" in commands else {},
@@ -123,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
         limits=config.worker_memory,
         adopted=adopted or None,
         refuse=refuse,
+        on_exit=record,
     )
     supervisor.start()
     try:

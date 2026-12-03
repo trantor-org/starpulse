@@ -8,16 +8,11 @@ from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import (
     ApiError,
-    DeliveredElsewhere,
-    NotHolder,
-    NotLive,
-    SkillRefusal,
     StaleEdit,
-    UnrecognisedUrl,
     WindowTooLong,
 )
 from starpulse.contracts import task_graphql
-from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
     Docs,
@@ -148,11 +143,11 @@ BODIES: dict[str, Any] = {
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
     "task_records": TaskRecords,
-    "start": Started | SkillRefusal | ApiError,
+    "start": Started | ApiError,
     "retired": RetiredTasks | ApiError,
-    "create": Created | CreatedEach | DuplicatesChecked | SkillRefusal | ApiError,
-    "task_link_put": Link | NotHolder | DeliveredElsewhere | UnrecognisedUrl | ApiError,
-    "task_link_delete": Link | NotHolder | ApiError,
+    "create": Created | CreatedEach | DuplicatesChecked | ApiError,
+    "task_link_put": Link | ApiError,
+    "task_link_delete": Link | ApiError,
     "task_put": Edited
     | StaleEdit
     | Restored
@@ -163,20 +158,18 @@ BODIES: dict[str, Any] = {
     | Parked
     | FreezeRequested
     | Dispatched
-    | NotLive
-    | SkillRefusal
     | ApiError,
-    "task_delete": Archived | SkillRefusal | ApiError,
+    "task_delete": Archived | ApiError,
     "milestones": Milestones | ApiError,
     "milestone": MilestoneRecord | ApiError,
-    "milestone_create": Accepted | SkillRefusal | ApiError,
-    "milestone_put": Accepted | SkillRefusal | ApiError,
-    "milestone_archive": Accepted | SkillRefusal | ApiError,
+    "milestone_create": Accepted | ApiError,
+    "milestone_put": Accepted | ApiError,
+    "milestone_archive": Accepted | ApiError,
     "docs": Docs | ApiError,
     "doc": DocRecord | ApiError,
-    "doc_create": Accepted | SkillRefusal | ApiError,
-    "doc_put": Accepted | SkillRefusal | ApiError,
-    "doc_archive": Accepted | SkillRefusal | ApiError,
+    "doc_create": Accepted | ApiError,
+    "doc_put": Accepted | ApiError,
+    "doc_archive": Accepted | ApiError,
     "graphql": GraphqlResponse | ApiError,
     "view": ViewShown | ApiError,
     "ingest": Accepted | ApiError,
@@ -198,7 +191,7 @@ class Op(NamedTuple):
     headers: tuple[str, ...] = ()
     required: tuple[str, ...] = ()
     status: tuple[str, ...] = ("200",)
-    extra: tuple[tuple[str, str, str], ...] = ()
+    extra: tuple[tuple[Any, ...], ...] = ()
     description: str = ""
 
 
@@ -243,21 +236,17 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),
-    ("PUT", "/api/tasks"): _write("Create tasks", "create", CreateRequest, "201", "200"),
+    ("PUT", "/api/tasks"): _write("Create tasks", "create", CreateRequest, "201"),
     ("PUT", "/api/tasks/{id}"): _write(
         "Write a task over the base named, or reopen, complete, restore, retire, take over, park, ask for a freeze or"
         " unfreeze or dispatch a session to it",
         "task_put",
         TaskPutRequest,
-        "200",
-        "202",
     ),
     ("PUT", "/api/tasks/{id}/links"): _write(
         "Ask the task actor to link the task to a pull request, which only the session holding the task may",
         "task_link_put",
         LinkPutRequest,
-        "200",
-        "201",
     ),
     ("DELETE", "/api/tasks/{id}/links"): _write(
         "Ask the task actor to remove one of the task's links, which only the session holding the task may",
@@ -297,11 +286,17 @@ ROUTES: dict[tuple[str, str], Op] = {
                 _STREAM,
                 "A `tasks` subscription: one `next` event, holding a GraphQL result, for each task change after `from`, a move on a machine other than the board included, a change its `filter` drops sent with null cards (a filter naming `archived`, `finishedWithinDays` or `similarTo` is refused with 400); an `occurrences` subscription: the ledger's newest page first (`head`), then one for each change to its rows, the merge ledger's strip and pins included",
             ),
-            ("404", "application/json", "An `occurrences` subscription for an event no workflow is tied to"),
+            (
+                "404",
+                "application/json",
+                "An `occurrences` subscription for an event no workflow is tied to",
+                GraphqlNotFound,
+            ),
             (
                 "410",
                 "application/json",
                 "The `from` position is no longer held: the error code is `REREAD`, and the client reads the task list again",
+                GraphqlGone,
             ),
         ),
         description=f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```",

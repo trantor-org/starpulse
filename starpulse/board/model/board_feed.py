@@ -28,6 +28,7 @@ from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable,
 from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
 from starpulse.board.model.feed.keep import Keep
+from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
@@ -186,6 +187,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._open_index = OpenIndex(
             read_model, lambda only: self.listed(INDEX_READS, only=only), self._roles, self.done_since
         )
+        #: Each machine's recent rows as the scheduler reads them, kept current from the read model's changes (`machine_tasks`).
+        self._machine_index = MachineIndex(read_model)
         #: What the pull request projection kept (`PullRequests.answers`), saved so a restart reads warm.
         self._pull_answers: dict = {}
         self._subscribers: list[queue.Queue] = []

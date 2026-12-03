@@ -188,7 +188,7 @@ def dispatch_task(
         }
     if not dispatch(task, session, replaces, rebind):
         return 502, {"error": f"the event log refused the dispatch of {session} to {task}: dispatch again"}
-    return 202, {"task": task, "session": session}
+    return 200, {"task": task, "session": session}
 
 
 def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live | None) -> str | None:

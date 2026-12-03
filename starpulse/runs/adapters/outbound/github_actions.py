@@ -330,12 +330,6 @@ class GitHubRuns:
 WORKER = "github-actions"
 
 
-def read(url: str) -> list[dict]:
-    """The workflows of the repository at `url`, as the sweeper's `runs` kind compares them with the projection."""
-    transport = connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="github_actions")
-    return listing(transport, repo_of(url))
-
-
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Read the repository at `url` into `runs`: its listing, then each run entry appended since the log's head.
 

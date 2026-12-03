@@ -15,7 +15,7 @@ const board: Machine = {
   transitions: [{ source: "ready", target: "review", event: "pr_opened" }],
   writers: { pr_opened: [{ actor: "runs/pr-watch", trigger: "schedule" }] },
   launches: { "runs/triage": { skill: "triaging", machine: "triage-flow" } },
-  dagActors: ["runs/sweeper"],
+  dagActors: ["runs/reaper"],
 };
 
 const data: DagData = {
@@ -23,7 +23,7 @@ const data: DagData = {
   dags: [
     dag("runs/pr-watch", "succeeded", { finishedAt: "1970-01-01T00:10:00Z", schedule: [], stats: null, rerun: null, startedAt: "1970-01-01T00:09:00Z" }),
     dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")], finishedAt: "1970-01-01T00:12:00Z" }),
-    dag("runs/sweeper", "not_started"),
+    dag("runs/reaper", "not_started"),
     dag("runs/backup", "queued"),
     dag("runs/deploy", "succeeded", {
       finishedAt: "1970-01-01T00:11:00Z",
@@ -33,11 +33,11 @@ const data: DagData = {
     dag("runs/stray", "succeeded"),
   ],
   domains: [
-    { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/sweeper" }] },
+    { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/reaper" }] },
     { name: "Ops", dags: [{ name: "runs/backup" }, { name: "runs/deploy" }, { name: "runs/lost" }] },
   ],
   pools: [],
-  cues: [{ dag: "runs/sweeper", event: "task_ready", state: "ready", on: "a push to main" }],
+  cues: [{ dag: "runs/reaper", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
 };
 
@@ -48,7 +48,7 @@ describe("a DAG's row", () => {
     expect(byName("runs/pr-watch").phase).toBe("ok");
     expect(byName("runs/triage").phase).toBe("failed");
     expect(byName("runs/lost").phase).toBe("failed");
-    expect(byName("runs/sweeper").phase).toBe("idle");
+    expect(byName("runs/reaper").phase).toBe("idle");
     expect(byName("runs/backup").phase).toBe("queued");
     expect(byName("runs/deploy").phase).toBe("running");
   });
@@ -74,7 +74,7 @@ const nested: DagData = {
   ...data,
   domains: [{
     name: "Board",
-    dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/sweeper" }],
+    dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/reaper" }],
     processes: [
       { name: "Watch", dags: [{ name: "runs/pr-watch" }] },
       { name: "Triage", dags: [{ name: "runs/triage" }] },
@@ -88,7 +88,7 @@ describe("a DAG's process", () => {
   it("comes from the domain's processes, Other when the domain packages processes but omits the DAG, none for a flat domain", () => {
     expect(r("runs/pr-watch").process).toBe("Watch");
     expect(r("runs/triage").process).toBe("Triage");
-    expect(r("runs/sweeper").process).toBe("Other");
+    expect(r("runs/reaper").process).toBe("Other");
     expect(r("runs/stray").process).toBeNull();
     expect(byName("runs/pr-watch").process).toBeNull();
   });
@@ -114,10 +114,10 @@ describe("a DAG's process", () => {
 
 describe("the catalog's order", () => {
   it("lists each domain's DAGs in snapshot membership order, then Other by name", () => {
-    // Board: pr-watch, triage, sweeper; Ops: backup, deploy, lost; Other: stray — not by phase
+    // Board: pr-watch, triage, reaper; Ops: backup, deploy, lost; Other: stray — not by phase
     const names = rows(data).sort(order).map((r) => r.d.name);
 
-    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/sweeper", "runs/backup", "runs/deploy", "runs/lost", "runs/stray"]);
+    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/reaper", "runs/backup", "runs/deploy", "runs/lost", "runs/stray"]);
   });
 
   it("holds a row's place when only its phase changes", () => {
@@ -138,13 +138,13 @@ describe("the catalog's order", () => {
   it("orders nested process members by process package then membership, not phase", () => {
     const names = rows(nested).filter((r) => r.domain === "Board").sort(order).map((r) => r.d.name);
 
-    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/sweeper"]);
+    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/reaper"]);
   });
 });
 
 describe("a DAG's Board ties", () => {
   it("reads the event that cues it, the transition it writes and the skill it launches", () => {
-    expect(ties(data, "runs/sweeper")[0]).toMatchObject({ kind: "cue", ev: "task_ready", text: "on task_ready" });
+    expect(ties(data, "runs/reaper")[0]).toMatchObject({ kind: "cue", ev: "task_ready", text: "on task_ready" });
     expect(ties(data, "runs/pr-watch")).toEqual([
       expect.objectContaining({ kind: "writes", ev: "pr_opened", text: "Review", note: "pr_opened: Ready → Review" }),
     ]);
@@ -154,7 +154,7 @@ describe("a DAG's Board ties", () => {
   });
 
   it("names a Board actor that writes no transition, and none for a DAG that touches the Board nowhere", () => {
-    expect(ties({ ...data, cues: [] }, "runs/sweeper")).toEqual([expect.objectContaining({ kind: "acts", text: "Board" })]);
+    expect(ties({ ...data, cues: [] }, "runs/reaper")).toEqual([expect.objectContaining({ kind: "acts", text: "Board" })]);
     expect(ties(data, "runs/stray")).toEqual([]);
   });
 
@@ -178,7 +178,7 @@ describe("filtering the catalog", () => {
 
   it("narrows by Domain and the search together", () => {
     expect(names(filterRows(all, { dom: "Ops" }))).toEqual(["runs/backup", "runs/deploy", "runs/lost"]);
-    expect(names(filterRows(all, { dom: "Board", q: "sweeper" }))).toEqual(["runs/sweeper"]);
+    expect(names(filterRows(all, { dom: "Board", q: "reaper" }))).toEqual(["runs/reaper"]);
   });
 });
 

@@ -21,21 +21,18 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.scheduler.model import capacity_limits, harness_setting, quiet_hours, session_caps, toggle
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.session_caps import SessionCapSetting
-from starpulse.scheduler.model.settings import admin_settings
+from starpulse.scheduler.model.settings import SETTINGS, admin_settings
 from starpulse.scheduler.model.toggle import Toggle
 
 logger = logging.getLogger(__name__)
 
 STATUS = "scheduler.status"
 WAKE = "scheduler.wake"
-#: The settings `Remote.served_status` lays over the worker's status, read together.
-SETTINGS = (toggle.KEY, harness_setting.KEY, quiet_hours.KEY, session_caps.KEY, capacity_limits.KEY)
 
 
 def publisher(log: EventLog, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:

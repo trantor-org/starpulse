@@ -40,7 +40,7 @@ describe("BoardKeepStore", () => {
   });
 
   it("leaves a refused value in the field and the held keep unchanged, then clears the refusal on a valid value", async () => {
-    const refusing = answering(400, { error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" });
+    const refusing = answering(422, { error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" });
     const store = new BoardKeepStore(refusing);
     store.edit("kanban", "0");
     await store.commit("kanban");

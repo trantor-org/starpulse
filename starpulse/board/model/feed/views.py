@@ -391,6 +391,10 @@ class ViewMethods:
         rows = self._read_model.settled_done(self._roles.done, self._clock() - LEDGER_WINDOW, only)
         return {row["id"]: settled_entry(row, self._default_profiles) for row in rows}
 
+    def settled_ids(self) -> list[str]:
+        """The ids `settled` names, without building their entries."""
+        return self._read_model.settled_ids(self._roles.done, self._clock() - LEDGER_WINDOW)
+
     def milestone_counts(self) -> dict[str, int]:
         """How many Done Tasks off the board and not settled each milestone holds."""
         return self._read_model.milestone_done(self._roles.done, self.done_since())

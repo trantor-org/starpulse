@@ -24,6 +24,7 @@ import queue
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
@@ -52,6 +53,7 @@ from starpulse.scheduler.model.ledger import Ledger, RunRecord
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
 from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
+from starpulse.scheduler.model.settings import SETTINGS
 from starpulse.scheduler.model.state import START_COOLDOWN, SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
 from starpulse.scheduler.model.usage_limit import until as usage_until
@@ -173,6 +175,7 @@ class Loop:
         self._state = SchedulerState(log) if log is not None else None
         self._running: dict[str, _Run] = {}
         self._starts: dict[str, float] = {}
+        self._kept: dict[str, Any] = {}
         self._parked: dict[str, _Run] = {}
         self._granted: dict[str, tuple[float, Mapping[str, float]]] = {}
         self._held: set[str] = self._load_held()
@@ -180,6 +183,7 @@ class Loop:
         self._skip_logged: str | None = None  # the last reason a tick logged for skipping admission
         self._full: tuple[int, float] = (0, 0.0)  # refusals while the session limit is full, and when to try again
         self._full_counts: tuple[int, int] = (0, 0)  # the live count and limit the last refusal named
+        self._slots_logged = False  # this run of ticks already logged skipping admission for a full session limit
         self._events: queue.Queue | None = None
         self._refusals_logged: dict[
             str, str | None
@@ -338,10 +342,14 @@ class Loop:
         if self._events is not None:
             self._events.put(("wake", {}))
 
+    def settings_held(self) -> AbstractContextManager[None]:
+        """Within the block each setting the loop reads comes from one read of them all."""
+        return self._log.holding(SETTINGS) if self._log is not None else nullcontext()
+
     def tick(self, admit: bool = True) -> list[str]:
         """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started.
         The tick reads the open tasks once, as the feed's index stood when it began."""
-        with self._feed.one_read():
+        with self._feed.one_read(), self.settings_held():
             return self._tick(admit)
 
     def _tick(self, admit: bool) -> list[str]:
@@ -860,9 +868,9 @@ class Loop:
             rows.append({"name": START_LIMIT, "use": float(use), "limit": float(limit), "count": self._full[0]})
         return rows
 
-    def _record(self, now: float, readings: list[Reading], decisions: list[Decision]) -> None:
+    def _record(self, now: float, readings: list[Reading], overfit: tuple[str, ...]) -> None:
         """Keep a row of this pass's readings and block reasons when the reasons changed or `GATE_HISTORY_EVERY` passed."""
-        rows = self._block_rows(readings, decisions[0].overfit if decisions else (), now)
+        rows = self._block_rows(readings, overfit, now)
         history = self.gate_history()
         if history and now - history[-1]["at"] < GATE_HISTORY_EVERY:
             if [row["name"] for row in history[-1]["blockedBy"]] == [row["name"] for row in rows]:
@@ -875,8 +883,19 @@ class Loop:
         started: list[str] = []
         if self._full[1] > now:  # the session limit is full: every start would be refused
             readings = self.readings()
-            self._record(now, readings, self._decide(readings, set(), log=False)[1])
+            decisions = self._decide(readings, set(), log=False)[1]
+            self._record(now, readings, decisions[0].overfit if decisions else ())
             return started
+        readings = self.readings()
+        if (slots := next((r for r in readings if r.name == "sessions" and r.full), None)) is not None:
+            # every slot is taken: pricing the Ready queue would only refuse it, so wait for a session to end
+            if not self._slots_logged:
+                logger.info("StarPulse scheduler: admission skipped: sessions full (%g of %g)", slots.use, slots.limit)
+            self._slots_logged = True
+            self._record(now, readings, ("sessions",))
+            self._blocked = True
+            return started
+        self._slots_logged = False
         last: tuple[list[Reading], list[Decision]] | None = None
         skipped = (
             set(start_requests.failed(self._log)) if self._log is not None else set()
@@ -914,8 +933,9 @@ class Loop:
             self._began(picked, agent, session, harness, now)
             started.append(picked.task)
         if last is not None:
-            self._record(now, *last)
-            self._blocked = not any(d.admitted for d in last[1]) and bool(last[1] and last[1][0].overfit)
+            readings, decisions = last
+            self._record(now, readings, decisions[0].overfit if decisions else ())
+            self._blocked = not any(d.admitted for d in decisions) and bool(decisions and decisions[0].overfit)
         return started
 
     def _began(self, picked: Decision, agent: Mapping[str, Any], session: str, harness: str, now: float) -> None:
@@ -1054,13 +1074,18 @@ class Loop:
         self._keep_state(PAUSES_KEY, self._paused)
 
     def _kept_state(self, key: str) -> Any:
+        """The state the loop keeps under `key`: it alone writes these, so the store is read once and the last write kept."""
+        if key in self._kept:
+            return self._kept[key]
         try:
-            return self._ledger.log.state(key)[1]
+            self._kept[key] = self._ledger.log.state(key)[1]
         except Exception:  # an unreadable store holds nothing back
             logger.exception("StarPulse scheduler: cannot read %s", key)
             return None
+        return self._kept[key]
 
     def _keep_state(self, key: str, value: Any) -> None:
+        self._kept[key] = value
         try:
             self._ledger.log.put_state(key, value)
         except Exception:  # a failed write must not stop the loop

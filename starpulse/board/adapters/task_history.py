@@ -22,10 +22,10 @@ from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
-from starpulse.event_log.readmodel.fold import replay
+from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.readmodel.search_row import SearchIndex
 from starpulse.event_log.readmodel.write_through import RowWriter
-from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion
+from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion, StoredEvent
 from starpulse.machine_engine.model.board_lanes import lane_id
 
 WRITER = "native-board"
@@ -371,6 +371,34 @@ class TaskHistory:
                 _write.reset(token)
 
         return run
+
+    def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
+        """Append to each task's History a `FieldsEdited` of its `actorMemory`, every one in one transaction, and the rows
+        with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (the
+        projector has not folded it) or all of them when the append fails."""
+        store, engine = self._store, self._engine
+        if store is None or engine is None:
+            return set(memories)
+        left: set[str] = set()
+        appended: list[StoredEvent] = []
+        held: dict[str, tuple[Row, int]] = {}
+        try:
+            with engine.begin() as db:
+                db.exec_driver_sql("BEGIN IMMEDIATE")
+                for task, memory in memories.items():
+                    head = store.head_in(db, KIND, task)
+                    row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
+                    if row is None or row["version"] != head:
+                        left.add(task)
+                        continue
+                    new = self._new("FieldsEdited", {"meta": {"actorMemory": dict(memory) or None}}, actor)
+                    written = store.append(KIND, task, head, [new], connection=db, legacy=row["legacy"])
+                    appended += written
+                    held[written[0].subject_id] = (row, seq)
+                self._writer.write_meta(db, appended, held)
+        except (OSError, SQLAlchemyError, InvalidPayload, LegacyStream):
+            return set(memories)
+        return left
 
     def imported(self, task: str, record: Record, archived: bool) -> bool:
         """Give `task` without History its `TaskImported` of `record`, and an `Archived` when it has left the lanes; whether it got them."""

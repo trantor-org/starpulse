@@ -2,11 +2,19 @@
 
 from typing import Any
 
+from starpulse.scheduler.model.capacity_limits import KEY as CAPACITY_LIMITS_KEY
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
+from starpulse.scheduler.model.harness_setting import KEY as HARNESS_KEY
 from starpulse.scheduler.model.harness_setting import HarnessSetting
+from starpulse.scheduler.model.quiet_hours import KEY as QUIET_HOURS_KEY
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
+from starpulse.scheduler.model.session_caps import KEY as SESSION_CAPS_KEY
 from starpulse.scheduler.model.session_caps import SessionCapSetting
+from starpulse.scheduler.model.toggle import KEY as TOGGLE_KEY
 from starpulse.scheduler.model.toggle import Toggle
+
+#: The keys the settings are kept under, for a caller reading them together (`EventLog.holding`).
+SETTINGS = (TOGGLE_KEY, HARNESS_KEY, QUIET_HOURS_KEY, SESSION_CAPS_KEY, CAPACITY_LIMITS_KEY)
 
 
 def admin_settings(

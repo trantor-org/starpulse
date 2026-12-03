@@ -52,6 +52,12 @@ describe("creating a task", () => {
     expect(await postCreate(draft, answer(404, { error: "this board does not create tasks" }))).toEqual({ ok: false, reason: "this board does not create tasks", skill: "" });
   });
 
+  it("returns the reason of a 422 for a body the server's model refuses, whatever else its detail lists", async () => {
+    const draft = { ...EMPTY_DRAFT, title: "x" };
+    const refused = answer(422, { error: "invalid request: title: String should have at most 200 characters", detail: [{ loc: ["title"], msg: "too long", type: "string_too_long" }], model: "CreateRequest", schema: {} });
+    expect(await postCreate(draft, refused)).toEqual({ ok: false, reason: "invalid request: title: String should have at most 200 characters", skill: "" });
+  });
+
   it("names the status when a refusal carries no reason, and says the writer could not be reached on a network failure", async () => {
     const draft = { ...EMPTY_DRAFT, title: "x" };
     expect(await postCreate(draft, answer(500, {}))).toMatchObject({ ok: false, reason: expect.stringContaining("500") });

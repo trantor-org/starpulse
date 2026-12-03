@@ -439,10 +439,17 @@ def archived_since(since: float) -> Select[Any]:
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Done Tasks archived at or after `since`, with their meta, unordered: one range of the archive-time index,
     which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
+    return _settled(done, since, only, *SUMMARY, tasks.c.meta)
+
+
+def settled_ids(done: str, since: float) -> Select[Any]:
+    """The ids of the Done Tasks `settled_done` reads, without their summaries."""
+    return _settled(done, since, None, tasks.c.id)
+
+
+def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select[Any]:
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    query = select(*SUMMARY, tasks.c.meta).where(
-        tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done))
-    )
+    query = select(*columns).where(tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done)))
     return query if only is None else query.where(tasks.c.id == only)
 
 

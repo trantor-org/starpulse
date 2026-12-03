@@ -34,6 +34,21 @@ export interface ApiContract {
     | NotLive
     | DeliveredElsewhere
     | UnrecognisedUrl
+    | BadRequest
+    | SkillBadRequest
+    | Forbidden
+    | NotFound
+    | Conflict
+    | SkillConflict
+    | TooLarge
+    | Unauthorized
+    | UnsupportedMedia
+    | Unprocessable
+    | Unimplemented
+    | BadGateway
+    | Unavailable
+    | GraphqlNotFound
+    | GraphqlGone
   )[];
   contractReport: ContractReport;
   dailyReports: DailyReports;
@@ -325,7 +340,7 @@ export interface SkillRefusal {
   [k: string]: unknown;
 }
 /**
- * Every refusal: what went wrong. A 400 for a body its request model refuses also names that `model` and the
+ * Every refusal: what went wrong. A 422 for a body its request model refuses also names that `model` and the
  * JSON `schema` a valid value of the refused field meets.
  */
 export interface ApiError {
@@ -463,549 +478,164 @@ export interface UnrecognisedUrl {
   [k: string]: unknown;
 }
 /**
- * The contract checks `starpulse doctor` runs; `ok` is false when any fails.
+ * A 400: a request the server cannot act on.
  */
-export interface ContractReport {
-  checks: ContractCheck[];
-  ok: boolean;
-  [k: string]: unknown;
-}
-/**
- * One check of the contract between the config and the machines' DAG cues.
- */
-export interface ContractCheck {
-  /**
-   * `cue:<dag>` or `repo:<name>`.
-   */
-  check: string;
-  reason: string;
-  status: "pass" | "warn" | "fail";
-  [k: string]: unknown;
-}
-/**
- * `POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.
- */
-export interface DailyReports {
-  items: DailyReportItem[];
-  [k: string]: unknown;
-}
-/**
- * One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.
- */
-export interface DailyReportItem {
-  bucket: string;
-  count: number;
-  seconds: number;
-  [k: string]: unknown;
-}
-/**
- * A doc as the board's reader gives it: the summary and the text after its front matter.
- */
-export interface DocRecord {
-  /**
-   * The keys it answered to before a rename: each still resolves.
-   */
-  aliases?: string[];
-  /**
-   * The doc was archived: read from the archive, off the open ones.
-   */
-  archived?: boolean;
-  body: string;
-  created_date: string;
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id: string;
-  /**
-   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
-   */
-  key: string;
-  path: string;
-  /**
-   * What a `PUT /api/docs/{id}` names as its `base` to write only over this record.
-   */
-  revision: string;
-  title: string;
-  type: string;
-  updated_date: string;
-  [k: string]: unknown;
-}
-/**
- * `POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
- * of the named ids it holds.
- */
-export interface Docs {
-  items: DocSummary[];
-  total: number;
-  [k: string]: unknown;
-}
-/**
- * A doc as the board's lister gives it: its front matter and where it is filed, without its body.
- */
-export interface DocSummary {
-  /**
-   * The keys it answered to before a rename: each still resolves.
-   */
-  aliases?: string[];
-  /**
-   * The doc was archived: read from the archive, off the open ones.
-   */
-  archived?: boolean;
-  created_date: string;
-  /**
-   * The UUID, which never changes with its key; the key itself until one is stamped.
-   */
-  id: string;
-  /**
-   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
-   */
-  key: string;
-  path: string;
-  title: string;
-  type: string;
-  updated_date: string;
-  [k: string]: unknown;
-}
-/**
- * `GET /api/done`: the next page of done tasks past their hot day, newest first, and whether older ones remain.
- */
-export interface DonePage {
-  more: boolean;
-  tasks: RawTask[];
-  [k: string]: unknown;
-}
-/**
- * A Backlog task. On the board its state is its lane; on every other machine, the state its latest machine event left it in.
- */
-export interface RawTask {
-  active?: number | null;
-  /**
-   * Why a Board task needs an ADR; empty or absent when it needs none.
-   */
-  adr_needed?: string | null;
-  /**
-   * The keys the task answered to before a rename: each still resolves.
-   */
-  aliases?: string[];
-  /**
-   * What a park for the operator asks, as four fields; absent until a park asks.
-   */
-  ask?: OperatorAsk | null;
-  /**
-   * The session that last claimed a Board task; empty when none has, absent off the Board.
-   */
-  assignee?: string | null;
-  /**
-   * The event the task actor awaits for a held In Progress task; null when it awaits none.
-   */
-  awaiting?: Awaiting | null;
-  /**
-   * When a Board task was created, in epoch seconds; null or absent when unknown.
-   */
-  created?: number | null;
-  /**
-   * A Board task's acceptance criteria in file order; absent off the Board.
-   */
-  criteria?: TaskCriterion[] | null;
-  /**
-   * A Board task's Definition of Done items in file order; absent off the Board.
-   */
-  definition_of_done?: TaskCriterion[] | null;
-  /**
-   * A task's pull requests it has a `delivers` link to.
-   */
-  delivered?: string[] | null;
-  /**
-   * A task's dependencies, as task ids.
-   */
-  dependencies?: string[] | null;
-  /**
-   * A task's Backlog description.
-   */
-  description?: string | null;
-  /**
-   * How a Board task's duplicate search resolved its candidates; empty or absent when none.
-   */
-  duplicate_resolution?: string | null;
-  /**
-   * The queries a Board task's duplicate search ran; empty or absent when none.
-   */
-  duplicate_search?: string | null;
-  /**
-   * When a Board task entered its lane, epoch seconds; absent when the server holds no time for it.
-   */
-  entered?: number | null;
-  /**
-   * The id of the finished task a Board task follows up; empty or absent when none.
-   */
-  follows?: string | null;
-  /**
-   * The freeze the task actor holds the task in; no move of it lands until it is lifted.
-   */
-  frozen?: Frozen | null;
-  /**
-   * Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none.
-   */
-  holds?: string[] | null;
-  /**
-   * The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.
-   */
-  id: string;
-  /**
-   * A Board task's Impact (low, medium or high); empty or absent when it has none.
-   */
-  impact?: string | null;
-  /**
-   * Whether an accepted take-over made the task interactive; absent off the held view.
-   */
-  interactive?: boolean | null;
-  /**
-   * The kind of work a Board task is; absent until set.
-   */
-  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
-  labels?: string[] | null;
-  /**
-   * A Board task's milestone; empty or absent when it has none.
-   */
-  milestone?: string | null;
-  /**
-   * Whether a person attends a Board task's session; absent until set.
-   */
-  mode?: ("attended" | "unattended") | null;
-  model: string;
-  /**
-   * The verdict on each Board column the task may move to, by state id; a snapshot keeps it for an active task only.
-   */
-  moves?: {
-    [k: string]: Move;
-  } | null;
-  /**
-   * Why a paused Board task waits for a person; empty when it is not paused, absent off the Board.
-   */
-  pause_reason?: string | null;
-  /**
-   * The Board lane the task left on its last move; absent before it has moved.
-   */
-  previous?: string | null;
-  /**
-   * The agent profile a Board task is routed to; empty when none, absent off the Board.
-   */
-  profile?: string | null;
-  /**
-   * A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.
-   */
-  prs?: string[] | null;
-  /**
-   * The first `readable` guard rule a Board task's description breaks, with its line; empty when it reads well, absent off the Board.
-   */
-  readable?: string | null;
-  /**
-   * A task's references: the links and paths its record names, a pull request among them.
-   */
-  references?: string[] | null;
-  /**
-   * The claim-TTL release a Board task's claim ended in; null when none ended it.
-   */
-  released?: ClaimRelease | null;
-  /**
-   * The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none.
-   */
-  resume_held?: boolean | null;
-  /**
-   * A task's runs: those a runs adapter tags with its id.
-   */
-  runs?: TaskRun[] | null;
-  /**
-   * What a held In Progress task's holder session is doing; absent off that lane or when unheld.
-   */
-  session_activity?: SessionActivity | null;
-  /**
-   * A Board task's size in points; absent until set.
-   */
-  size?: (1 | 2 | 3 | 5 | 8) | null;
-  /**
-   * The skill machine an In Progress task is held in; absent off the held view.
-   */
-  skill?: HeldSkill | null;
-  /**
-   * The key the producer filed a Board task under (`task create --source`); empty or absent when none.
-   */
-  source?: string | null;
-  /**
-   * The events a Waiting Board task waits on, or an operator answer; absent off the Board.
-   */
-  start_criteria?: StartCriterion[] | null;
-  state: string;
-  steps?: number | null;
-  /**
-   * A task's phase, substate, skill and open-dependency count, as its read-model row stores them.
-   */
-  stored?: {
+export interface BadRequest {
+  error: string;
+  model?: string | null;
+  schema?: {
     [k: string]: unknown;
   } | null;
-  /**
-   * A machine's task: the id of the Backlog task its events name.
-   */
-  task?: string | null;
-  /**
-   * A Board task's tier (regression, bug, leverage, standard or decide); absent on a row an adapter does not tier.
-   */
-  tier?: string | null;
-  title: string;
-  /**
-   * A machine task's steps, as points indexing the `names` of the flow or move delta.
-   */
-  trail?: ([unknown, unknown, unknown] | [unknown, unknown, unknown, unknown])[] | null;
-  /**
-   * A Board task's type; empty or absent when it has none.
-   */
-  type?: string | null;
-  /**
-   * When an open Board task was last written in any way, epoch seconds; absent on a Done task's card.
-   */
-  updated_at?: number | null;
-  /**
-   * A Board task's Urgency (low, medium or high); empty or absent when it has none.
-   */
-  urgency?: string | null;
-  /**
-   * The task's stored UUID; empty for a task with none yet.
-   */
-  uuid?: string;
-  /**
-   * The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.
-   */
-  uuids?: {
-    [k: string]: string;
-  };
-  /**
-   * Whether a Board task can be worked now.
-   */
-  workable?: boolean | null;
-  /**
-   * When a workable Board task entered its lane, epoch seconds: it has been workable since then.
-   */
-  workable_since?: number | null;
   [k: string]: unknown;
 }
 /**
- * What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five
- * options (the first is the recommendation) and the one question only the operator can answer.
+ * A 400 a skill satisfies.
  */
-export interface OperatorAsk {
-  blocker: string;
-  happened: string;
-  /**
-   * @minItems 2
-   * @maxItems 5
-   */
-  options:
-    | [string, string]
-    | [string, string, string]
-    | [string, string, string, string]
-    | [string, string, string, string, string];
-  question: string;
-}
-/**
- * The event the task actor awaits for a held working task, which the card draws in place of an idle session.
- */
-export interface Awaiting {
-  /**
-   * What ends the wait: `checks`, `pull request record`, `deliver machine` or `<machine> machine`.
-   */
-  event: string;
-  /**
-   * The pull request number the event is on; absent for a machine.
-   */
-  pr?: number | null;
+export interface SkillBadRequest {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  skill: string;
   [k: string]: unknown;
 }
 /**
- * One acceptance criterion of a Board task and whether it is checked.
+ * A 403: a write from a source that may not write, or another web page.
  */
-export interface TaskCriterion {
-  checked: boolean;
-  text: string;
+export interface Forbidden {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**
- * The freeze the task actor holds a task in: who asked, when and why.
+ * A 404: the record the route names does not exist.
  */
-export interface Frozen {
-  at: string;
-  by: string;
-  reason: string;
+export interface NotFound {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**
- * The verdict on moving a task to one column: allowed, or guarded by a declared rule.
+ * A 409: a request the state of the board refuses.
  */
-export interface Move {
-  /**
-   * The verdict for an actor a guard treats apart from the rest, such as one it exempts or warns, by actor; any other actor meets the move's own.
-   */
-  actors?: {
-    [k: string]: Verdict;
-  };
-  /**
-   * False when a guard the board writer enforces would refuse the move.
-   */
-  allowed: boolean;
-  /**
-   * What the refusing guard needs; empty when the move is allowed.
-   */
-  reason?: string;
-  /**
-   * The skill that produces what the guard needs; empty when allowed.
-   */
-  skill?: string;
-  /**
-   * The lane rules the move breaks that the actor is warned of and may still make.
-   */
-  warnings?: RuleBreak[];
-  /**
-   * The actors the machine YAML declares for the event behind the move; empty when it declares none, and then any actor may make it.
-   */
-  writers?: string[];
-}
-/**
- * What a guard says to one actor about a move: allowed, or the reason and skill of the rule that refuses it.
- */
-export interface Verdict {
-  /**
-   * False when a guard would refuse the move to this actor.
-   */
-  allowed: boolean;
-  /**
-   * What the refusing guard needs; empty when allowed.
-   */
-  reason?: string;
-  /**
-   * The skill that produces what the guard needs; empty when allowed.
-   */
-  skill?: string;
-  /**
-   * The lane rules the move breaks that this actor is warned of and may still make, each with its skill.
-   */
-  warnings?: RuleBreak[];
-}
-/**
- * One board rule a move breaks: what it needs and the skill that produces it.
- */
-export interface RuleBreak {
-  /**
-   * What the broken rule needs.
-   */
-  reason: string;
-  /**
-   * The skill that produces what the rule needs; empty when none.
-   */
-  skill?: string;
-}
-/**
- * The claim a Board task's claim-TTL sweep, or its idle holder's release, ended: when, and the session, last renewal and TTL.
- */
-export interface ClaimRelease {
-  /**
-   * When the release was recorded, epoch seconds.
-   */
-  at: number;
-  /**
-   * The task actor ended this claim because its holder sat idle, not the TTL sweep.
-   */
-  idle?: boolean;
-  /**
-   * The session's last renewal before the release, epoch seconds.
-   */
-  last_renewal: number;
-  session: string;
-  /**
-   * The claim TTL, in seconds, the session missed.
-   */
-  ttl: number;
+export interface Conflict {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**
- * One scheduler run a task's id names, linked to the run's own page.
+ * A 409 a skill satisfies.
  */
-export interface TaskRun {
-  startedAt: string;
-  status: string;
-  url: string;
+export interface SkillConflict {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  skill: string;
   [k: string]: unknown;
 }
 /**
- * What a held working task's holder session is doing, read from its transcript when the snapshot is drawn.
+ * A 413: a body over the limit of the route.
  */
-export interface SessionActivity {
-  /**
-   * Seconds idle when the snapshot was drawn; present only when idle.
-   */
-  idle_s?: number | null;
-  /**
-   * The holder session's latest assistant message with text, cut to 2000 characters with an ellipsis; absent when it has not reported.
-   */
-  last_message?: string | null;
-  /**
-   * When `last_message` was written, ISO 8601; present with it.
-   */
-  last_message_at?: string | null;
-  /**
-   * When the session's last turn was written, ISO 8601; absent when unknown.
-   */
-  last_turn_at?: string | null;
-  /**
-   * `working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task.
-   */
-  state: "working" | "idle" | "unknown";
-  [k: string]: unknown;
-}
-export interface HeldSkill {
-  /**
-   * The state the task holds in the skill machine.
-   */
-  current?: string | null;
-  /**
-   * The skill machine the task is in.
-   */
-  name: string;
-  /**
-   * The edge the skill declares; null when none is declared.
-   */
-  next?: HeldNext | null;
-  /**
-   * The skill machine's state ids, in declared order.
-   */
-  states: string[];
-  [k: string]: unknown;
-}
-export interface HeldNext {
-  /**
-   * Whether the next edge runs a skill or an operation.
-   */
-  kind: "skill" | "operation";
-  /**
-   * The skill or operation the edge hands to.
-   */
-  name: string;
+export interface TooLarge {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**
- * One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.
+ * A 401: a push whose bearer token is missing or wrong.
  */
-export interface StartCriterion {
-  acceptMet?: boolean;
-  ask?: string;
-  commit?: string;
-  expectBy?: string;
-  id: string;
-  kind: "event" | "operator";
-  subject: string;
+export interface Unauthorized {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
 }
 /**
- * `POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only.
+ * A 415: a write whose content type is not JSON.
  */
-export interface GraphqlResponse {
+export interface UnsupportedMedia {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.
+ */
+export interface Unprocessable {
+  detail?: FieldFault[] | null;
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * One fault of a body: where it is, what is wrong, and the kind of fault.
+ */
+export interface FieldFault {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  [k: string]: unknown;
+}
+/**
+ * A 501: a deployment that does not offer the route.
+ */
+export interface Unimplemented {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 502: a service the write relies on refused it.
+ */
+export interface BadGateway {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 503: the board cannot take the write now; send it again after `Retry-After` seconds.
+ */
+export interface Unavailable {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 404: a subscription for something the server holds none of.
+ */
+export interface GraphqlNotFound {
   /**
    * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
    */
@@ -1393,6 +1023,17 @@ export interface GraphMachine {
 export interface Launch {
   machine: string | null;
   skill: string;
+  [k: string]: unknown;
+}
+export interface HeldNext {
+  /**
+   * Whether the next edge runs a skill or an operation.
+   */
+  kind: "skill" | "operation";
+  /**
+   * The skill or operation the edge hands to.
+   */
+  name: string;
   [k: string]: unknown;
 }
 /**
@@ -1978,6 +1619,28 @@ export interface GraphTask {
   [k: string]: unknown;
 }
 /**
+ * The event the task actor awaits for a held working task, which the card draws in place of an idle session.
+ */
+export interface Awaiting {
+  /**
+   * What ends the wait: `checks`, `pull request record`, `deliver machine` or `<machine> machine`.
+   */
+  event: string;
+  /**
+   * The pull request number the event is on; absent for a machine.
+   */
+  pr?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * One acceptance criterion of a Board task and whether it is checked.
+ */
+export interface TaskCriterion {
+  checked: boolean;
+  text: string;
+  [k: string]: unknown;
+}
+/**
  * One thing a task waits on.
  */
 export interface Dependency {
@@ -2016,6 +1679,15 @@ export interface GraphMachineEvent {
   from: string;
   machine: string;
   to: string;
+  [k: string]: unknown;
+}
+/**
+ * The freeze the task actor holds a task in: who asked, when and why.
+ */
+export interface Frozen {
+  at: string;
+  by: string;
+  reason: string;
   [k: string]: unknown;
 }
 /**
@@ -2119,6 +1791,28 @@ export interface ActorVerdict {
   reason: string;
   skill: string;
   warnings: RuleBreak[];
+  [k: string]: unknown;
+}
+/**
+ * One board rule a move breaks: what it needs and the skill that produces it.
+ */
+export interface RuleBreak {
+  /**
+   * What the broken rule needs.
+   */
+  reason: string;
+  /**
+   * The skill that produces what the rule needs; empty when none.
+   */
+  skill?: string;
+}
+/**
+ * One scheduler run a task's id names, linked to the run's own page.
+ */
+export interface TaskRun {
+  startedAt: string;
+  status: string;
+  url: string;
   [k: string]: unknown;
 }
 /**
@@ -2414,6 +2108,504 @@ export interface GraphqlError {
     | null;
   message: string;
   path?: (string | number)[] | null;
+  [k: string]: unknown;
+}
+/**
+ * A 410: the stream position the client resumes from is no longer held; its error code is `REREAD`.
+ */
+export interface GraphqlGone {
+  /**
+   * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
+   */
+  data?: GraphqlData | null;
+  errors?: GraphqlError[] | null;
+  [k: string]: unknown;
+}
+/**
+ * The contract checks `starpulse doctor` runs; `ok` is false when any fails.
+ */
+export interface ContractReport {
+  checks: ContractCheck[];
+  ok: boolean;
+  [k: string]: unknown;
+}
+/**
+ * One check of the contract between the config and the machines' DAG cues.
+ */
+export interface ContractCheck {
+  /**
+   * `cue:<dag>` or `repo:<name>`.
+   */
+  check: string;
+  reason: string;
+  status: "pass" | "warn" | "fail";
+  [k: string]: unknown;
+}
+/**
+ * `POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.
+ */
+export interface DailyReports {
+  items: DailyReportItem[];
+  [k: string]: unknown;
+}
+/**
+ * One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.
+ */
+export interface DailyReportItem {
+  bucket: string;
+  count: number;
+  seconds: number;
+  [k: string]: unknown;
+}
+/**
+ * A doc as the board's reader gives it: the summary and the text after its front matter.
+ */
+export interface DocRecord {
+  /**
+   * The keys it answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
+   * The doc was archived: read from the archive, off the open ones.
+   */
+  archived?: boolean;
+  body: string;
+  created_date: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id: string;
+  /**
+   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
+   */
+  key: string;
+  path: string;
+  /**
+   * What a `PUT /api/docs/{id}` names as its `base` to write only over this record.
+   */
+  revision: string;
+  title: string;
+  type: string;
+  updated_date: string;
+  [k: string]: unknown;
+}
+/**
+ * `POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
+ * of the named ids it holds.
+ */
+export interface Docs {
+  items: DocSummary[];
+  total: number;
+  [k: string]: unknown;
+}
+/**
+ * A doc as the board's lister gives it: its front matter and where it is filed, without its body.
+ */
+export interface DocSummary {
+  /**
+   * The keys it answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
+   * The doc was archived: read from the archive, off the open ones.
+   */
+  archived?: boolean;
+  created_date: string;
+  /**
+   * The UUID, which never changes with its key; the key itself until one is stamped.
+   */
+  id: string;
+  /**
+   * The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.
+   */
+  key: string;
+  path: string;
+  title: string;
+  type: string;
+  updated_date: string;
+  [k: string]: unknown;
+}
+/**
+ * `GET /api/done`: the next page of done tasks past their hot day, newest first, and whether older ones remain.
+ */
+export interface DonePage {
+  more: boolean;
+  tasks: RawTask[];
+  [k: string]: unknown;
+}
+/**
+ * A Backlog task. On the board its state is its lane; on every other machine, the state its latest machine event left it in.
+ */
+export interface RawTask {
+  active?: number | null;
+  /**
+   * Why a Board task needs an ADR; empty or absent when it needs none.
+   */
+  adr_needed?: string | null;
+  /**
+   * The keys the task answered to before a rename: each still resolves.
+   */
+  aliases?: string[];
+  /**
+   * What a park for the operator asks, as four fields; absent until a park asks.
+   */
+  ask?: OperatorAsk | null;
+  /**
+   * The session that last claimed a Board task; empty when none has, absent off the Board.
+   */
+  assignee?: string | null;
+  /**
+   * The event the task actor awaits for a held In Progress task; null when it awaits none.
+   */
+  awaiting?: Awaiting | null;
+  /**
+   * When a Board task was created, in epoch seconds; null or absent when unknown.
+   */
+  created?: number | null;
+  /**
+   * A Board task's acceptance criteria in file order; absent off the Board.
+   */
+  criteria?: TaskCriterion[] | null;
+  /**
+   * A Board task's Definition of Done items in file order; absent off the Board.
+   */
+  definition_of_done?: TaskCriterion[] | null;
+  /**
+   * A task's pull requests it has a `delivers` link to.
+   */
+  delivered?: string[] | null;
+  /**
+   * A task's dependencies, as task ids.
+   */
+  dependencies?: string[] | null;
+  /**
+   * A task's Backlog description.
+   */
+  description?: string | null;
+  /**
+   * How a Board task's duplicate search resolved its candidates; empty or absent when none.
+   */
+  duplicate_resolution?: string | null;
+  /**
+   * The queries a Board task's duplicate search ran; empty or absent when none.
+   */
+  duplicate_search?: string | null;
+  /**
+   * When a Board task entered its lane, epoch seconds; absent when the server holds no time for it.
+   */
+  entered?: number | null;
+  /**
+   * The id of the finished task a Board task follows up; empty or absent when none.
+   */
+  follows?: string | null;
+  /**
+   * The freeze the task actor holds the task in; no move of it lands until it is lifted.
+   */
+  frozen?: Frozen | null;
+  /**
+   * Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none.
+   */
+  holds?: string[] | null;
+  /**
+   * The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.
+   */
+  id: string;
+  /**
+   * A Board task's Impact (low, medium or high); empty or absent when it has none.
+   */
+  impact?: string | null;
+  /**
+   * Whether an accepted take-over made the task interactive; absent off the held view.
+   */
+  interactive?: boolean | null;
+  /**
+   * The kind of work a Board task is; absent until set.
+   */
+  kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
+  labels?: string[] | null;
+  /**
+   * A Board task's milestone; empty or absent when it has none.
+   */
+  milestone?: string | null;
+  /**
+   * Whether a person attends a Board task's session; absent until set.
+   */
+  mode?: ("attended" | "unattended") | null;
+  model: string;
+  /**
+   * The verdict on each Board column the task may move to, by state id; a snapshot keeps it for an active task only.
+   */
+  moves?: {
+    [k: string]: Move;
+  } | null;
+  /**
+   * Why a paused Board task waits for a person; empty when it is not paused, absent off the Board.
+   */
+  pause_reason?: string | null;
+  /**
+   * The Board lane the task left on its last move; absent before it has moved.
+   */
+  previous?: string | null;
+  /**
+   * The agent profile a Board task is routed to; empty when none, absent off the Board.
+   */
+  profile?: string | null;
+  /**
+   * A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.
+   */
+  prs?: string[] | null;
+  /**
+   * The first `readable` guard rule a Board task's description breaks, with its line; empty when it reads well, absent off the Board.
+   */
+  readable?: string | null;
+  /**
+   * A task's references: the links and paths its record names, a pull request among them.
+   */
+  references?: string[] | null;
+  /**
+   * The claim-TTL release a Board task's claim ended in; null when none ended it.
+   */
+  released?: ClaimRelease | null;
+  /**
+   * The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none.
+   */
+  resume_held?: boolean | null;
+  /**
+   * A task's runs: those a runs adapter tags with its id.
+   */
+  runs?: TaskRun[] | null;
+  /**
+   * What a held In Progress task's holder session is doing; absent off that lane or when unheld.
+   */
+  session_activity?: SessionActivity | null;
+  /**
+   * A Board task's size in points; absent until set.
+   */
+  size?: (1 | 2 | 3 | 5 | 8) | null;
+  /**
+   * The skill machine an In Progress task is held in; absent off the held view.
+   */
+  skill?: HeldSkill | null;
+  /**
+   * The key the producer filed a Board task under (`task create --source`); empty or absent when none.
+   */
+  source?: string | null;
+  /**
+   * The events a Waiting Board task waits on, or an operator answer; absent off the Board.
+   */
+  start_criteria?: StartCriterion[] | null;
+  state: string;
+  steps?: number | null;
+  /**
+   * A task's phase, substate, skill and open-dependency count, as its read-model row stores them.
+   */
+  stored?: {
+    [k: string]: unknown;
+  } | null;
+  /**
+   * A machine's task: the id of the Backlog task its events name.
+   */
+  task?: string | null;
+  /**
+   * A Board task's tier (regression, bug, leverage, standard or decide); absent on a row an adapter does not tier.
+   */
+  tier?: string | null;
+  title: string;
+  /**
+   * A machine task's steps, as points indexing the `names` of the flow or move delta.
+   */
+  trail?: ([unknown, unknown, unknown] | [unknown, unknown, unknown, unknown])[] | null;
+  /**
+   * A Board task's type; empty or absent when it has none.
+   */
+  type?: string | null;
+  /**
+   * When an open Board task was last written in any way, epoch seconds; absent on a Done task's card.
+   */
+  updated_at?: number | null;
+  /**
+   * A Board task's Urgency (low, medium or high); empty or absent when it has none.
+   */
+  urgency?: string | null;
+  /**
+   * The task's stored UUID; empty for a task with none yet.
+   */
+  uuid?: string;
+  /**
+   * The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.
+   */
+  uuids?: {
+    [k: string]: string;
+  };
+  /**
+   * Whether a Board task can be worked now.
+   */
+  workable?: boolean | null;
+  /**
+   * When a workable Board task entered its lane, epoch seconds: it has been workable since then.
+   */
+  workable_since?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five
+ * options (the first is the recommendation) and the one question only the operator can answer.
+ */
+export interface OperatorAsk {
+  blocker: string;
+  happened: string;
+  /**
+   * @minItems 2
+   * @maxItems 5
+   */
+  options:
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string];
+  question: string;
+}
+/**
+ * The verdict on moving a task to one column: allowed, or guarded by a declared rule.
+ */
+export interface Move {
+  /**
+   * The verdict for an actor a guard treats apart from the rest, such as one it exempts or warns, by actor; any other actor meets the move's own.
+   */
+  actors?: {
+    [k: string]: Verdict;
+  };
+  /**
+   * False when a guard the board writer enforces would refuse the move.
+   */
+  allowed: boolean;
+  /**
+   * What the refusing guard needs; empty when the move is allowed.
+   */
+  reason?: string;
+  /**
+   * The skill that produces what the guard needs; empty when allowed.
+   */
+  skill?: string;
+  /**
+   * The lane rules the move breaks that the actor is warned of and may still make.
+   */
+  warnings?: RuleBreak[];
+  /**
+   * The actors the machine YAML declares for the event behind the move; empty when it declares none, and then any actor may make it.
+   */
+  writers?: string[];
+}
+/**
+ * What a guard says to one actor about a move: allowed, or the reason and skill of the rule that refuses it.
+ */
+export interface Verdict {
+  /**
+   * False when a guard would refuse the move to this actor.
+   */
+  allowed: boolean;
+  /**
+   * What the refusing guard needs; empty when allowed.
+   */
+  reason?: string;
+  /**
+   * The skill that produces what the guard needs; empty when allowed.
+   */
+  skill?: string;
+  /**
+   * The lane rules the move breaks that this actor is warned of and may still make, each with its skill.
+   */
+  warnings?: RuleBreak[];
+}
+/**
+ * The claim a Board task's claim-TTL sweep, or its idle holder's release, ended: when, and the session, last renewal and TTL.
+ */
+export interface ClaimRelease {
+  /**
+   * When the release was recorded, epoch seconds.
+   */
+  at: number;
+  /**
+   * The task actor ended this claim because its holder sat idle, not the TTL sweep.
+   */
+  idle?: boolean;
+  /**
+   * The session's last renewal before the release, epoch seconds.
+   */
+  last_renewal: number;
+  session: string;
+  /**
+   * The claim TTL, in seconds, the session missed.
+   */
+  ttl: number;
+  [k: string]: unknown;
+}
+/**
+ * What a held working task's holder session is doing, read from its transcript when the snapshot is drawn.
+ */
+export interface SessionActivity {
+  /**
+   * Seconds idle when the snapshot was drawn; present only when idle.
+   */
+  idle_s?: number | null;
+  /**
+   * The holder session's latest assistant message with text, cut to 2000 characters with an ellipsis; absent when it has not reported.
+   */
+  last_message?: string | null;
+  /**
+   * When `last_message` was written, ISO 8601; present with it.
+   */
+  last_message_at?: string | null;
+  /**
+   * When the session's last turn was written, ISO 8601; absent when unknown.
+   */
+  last_turn_at?: string | null;
+  /**
+   * `working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task.
+   */
+  state: "working" | "idle" | "unknown";
+  [k: string]: unknown;
+}
+export interface HeldSkill {
+  /**
+   * The state the task holds in the skill machine.
+   */
+  current?: string | null;
+  /**
+   * The skill machine the task is in.
+   */
+  name: string;
+  /**
+   * The edge the skill declares; null when none is declared.
+   */
+  next?: HeldNext | null;
+  /**
+   * The skill machine's state ids, in declared order.
+   */
+  states: string[];
+  [k: string]: unknown;
+}
+/**
+ * One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.
+ */
+export interface StartCriterion {
+  acceptMet?: boolean;
+  ask?: string;
+  commit?: string;
+  expectBy?: string;
+  id: string;
+  kind: "event" | "operator";
+  subject: string;
+}
+/**
+ * `POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only.
+ */
+export interface GraphqlResponse {
+  /**
+   * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
+   */
+  data?: GraphqlData | null;
+  errors?: GraphqlError[] | null;
   [k: string]: unknown;
 }
 /**

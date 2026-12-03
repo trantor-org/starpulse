@@ -5,7 +5,7 @@
 the `runs` contract's `Dag` records: a running execution is an `ActiveRun` with the activity it is on, that activity's
 attempt and the failure its last attempt ended in; a closed one is a `RecentRun`, and a failed one carries the activity
 it failed on, that activity's attempt and the failure. A closed execution never changes, so its history is read once.
-`read` feeds the sweeper's `runs` kind; a start reaches the page as a `StepStarted` event its starter posts, a close as a completion callback (`POST /intake/temporal-completion`), and each asks `follow` to list the server again. A workflow
+A start reaches the page as a `StepStarted` event its starter posts, a close as a completion callback (`POST /intake/temporal-completion`), and each asks `follow` to list the server again. A workflow
 is not started from the page: these workflows start from the Board's lifecycle.
 """
 
@@ -19,10 +19,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from starpulse.contracts.adapters import RunsSink, RunStatus
-from starpulse.contracts.task_keys import TaskKeys, native_keys
+from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import Unreported, keys_of, node
+from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: How many closed runs, failed and of any status, each listing asks for; the server answers newest first.
@@ -349,11 +349,6 @@ def _failure_of(events: list[dict]) -> dict:
             attributes = started.get("activityTaskStartedEventAttributes", {})
             return details | {"attempt": attributes.get("attempt")}
     return details
-
-
-def read(url: str, keys: TaskKeys | None = None) -> list[dict]:
-    """The workflows of the server at `url`, as the sweeper's `runs` kind compares them with the projection."""
-    return Poller(Unreported(), get, url, keys or native_keys()).listing(datetime.now(UTC))
 
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:

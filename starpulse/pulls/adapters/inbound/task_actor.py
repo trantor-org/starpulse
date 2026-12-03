@@ -79,6 +79,7 @@ from starpulse.board.model.seam import (
     OPERATOR,
     TaskEditor,
     TaskReader,
+    TaskRememberer,
     Written,
 )
 from starpulse.event_log import events as machine_events
@@ -463,6 +464,7 @@ class TaskActor:
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
         create: Callable[[str, str], str | None] | None = None,
+        remember: TaskRememberer | None = None,
     ) -> None:
         #: Files the owner task of an incident from its title and source and answers its id; None files none.
         self._create = create
@@ -537,7 +539,9 @@ class TaskActor:
         #: for seconds to minutes, so it never holds a hook thread, and a burst of ends queues here rather than in processes.
         self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
         self._ender: threading.Thread | None = None
-        self._memory = TaskMemory(read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""))
+        self._memory = TaskMemory(
+            read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""), remember
+        )
         self._advance = advance
         #: The phases a task of each type goes through, in order (`[sequences]`); `default` serves an unnamed type.
         self._sequences = sequences
@@ -1001,17 +1005,20 @@ class TaskActor:
         with self._lock:
             observed = self._clock()
             tasks = self._feed.open_tasks()
-            for agent in tasks:
-                self._index(agent)
+            with self._memory.batched():  # the first boot keeps every task's memory in one write, not one per task
+                for agent in tasks:
+                    self._index(agent)
             self._read_pulls()
             if (
                 self._idle is not None
             ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder
+                with self._memory.batched():
+                    for agent in tasks:
+                        if agent["state"] == self._feed.roles.working and (awaited := self._awaits(agent)):
+                            self._memory.keep(agent["id"], awaited=awaited)
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
-                    if awaited := self._awaits(agent):
-                        self._memory.keep(agent["id"], awaited=awaited)
                     self._settle_graced(agent["id"])  # a busy hold, its grace deadline lost with the stop, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
@@ -2173,7 +2180,7 @@ class TaskActor:
         A release from Waiting resumes through the actor's own `released` hook."""
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
-        return open_ + list(self._feed.settled())
+        return open_ + self._feed.settled_ids()
 
     def entered_parked(self) -> dict[str, float]:
         """The In Progress tasks whose last lane change came from the attention or done lane, with when it came: a holder not
@@ -2199,7 +2206,7 @@ class TaskActor:
                 for agent in self._feed.open_tasks(())
                 if agent["state"] in self._end_lanes and agent["state"] != ready
             ]
-            return open_ + (list(self._feed.settled()) if "archived" in self._end_lanes else [])
+            return open_ + (self._feed.settled_ids() if "archived" in self._end_lanes else [])
 
     def unstarted(self) -> list[str]:
         """The open tasks in the ready lane, whose dispatch `follow_holder_idle` replays when the actor was down for it."""
@@ -2637,10 +2644,11 @@ class TaskActor:
             return
         self._hold(name, session)
         self._park_claim_on_incidents(name)
+        at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
         if answered and not self._wake_holder(
             name,
             HOLDER_RESUME,
-            f"Operator answer recorded: read it with `starpulse task show {name} --text` and act on it",
+            f"Operator answer recorded at {at}: read it with `starpulse task show {name} --text` and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
 
@@ -3217,11 +3225,14 @@ class TaskActor:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, _, _, mergeable, checks, _, _ = self._pull_state(url)
-            if not state or state == "OPEN" and checks == "pending" and mergeable != "CONFLICTING":
-                # no state: the pulls consumer lags the delivery; a conflicting head runs no checks
+            state, _, draft, _, mergeable, checks, _, _ = self._pull_state(url)
+            unjudged = state == "OPEN" and not draft and checks == "pass" and mergeable not in _JUDGED
+            if not state or state == "OPEN" and checks == "pending" and mergeable != "CONFLICTING" or unjudged:
+                # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
+                # mergeability still computing hold Review, whose read lands (`_MERGEABLE_RETRY_S`) as the event
                 found = PULL_URL.fullmatch(url)
-                return {"event": "checks" if state else "pull request record", **({"pr": int(found[2])} if found else {})}
+                event = "pull request record" if not state else "mergeable" if unjudged else "checks"
+                return {"event": event, **({"pr": int(found[2])} if found else {})}
         delivery = self._feed.machine_task("deliver", name)
         if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
             return {"event": "deliver machine"}

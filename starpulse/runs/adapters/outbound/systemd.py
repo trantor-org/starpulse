@@ -117,11 +117,6 @@ def listing(run: Systemctl, url: str) -> list[dict]:
     return [_workflow(run, user, unit) for user, unit in units(url)]
 
 
-def read(url: str) -> list[dict]:
-    """Every timer `url` allowlists, as the sweeper's `runs` kind compares them with the projection."""
-    return listing(systemctl, url)
-
-
 class Timers:
     """The allowlist's workflows as last read, and the units whose change means one of them moved."""
 

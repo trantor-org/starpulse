@@ -139,6 +139,7 @@ class _Child:
     due: float = 0.0
     sampled: float = float("-inf")
     launches: int = 0
+    crashed: bool = False
 
 
 @dataclass
@@ -178,8 +179,10 @@ class Supervisor:
         adopted: Mapping[str, Adopted] | None = None,
         refuse: Callable[[str], None] | None = None,
         standby: Collection[str] = (),
+        on_exit: Callable[[str, int | None], None] | None = None,
     ) -> None:
         self._standby = frozenset(standby)
+        self._on_exit = on_exit
         self._refuse = refuse
         self._refused = False
         self._adopted = dict(adopted or {})
@@ -230,11 +233,25 @@ class Supervisor:
                     logger.warning(
                         "worker %s exited with %s after %.1fs; restarting at +%.1fs", name, code, ran, child.due - now
                     )
+                    if code != 0 and ran < self._stable_after:
+                        child.crashed = True
+                        self._report(name, code)
+                elif child.crashed and child.proc is not None and now - child.started >= self._stable_after:
+                    child.crashed = False
+                    self._report(name, None)
                 if child.proc is None and now >= child.due:
                     self._launch(name, child, now)
                 elif child.proc is not None and name in self._limits and now - child.sampled >= self._sample_every:
                     child.sampled = now
                     self._check_memory(name, child, now)
+
+    def _report(self, name: str, code: int | None) -> None:
+        if self._on_exit is None:
+            return
+        try:
+            self._on_exit(name, code)
+        except Exception:  # the record is for readiness; a store that refuses it must not stop the supervising
+            logger.exception("could not record the exit of worker %s", name)
 
     def _launch(self, name: str, child: _Child, now: float, ready: int | None = None, go: int | None = None) -> None:
         listening = self._sockets.get(name)

@@ -136,6 +136,8 @@ CLOSE_REASON = "Closed with a reason:"
 ANSWER_COMMENT = re.compile(r"\W*Operator answer\b")
 #: An answer comment whose words open with the choice to archive.
 ARCHIVE_ANSWER = re.compile(r"\W*Operator answer\b\s*(?:\([^)]*\))?:\s*archive\b", re.I)
+#: An answer comment whose words open with the choice to redeliver.
+REDELIVER_ANSWER = re.compile(r"\W*Operator answer\b\s*(?:\([^)]*\))?:\s*redeliver\b", re.I)
 
 _OPERATOR_ANSWER = re.compile(r"(?m)^Operator answer \(\w+:[\w-]+#[\w-]+\): ")
 

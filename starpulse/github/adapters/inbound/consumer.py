@@ -145,7 +145,7 @@ def start(
     """The `github-events` context: consume the inbox in the main store `engine` opens on a thread until `stop` is set; the store's owner disposes `engine`. The listener's
     container holds no producer token, so this runs apart from it, over the same store, with the `ingest` that holds it.
 
-    The reconcile against GitHub is the sweeper's and the retention purge (`starpulse github purge`) a daily command job, not a thread here. When the `github` producer may write
+    The redelivery of failed deliveries runs at the listener's start and the retention purge (`starpulse github purge`) a daily command job, not a thread here. When the `github` producer may write
     the `pr-checks` machine it also publishes each check delivery and its head's rollup (`HeadChecks`), reading GitHub
     with `GITHUB_TOKEN` or `GH_TOKEN`, as the pull request adapter does.
 

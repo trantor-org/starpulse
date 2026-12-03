@@ -25,7 +25,6 @@ def render(api: Api) -> str:
         services.lane_metrics,
         services.autopilot_metrics,
         services.storage_metrics,
-        services.sweeper_metrics,
         services.bridge_metrics,
         services.history_lag_metrics,
         services.follower_lag_metrics,

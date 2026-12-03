@@ -21,6 +21,7 @@ from starpulse.board.model.markdown import (
     FREEZE_REQUEST,
     MOVE_REQUEST,
     NO_MERGE,
+    REDELIVER_ANSWER,
     REOPEN_CLEARED,
     UNFREEZE_REQUEST,
     WAIT_REQUEST,
@@ -458,7 +459,8 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
     statement = next((text.strip() for text in texts if text.strip().startswith(NO_MERGE)), None)
     if statement is None:
         answer = closed_answer(facts, agent, texts, closed[1])
-        statement = None if answer and ARCHIVE_ANSWER.match(answer) else answer  # an archive answer archives
+        # an archive answer archives, a redeliver answer asks for the work again
+        statement = None if answer and (ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer)) else answer
     if statement is None:
         return None
     return closed[0], f"Every pull request it cites closed unmerged, every criterion is checked: {closed[0]}. {statement}"

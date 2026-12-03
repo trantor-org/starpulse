@@ -60,7 +60,6 @@ BACKGROUND_CONTEXTS = (
     "lane-metrics",
     "search",
     "board",
-    "sweeper",
 )
 
 #: The contexts a rehearsal runs: the rest poll a service, start a session or a run, run a declared command or listen on a port.
@@ -284,18 +283,6 @@ def default_starters(
         )
         return lambda: logger.info("conformance: the board config is read at start; restart to apply a change")
 
-    def sweeper(own: threading.Event) -> Callable[[], None]:
-        from starpulse.sweeper.bin import sweeper_worker
-
-        return sweeper_worker.start(
-            config,
-            path,
-            base,
-            log,
-            own,
-            load=load,
-        )
-
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
         from starpulse.machine_engine.model.board_lanes import lane_id
@@ -432,7 +419,7 @@ def default_starters(
 
     known: dict[str, Starter] = {
         "board": board, "scheduler": scheduler, "runs": runs, "flow-metrics": flow_metrics,
-        "signal-folds": signal_folds, "lane-metrics": lane_metrics, "conformance": conformance, "search": search, "sweeper": sweeper, "bridge": bridge, "claude-code": claude_code,
+        "signal-folds": signal_folds, "lane-metrics": lane_metrics, "conformance": conformance, "search": search, "bridge": bridge, "claude-code": claude_code,
         "github": github, "github-events": github_events, **{name: adapter(name) for name in ADAPTER_CONTEXTS},
     }  # fmt: skip
     unknown = [name for name in names if name not in known]

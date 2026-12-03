@@ -91,7 +91,7 @@ class Runtime:
         With a dispatch loop it also lists the sessions in flight, the next pick, per-harness session use and any
         credit pauses; without one those keys are absent.
         """
-        with self.reading():
+        with self.reading(), self.loop.settings_held() if self.loop is not None else nullcontext():
             return self._status()
 
     def _status(self) -> dict[str, Any]:

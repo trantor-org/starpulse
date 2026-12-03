@@ -51,6 +51,14 @@ class GraphqlResponse(_Api):
         return self
 
 
+class GraphqlNotFound(GraphqlResponse):
+    """A 404: a subscription for something the server holds none of."""
+
+
+class GraphqlGone(GraphqlResponse):
+    """A 410: the stream position the client resumes from is no longer held; its error code is `REREAD`."""
+
+
 class ViewShown(_Api):
     """`GET /api/views/<id>`: the one GraphQL document a view stores in `starpulse.toml`."""
 

@@ -220,6 +220,10 @@ class ReadModel:
         """The archived Done Tasks archived at or after `since`, with their meta, in id order; `only` limits them to one."""
         return sorted(self._summaries(queries.settled_done(done, since, only)), key=lambda row: row["id"])
 
+    def settled_ids(self, done: str, since: float) -> list[str]:
+        """The ids `settled_done` names, without building their summaries."""
+        return self._ids(queries.settled_ids(done, since))
+
     def ready(self, state: str, done: str, only: str | None = None) -> list[str]:
         """The ids of unarchived Tasks in `state` whose dependencies are all in `done`; `only` limits it to that id."""
         return self._ids(queries.ready(state, done, only))

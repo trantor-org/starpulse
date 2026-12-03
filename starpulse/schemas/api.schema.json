@@ -314,7 +314,7 @@
       "type": "object"
     },
     "ApiError": {
-      "description": "Every refusal: what went wrong. A 400 for a body its request model refuses also names that `model` and the\nJSON `schema` a valid value of the refused field meets.",
+      "description": "Every refusal: what went wrong. A 422 for a body its request model refuses also names that `model` and the\nJSON `schema` a valid value of the refused field meets.",
       "properties": {
         "error": {
           "type": "string"
@@ -390,6 +390,78 @@
         "event"
       ],
       "title": "Awaiting",
+      "type": "object"
+    },
+    "BadGateway": {
+      "description": "A 502: a service the write relies on refused it.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "BadGateway",
+      "type": "object"
+    },
+    "BadRequest": {
+      "description": "A 400: a request the server cannot act on.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "BadRequest",
       "type": "object"
     },
     "BlastRadius": {
@@ -963,6 +1035,42 @@
         "task"
       ],
       "title": "Completed",
+      "type": "object"
+    },
+    "Conflict": {
+      "description": "A 409: a request the state of the board refuses.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Conflict",
       "type": "object"
     },
     "ContractCheck": {
@@ -3078,6 +3186,37 @@
       "title": "Edited",
       "type": "object"
     },
+    "FieldFault": {
+      "description": "One fault of a body: where it is, what is wrong, and the kind of fault.",
+      "properties": {
+        "loc": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "msg": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "loc",
+        "msg",
+        "type"
+      ],
+      "title": "FieldFault",
+      "type": "object"
+    },
     "FlowSnapshot": {
       "properties": {
         "agents": {
@@ -3200,6 +3339,42 @@
         "agents"
       ],
       "title": "FlowSnapshot",
+      "type": "object"
+    },
+    "Forbidden": {
+      "description": "A 403: a write from a source that may not write, or another web page.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Forbidden",
       "type": "object"
     },
     "Forecast": {
@@ -4283,6 +4458,72 @@
         "message"
       ],
       "title": "GraphqlError",
+      "type": "object"
+    },
+    "GraphqlGone": {
+      "description": "A 410: the stream position the client resumes from is no longer held; its error code is `REREAD`.",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+        },
+        "errors": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GraphqlError"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GraphqlGone",
+      "type": "object"
+    },
+    "GraphqlNotFound": {
+      "description": "A 404: a subscription for something the server holds none of.",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+        },
+        "errors": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GraphqlError"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GraphqlNotFound",
       "type": "object"
     },
     "GraphqlRequest": {
@@ -6181,6 +6422,42 @@
         "count"
       ],
       "title": "Norm",
+      "type": "object"
+    },
+    "NotFound": {
+      "description": "A 404: the record the route names does not exist.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "NotFound",
       "type": "object"
     },
     "NotHolder": {
@@ -9078,6 +9355,86 @@
       "title": "SettledTask",
       "type": "object"
     },
+    "SkillBadRequest": {
+      "description": "A 400 a skill satisfies.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error",
+        "skill"
+      ],
+      "title": "SkillBadRequest",
+      "type": "object"
+    },
+    "SkillConflict": {
+      "description": "A 409 a skill satisfies.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error",
+        "skill"
+      ],
+      "title": "SkillConflict",
+      "type": "object"
+    },
     "SkillRefusal": {
       "description": "A refusal a skill satisfies: the skill that produces what the guard needs.",
       "properties": {
@@ -10657,6 +11014,42 @@
       "title": "Tie",
       "type": "object"
     },
+    "TooLarge": {
+      "description": "A 413: a body over the limit of the route.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "TooLarge",
+      "type": "object"
+    },
     "Trace": {
       "description": "One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.",
       "properties": {
@@ -10938,6 +11331,164 @@
       "title": "Transition",
       "type": "object"
     },
+    "Unauthorized": {
+      "description": "A 401: a push whose bearer token is missing or wrong.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Unauthorized",
+      "type": "object"
+    },
+    "Unavailable": {
+      "description": "A 503: the board cannot take the write now; send it again after `Retry-After` seconds.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Unavailable",
+      "type": "object"
+    },
+    "Unimplemented": {
+      "description": "A 501: a deployment that does not offer the route.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Unimplemented",
+      "type": "object"
+    },
+    "Unprocessable": {
+      "description": "A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.",
+      "properties": {
+        "detail": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FieldFault"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "Unprocessable",
+      "type": "object"
+    },
     "UnrecognisedUrl": {
       "description": "A URL no configured forge adapter recognises: the URL and the adapter instances that were asked.",
       "properties": {
@@ -11007,6 +11558,42 @@
         "id"
       ],
       "title": "UnresolvedThread",
+      "type": "object"
+    },
+    "UnsupportedMedia": {
+      "description": "A 415: a write whose content type is not JSON.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "UnsupportedMedia",
       "type": "object"
     },
     "Variant": {
@@ -11256,6 +11843,51 @@
           },
           {
             "$ref": "#/$defs/UnrecognisedUrl"
+          },
+          {
+            "$ref": "#/$defs/BadRequest"
+          },
+          {
+            "$ref": "#/$defs/SkillBadRequest"
+          },
+          {
+            "$ref": "#/$defs/Forbidden"
+          },
+          {
+            "$ref": "#/$defs/NotFound"
+          },
+          {
+            "$ref": "#/$defs/Conflict"
+          },
+          {
+            "$ref": "#/$defs/SkillConflict"
+          },
+          {
+            "$ref": "#/$defs/TooLarge"
+          },
+          {
+            "$ref": "#/$defs/Unauthorized"
+          },
+          {
+            "$ref": "#/$defs/UnsupportedMedia"
+          },
+          {
+            "$ref": "#/$defs/Unprocessable"
+          },
+          {
+            "$ref": "#/$defs/Unimplemented"
+          },
+          {
+            "$ref": "#/$defs/BadGateway"
+          },
+          {
+            "$ref": "#/$defs/Unavailable"
+          },
+          {
+            "$ref": "#/$defs/GraphqlNotFound"
+          },
+          {
+            "$ref": "#/$defs/GraphqlGone"
           }
         ]
       },

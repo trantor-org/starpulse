@@ -34,6 +34,7 @@ from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.board.model.seam import Board
+from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
@@ -44,7 +45,7 @@ from starpulse.views.adapters.inbound.api.fast_route import FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import WriteRefused, refuse_write, write_guard
+from starpulse.views.adapters.inbound.api.writing import refuse, write_guard
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
@@ -405,7 +406,7 @@ class PageApp:
             redoc_url=None,
             telemetry={"tracing": False, "metrics": False, "logs": False},  # `_Traced` and `_Observed` are the page's own
         )
-        self._app.add_exception_handler(WriteRefused, refuse_write)
+        self._app.add_exception_handler(Refusal, refuse)
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on

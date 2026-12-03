@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from starpulse.board.model.feed.keep import Keep, local_midnight
+from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
@@ -229,6 +230,7 @@ class ReadMethods:
             yield
             return
         self._pinned.tasks = self._open_index.tasks()
+        self._machine_index.sync()
         try:
             yield
         finally:
@@ -265,7 +267,14 @@ class ReadMethods:
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,
         read from `starpulse_machine_tasks`; none for a machine the feed does not draw."""
-        return self._read_model.machine_tasks(flow, since)
+        if since is None:
+            return self._read_model.machine_tasks(flow, since)
+        return self._machines().window(flow, since)
+
+    def _machines(self) -> MachineIndex:
+        if getattr(self._pinned, "tasks", None) is None:
+            self._machine_index.sync()
+        return self._machine_index
 
     def machine_task_ids(self, flow: str) -> list[str]:
         """The ids of the tasks `machine_tasks` holds for `flow`, read without their records."""
@@ -283,7 +292,7 @@ class ReadMethods:
 
     def machine_task(self, flow: str, task_id: str) -> dict | None:
         """The task as `flow`'s machine last placed it, or None when it has not been placed there."""
-        return self._read_model.machine_task(flow, task_id)
+        return self._machines().task(flow, task_id)
 
     def publish_move(self, flow: str, agent: dict) -> None:
         """Publish one machine row the Board child folded as a `move` delta; the feed places nothing itself."""

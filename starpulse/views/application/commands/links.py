@@ -131,9 +131,8 @@ def write_link(
     read: TaskReader,
     store: EventStore,
     frozen: Callable[[str], None],
-) -> tuple[dict[str, Any], bool]:
-    """The link `request` asks for the task `token` names, and whether it was written (else it was already stored);
-    raises `LinkRefused`. A link written to a frozen task tells `frozen`, so the new pull request gets the freeze's check;
+) -> dict[str, Any]:
+    """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`. A link written to a frozen task tells `frozen`, so the new pull request gets the freeze's check;
     a raise is logged."""
     if not isinstance(found := _task(tasks, token, read, store), _Named):
         raise LinkRefused("unknown-task", *found)
@@ -162,7 +161,7 @@ def write_link(
             logger.exception("the frozen hook for %s failed after its link %s was stored", handle, ref)
     if written:
         feed.relinked(handle)
-    return _link(link, handle, forges), written
+    return _link(link, handle, forges)
 
 
 @with_request(LinkPutRequest, "Linking a task")
@@ -177,12 +176,12 @@ def put_link(
     store: EventStore,
     frozen: Callable[[str], None],
 ) -> _Answer:
-    """`PUT /api/tasks/{id}/links`: 201 with the link written, 200 with the link already stored, else its refusal."""
+    """`PUT /api/tasks/{id}/links`: 200 with the link, written now or already stored, else its refusal."""
     try:
-        link, written = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
+        link = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
     except LinkRefused as refused:
         return refused.status, refused.body
-    return (201 if written else 200), link
+    return 200, link
 
 
 def answer_link(
@@ -200,7 +199,7 @@ def answer_link(
     token = str(ask["task"])
     try:
         request = LinkPutRequest.model_validate({key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask})
-        link, _ = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
+        link = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
     except (LinkRefused, ValidationError) as fault:
         refused = fault if isinstance(fault, LinkRefused) else LinkRefused("invalid-request", 400, {"error": "; ".join(e["msg"] for e in fault.errors())})
         found = tasks.task(token)

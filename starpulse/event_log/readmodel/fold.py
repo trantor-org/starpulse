@@ -174,9 +174,12 @@ def _released(row: Row, event: StoredEvent) -> None:
 
 def _moved(row: Row, event: StoredEvent) -> None:
     """Enter the lane `event` names at its time; a move into the lane the Task holds leaves `previous`, the lane before
-    the last change, and `entered_at`, when the Task entered its lane, as they were."""
+    the last change, and `entered_at`, when the Task entered its lane, as they were. Leaving Needs attention clears the
+    `ask`: its question is answered or moot, and the description and comments keep the record."""
     lane = event.payload["to"]
     if lane != row["state"]:
+        if row["state"] == "Needs attention":
+            row["ask"] = None
         row.update(previous=row["state"], state=lane, entered_at=event.at)
 
 

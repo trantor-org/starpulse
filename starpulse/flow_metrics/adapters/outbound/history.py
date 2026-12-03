@@ -17,6 +17,7 @@ from typing import Any
 
 from sqlalchemy import (
     Column,
+    bindparam,
     Connection,
     Engine,
     Float,
@@ -29,6 +30,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    union_all,
     update,
 )
 from sqlalchemy import event as sa_event
@@ -91,6 +93,25 @@ _learned_steps = Table(
 #: A path's order: by time, and the earlier insert first when two rows share one.
 _LANE_ORDER = (_lane_changes.c.observed_at, _lane_changes.c.id)
 _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.id)
+#: The UUID of the task a written row names, built once for the same reason.
+_TASK_UUID = task_uuid.of(bindparam("task_key"))
+#: A key's newest row on a machine, the later of its newest by task and by run: each read in index order, and built
+#: once, since building the `task_uuid.of` lookup per call cost more than running it.
+_NEWER = union_all(
+    *(
+        select(*_STEP_ORDER, _machine_events.c.state)
+        .where(match == value, _machine_events.c.machine == bindparam("machine"))
+        .order_by(*(o.desc() for o in _STEP_ORDER))
+        .limit(1)
+        .subquery()
+        .select()
+        for match, value in (
+            (_machine_events.c.task_uuid, task_uuid.of(bindparam("key"))),
+            (_machine_events.c.run, bindparam("key")),
+        )
+    )
+).subquery()
+_NEWEST = select(_NEWER).order_by(_NEWER.c.occurred_at.desc(), _NEWER.c.id.desc()).limit(1)
 
 
 #: A task's last lane: its latest observation, the later insert on a tie.
@@ -238,11 +259,12 @@ class HistoryStore:
             else:
                 state, before = self._entered(db, task, row)
                 stamp = {
-                    "task_uuid": task_uuid.of(task),
+                    "task_uuid": _TASK_UUID,
                     "state": state,
                     "machine_version": recorded_version(db, row["machine"]),
                 }
-                written = db.execute(self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing())
+                insert = self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing()
+                written = db.execute(insert, {"task_key": task})
                 if written.rowcount:
                     at = row["occurred_at"]
                     seconds = 0.0 if before is None else at - before[0]
@@ -261,15 +283,15 @@ class HistoryStore:
         if key is None:
             return None, None
         c = _machine_events.c
-        mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-        newest = db.execute(
-            select(c.occurred_at, c.state).where(*mine).order_by(*(column.desc() for column in _STEP_ORDER)).limit(1)
-        ).first()
+        params = {"key": key, "machine": row["machine"]}
+        newest = db.execute(_NEWEST, params).first()
+        newest = (newest[0], newest[2]) if newest else None
         if machine is None:
             return None, (newest[0], newest[1] or "") if newest else None
         if newest is None:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
+            mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
             rows = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
             path, _ = machine_steps(machine, [tuple(r) for r in rows])
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
