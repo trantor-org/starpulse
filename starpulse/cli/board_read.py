@@ -17,15 +17,21 @@ _TASK = (
     "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha files } "
     "interactive awaiting { event pr } frozen { by at reason } resumeHeld updatedAt startCriteria ask follows released pauseReason"
 )
+_ROLES = "roles { initial final done working ready waiting review verifying attention startable lanes }"
+_DETAIL = (
+    "moves { to allowed reason skill writers actors { actor allowed reason skill } } criteria { text checked } readable"
+)
 _FLOWS = (
-    "query Flows { board { roles { initial final done working ready waiting review verifying attention startable lanes } taskPrefix "
+    f"query Flows {{ board {{ {_ROLES} taskPrefix "
     f"machines {{ {_MACHINE} }} }} tasks {{ items {{ {_TASK} }} "
     "settled { id state at created title model milestone labels } "
     "machineTasks { machine id title model task state steps active trail { state event at id } } } }"
 )
-_ACTIVE = (
-    "query Active($active: [String!]) { tasks(filter: {status: $active}) { items { id "
-    "moves { to allowed reason skill writers actors { actor allowed reason skill } } criteria { text checked } readable } } }"
+_ACTIVE = f"query Active($active: [String!]) {{ tasks(filter: {{status: $active}}) {{ items {{ id {_DETAIL} }} }} }}"
+#: One task as the board holds it: its phase is the board's own answer, so the read asks for no machine and no other task.
+_ONE = (
+    f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} {_DETAIL} "
+    "phase substate skill { name states current next { kind name } } } } }"
 )
 _ACTIVE_ROLES = ("ready", "working", "review", "attention", "verifying")
 
@@ -42,7 +48,9 @@ def read_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
     return {
         "flows": [_flow(machine, agents, tasks["machineTasks"]) for machine in board["machines"]],
         "roles": roles,
-        "settled": {entry["id"]: {key: value for key, value in entry.items() if key != "id"} for entry in tasks["settled"]},
+        "settled": {
+            entry["id"]: {key: value for key, value in entry.items() if key != "id"} for entry in tasks["settled"]
+        },
         "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in tasks["items"] if task["prs"]},
         "interactive": {task["id"]: True for task in tasks["items"] if task["interactive"]},
         "dags": runs["items"],
@@ -53,12 +61,39 @@ def read_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
     }
 
 
+def read_task(base: str, task_id: str) -> dict[str, Any]:
+    """The board narrowed to `task_id`, for a verb that reads one task: its roles and that task alone, in whichever case the id is
+    asked, and none when the board does not hold it. The task carries its moves, criteria, verdict, phase and skill, and the
+    document no machine, settled task or run: a whole-board read costs the server seconds, this one a fraction."""
+    # the board matches an id exactly and holds every key in capitals, so an id typed in another case is asked for in both
+    data = agent_wire.graphql(base, _ONE, {"ids": sorted({task_id, task_id.upper()})}, whole=True)
+    items = data["tasks"]["items"][:1]
+    agents = [
+        {
+            **_agent(task),
+            "moves": read_moves(task["moves"]),
+            **{key: task[key] for key in ("criteria", "readable", "phase", "substate")},
+            "skill": _present(task["skill"]),
+        }
+        for task in items
+    ]
+    return {
+        "flows": [{"name": "board", "machine": {}, "agents": agents}],
+        "roles": data["board"]["roles"],
+        "settled": {},
+        "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in items if task["prs"]},
+        "interactive": {task["id"]: True for task in items if task["interactive"]},
+    }
+
+
 def read_moves(listed: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The board's verdict on each column from a task's `moves`, in the shape a snapshot card holds."""
     return {
         move["to"]: {
             **{key: move[key] for key in ("allowed", "reason", "skill", "writers")},
-            "actors": {actor["actor"]: {key: actor[key] for key in ("allowed", "reason", "skill")} for actor in move["actors"]},
+            "actors": {
+                actor["actor"]: {key: actor[key] for key in ("allowed", "reason", "skill")} for actor in move["actors"]
+            },
         }
         for move in listed
     }
@@ -68,8 +103,28 @@ def _agent(task: dict[str, Any]) -> dict[str, Any]:
     labels = task["labels"]
     agent: dict[str, Any] = {
         key: task[key]
-        for key in ("id", "uuid", "aliases", "title", "state", "impact", "urgency", "tier", "source", "assignee", "labels", "type",
-                    "ask", "follows", "frozen", "released", "awaiting", "created", "entered", "workable")
+        for key in (
+            "id",
+            "uuid",
+            "aliases",
+            "title",
+            "state",
+            "impact",
+            "urgency",
+            "tier",
+            "source",
+            "assignee",
+            "labels",
+            "type",
+            "ask",
+            "follows",
+            "frozen",
+            "released",
+            "awaiting",
+            "created",
+            "entered",
+            "workable",
+        )
     }
     agent.update(
         model=task["model"] or "",
@@ -114,7 +169,15 @@ def _pull(pull: dict[str, Any]) -> dict[str, Any]:
 
 def _flow(machine: dict[str, Any], agents: list[dict[str, Any]], machine_tasks: list[dict[str, Any]]) -> dict[str, Any]:
     name = machine["name"]
-    rows = agents if name == "board" else [{key: value for key, value in row.items() if key != "machine"} for row in machine_tasks if row["machine"] == name]
+    rows = (
+        agents
+        if name == "board"
+        else [
+            {key: value for key, value in row.items() if key != "machine"}
+            for row in machine_tasks
+            if row["machine"] == name
+        ]
+    )
     return {"name": name, "machine": _present(machine), "agents": rows}
 
 

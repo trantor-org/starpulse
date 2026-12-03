@@ -40,7 +40,9 @@ def _review_held(
 ) -> dict[str, dict[str, Any]]:
     """`moves` with the review lane refused for every actor while a pull request the task cites has pending or failing
     checks: the verdict the write-time hook gives (`board_validate._not_green`), which the move set alone cannot see."""
-    held = next((pull for pull in pulls if pull["checks"] in _CHECKS_SAID and not pull["merged"] and not pull["closed"]), None)
+    held = next(
+        (pull for pull in pulls if pull["checks"] in _CHECKS_SAID and not pull["merged"] and not pull["closed"]), None
+    )
     if held is None or review not in moves:
         return moves
     reason = f"PR {held['repo']}#{held['number']} {_CHECKS_SAID[held['checks']]}"
@@ -119,7 +121,11 @@ _OPENED = ("pr_opened", "ci_green", "pr_ready")
 def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) -> str:
     """What a task read says of an In Progress task whose holder ran deliver and that has no `delivers` link: its pull request is on no task read."""
     ran = phase == "review_fix" or (phase == "deliver" and substate in _OPENED)
-    return "" if not ran or agent.get("delivered") else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder writes the link: PUT /api/tasks/{agent['id']}/links with {{\"role\": \"delivers\", \"url\": <pull request url>, \"session\": <holder session>, \"harness\": <holder harness>}}."
+    return (
+        ""
+        if not ran or agent.get("delivered")
+        else f'{agent["id"]} ran deliver and has no `delivers` link: its pull request is on no task until its holder writes the link: PUT /api/tasks/{agent["id"]}/links with {{"role": "delivers", "url": <pull request url>, "session": <holder session>, "harness": <holder harness>}}.'
+    )
 
 
 def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
@@ -129,7 +135,13 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
     pulls = {pull["url"]: pull for pull in [*snapshot["pulls"].get(agent["id"], []), *agent.get("pulls", [])]}
     if done is None:
         done = done_ids(snapshot)
-    phase, substate, flow = phase_of(agent, snapshot) if agent["state"] == roles_of(snapshot).working else (None, None, None)
+    phase, substate, skill = None, None, None
+    if agent["state"] == roles_of(snapshot).working:
+        if "phase" in agent:  # a one-task read carries the board's own answer, and its snapshot no machine rows
+            phase, substate, skill = agent["phase"], agent["substate"], agent["skill"]
+        else:
+            phase, substate, flow = phase_of(agent, snapshot)
+            skill = skill_of(substate, flow)
     entered = agent.get("entered")
     dependencies = agent.get("dependencies", [])
     return {
@@ -138,9 +150,11 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "lane": _lane(agent, phase),
         "phase": phase,
         "substate": substate,
-        "skill": skill_of(substate, flow),
+        "skill": skill,
         "interactive": snapshot.get("interactive", {}).get(agent["id"], False),
-        "done_at": datetime.fromtimestamp(entered, UTC).isoformat() if agent["state"] == roles_of(snapshot).done and entered else None,
+        "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
+        if agent["state"] == roles_of(snapshot).done and entered
+        else None,
         "profile": agent["model"],
         "assignee": agent.get("assignee", ""),
         "milestone": agent["milestone"],
