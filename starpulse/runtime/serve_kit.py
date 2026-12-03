@@ -61,7 +61,7 @@ def refusing(**fields: Any) -> Board:
             "judge": _refused,
             "archive": _refused,
             "restore": _refused,
-            "standing": _absent,
+            "standing": lambda *_: {},
             "readable": lambda *_: "",
             "complete": _refused,
             "reopen": _refused,

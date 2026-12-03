@@ -11,21 +11,24 @@ uv run starpulse serve
 `tests/e2e/` holds the tests that run an operator's entry point end to end;
 `addopts` deselects them, so no default, pull-request or nightly run pays their seconds, and
 `uv run pytest -m e2e` runs them. Each piece such a test composes keeps a fast integration test of its own.
-`uv sync --python 3.15t` is the free-threaded build, which CI runs the same selected tests on (`python-ft`, on a pull request and the nightly run, not a required check). `test_memray_flagged.py` skips there, since memray reports no allocation for a small test's list on that build.
-`uv run pytest -n 4 --dist worksteal` spreads it over four pytest-xdist workers (CI starts two per runner); `worksteal`
+`uv sync --python 3.15t` is the free-threaded build, which the nightly runs the whole suite on (`python-ft`, never a pull request or a required check). `test_memray_flagged.py` skips there, since memray reports no allocation for a small test's list on that build.
+`uv run pytest -n 4 --dist worksteal` spreads it over four pytest-xdist workers; `worksteal`
 lets an idle worker take tests queued behind a busy one, so one slow file spreads across workers. Tests are safe to run
 on any worker: tests that stub the checkout's `static` directory share it through
-`tests/page_stub.py`. CI sizes `-n` to its runner's memory with `ci/xdist_workers.py`.
+`tests/page_stub.py`.
 CI runs the suite as one pytest session: `ci/run.sh python-tests` syncs one locked venv and starts work-stealing xdist
 workers (`-n <workers> --dist worksteal`). On the build host the count fits the `tests.slice` memory budget
-(`ci/xdist_workers.py --slice`); on any other runner it follows the runner's memory limit. A selection of a known test count (`PYTEST_TESTS`, from the
-coverage map's per-file counts) runs serially under 200 tests and on one worker per 110 above that, up to that count
-(`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`.
-A `select` job runs
-`ci/select_tests.py` once and prints `python=false` when it selects no test, which skips the run, and `python=true` with
-the targets otherwise (the nightly and a manual dispatch select the whole suite). The `static-checks` job runs
-`lint-imports` and `ruff check` (the pyflakes rules, so an unused import or an undefined name fails) beside the other short checks. The `python` job, the ruleset's required check, passes when `select` did and
-the one run did, including when `select` chose no test.
+(`ci/xdist_workers.py --slice`); on any other runner it follows the runner's memory limit, and the Woodpecker `python`
+pipeline sets `PYTEST_WORKERS` to 8. A selection of a known test count (`PYTEST_TESTS`, from the coverage map's per-file counts) runs serially under 200 tests and on one worker per 110 above that, up to that count (`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`. Its `scope` step runs `ci/woodpecker_scope.py` once and prints `python=false` when it
+selects no test, which skips the `pytest` step with that reason, and `python=true` with the targets otherwise (the nightly
+and a manual run select the whole suite). The `static-checks` pipeline runs `lint-imports`, `ruff check` with the pyflakes
+rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
+The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
+Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
+grew; the tree predates these checks, so it ratchets rather than requiring zero. Run with no pull request base, it passes
+and says so. The `python` pipeline's status, the ruleset's required check, passes when the selected run did, including
+when `scope` chose no test.
+A step that does not run reports success and prints its reason (`no test selected, skipped`).
 A test that runs past 120 s (`timeout` in `[tool.pytest.ini_options]`, from pytest-timeout) fails with a timeout error;
 a test that needs longer carries `@pytest.mark.timeout(<seconds>)` with the reason beside it.
 A budget test (leak, latency, soak) carries `@pytest.mark.nightly`: `addopts` deselects it, and only the nightly suite and a
@@ -38,18 +41,17 @@ over 5 s, slowest first, one by one under `pytest --memray` and leaves in OUT_DI
 plus `stats.json`; a test whose rerun left no report is named in `stats.json` and a `::warning`. A test that grows
 slow fails nothing: it shows only in that list.
 The same nightly and dispatch runs record which source files each test executes: the run adds
-`--cov --cov-context=test` (line coverage of `starpulse` and `ci`, `[tool.coverage.run]`) and uploads its data as
-`coverage-data`. The `coverage-map` job, once the select job passed and whether the run was green or red (a
-red nightly still uploads its data, and a map frozen behind it goes stale), combines it
+`--cov --cov-context=test` (line coverage of `starpulse` and `ci`, `[tool.coverage.run]`) and keeps its data in the run
+directory. The nightly's `coverage-map` job, whether the run was green or red (a red nightly still leaves its data, and a
+map frozen behind it goes stale), combines it
 and `ci/coverage_map.py build` writes `<sha>.json` and `latest.json` (`{sha, collected, tests: {node id: [files]}, functions: {file: {function: [positions in tests]}}}`) to
 `$STARPULSE_COVERAGE_MAP_DIR`, default `~/.cache/starpulse-ci/coverage-map` of the CI runner user, which the
-`ci-sp-python` select step also runs as. A parametrized case with no context of its own takes its function's files; a
+Woodpecker `python` pipeline mounts for its `scope` step. A parametrized case with no context of its own takes its function's files; a
 collected test with no files is left out. `uv run python ci/coverage_map.py latest` prints the newest map's sha and how
 many collected tests it names; it exits 1 before the first nightly published one. `build` publishes nothing and exits 1
 when the map names under 90% of the collected tests (a run that crashed outright uploaded no data). `ci/coverage_map.py check MODULE...` then fails the job when a source module (each `starpulse` package, and `ci`) has no file any test in the newest map ran, a test file or conftest not counting, so every module's misses trace to a test. The select step
 prints `COVERAGE_MAP_SHA`, `COVERAGE_MAP_AGE_HOURS`, `COVERAGE_MAP_FILES` and `COVERAGE_MAP_MISSING` (the named source
-files the checkout no longer has, which a moved module causes); sp-ci records them in the run's `ci-run-facts` as
-`coverage_map`.
+files the checkout no longer has, which a moved module causes).
 Each background context has a leak gate, `tests/unit/leaks/test_context_budgets.py`: it drives the context's loop
 for a fixed number of iterations against a fixture board and a throwaway SQLite store, and fails when the memory still held
 afterwards exceeds the context's budget (`pull-events: retained 41000 B over 200 iterations, budget 32768 B exceeded`).
@@ -65,7 +67,7 @@ scheduler tick rereads its growing ledger, so its cost grows with the square of 
 tracker. A context joins by adding a driver to `test_context_budgets.py` and an entry to `BUDGETS`.
 `tests/conftest.py` keeps the suite's fixed costs low: every SQLite connection runs `PRAGMA synchronous=OFF`.
 The required checks run only the tests a pull request or a merge-queue candidate can reach (`ci/select_tests.py`), as the
-`ci-sp-*` checks of the sp-ci pipeline (`ci/run.sh` is its entry point; `ci/reach.py` skips a job the change cannot reach). The public repository runs no GitHub Actions workflow: the merge queue tests every commit, and the full suite runs nightly as the `starpulse-nightly` pipeline (`sp-nightly`; rerun it for a manual run). A nightly fresh-serve run (the `fresh-serve` job of that pipeline, on a worker so it competes with no other CI) builds main's wheel, installs it into an empty virtualenv, starts `starpulse serve` from an empty directory with no config and a bare environment, and runs `ci/fresh_serve.py`, which fails unless `/` answers HTTP 200 and every worker the supervisor names (read from the pid `serve` logs for its context) is alive below `serve` on two checks five seconds apart with the same processes. It proves the out-of-the-box install is the production install. The canary (`ci/canary_smoke.py`, image `ci/canary/Dockerfile`) proves a candidate against a copy of live state: it migrates a `VACUUM INTO` copy of the store to the wheel's head, serves with the live config and machines (relative reads resolve against the live config directory; writes such as `state_dir` go to scratch, so the run switch is never read; board commands are dropped), checks `starpulse reload` exits 0, holds 60 seconds with no worker restart, then opens the board and a task modal in Chromium and the Star Map with the preview's mock tasks (`?mock=1`), which must grow a phase branch with no page error. The image runs GIL CPython 3.15 with the locked stock wheels, as live does, and runs with `--network none` and no secrets (each token variable the config names gets a placeholder). A store migrated past the wheel's head fails at `migrate:` before anything serves. The image builds from the checkout root after `pnpm --filter @starpulse/web build`; the header of `ci/canary/Dockerfile` has the build and run commands. This repository is public, so its `ci/public_names.py` check fails
+`ci-sp-*` checks of the sp-ci pipeline (`ci/run.sh` is its entry point; `ci/reach.py` skips a job the change cannot reach). The public repository runs no GitHub Actions workflow: the merge queue tests every commit, the full suite runs nightly as the `starpulse-nightly` pipeline (`sp-nightly`; rerun it for a manual run), and a weekly run takes the browser tests (`-m e2e`) that no pull request or nightly run reaches. A nightly fresh-serve run (the `fresh-serve` job of that pipeline, on a worker so it competes with no other CI) builds main's wheel, installs it into an empty virtualenv, starts `starpulse serve` from an empty directory with no config and a bare environment, and runs `ci/fresh_serve.py`, which fails unless `/` answers HTTP 200 and every worker the supervisor names (read from the pid `serve` logs for its context) is alive below `serve` on two checks five seconds apart with the same processes. It proves the out-of-the-box install is the production install. The canary (`ci/canary_smoke.py`, image `ci/canary/Dockerfile`) proves a candidate against a copy of live state: it migrates a `VACUUM INTO` copy of the store to the wheel's head, serves with the live config and machines (relative reads resolve against the live config directory; writes such as `state_dir` go to scratch, so the run switch is never read; board commands are dropped), checks `starpulse reload` exits 0, holds 60 seconds with no worker restart, then opens the board and a task modal in Chromium and the Star Map with the preview's mock tasks (`?mock=1`), which must grow a phase branch with no page error. The image runs GIL CPython 3.15 with the locked stock wheels, as live does, and runs with `--network none` and no secrets (each token variable the config names gets a placeholder). A store migrated past the wheel's head fails at `migrate:` before anything serves. The image builds from the checkout root after `pnpm --filter @starpulse/web build`; the header of `ci/canary/Dockerfile` has the build and run commands. This repository is public, so its `ci/public_names.py` check fails
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 A pull request's CI runs only the test files its changes can reach, chosen by `ci/select_tests.py` from the per-test
 coverage map the nightly full suite records (`ci/coverage_map.py`): a changed file selects the tests that executed it. When

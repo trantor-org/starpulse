@@ -262,11 +262,18 @@ def refresh(
 
 
 def settle_checks(store: PullStore, reader: GitHubReader, record: dict[str, Any], now: float) -> None:
-    """Store the checks of `record`'s head, read from GitHub when the record has no rollup, as GitHub reads them now: each required check's result and the rollup."""
-    head = record["headRefOid"] or reader.head(record["repo"], record["number"])
+    """Store the checks of `record`'s head, read from GitHub when the record has no rollup, as GitHub reads them now: each required check's result and the rollup.
+    The pull request read for them also clears a draft flag GitHub no longer holds; it never sets one, which only a delivery does."""
+    pull = reader.pull(record["repo"], record["number"])
+    head = record["headRefOid"] or pull["head"]["sha"]
     required = reader.required(record["repo"], record["baseRefName"])
     results = reader.results(record["repo"], head, required)
     posted = [{"name": name, "result": REPORT_RESULTS[results[name]]} for name in sorted(required) if name in results]
     checks = sorted(with_missing(posted, (check["name"] for check in posted), required), key=lambda check: check["name"])
     state = rollup(required, results)
-    _amend(store, record, lambda _: {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}})
+
+    def settled(current: dict[str, Any]) -> dict[str, Any]:
+        ready = not pull["draft"] and current["fetchedAt"] <= now  # a delivery since the read began is newer than it
+        return {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}} | ({"isDraft": False} if ready else {})
+
+    _amend(store, record, settled)

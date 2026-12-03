@@ -84,11 +84,11 @@ class ReadMethods:
 
     def _guarded(self, task_id: str, moves: Mapping[str, dict]) -> dict[str, dict]:
         """`moves` with each one the board's rules refuse for the task as its file stands now marked refused."""
-        guarded = {}
-        for lane, move in moves.items():
-            refused = self._standing(task_id, lane)
-            guarded[lane] = move if refused is None else {**move, **refused}
-        return guarded
+        standing = self._standing(task_id, moves.keys())
+        return {
+            lane: move if (refused := standing.get(lane)) is None else {**move, **refused}
+            for lane, move in moves.items()
+        }
 
     def _read_model_readable(self, summary: Mapping[str, Any]) -> dict[str, str]:
         """The verdict of the board's `readable` rules on an open task's description, which a done task never carries."""

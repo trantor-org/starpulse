@@ -50,6 +50,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.5",
+    "ty==0.0.111",
 ]
 
 # deptry reads `starpulse` imports as the project's own.
@@ -201,8 +202,8 @@ core = "ctrace"
 source = ["starpulse", "ci"]
 relative_files = true
 
-# `cz bump` names the beta that release.yml publishes for a merge to main (see its build job); a stable release is still
-# a version bump merged by hand and a matching tag.
+# `cz bump` names a release's version. No pipeline publishes a beta: a release is a version bump merged by hand and a
+# matching tag.
 [tool.commitizen]
 name = "cz_conventional_commits"
 version_provider = "uv"
