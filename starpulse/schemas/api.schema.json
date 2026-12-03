@@ -4054,6 +4054,13 @@
           },
           "type": "array"
         },
+        "machineTasks": {
+          "description": "The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.",
+          "items": {
+            "$ref": "#/$defs/MachineTask"
+          },
+          "type": "array"
+        },
         "milestone": {
           "anyOf": [
             {
@@ -4315,6 +4322,7 @@
         "links",
         "lanePath",
         "machinePath",
+        "machineTasks",
         "planRevisions",
         "machineStates",
         "events",

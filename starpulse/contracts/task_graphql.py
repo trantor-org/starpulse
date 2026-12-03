@@ -19,6 +19,8 @@ from graphql import (
 )
 
 SDL = Path(__file__).parents[1] / "schemas" / "tasks.graphql"
+#: The documents of the views StarPulse ships, one `<view>.graphql` each; a `[[views]]` entry of the same name replaces one.
+VIEWS = SDL.parent / "views"
 
 
 @cache
@@ -56,14 +58,20 @@ def operations(document: str) -> frozenset[str]:
         return frozenset()
 
 
+def shipped_views() -> dict[str, str]:
+    """The GraphQL document of each view StarPulse ships, by the view's name."""
+    return {path.stem: path.read_text() for path in sorted(VIEWS.glob("*.graphql"))}
+
+
 def refusal(document: str) -> str | None:
-    """Why `document` cannot be a view's stored query, or None: it must parse, hold a named query and pass the
-    schema's validation rules."""
+    """Why `document` cannot be a view's stored query, or None: it must parse, hold a named query for the first load
+    and a named subscription for the changes after it, and pass the schema's validation rules."""
     try:
         parsed = parse(document)
     except GraphQLError as error:
         return error.message
-    if not any(node.operation is OperationType.QUERY for node in _named(parsed)):
-        return "holds no named query"
+    for kind in (OperationType.QUERY, OperationType.SUBSCRIPTION):
+        if not any(node.operation is kind for node in _named(parsed)):
+            return f"holds no named {kind.value}"
     errors = validate(schema(), parsed)
     return "; ".join(error.message for error in errors) or None

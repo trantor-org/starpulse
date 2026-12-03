@@ -104,6 +104,44 @@ describe("opening a task's modal", () => {
     expect(histories).toEqual(["TASK-3"]);
   });
 
+  it("reads the task's machine rows when it opens holding none, and lists them under Activity", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/graphql") return { ok: true, json: async () => ({ record }) };
+      const { query, variables } = JSON.parse(init?.body as string);
+      if (!query.includes("machineTasks")) return { ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) };
+      asked.push(variables.id);
+      const row = { machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: 1 }] };
+      return { ok: true, json: async () => ({ data: { task: { machineTasks: [row] } } }) };
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(asked).toEqual(["TASK-3"]);
+    expect(dialog()?.textContent).toContain("RED_PROVEN");
+  });
+
+  it("reads every row of a task whose view holds only some, keeping the newer of the two for a machine", async () => {
+    const trail = (...steps: [string, number][]) => steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
+    const row = (machine: string, steps: [string, number][]) => ({ machine, state: "x", model: "opus", steps: steps.length, trail: trail(...steps) });
+    const machines = [{ ...row("deliver", [["PUSHED", 40]]), at: 40 }, { ...row("ci", [["CI_PASSED", 90]]), at: 90 }];
+    const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/graphql") return { ok: true, json: async () => ({ record }) };
+      if (!JSON.parse(init?.body as string).query.includes("machineTasks")) return { ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) };
+      const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
+      return { ok: true, json: async () => ({ data: { task: { machineTasks: read } } }) };
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(dialog()?.textContent).toContain("COMMITTED");
+    expect(dialog()?.textContent).toContain("CI_PASSED");
+    expect(dialog()?.textContent).not.toContain("CI_FAILED");
+  });
+
   it("draws the held record's notes at once when it is past the fresh window, then reads it again", async () => {
     // focus reads ahead without arming the pre-draw rest timer, which on a loaded runner would draw the modal before the click
     act(() => cardOf("TASK-1").focus());

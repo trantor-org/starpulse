@@ -107,9 +107,10 @@ Every child is a `subprocess` child with its own imports, on every platform, and
 
 `[worker_memory.api]` and `[worker_memory.contexts]` override either key for a child (whole megabytes, 1 or more; `soft_mb` below `hard_mb`). An unknown child, an unknown key or a soft limit not below the hard one is refused at load by name, and so is a per-context key from before the contexts shared a process (`[worker_memory.pulls]`, `[worker_memory.scheduler]`, `[worker_memory.temporal]` and the rest): the message names `[worker_memory.contexts]` as the replacement. The `api` child holds the telemetry window and the read model, so its limit is set above the peak the deployment measures; Trantor's `starpulse.toml` does.
 
-`GET /api/health` is the api child's readiness: each context stamps its start in the `ready` worker state with the boot
-token `serve` handed it (`STARPULSE_BOOT`), so a stamp left by an earlier boot, or copied with a store, never counts.
-`starpulse rehearse` reads it (see the CLI document).
+`GET /api/health` is the api child's readiness: each context stamps its start in the `ready:<boot>` worker state of the
+boot token `serve` handed it (`STARPULSE_BOOT`), so a stamp left by an earlier boot, or copied with a store, never counts,
+and a second `serve` on the same store never replaces the live boot's stamps. `starpulse rehearse` reads it (see the CLI
+document).
 
 ### The NATS server
 
@@ -888,7 +889,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 #### [[views]]
 
 - `name` (text, required): The view's name, which `GET /api/views/<name>` reads its document by; unique.
-- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads and a named query for the first load. The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
+- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally a second named query of machine rows (`tasks { machineTasks }`) the page runs right after it, and a named subscription for the changes after them; it replaces the shipped view of the same name (`kanban`, `star-map`). The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
 
 #### [worker_memory.<context>]
 

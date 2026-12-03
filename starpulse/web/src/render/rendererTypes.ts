@@ -1,3 +1,4 @@
+import type { BoardView } from "../api/stream";
 import type { Target } from "../features/level/search";
 import type { Path } from "./levels";
 import type { Pt } from "./scene";
@@ -41,6 +42,8 @@ export interface Renderer {
   fitView(): void;
   /** Whether the Star Map is the view showing; while another view hides it, the canvas draws no frame. */
   show(on: boolean): void;
+  /** The stored view the Board's stream reads: the Star Map's on it, the Kanban's lighter one off it; a change reconnects with the other's. */
+  follow(view: BoardView): void;
   /** Light the body a navigator search result stands for, as a hover over it would; null clears it. With `near`, a task the level does not draw lights its state instead. */
   spot(target: Target | null, near?: boolean): void;
   /** Open a task's panel on the level showing: pinned, as a click on it would, where the level draws it, else its Board panel. */

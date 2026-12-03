@@ -65,7 +65,7 @@ def forget_old_starts(config: Config, args: argparse.Namespace) -> None:
 
     base = args.config.parent if args.config else Path.cwd()
     try:
-        forget_starts(database_url(config.database_url, base))
+        forget_starts(database_url(config.database_url, base), os.environ[BOOT_ENV])
     except Exception:
         logging.getLogger(__name__).warning("serve: cannot drop the old image's context stamps", exc_info=True)
 

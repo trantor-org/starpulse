@@ -1,3 +1,5 @@
+import type { BoardView } from "../api/stream";
+
 // The browser storage every view keeps its settings in.
 export type PrefStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -23,6 +25,8 @@ export const onPhone = () => window.matchMedia?.(PHONE).matches ?? false;
 
 /** The view the page shows for the one an address or the Admin chose: the Kanban in place of the Star Map at phone width. */
 export const shownView = (view: ViewName, phone: boolean): ViewName => (phone && view === "constellation" ? "kanban" : view);
+/** The stored view the Board's stream reads while `view` shows: the Star Map's every machine's tasks, else the Kanban's cards alone. */
+export const boardView = (view: ViewName): BoardView => (view === "constellation" ? "star-map" : "kanban");
 
 /** Whether the address is a retired per-graph one (`/board`, `/flow/<name>`, `/#sec-<name>`): those open the Star Map whatever "Opens on" says. A page file (the public demo's `starpulse.html`) is the root. */
 export const retired = (pathname: string, hash: string) => (pathname !== "/" && !pathname.endsWith(".html")) || hash !== "";

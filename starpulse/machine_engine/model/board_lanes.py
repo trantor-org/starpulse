@@ -37,7 +37,7 @@ def board_machine(statuses: tuple[str, ...]) -> dict:
     ids = [lane_id(status) for status in statuses]
     return {
         "states": [
-            {"id": lane_id(s), "name": s, "initial": i == 0, "final": i == len(statuses) - 1}
+            {"id": lane_id(s), "name": s, "initial": i == 0, "final": i == len(statuses) - 1, "priority": 0}
             for i, s in enumerate(statuses)
         ],
         "transitions": [

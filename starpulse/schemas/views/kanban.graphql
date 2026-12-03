@@ -1,0 +1,44 @@
+# The Kanban view: the fields its card draws, the first load and the changes after it. A card's status line and the
+# Recent rail's session and CI moves come from the harness and ci rows alone, each with its newest trail steps, which
+# KanbanRows reads once the cards are drawn. The drawer reads the rest (criteria, readable, pauseReason, moves, spend,
+# every machine row) for one task when it opens.
+
+fragment KanbanCard on Task {
+  id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description
+  prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
+  previousLane
+  sessionActivity { state last_turn_at }
+  awaiting { event pr }
+  slotHeld
+  frozen { by at reason }
+  skill { name states current next { kind name } }
+  phase substate
+}
+
+fragment Settled on SettledTask { id state at created title model milestone labels }
+
+fragment BoardMachine on Machine {
+  name source
+  states { id name initial final role priority }
+  transitions { source target event cite { skill quote } }
+  submachines { state machine exits parent when routes skill }
+  launches writers next { kind name } dagActors mainLine tiers
+}
+
+query Kanban {
+  tasks { position items { ...KanbanCard } settled { ...Settled } milestoneDone { milestone done } archivedToday }
+  board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ...BoardMachine } }
+}
+
+fragment StatusRow on MachineTask { machine id title model task state steps active trail { state event at id } }
+
+query KanbanRows {
+  tasks {
+    harness: machineTasks(only: "harness", trail: 5) { ...StatusRow }
+    ci: machineTasks(only: "ci", trail: 5) { ...StatusRow }
+  }
+}
+
+subscription KanbanChanges($from: Int!) {
+  tasks(from: $from) { id machine task { ...KanbanCard } settled { ...Settled } machineTask { machine id title model task state steps active trail { state event at id } } }
+}

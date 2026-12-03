@@ -7,6 +7,7 @@ checks are read once, then kept current by the deliveries, and a delivery whose 
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
 only when its state changes or a required check fails again at a time not seen before (or, with no time, in a report not seen before), and only for a pull request that is not a draft
 and a commit that is still the head its last `pull_request` delivery or pull request read named: a late check of a replaced commit would swap the rollup back and forth with the new head's.
+The rollup last published is kept in memory and, after a reload, read back through `published`.
 A check that posts pending after a final result on a head whose rollup is failing is a rerun of that head: its failures read pending until they report again.
 """
 
@@ -21,7 +22,7 @@ from starpulse.contracts.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
 from starpulse.github.model.checks import Report, dict_of, report_of, rollup
 from starpulse.github.model.events import SOURCE
-from starpulse.github.ports.events import Head, Links, Reader
+from starpulse.github.ports.events import Head, Links, Published, Reader
 
 __all__ = ["HeadChecks", "Plan"]
 
@@ -65,6 +66,11 @@ def _event(kind: str, task: str, identity: tuple[object, ...], data: dict[str, A
     }
 
 
+def _failure(check: object, at: object) -> str:
+    """A failure is the check and its time, as the wake line names it: two posters' runs failing in one second are one."""
+    return f"{check}@{at}" if check and at else ""
+
+
 def _moved_head(event: str, body: bytes) -> tuple[str, str, Head, str] | None:
     """`(repository, sha, head, action)` of a `pull_request` delivery that moves or readies a head, else None."""
     try:
@@ -80,8 +86,10 @@ def _moved_head(event: str, body: bytes) -> tuple[str, str, Head, str] | None:
 
 
 class HeadChecks:
-    def __init__(self, reader: Reader, clock: Callable[[], float] = time.time) -> None:
-        self._reader, self._clock = reader, clock
+    def __init__(
+        self, reader: Reader, clock: Callable[[], float] = time.time, published: Published = lambda *_: None
+    ) -> None:
+        self._reader, self._clock, self._published = reader, clock, published
         self._limited_until = 0.0
         self._heads: dict[tuple[str, str], list[Head]] = {}
         self._results: dict[tuple[str, str], dict[str, str]] = {}
@@ -118,6 +126,16 @@ class HeadChecks:
         self._heads.pop(key, None)
         self._results.pop(key, None)
         self._stamps.pop(key, None)
+
+    def _last_of(self, task: str, repository: str, number: int) -> tuple[str, str, str] | None:
+        """The pull request's last published rollup as `(sha, state, failure)`, from `published` when memory has none."""
+        if (repository, number) not in self._last and (data := self._published(task, repository, number)) is not None:
+            self._last[repository, number] = (
+                str(data.get("sha")),
+                str(data.get("state")),
+                _failure(data.get("check"), data.get("at")),
+            )
+        return self._last.get((repository, number))
 
     def _heads_of(self, repository: str, sha: str, report: Report, links: Links) -> list[Head]:
         """The open pull requests of the head, read once per commit; none when the payload names only unlinked ones.
@@ -195,13 +213,12 @@ class HeadChecks:
                 events.append(_event("CHECK_REPORTED", task, (repository, head.number, report.name, key), data | {"required": report.name in required}))
             if replaced:
                 continue
-            last = self._last.get((repository, head.number))
+            last = self._last_of(task, repository, head.number)
             if rerun and last is not None and last[:2] == (sha, "failing"):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
             refailed = state == "failing" and report is not None and report.state == "failing" and report.name in required
-            # a failure is the check and its time, as the wake line names it: two posters' runs failing in one second are one
-            answer = (f"{report.name}@{report.at}" if report.at else key) if refailed and report is not None else ""
+            answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue

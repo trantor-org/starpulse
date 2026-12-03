@@ -3,9 +3,10 @@
 A server is ready when the event log opened at the schema head or past it (a store a newer release's migrate moved
 ahead stays ready: migrations only add, so the release being replaced still reads it), the Board is assembled, the Board context (the writer of
 the Start Criteria dating) has started and every other supervised context has started. Each context records its start
-in the `ready` worker state under the boot token `serve` handed it (`hold.BOOT_ENV`), so a stamp an earlier `serve` left in
-the store, or one a rehearsal copied from the live store, never counts. A `serve` that re-executes and adopts a
-child the old image started keeps that child's token; it drops the old image's stamps (`forget_starts`) unless it adopts
+in the `ready:<boot>` worker state of the boot token `serve` handed it (`hold.BOOT_ENV`), so a stamp an earlier `serve` left in
+the store, or one a rehearsal copied from the live store, never counts, and another `serve` on the same store never
+replaces this one's. A `serve` that re-executes and adopts a
+child the old image started keeps that child's token; it drops that boot's stamps (`forget_starts`) unless it adopts
 the `contexts` child, whose stamps stay true. A re-exec hands over every child, replaced ones included, so it drops none
 unless a child had died before it. A server started without `serve` has no token and checks no context.
 """
@@ -20,25 +21,21 @@ from starpulse.event_log.migrate import StoreNotMigrated
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
-lazy from sqlalchemy import create_engine, update
 
-lazy from starpulse.event_log.tables import worker_state
-
-#: The worker state holding, by context, the boot token of the `serve` that started it.
+#: The worker state of one boot (`ready:<boot>`) holds, by context, the boot token that context started under.
 READY_STATE = "ready"
 
 
-def forget_starts(url: str) -> None:
-    """Drop every context's stamp in the store at `url`: a `serve` that keeps its boot token across a re-exec
+def _row(boot: str) -> str:
+    return f"{READY_STATE}:{boot}"
+
+
+def forget_starts(url: str, boot: str) -> None:
+    """Drop every context's stamp of `boot` in the store at `url`: a `serve` that keeps its boot token across a re-exec
     (`hold.boot_token`) counts only the contexts its new image starts. Raises on a database error."""
+    from starpulse.event_log.event_log import EventLog
 
-
-    engine = create_engine(url)
-    try:
-        with engine.begin() as db:
-            db.execute(update(worker_state).where(worker_state.c.name == READY_STATE).values(state={}))
-    finally:
-        engine.dispose()
+    EventLog(url).delete_state(_row(boot))
 
 
 #: The worker state holding, by worker, `[boot, exit code]` of a worker that exited non-zero soon after it started in
@@ -62,7 +59,7 @@ WRITER = "board"
 
 def stamp(log: EventLog, context: str, boot: str) -> None:
     """Record that `context` started in the boot `boot`."""
-    log.put_state_entry(READY_STATE, context, boot)
+    log.put_state_entry(_row(boot), context, boot)
 
 
 def _part(ready: bool, detail: str) -> dict[str, Any]:
@@ -77,14 +74,14 @@ def _store(log: EventLog) -> dict[str, Any]:
     return _part(True, "opened at or past the schema head")
 
 
-def _started(log: EventLog, expected: Sequence[str], boot: str | None) -> list[str]:
+def _started(log: EventLog, expected: Sequence[str], boot: str) -> list[str]:
     """The contexts of `expected` that did not stamp `boot`."""
     try:
-        _, kept = log.state(READY_STATE)
+        _, kept = log.state(_row(boot))
     except SQLAlchemyError:  # no `worker_state` table: the store component names why
         kept = None
     stamps = kept if isinstance(kept, dict) else {}
-    return [context for context in expected if stamps.get(context) != boot]
+    return [context for context in expected if context not in stamps]
 
 
 def _crashed(log: EventLog, boot: str) -> list[str]:

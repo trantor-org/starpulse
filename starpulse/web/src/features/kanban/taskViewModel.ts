@@ -304,6 +304,30 @@ export async function fetchRevisions(id: string, fetcher: typeof apiFetch = apiF
   }
 }
 
+const MACHINE_ROWS = "query MachineRows($id: ID!) { task(id: $id) { machineTasks { machine state model steps active trail { state event at id } } } }";
+type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source"> & { active: number | null };
+
+/** The task's rows on every machine but the board, as `task(id) { machineTasks }` reads them for a view whose stream holds only some; none when the read fails. */
+export async function fetchMachineRows(id: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["machines"]> {
+  try {
+    const response = await fetcher("/graphql", { method: "POST", body: JSON.stringify({ query: MACHINE_ROWS, variables: { id } }) });
+    const body: { data?: { task?: { machineTasks?: MachineRow[] } | null } | null } | null = response.ok ? await response.json().catch(() => null) : null;
+    return (body?.data?.task?.machineTasks ?? []).map(({ active, ...row }) => ({ ...row, at: active ?? 0 }));
+  } catch {
+    return [];
+  }
+}
+
+/** The rows `read` for a task over those the view's stream `held`: one a machine, the newer of the two, the read one on a tie, since a first load cuts a held trail short. */
+export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machines"]): KanbanTask["machines"] {
+  const rows = new Map(held.map((r) => [r.machine, r]));
+  for (const r of read) {
+    const had = rows.get(r.machine);
+    if (!had || r.at >= had.at) rows.set(r.machine, { ...had, ...r });
+  }
+  return [...rows.values()];
+}
+
 /** A milestone as `GET /api/milestones/<id>` gives it, less its sections. */
 export interface MilestoneDoc { id: string; title: string; description: string; specs: string[] }
 

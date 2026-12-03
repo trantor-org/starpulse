@@ -93,6 +93,12 @@ describe("a working card's phase track", () => {
     expect(on("TASK-3").querySelector(".ph .sk")).toBeNull();
   });
 
+  it("draws the track from the card's phase with no machine line read, as the Kanban's view holds no skill machine rows", () => {
+    mount([card("TASK-9", { live: null })]);
+
+    expect(on("TASK-9").querySelector(".ph .chain")!.textContent).toContain("build· red proven");
+  });
+
   it("keeps the machine line for a card in no phase, or outside In Progress", () => {
     mount([card("TASK-4", { phase: null }), card("TASK-5", { lane: "review" })]);
 

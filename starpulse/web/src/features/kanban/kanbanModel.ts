@@ -4,7 +4,7 @@ import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
 import type { TaskRecord } from "./taskViewModel";
 import type { Option } from "../../shared/ChoiceMenu";
-import type { Frozen, MachineState, Move, Pull, Roles, TrailStep } from "../../api";
+import type { Frozen, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 
@@ -416,7 +416,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, slotHeld: a.slot_held ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
-      phase: climb(sky, a.id),
+      phase: climb(sky, a.id) ?? storedPhase(sky.flows, a),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),
       ...(a.definition_of_done ? { definitionOfDone: numbered(a.definition_of_done) } : {}),
     };
@@ -430,6 +430,15 @@ export interface PhaseAt { chain: string[]; state: string; at: number; track: Ma
 export function climb(sky: Sky, id: string): PhaseAt | null {
   const found = descend(sky.flows, id, sky.board.machine.submachines?.[0]?.machine ?? ""), flow = found && sky.flows[found.machine];
   return found && flow && found.chain.length ? { chain: found.chain, state: found.row.state, at: found.row.active ?? 0, track: flow.machine.states, skill: skillOf(sky.flows, found.chain[0]) } : null;
+}
+
+/** A task's phase as its read-model row stores it, for a view that holds no skill machine rows: the skill machine it is in (else its phase), the step it holds there over that machine's states (the skill's own when the machine is not drawn), since it entered its lane; null for a task its row holds in no phase. */
+export function storedPhase(flows: Sky["flows"], task: RawTask): PhaseAt | null {
+  const row = (task.stored ?? {}) as { phase?: string | null; substate?: string | null };
+  const machine = task.skill?.name ?? row.phase, state = row.substate ?? task.skill?.current;
+  if (!machine || !state) return null;
+  const track = flows[machine]?.machine.states ?? (task.skill?.states ?? []).map((id, i, all) => ({ id, name: id, initial: i === 0, final: i === all.length - 1 }));
+  return { chain: [machine], state, at: task.entered ?? 0, track, skill: skillOf(flows, machine) };
 }
 
 /** The dependency edges between open tasks: each task's open dependencies, and each task's Waiting dependents. */

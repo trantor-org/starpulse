@@ -241,6 +241,29 @@ class TaskLink(_Api):
     at: float = Field(..., description="Seconds since the epoch the link was written.")
 
 
+class TrailStep(_Api):
+    """One step of a machine task's trail: the state it entered, the event that moved it and when."""
+
+    state: str
+    event: str
+    at: float
+    id: str | None = None
+
+
+class MachineTask(_Api):
+    """One task of a machine other than the board, as the stored body draws it under `machine`."""
+
+    machine: str
+    id: ID
+    title: str
+    model: str
+    task: str | None = Field(None, description="The board task it is tied to, null when none.")
+    state: str
+    steps: int
+    active: float
+    trail: list[TrailStep]
+
+
 class GraphTask(_Api):
     """One open task as a card draws it."""
 
@@ -289,6 +312,10 @@ class GraphTask(_Api):
     )
     machinePath: MachinePath = Field(
         ..., description="The task's path on a machine the page draws, an error for any other."
+    )
+    machineTasks: list[MachineTask] = Field(
+        ...,
+        description="The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.",
     )
     planRevisions: int = Field(..., description="How many times the task's plan was rewritten after work began.")
     machineStates: list[TaskMachineState] = Field(
@@ -385,29 +412,6 @@ class MilestoneCount(_Api):
 
     milestone: str
     done: int
-
-
-class TrailStep(_Api):
-    """One step of a machine task's trail: the state it entered, the event that moved it and when."""
-
-    state: str
-    event: str
-    at: float
-    id: str | None = None
-
-
-class MachineTask(_Api):
-    """One task of a machine other than the board, as the stored body draws it under `machine`."""
-
-    machine: str
-    id: ID
-    title: str
-    model: str
-    task: str | None = Field(None, description="The board task it is tied to, null when none.")
-    state: str
-    steps: int
-    active: float
-    trail: list[TrailStep]
 
 
 class TaskPage(_Api):

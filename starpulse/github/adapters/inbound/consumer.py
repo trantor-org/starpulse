@@ -22,7 +22,7 @@ from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.queue import SqlQueue
 from starpulse.github.adapters.outbound.rest import RateLimited, connect
 from starpulse.github.model.events import CONSUMER, HANDLED, REFUSED, cloudevent, facts_of, run_event_of
-from starpulse.github.ports.events import Entry, Ingest, Links, OpenWake, Queue, Stop, Wake
+from starpulse.github.ports.events import Entry, Ingest, Links, OpenWake, Published, Queue, Stop, Wake
 
 __all__ = ["consume", "follow", "run", "start"]
 
@@ -139,8 +139,14 @@ def follow(queue: Queue, stop: Stop, wake: Wake | None, step: Callable[[], None]
 
 
 def start(
-    config: Any, stop: Stop, engine: Engine, ingest: Ingest, links: Links, open_wake: OpenWake,
+    config: Any,
+    stop: Stop,
+    engine: Engine,
+    ingest: Ingest,
+    links: Links,
+    open_wake: OpenWake,
     resync: Callable[[str, bytes], None] | None = None,
+    published: Published = lambda *_: None,
 ) -> Callable[[], None]:
     """The `github-events` context: consume the inbox in the main store `engine` opens on a thread until `stop` is set; the store's owner disposes `engine`. The listener's
     container holds no producer token, so this runs apart from it, over the same store, with the `ingest` that holds it.
@@ -151,6 +157,7 @@ def start(
 
     `resync`, when given, sees each delivery's event and body before its facts are read: the runtime root passes the runs
     context's `Resync`, which turns a Woodpecker `status` into a `runs:resync` (`github` sits below `runs` and `event_log`).
+    `published` reads back the last rollup published for a pull request, which `HeadChecks` forgets on a reload.
 
     Returns the context's reload, which has nothing to re-read."""
     if config.github is None:
@@ -158,7 +165,9 @@ def start(
     queue = SqlQueue(engine, CONSUMER, only=HANDLED)
     publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    checks = HeadChecks(GitHubReader(connect(token, caller="consumer"))) if publishes_checks else None
+    checks = (
+        HeadChecks(GitHubReader(connect(token, caller="consumer")), published=published) if publishes_checks else None
+    )
 
     wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
 
