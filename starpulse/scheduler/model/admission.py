@@ -43,6 +43,12 @@ REGRESSION = "regression"
 #: The label a bug blocking deploys, the board or the scheduler carries: it is admitted before any other Ready task.
 BLOCKER = "blocker"
 
+#: The dimensions in the order they refuse: full session slots first, so a new session refused for cpu had a free slot.
+_REFUSAL_ORDER = tuple(sorted(DIMENSIONS, key=lambda name: name != "sessions"))
+
+#: The gates a task meets in the order `decide` tries them, named as the `gate` label of the admission metric.
+GATES = (FROZEN, INCIDENT, "profile", *_REFUSAL_ORDER)
+
 logger = logging.getLogger(__name__)
 
 _TIER = re.compile(r"@agent-([a-z]+)-")
@@ -80,7 +86,7 @@ def demand(
 class Decision:
     """One eligible task's verdict.
 
-    It is `admitted` when its `demand` fits every dimension's headroom, else `blocked_by` the first dimension it overfits;
+    It is `admitted` when its `demand` fits every dimension's headroom, else `blocked_by` the first dimension it overfits, sessions before the rest;
     `overfit` lists every one it overfits, in gate order, empty for a task refused `NO_PROFILE`.
     `depth` is the longest chain of open tasks waiting on it; `priority` the Priority matrix cell the task ranked by
     (`<impact>/<urgency>`, or `default` for a task with neither) and `weight` that cell's Priority weight.
@@ -96,10 +102,6 @@ class Decision:
     weight: float = 1.0
     enforced_rank: int | None = None
     overfit: tuple[str, ...] = ()
-
-
-#: The gates a task meets in the order `decide` tries them, named as the `gate` label of the admission metric.
-GATES = (FROZEN, INCIDENT, "profile", *DIMENSIONS)
 
 
 def gate_verdicts(decision: Decision) -> list[tuple[str, str]]:
@@ -263,7 +265,7 @@ def decide(
             - (reserved[name] if _leftover(task) else 0)
             for name in DIMENSIONS
         }
-        overfit = tuple(name for name in DIMENSIONS if need[name] and need[name] > room[name])
+        overfit = tuple(name for name in _REFUSAL_ORDER if need[name] and need[name] > room[name])
         if task.get("frozen"):
             blocked_by: str | None = FROZEN
             overfit = ()
