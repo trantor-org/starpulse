@@ -5,9 +5,13 @@ from collections.abc import Sequence
 
 from sqlalchemy import Engine, delete, func, insert, select
 
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.event_log import unpooled_engine
 from starpulse.event_log.readmodel.tables import SNAPSHOT_TABLES, snapshot_deltas
 from starpulse.event_log.table_registry import empty_unless_stamped, stamped
+
+_HEAD = f'SELECT max("seq") FROM "{snapshot_deltas.name}"'
+_SINCE = f'SELECT "seq", "kind", "data" FROM "{snapshot_deltas.name}" WHERE "seq" > :seq ORDER BY "seq"'
 
 #: The deltas kept behind the newest, so a page that read the board a moment ago still replays what followed; a cursor
 #: older than that reads a fresh board.
@@ -47,10 +51,9 @@ class SnapshotStore:
     def head(self) -> int:
         """The sequence of the newest delta, 0 while there is none."""
         with self._engine.connect() as db:
-            return db.execute(select(func.max(snapshot_deltas.c.seq))).scalar() or 0
+            return db.exec_driver_sql(_HEAD).scalar() or 0
 
     def since(self, seq: int) -> list[tuple[int, str, dict]]:
         """The retained deltas after `seq`, oldest first, as (seq, kind, data)."""
-        statement = select(snapshot_deltas).where(snapshot_deltas.c.seq > seq).order_by(snapshot_deltas.c.seq)
         with self._engine.connect() as db:
-            return [(row.seq, row.kind, row.data) for row in db.execute(statement)]
+            return [(at, kind, fixed_sql.loads(data)) for at, kind, data in db.exec_driver_sql(_SINCE, {"seq": seq})]

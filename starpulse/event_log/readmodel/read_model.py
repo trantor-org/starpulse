@@ -8,7 +8,8 @@ from typing import Any
 from pydantic_core import from_json
 from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 
-from starpulse.event_log.readmodel import card_fields, queries, rows, task_uuid
+from starpulse.event_log import fixed_sql
+from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.tables import task_links
@@ -88,17 +89,20 @@ class ReadModel:
     ) -> list[dict[str, Any]]:
         """The live Tasks as `snapshot` has them, each holding only `columns` of its row (its stored `prs` among them),
         whether it is `ready` when `workable`, and its `criteria` when asked; with `only`, just those of that id set."""
-        bound = {"since": since} if only is None else {"since": since, "ids": sorted(only)}
+        sql, bound = hot_sql.listed(columns, workable, criteria, only)
         with self._reading() as db:
-            return from_json(db.execute(queries.listed(done, frozenset(columns), workable, criteria, only is not None), bound).scalar_one())
+            params = {**bound, "since": since, **hot_sql.done_params(done)}
+            return from_json(db.exec_driver_sql(sql, params).scalar_one())
 
     def cards(
-        self, done: str, since: float, shape: queries.Shape, *, parts: bool = False, attention: str = ""
+        self, done: str, since: float, shape: hot_sql.Shape, *, parts: bool = False, attention: str = ""
     ) -> list[Any]:
-        """The live Tasks as `queries.cards` has them: each card's JSON text of `shape`, and with `parts` the row
+        """The live Tasks as `hot_sql.cards` has them: each card's JSON text of `shape`, and with `parts` the row
         parts the feed draws the rest of its fields from."""
         with self._reading() as db:
-            return db.execute(queries.cards(done, shape, parts, attention), {"since": since}).all()
+            return db.exec_driver_sql(
+                hot_sql.cards(shape, parts), {"since": since, "attention": attention, **hot_sql.done_params(done)}
+            ).all()
 
     def archived(
         self,
@@ -110,7 +114,9 @@ class ReadModel:
     ) -> list[dict[str, Any]]:
         """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
         `milestone`, of `ids` and changed at or after `since` when given."""
-        return self._summaries(queries.archived(before, limit, milestone, ids, since))
+        with self._reading() as db:
+            found = db.exec_driver_sql(*hot_sql.archived(before, limit, milestone, ids, since)).mappings()
+            return [fixed_sql.decode(tasks, item) for item in found]
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""
@@ -248,7 +254,9 @@ class ReadModel:
 
     def ready(self, state: str, done: str, only: str | None = None) -> list[str]:
         """The ids of unarchived Tasks in `state` whose dependencies are all in `done`; `only` limits it to that id."""
-        return self._ids(queries.ready(state, done, only))
+        with self._reading() as db:
+            params = {"state": state, **hot_sql.done_params(done)} | ({} if only is None else {"only": only})
+            return [row[0] for row in db.exec_driver_sql(hot_sql.ready(only is not None), params)]
 
     def since(self, seq: int, limit: int = 1000) -> list[dict[str, Any]]:
         """Summaries of the Tasks changed after `seq`, archived ones included, in the order they changed."""

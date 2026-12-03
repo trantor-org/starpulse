@@ -23,7 +23,7 @@ from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.contracts.classification import ALLOWED
-from starpulse.event_log.readmodel.queries import CARD_JSON, Shape
+from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
 

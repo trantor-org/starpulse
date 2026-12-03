@@ -2603,12 +2603,18 @@ class TaskActor:
     def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
         """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume
         the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
-        bound has passed, unless a session started meanwhile; None then. Any other failure moves a task still In Progress
+        bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
+        task parks nothing; False then. Any other failure moves a task still In Progress
         to Needs attention naming why after `before`; False then."""
         try:
             self._idle(name, "resume")
         except Exception as error:
             self._unwant(name)
+            if start_requests.held_elsewhere(str(error)):
+                logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
+                with self._lock:
+                    self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss
+                return False
             if start_requests.transient(str(error)):
                 logger.warning("task actor: %s has no live session and its resume is tried again: %s", name, error)
                 with self._lock:
@@ -2968,6 +2974,7 @@ class TaskActor:
                 if (
                     agent is not None
                     and agent["state"] in (self._feed.roles.ready, self._feed.roles.working)
+                    and not start_requests.held_elsewhere(reason)  # the task runs: nothing to park
                     and not self._park_on_fault(
                         name,
                         reason,

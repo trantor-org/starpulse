@@ -415,10 +415,9 @@ body.drilling #crumb { visibility: hidden; }
 /* Header: one meta row (id, Copy, lane, Open in Star Map, then the actions), the title on its own row beneath. */
 #kbm .tvhead { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 14px 20px 12px 26px; border-bottom: 1px solid color-mix(in srgb, var(--slate) 12%, transparent); }
 #kbm .tvmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 30px; }
-#kbm .tvmeta .tid { font: calc(12px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; color: var(--ink-3); letter-spacing: .02em; }
-#kbm .tvmeta .copybtn { all: unset; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--slate) 22%, transparent); color: var(--slate); font-size: calc(11px * var(--fs)); }
-#kbm .tvmeta .copybtn:hover, #kbm .tvmeta .copybtn:focus-visible { color: var(--ink); border-color: color-mix(in srgb, var(--slate) 50%, transparent); }
-#kbm .tvmeta .copybtn.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+#kbm .tvmeta .tid { all: unset; display: inline-block; cursor: pointer; white-space: nowrap; font: calc(12px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; color: var(--ink-3); letter-spacing: .02em; }
+#kbm .tvmeta .tid:hover, #kbm .tvmeta .tid:focus-visible { color: var(--ink); text-decoration: underline; }
+#kbm .tvmeta .tid.ok { color: var(--ok); text-decoration: none; }
 #kbm .tvlane { --c: var(--slate); display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: calc(11px * var(--fs)); white-space: nowrap; }
 #kbm .tvlane i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
 #kbm .tvlane[data-role=ready] { --c: var(--ready); } #kbm .tvlane[data-role=waiting] { --c: var(--slate); } #kbm .tvlane[data-role=working] { --c: var(--run); }

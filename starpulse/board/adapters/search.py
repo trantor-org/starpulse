@@ -140,7 +140,7 @@ _RANKED = _one_row(
 )
 #: Where a query's words sit in the named rows: `snippet` runs seven times a row, so only a ranked query's survivors of the
 #: cut to `limit` are located, never its whole pool.
-_LOCATE = text(
+_LOCATE = (
     f"WITH located AS MATERIALIZED (SELECT {_TABLE}.rowid AS row, {_LOCATED} FROM {_TABLE} "
     f"WHERE {_TABLE} MATCH :query AND {_TABLE}.rowid IN (SELECT value FROM json_each(:rows))) "
     "SELECT json_group_array(json_object('row', row, 'located', located)) FROM located"
@@ -572,15 +572,15 @@ class SearchIndex:
             scan = _scan(near.matrix, _unit(np.array(vector, dtype=np.float32)))
         with self._engine.connect() as connection:
             if vector is None:
-                found = connection.execute(
-                    text(_SEARCH.format(filtered=filtered, task=task)),
+                found = connection.exec_driver_sql(
+                    _SEARCH.format(filtered=filtered, task=task),
                     {"query": match, "words": _any(query), "limit": limit, **narrowing},
                 ).scalar_one()
                 return [_named(hit, query) for hit in json.loads(found)]
             with tracer.start_as_current_span("lexical"):
                 hits = json.loads(
-                    connection.execute(
-                        text(_RANKED.format(filtered=filtered, task=task)),
+                    connection.exec_driver_sql(
+                        _RANKED.format(filtered=filtered, task=task),
                         {"query": match, "limit": max(limit, _POOL), **narrowing},
                     ).scalar_one()
                 )
@@ -624,7 +624,7 @@ class SearchIndex:
                     {
                         found["row"]: _named({"located": found["located"]}, query)
                         for found in json.loads(
-                            connection.execute(
+                            connection.exec_driver_sql(
                                 _LOCATE, {"query": match, "words": _any(query), "rows": json.dumps(words)}
                             ).scalar_one()
                         )

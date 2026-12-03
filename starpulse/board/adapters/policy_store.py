@@ -12,7 +12,22 @@ from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
 
-from sqlalchemy import JSON, Column, Connection, Engine, Float, ForeignKey, Integer, String, Table, create_engine, delete, inspect, insert, select
+from sqlalchemy import (
+    JSON,
+    Column,
+    Connection,
+    Engine,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    create_engine,
+    delete,
+    inspect,
+    insert,
+    select,
+)
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.policy import Policy, guards_of
@@ -40,10 +55,14 @@ active = Table(
 )
 
 
+_V, _A = f'"{versions.name}"', f'"{active.name}"'
+_STORED = f'SELECT {_V}."document" FROM {_V} JOIN {_A} ON {_A}."hash" = {_V}."hash"'
+
+
 def stored(db: Connection) -> Policy:
     """The policy the active version holds; empty when none is active."""
-    document = db.execute(select(versions.c.document).join(active, active.c.hash == versions.c.hash)).scalar()
-    return policy_of(document) if document is not None else Policy()
+    document = db.exec_driver_sql(_STORED).scalar()  # fixed SQL: a cold worker compiles no statement (`fixed_sql`)
+    return policy_of(json.loads(document)) if document is not None else Policy()
 
 
 def write(db: Connection, policy: Policy) -> str:
@@ -74,7 +93,11 @@ def held(url: str) -> Policy | None:
     with no guard, profile cell or watch until the policy chain fills it. A SQLite file that does not exist is not created;
     any other database error propagates, so a board never starts unguarded on a fault."""
     target = make_url(url)
-    if target.get_backend_name() == "sqlite" and target.database not in (None, ":memory:") and not Path(target.database).exists():
+    if (
+        target.get_backend_name() == "sqlite"
+        and target.database not in (None, ":memory:")
+        and not Path(target.database).exists()
+    ):
         return None
     engine = create_engine(url)
     try:

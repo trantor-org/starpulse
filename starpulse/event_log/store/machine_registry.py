@@ -6,6 +6,7 @@ Event under the definition that wrote it. A change that drops a State holding li
 new version: one stale Task rolls the whole change back.
 """
 
+import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -27,9 +28,16 @@ from starpulse.machine_engine.model.board_lanes import lane_id
 TASK_MACHINE = "Board"
 
 
+_ACTIVE_VERSION = f'SELECT "hash" FROM "{machine_active.name}" WHERE "machine" = :machine'
+_A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
+_ACTIVE_DEFINITIONS = (
+    f'SELECT {_A}."machine", {_V}."document" FROM {_A} JOIN {_V} ON {_V}."hash" = {_A}."hash" ORDER BY {_A}."machine"'
+)
+
+
 def active_version(db: Connection, machine: str) -> str | None:
     """The hash of the version `machine` runs under, read on `db`; None before its first activation."""
-    return db.execute(select(machine_active.c.hash).where(machine_active.c.machine == machine)).scalar()
+    return db.exec_driver_sql(_ACTIVE_VERSION, {"machine": machine}).scalar()
 
 
 def _spelled(name: object) -> str:
@@ -145,12 +153,7 @@ class MachineRegistry:
     def active_definitions(self) -> dict[str, Mapping[str, Any]]:
         """The definition document each machine with an active version runs."""
         with self._engine.connect() as db:
-            rows = db.execute(
-                select(machine_active.c.machine, machine_versions.c.document)
-                .join(machine_versions, machine_versions.c.hash == machine_active.c.hash)
-                .order_by(machine_active.c.machine)
-            )
-            return {name: document for name, document in rows}
+            return {name: json.loads(document) for name, document in db.exec_driver_sql(_ACTIVE_DEFINITIONS)}
 
     def retire(self, machine: str) -> None:
         """Drop `machine`'s active version, keeping every version. Raises `MissingMachine` for a name with none, and

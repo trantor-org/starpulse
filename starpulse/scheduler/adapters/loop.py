@@ -393,9 +393,7 @@ class Loop:
         urls = {url_task: url for url_task in grants if (url := start_requests.session_url(self._log, url_task))}
         now = self._clock()
         pending = {
-            task
-            for task in set(asked) - set(grants)
-            if asked[task]["verb"] != "start" or not self._cooling(task, now)
+            task for task in set(asked) - set(grants) if asked[task]["verb"] != "start" or not self._cooling(task, now)
         }  # an unanswered start may still be launching; a nudge or resume right after one is not that start
         rows = [{**agent, "workable": True} if agent["id"] in pending else agent for agent in open_tasks]
         self._granted = {
@@ -519,7 +517,9 @@ class Loop:
         A stale deadline that fell between two calls is due now when `_gone` would close its run, so the tick is not lost."""
         due = [self._full[1]] if self._full[1] > now else []
         due += [row["until"] for row in self._paused.values() if row["until"] > now]
-        if self._log is not None:  # a start still cooling is not pending until its cooldown ends, so that end wakes the loop
+        if (
+            self._log is not None
+        ):  # a start still cooling is not pending until its cooldown ends, so that end wakes the loop
             wants, granted = start_requests.wanted(self._log), start_requests.admitted(self._log)
             due += [
                 self._starts[task] + START_COOLDOWN
@@ -922,7 +922,9 @@ class Loop:
             try:
                 session = self._start(picked.task, harness=harness, **prompt)
             except StartFailedError as exc:
-                if not exc.unanswered:  # an answered failure launched nothing; an unanswered one may still be launching
+                # an answered failure left nothing running; an unanswered one may still be launching, and a held task
+                # cools too, since its next session would only be stopped again
+                if not (exc.unanswered or start_requests.held_elsewhere(str(exc))):
                     self._starts.pop(picked.task)
                     self._remember()
                 if self._refused_start(picked.task, exc, now, harness):
@@ -996,9 +998,7 @@ class Loop:
             agent = agents.get(task)
             if agent is None:
                 continue
-            if agent["state"] == self._working or (
-                agent["state"] in self._lanes() and self._cooling(task, now)
-            ):
+            if agent["state"] == self._working or (agent["state"] in self._lanes() and self._cooling(task, now)):
                 kept.add(task)
         released = self._held - kept
         if not released:

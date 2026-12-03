@@ -45,7 +45,6 @@ from sqlalchemy import (
     ColumnElement,
     Engine,
     String,
-    bindparam,
     create_engine,
     delete,
     event,
@@ -60,6 +59,7 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.follower_wakes import STATE as WAKES_STATE, samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
@@ -75,6 +75,9 @@ logger = logging.getLogger(__name__)
 
 #: Set once the process has logged that it has no file watch, so the line appears once however many logs it opens.
 _NO_WATCH_LOGGED = threading.Event()
+
+#: The read of a setting's value, as fixed SQL a cold worker runs with no statement compile (`fixed_sql`).
+_SETTING = f'SELECT "value" FROM "{settings.name}" WHERE "key" = :key'
 
 #: How long SQLite waits on another process's write lock before an append gives up and fails open, in seconds. It
 #: outlasts the multi-second disk stalls of the host's weekly snapshot backup, which held writes past a 5 s wait.
@@ -140,7 +143,8 @@ RETAINED_STREAMS = ("machine:events",)
 # at ~45 live sessions (every commit wakes every tail).
 # SQLite answers a lone min or max from the primary key.
 _HEAD = select(func.max(events.c.id))
-_WORKER_VERSION = select(worker_state.c.version).where(worker_state.c.name == bindparam("name"))
+_WORKER_VERSION = f'SELECT "version" FROM "{worker_state.name}" WHERE "name" = :name'
+_WORKER_STATE = f'SELECT "version", "state" FROM "{worker_state.name}" WHERE "name" = :name'
 
 
 class Entry(NamedTuple):
@@ -470,7 +474,8 @@ class EventLog:
         if held is not None and key in held[0]:
             return held[0][key]
         with self.engine.connect() as db:
-            return db.execute(select(settings.c.value).where(settings.c.key == key)).scalar()
+            value = db.exec_driver_sql(_SETTING, {"key": key}).scalar()
+        return None if value is None else fixed_sql.loads(value)
 
     def set_setting(self, key: str, value: Any, *, updated_at: float | None = None) -> None:
         """Keep `value` under `key`, replacing what was there, stamped now or at `updated_at`. Raises on a database
@@ -504,9 +509,8 @@ class EventLog:
         if held is not None and name in held[1]:
             return held[1][name]
         with self.engine.connect() as db:
-            row = db.execute(select(worker_state.c.version, worker_state.c.state).where(worker_state.c.name == name))
-            found = row.first()
-        return (0, None) if found is None else (found.version, found.state)
+            found = db.exec_driver_sql(_WORKER_STATE, {"name": name}).first()
+        return (0, None) if found is None else (found[0], fixed_sql.loads(found[1]))
 
     def put_state(self, name: str, state: Any) -> None:
         """Keep `state` under `name`, replacing what was there, and raise its version. Raises on a database error."""
@@ -597,7 +601,7 @@ class EventLog:
     def version(self, name: str) -> int:
         """The version of the state kept under `name`, 0 when none is kept; raises when the store cannot be read."""
         with self.engine.connect() as db:
-            return db.execute(_WORKER_VERSION, {"name": name}).scalar() or 0
+            return db.exec_driver_sql(_WORKER_VERSION, {"name": name}).scalar() or 0
 
     def version_or(self, name: str, default: int) -> int:
         try:

@@ -432,9 +432,6 @@ export function menuKey(state: MenuState, key: string, enabled: boolean[]): Menu
   }
 }
 
-/** The text Copy puts on the clipboard: the task's id and its title. */
-export const copyText = (task: { id: string }, title: string): string => `${task.id} ${title}`;
-
 /** Write `text` to the clipboard; false when the browser refuses. A page served over plain http has no async clipboard, so a selection copy stands in. */
 export async function copyToClipboard(text: string, clipboard: Pick<Clipboard, "writeText"> | undefined = globalThis.navigator?.clipboard): Promise<boolean> {
   try {
