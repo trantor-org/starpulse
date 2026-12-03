@@ -219,7 +219,7 @@ def serve_page(
         harness=config.harness,
         views=config.views,
         start_session=starter(config.session_start_url),
-        dispatch=dispatcher(log),
+        dispatch=dispatcher(log, config.session_harness().local_id),
         open_incident=partial(incident_requests.request, log) if config.task_actor else None,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
@@ -244,12 +244,14 @@ def serve_page(
         lane_metrics=lane_metrics_of(log),
         autopilot_metrics=lambda: autopilot_exposition(log),
         storage_metrics=Held(
-            lambda: storage_exposition(
-                database=Path(sqlite_file) if (sqlite_file := make_url(url).database) else None,
-                archive=base / config.event_log_archive_dir,
-                board=board_dir,
+            lambda: (
+                storage_exposition(
+                    database=Path(sqlite_file) if (sqlite_file := make_url(url).database) else None,
+                    archive=base / config.event_log_archive_dir,
+                    board=board_dir,
+                )
+                + docs_exposition(board_dir, log.engine)
             )
-            + docs_exposition(board_dir, log.engine)
         ),
         bridge_metrics=lambda read=(bridge_metrics_of(log), wake_metrics_of(log)): "".join(part() for part in read),
         history_lag_metrics=history_lag_metrics_of(log),

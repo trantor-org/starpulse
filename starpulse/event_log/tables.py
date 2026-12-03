@@ -365,6 +365,17 @@ stays = Table(
     PrimaryKeyConstraint("task_uuid", "machine", "entered_at"),
 )
 
+#: The task the board dispatched each session to, by the session's own (transcript) id: its spend bills to it. One row
+#: per session, the first dispatch's, written by `event_log.session_tasks` as the dispatch is published.
+session_tasks = Table(
+    "starpulse_session_tasks",
+    metadata,
+    Column("harness", String, nullable=False),
+    Column("session", String, nullable=False),
+    Column("task", String, nullable=False),
+    PrimaryKeyConstraint("harness", "session"),
+)
+
 #: Each session whose `spend` fold names a task (`spend.named`): one task's spend reads its own sessions' folds by it.
 #: Derived from `signal_folds` by `views.adapters.outbound.task_spend`.
 task_sessions = Table(

@@ -13,9 +13,12 @@ before the last cut is dropped, so an export replayed a day later changes nothin
 dropped as a replay. A signal that arrives after the cut it belongs before is not folded as the whole session would
 have: the ledger gives up exactness there rather than keep every signal.
 
-The carry is the task and first task named, the skill in force, the last shell command a call ran (the repeat
-check), each task's first claim and compaction times, and the claims and compactions that came before any task was
-named, which belong to the first one. A settled row whose task was not yet named takes the first task named later.
+A session's task is the one the board's task actor bound it to when it dispatched it (`bound`, None for a session the
+board never dispatched): every step of the session bills to it from its first request, and a session with none bills to
+no task whatever it claims or checks out. A settled row folded before the binding landed takes the task when it does.
+
+The carry is the skill in force, the last shell command a call ran (the repeat check), and the bound task's first claim
+and compaction times.
 """
 
 import math
@@ -26,7 +29,7 @@ from typing import Any, NamedTuple
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import Signal, signal_of
-from starpulse.flow_metrics.model.session_health import attribution, session_signals
+from starpulse.flow_metrics.model.session_health import session_signals
 from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "last_claim", "spend_of", "steps_of"]
@@ -46,14 +49,10 @@ class Folded(NamedTuple):
 
 def _carry() -> dict[str, Any]:
     return {
-        "task": None,
-        "first": None,
         "skill": NO_SKILL,
         "before": None,
         "claims": {},
         "compactions": {},
-        "unnamed_claim": None,
-        "unnamed_compactions": [],
     }
 
 
@@ -69,15 +68,18 @@ def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str
 
 
 def _fold(
-    signals: list[Signal], carry: dict[str, Any] | None, keys: TaskKeys | None, analytics: Analytics | None
+    signals: list[Signal],
+    carry: dict[str, Any] | None,
+    keys: TaskKeys | None,
+    analytics: Analytics | None,
+    bound: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows of `signals`, a stretch of one session, and the carry at its end, `carry` being the one its earlier
-    stretch ended on (None for the session's first)."""
+    stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session was
+    dispatched on, or to none when it is None."""
     held = carry or _carry()
-    pairs, task, first, named_at = attribution(
-        session_signals(signals, keys, analytics), keys, (held["task"], held["first"]) if carry else None
-    )
-    owned = owned_of(pairs, held["skill"])
+    found = session_signals(signals, keys, analytics)
+    owned = owned_of([(bound, s) for s in found], held["skill"])
     kept = [o for o in owned if o.step["captured"] and o.step["origin"] != "auxiliary"]
     repeated, before = _repeats((c for o in kept for c in o.calls), held["before"])
     rows = [
@@ -86,40 +88,22 @@ def _fold(
             "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
             "wasted": any((c.kind in {"tool", "decision"} and not c.ok) or c.key in repeated for c in o.calls),
             "edits": any(c.kind == "tool" and c.name in _EDITS for c in o.calls),
-            "named": o.step["at"] >= named_at,
+            "named": bound is not None,
         }
         for o in owned
     ]
     claims = dict(held["claims"])
-    compactions = {t: list(times) for t, times in held["compactions"].items()}
-    unnamed_claim, unnamed_compactions = held["unnamed_claim"], list(held["unnamed_compactions"])
-    for named, s in pairs:
-        if s.kind == "claim":
-            if named:
-                claims.setdefault(named, s.time)
-            elif unnamed_claim is None:
-                unnamed_claim = s.time
+    compactions = {task: list(times) for task, times in held["compactions"].items()}
+    for s in found if bound else ():
+        if s.kind == "claim" and s.name == bound:
+            claims.setdefault(bound, s.time)
         elif s.kind == "compaction":
-            if named:
-                compactions.setdefault(named, []).append(s.time)
-            else:
-                unnamed_compactions.append(s.time)
-    if first:  # what came before the first task was named is that task's
-        if unnamed_claim is not None:
-            claims[first] = min(claims.get(first, unnamed_claim), unnamed_claim)
-            unnamed_claim = None
-        if unnamed_compactions:
-            compactions[first] = sorted([*unnamed_compactions, *compactions.get(first, [])])
-            unnamed_compactions = []
+            compactions.setdefault(bound, []).append(s.time)
     return rows, {
-        "task": task,
-        "first": first,
         "skill": owned[-1].step["skill"] if owned else held["skill"],
         "before": before,
         "claims": claims,
         "compactions": compactions,
-        "unnamed_claim": unnamed_claim,
-        "unnamed_compactions": unnamed_compactions,
     }
 
 
@@ -161,9 +145,12 @@ def apply(
     keys: TaskKeys | None,
     analytics: Analytics | None = None,
     ended: bool = False,
+    *,
+    bound: str | None,
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
-    brings, and settled whole when the session `ended`; see the module docstring."""
+    brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
+    dispatched it); see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "last_claim": None}
     cut, tail = held["cut"], held["tail"]
     seen, fresh, latest = {s["key"] for s in tail}, [], held["last_claim"]
@@ -177,12 +164,12 @@ def apply(
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw, bool(settled))
     if p:
-        added, carry = _fold(raw[:p], carry, keys, analytics)
+        added, carry = _fold(raw[:p], carry, keys, analytics, bound)
         settled, cut = [*settled, *added], raw[p - 1].time
-    open_rows, end = _fold(raw[p:], carry, keys, analytics)
-    if end["first"]:  # a session that named no task before takes the first it names for its earlier steps
+    open_rows, end = _fold(raw[p:], carry, keys, analytics, bound)
+    if bound:  # a binding that landed after rows settled bills them too
         for row in settled:
-            row["step"]["task"] = row["step"]["task"] or end["first"]
+            row["step"]["task"] = bound
     stored = {
         "rows": settled,
         "tail": [asdict(s) for s in raw[p:]],
@@ -235,16 +222,12 @@ def cost_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def spend_of(folded: Folded, harness: str, session: str) -> dict[str, Any]:
     """The `spend` fold of the session `session` of `harness`: its captured, non-auxiliary steps that belong to a
-    task and come at or after the session's first naming signal, each with whether it `edits`, and each task's first claim time and compaction times, as plain JSON data
+    task, each with whether it `edits`, and the task's first claim time and compaction times, as plain JSON data
     `combine_spend` reads."""
     return {
         "harness": harness,
         "session": session,
-        "steps": [
-            {**row["step"], "edits": row["edits"]}
-            for row in folded.rows
-            if _spent(row) and row["step"]["task"] and row["named"]
-        ],
+        "steps": [{**row["step"], "edits": row["edits"]} for row in folded.rows if _spent(row) and row["step"]["task"]],
         "claims": folded.carry["claims"],
         "compactions": folded.carry["compactions"],
     }

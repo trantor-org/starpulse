@@ -1,7 +1,7 @@
 """The spend report: per task and phase, the tokens a task burned and what they weigh against the task's cell.
 
 A phase is a task's stretch of steps (`ledger.spend_of`, a subagent's counted to its task). A step under
-`qa`, `deliver` or `review-fix` (`cr-triage` too) is that phase. A step before the session's first naming signal bills to no task. Every other step is `claim` until the step that
+`qa`, `deliver` or `review-fix` (`cr-triage` too) is that phase. A step of a session the board dispatched bills to its task from the session's first request; a session it never dispatched bills to no task. Every other step is `claim` until the step that
 carries the task's claim, or the first step that edits a file when no claim is in the window, and `implement` after
 it, over all the task's sessions in the window; a task with no edit and no claim in the window is all `implement`.
 Loading `starting-task` stays in force through the build, so that skill alone cannot split the two.
