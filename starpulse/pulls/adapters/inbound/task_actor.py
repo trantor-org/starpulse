@@ -1337,8 +1337,11 @@ class TaskActor:
                         name
                     )  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
-                answered = (
-                    before and before[0] == self._feed.roles.attention and operator_answered(agent["description"])
+                answered = (  # an answer rejects an open or unread pull request; with none it holds no later one
+                    before
+                    and before[0] == self._feed.roles.attention
+                    and operator_answered(agent["description"])
+                    and any((self._record(url) or {"state": "OPEN"})["state"] == "OPEN" for url in self._own_prs(agent))
                 )
                 if (
                     before and (before[0] == self._review or answered) and now[0] == working
@@ -2315,7 +2318,7 @@ class TaskActor:
                     turn = self._turns.get(name, 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
-                self._memory.keep(name, resumed=None)
+                self._memory.keep(name, resumed=None, release_due=None)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
 
@@ -2510,7 +2513,8 @@ class TaskActor:
         claim to the session; the task stays In Progress. The next loss with no progress (a criterion checked, a phase or
         head change) moves the task to Needs attention with its session kept, as does a resume that fails, naming why.
         A task sent back to In Progress after its own pull requests all ended, none proving work since its work floor,
-        is resumed the same way: no lifecycle rule takes it, and its session is revived, never left ended.
+        is resumed the same way: no lifecycle rule takes it, and its session is revived, never left ended. So is a task
+        whose release hook a stop dropped, whatever work is left.
         An awaited event holds the resume until it ends. A task with no work left is the settle's (`holder_settled`),
         and a held resume whose holder is at work again by the time the wait ends is dropped. A nudge that reached no
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
@@ -2529,6 +2533,7 @@ class TaskActor:
             parked = agent is not None and agent["state"] == roles.attention
             if agent is None or agent["state"] not in (roles.working, roles.attention):
                 self._end_closed(name)
+                self._memory.keep(name, release_due=None)
                 self._unwant(name)
                 return
             if self._idle is None or agent.get("frozen"):
@@ -2545,10 +2550,11 @@ class TaskActor:
             items = agent.get("criteria", ())
             opened = open_criteria(items)
             if not parked:
-                if not agent["prs"] and not opened and not unreachable:
-                    return
-                if agent["prs"] and self._ended_unproved(agent) is False:
-                    return  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
+                if not self._memory.has(name, "release_due"):  # a release owes its session whatever work is left
+                    if not agent["prs"] and not opened and not unreachable:
+                        return
+                    if agent["prs"] and self._ended_unproved(agent) is False:
+                        return  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
                 if awaited := self._awaits(agent):
                     logger.info("task actor: %s has no live session and its resume waits for an awaited event", name)
                     unreached = True if unreachable else None
@@ -3452,6 +3458,7 @@ class TaskActor:
                 self._released_visit.add(name)
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
                 if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
+                    self._memory.keep(name, release_due=True)  # until answered; kept first, so an admission reads it
                     self._want(name, "resume")  # admission sends it when a stop drops the notice
                 self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
                     self._release if target == roles.working else lambda task: self._released(task, target),
@@ -3633,6 +3640,8 @@ class TaskActor:
         try:
             self._released(name, self._feed.roles.working)
         finally:
+            with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
+                self._memory.keep(name, release_due=None)
             self._unwant(name)
 
     def _attend_unstarted(self, name: str) -> None:

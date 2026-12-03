@@ -169,7 +169,7 @@ def missing(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
 def lost(facts: TaskFacts, agent: Agent) -> dict[str, str]:
     """The dependencies that can never finish, each with why: one the board holds in no store, or one archived
     without leaving the task's dependencies while another open dependency or Start Criteria still gate it."""
-    gated = bool(unmet(facts, agent) or agent["start_criteria"])
+    gated = bool(unmet(facts, agent) or criteria.waits(agent["start_criteria"]))
     absent = missing(facts, agent)
     return {
         name: f"{name} is not on the board" if name in absent else f"{name} is archived and never reaches Done"
@@ -809,7 +809,7 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
     dependencies = tuple(agent["dependencies"])
     facts.pin_held(agent["id"], False)
     facts.held(agent["id"], False)
-    if unmet(facts, agent) or agent["start_criteria"]:
+    if unmet(facts, agent) or criteria.waits(agent["start_criteria"]):
         facts.keep_holds(agent["id"], ())
         return None
     if waiting := facts.waiting_on(agent):
@@ -864,7 +864,7 @@ def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     The SLE is the latest `expect_by` plus two days, else seven days from entering the lane."""
     if not (since := entered(agent)):
         return None
-    if not agent["start_criteria"] and moving(facts, agent):
+    if not criteria.waits(agent["start_criteria"]) and moving(facts, agent):
         return None
     dates = [stamp for stamp in map(epoch, criteria.expect_dates(agent["start_criteria"])) if stamp]
     if dates:
@@ -887,7 +887,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
     now = facts.now()
     if not due or due[0] > now:
         return None
-    gate = [*unmet(facts, agent), *(each["id"] for each in agent["start_criteria"])]
+    gate = [*unmet(facts, agent), *(each["id"] for each in criteria.waits(agent["start_criteria"]))]
     days = int((now - entered(agent)) // DAY_S)
     return due[0], attention_reason(
         f"Waiting {days} days, past its service level expectation ({due[1]})",

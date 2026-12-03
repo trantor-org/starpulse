@@ -202,7 +202,10 @@ def _field(spec: Mapping[str, Any], where: str) -> Primitive:
         raise ValueError(f"{where}: field {name} `min` must be a whole number")
 
     def holds(record: Record) -> bool:
-        values = _values(record.front.get(name))
+        value = record.front.get(name)
+        if name == "start_criteria" and isinstance(value, list):  # a rule on Start Criteria judges what a task waits on
+            value = [each for each in value if not isinstance(each, dict) or each.get("kind", "event") == "event"]
+        values = _values(value)
         found = [item for item in values if (matches is None or matches.search(item)) and (allowed is None or item in allowed)]
         return len(found) >= minimum and (clean is None or clean(record, "\n".join(values)))
 

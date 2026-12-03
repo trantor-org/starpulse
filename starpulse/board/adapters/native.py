@@ -769,6 +769,16 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str]]) -> str:
     return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
 
 
+def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`changes` with the Start Criteria they store: their own and the `operator_answer` one of the ask they carry."""
+    ask = changes.get("ask")
+    question = ask.get("question") if isinstance(ask, Mapping) else None
+    if not question and "startCriteria" not in changes:
+        return changes
+    held = frontmatter.get("start_criteria") or []
+    return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), question)}
+
+
 # A writer still filing the shape as labels sets the field each label it adds names, which the readers take; a label the
 # task already holds never resets one, and a field the create or edit names wins.
 def _shaped(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1077,7 +1087,7 @@ def _editor(
                 started = str(frontmatter.get("status") or "")
                 if revises_plan(started, _section(_PLAN, body), str(changes["plan"] or "").strip(), unstarted):
                     raise ValueError("the plan needs a reason once work has started: pass --reason")
-            gated = {item["id"] for item in frontmatter.get("start_criteria") or []}
+            gated = {item["id"] for item in criteria.waits(frontmatter.get("start_criteria") or [])}
             held = lane_id(str(frontmatter.get("status") or "")) == guard.waiting and lane_id(status) in {
                 "",
                 guard.waiting,
@@ -1087,15 +1097,21 @@ def _editor(
                 guard.waiting,
                 lane_id(attention or ""),
             }
-            body = _apply(task, frontmatter, body, link(_shaped(frontmatter, changes)), spelled)
+            held_question = criteria.questions(frontmatter.get("start_criteria") or [])
+            body = _apply(task, frontmatter, body, link(_shaped(frontmatter, _storing(frontmatter, changes))), spelled)
             if leaving and "ask" not in changes:  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
             # the operator's answer, whose comment records the `Operator answer (...)` line that releases the task.
             answered = any("Operator answer (" in text for text in texts)
-            ungated = not frontmatter.get("start_criteria") and not _strings(frontmatter.get("dependencies"))
+            ungated = not criteria.waits(frontmatter.get("start_criteria") or []) and not _strings(
+                frontmatter.get("dependencies")
+            )
             if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
+            # A follow-up ask replaced the question this edit's comment answers, so the new one stays unmet.
+            if criteria.questions(frontmatter.get("start_criteria") or []) == held_question:
+                criteria.meet_answer(frontmatter.get("start_criteria") or [], texts)
             for text in texts:
                 if len(text) > COMMENT_CAP:
                     raise ValueError(

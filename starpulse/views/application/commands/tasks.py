@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.search import EmbeddingError
+from starpulse.board.model import criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import (
@@ -199,6 +200,9 @@ def _edited(
                 "current": {field: current[field] for field in stale},
             }
         todo = {field: value for field, value in fields.items() if value != current[field]}
+        held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
+        if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
+            todo["startCriteria"] = stops
         if "description" in todo and lane == feed.roles.attention:
             written = todo["description"]
             asked = in_description(written) or (fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None)
@@ -349,6 +353,7 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
     if request.brief is not None:
         details["description"] = request.brief.render(request.follows)
+        details["startCriteria"] = criteria.stop_entries(request.brief.stop_conditions)
     if request.members:
         details["members"] = request.members
     if "definitionOfDone" in details:

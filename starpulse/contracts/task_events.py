@@ -63,12 +63,17 @@ def _expected(text: str) -> str:
 
 
 class StartCriterion(TypedDict):
-    """One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`."""
+    """One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
+    on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent
+    judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal["event", "operator"]
+    kind: Literal["event", "operator_answer", "check"]
+    gate: NotRequired[Literal["start", "stop"]]
     subject: str
+    met: NotRequired[StrictBool]
+    evidence: NotRequired[str]
     ask: NotRequired[str]
     #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
     commit: NotRequired[Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]]
@@ -82,8 +87,8 @@ def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:
     ids = [each["id"] for each in entries]
     if len(set(ids)) != len(ids):
         raise ValueError(f"start_criteria ids repeat: {', '.join(sorted({i for i in ids if ids.count(i) > 1}))}")
-    if asked := [each["id"] for each in entries if "ask" in each and each["kind"] != "operator"]:
-        raise ValueError(f"start_criteria: only an operator criterion asks, not {', '.join(asked)}")
+    if asked := [each["id"] for each in entries if "ask" in each and each["kind"] != "operator_answer"]:
+        raise ValueError(f"start_criteria: only an operator_answer criterion asks, not {', '.join(asked)}")
     return entries
 
 
