@@ -206,7 +206,11 @@ def _field(spec: Mapping[str, Any], where: str) -> Primitive:
         if name == "start_criteria" and isinstance(value, list):  # a rule on Start Criteria judges what a task waits on
             value = [each for each in value if not isinstance(each, dict) or each.get("kind", "event") == "event"]
         values = _values(value)
-        found = [item for item in values if (matches is None or matches.search(item)) and (allowed is None or item in allowed)]
+        found = [
+            item
+            for item in values
+            if (matches is None or matches.search(item)) and (allowed is None or item in allowed)
+        ]
         return len(found) >= minimum and (clean is None or clean(record, "\n".join(values)))
 
     return holds
@@ -439,7 +443,9 @@ def _retained(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, {"region", "field", "matches"}, where, "retained")
     region, name, pattern = spec.get("region"), spec.get("field"), spec.get("matches")
     if name is None and region not in _REGIONS:
-        raise ValueError(f"{where}: retained needs a `region`, not {region}; known: {', '.join(_REGIONS)}, or a `field`")
+        raise ValueError(
+            f"{where}: retained needs a `region`, not {region}; known: {', '.join(_REGIONS)}, or a `field`"
+        )
     if name is not None and region is not None:
         raise ValueError(f"{where}: retained reads a `region` or a `field`, not both")
     try:
@@ -462,7 +468,7 @@ def _node(value: str) -> str:
     return value.partition("#")[0].strip().casefold()
 
 
-def _reaches(record: "Record", starts: Collection[str], goal: str) -> bool:
+def _reaches(record: Record, starts: Collection[str], goal: str) -> bool:
     """Whether `goal` is a dependency of any of `starts`, reading only the tasks the walk reaches, a level at a time."""
     seen, frontier = set(starts), list(starts)
     while frontier and goal not in seen:
@@ -472,15 +478,32 @@ def _reaches(record: "Record", starts: Collection[str], goal: str) -> bool:
     return goal in seen
 
 
+def _added_dependencies(record: Record, held: Sequence[str]) -> list[str]:
+    # only an added edge is this write's to judge
+    kept = {_node(value) for value in _values(record.earlier.front.get("dependencies"))} if record.earlier else set()
+    return [task for task in held if task not in kept]
+
+
+def _no_added_dependency(spec: Mapping[str, Any], where: str) -> Primitive:
+    _unknown(spec, {"labelled"}, where, "no_added_dependency")
+    label = spec.get("labelled")
+    if not isinstance(label, str) or not label:
+        raise ValueError(f"{where}: no_added_dependency needs `labelled`, the label no added dependency may carry")
+
+    def holds(record: Record) -> bool:
+        held = [_node(value) for value in _values(record.front.get("dependencies"))]
+        added = set(_added_dependencies(record, held))
+        return not added or not added & {task.casefold() for task in record.holders("labels", label)}
+
+    return holds
+
+
 def _no_implied_dependency(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "no_implied_dependency")
 
     def holds(record: Record) -> bool:
         held = [_node(value) for value in _values(record.front.get("dependencies"))]
-        kept = (
-            {_node(value) for value in _values(record.earlier.front.get("dependencies"))} if record.earlier else set()
-        )
-        added = [task for task in held if task not in kept]  # only an added edge is this write's to judge
+        added = _added_dependencies(record, held)
         if not added:
             return True
         return not any(_reaches(record, [via for via in held if via != target], target) for target in added)
@@ -608,7 +631,9 @@ def _linked(record: Record, roles: Collection[str] = ("delivers", "cites")) -> l
     return [link for link in record.linked(str(record.front.get("uuid") or "")) if link[0] in roles]
 
 
-def _pulls(record: Record, settle: str | None = None, roles: Collection[str] = ("delivers", "cites")) -> list[Mapping[str, Any] | None]:
+def _pulls(
+    record: Record, settle: str | None = None, roles: Collection[str] = ("delivers", "cites")
+) -> list[Mapping[str, Any] | None]:
     """The stored pull request of each pull request the task links, None for one the store does not hold; `settle`
     names the stored field (`mergeable` or `files`) the lookup corrects from GitHub."""
     return [record.pull_of(repo, number, settle) for _, repo, number in _linked(record, roles)]
@@ -703,7 +728,9 @@ class _PullsChanged:
         """The changed pull requests whose body lacks the evidence, empty when the rule holds, None when it cannot clear."""
         if any(self._wanted.search(text) for text in _values(record.front.get("checked_criteria"))):
             return []  # a checked criterion is evidence whatever the delivery changed, so unknown files cannot fail it closed
-        pulls = _pulls(record, settle="files", roles=("delivers",))  # a cited pull request is another task's to evidence
+        pulls = _pulls(
+            record, settle="files", roles=("delivers",)
+        )  # a cited pull request is another task's to evidence
         if any(pull is None for pull in pulls):
             return None  # the store holds no such pull request: the rule cannot clear, so it fails closed
         declared = _values(record.front.get("modified_files"))  # stands for a record no read of GitHub listed files for
@@ -798,6 +825,7 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "names_ids": _names_ids,
     "retained": _retained,
     "no_implied_dependency": _no_implied_dependency,
+    "no_added_dependency": _no_added_dependency,
     "pull_proof": _pull_proof,
     "matrix_profile": _matrix_profile,
     "readable": _readable,
