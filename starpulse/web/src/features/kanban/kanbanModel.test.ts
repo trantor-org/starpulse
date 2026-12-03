@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
 import { NO_PREFS, applySuggestion, boardCount, applyTaskRecord, assigneeOptions, chainOf, chainRole, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, kanbanTasks, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll, stackOf, toggleFold, whyHidden, withRecordPulls, type KanbanTask } from "./kanbanModel";
-import { climb, offBoardTask, prReadState } from "./kanbanModel";
+import { byId, climb, offBoardTask, prReadState } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
 import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";
 import { merge } from "../../render/sky";
@@ -794,6 +794,16 @@ describe("climb", () => {
     expect(at).toEqual({ chain: ["build"], state: "red_proven", at: 9, track: [st("worktree_ready"), st("red_proven"), st("green"), st("done", true)] });
   });
 
+  it("takes a task's newest row in a phase machine, the first of two rows at the same step time, and no other task's", () => {
+    const rows = [
+      { task: "PROJ-1", state: "worktree_ready", active: 4 },
+      { task: "PROJ-9", state: "green", active: 99 },
+      { task: "PROJ-1", state: "green", active: 7 },
+      { task: "PROJ-1", state: "red_proven", active: 7 },
+    ];
+    expect(climb(sky({ ...ip("PROJ-1", "build"), build: rows }), "PROJ-1")).toMatchObject({ chain: ["build"], state: "green", at: 7 });
+  });
+
   it("names the skill the link opening its phase declares", () => {
     const s = sky({ ...ip("PROJ-2", "build"), build: [{ task: "PROJ-2", state: "green", active: 9 }] });
     (s.flows["in-progress"].machine.submachines ?? [])[0].skill = "tdd";
@@ -865,5 +875,16 @@ describe("climb", () => {
   it("gives no track to a task in no phase: none at all, or only in the In Progress machine itself", () => {
     expect(climb(sky({}), "PROJ-3")).toBeNull();
     expect(climb(sky(ip("PROJ-4", "build")), "PROJ-4")).toBeNull();
+  });
+});
+
+describe("byId", () => {
+  it("orders ids by prefix, then by number rather than text", () => {
+    expect(["TASK-10", "PROP-3", "TASK-9", "TASK-1"].sort(byId)).toEqual(["PROP-3", "TASK-1", "TASK-9", "TASK-10"]);
+    expect(byId("TASK-9", "TASK-9")).toBe(0);
+  });
+
+  it("orders a subtask after its parent and before the next number", () => {
+    expect(["TASK-10.1", "TASK-2.10", "TASK-10", "TASK-2", "TASK-2.2"].sort(byId)).toEqual(["TASK-2", "TASK-2.2", "TASK-2.10", "TASK-10", "TASK-10.1"]);
   });
 });

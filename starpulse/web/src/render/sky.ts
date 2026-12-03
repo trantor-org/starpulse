@@ -131,10 +131,23 @@ function arrivals(board: FlowSnapshot, settled: Record<string, Settled>, since: 
   return out;
 }
 
+/** Each task's newest row in one machine, by task id, built once per machine: a card asks it of every machine, and a scan of the machine's rows for each of them is a product. */
+const newestIn = new WeakMap<FlowSnapshot, Map<string, RawTask>>();
+function newestRows(flow: FlowSnapshot): Map<string, RawTask> {
+  let rows = newestIn.get(flow);
+  if (!rows) {
+    newestIn.set(flow, (rows = new Map()));
+    for (const a of flow.agents) {
+      const n = a.task == null ? undefined : rows.get(a.task);
+      if (a.task != null && (!n || (a.active ?? 0) > (n.active ?? 0))) rows.set(a.task, a);
+    }
+  }
+  return rows;
+}
+
 /** A task's rows down the phase machines declared from `root`: its newest row in `root`, then in the newest machine linked on that row's state and so on down, never a machine already on the way or `root` again. `root` records only some phase moves, so a task whose row there names no phase with a row (or has none) takes whichever phase holds its newest row; null for a task with no row anywhere. */
 export function descend(flows: Sky["flows"], id: string, root: string): { chain: string[]; machine: string; row: RawTask } | null {
-  const newest = (machine: string) =>
-    (flows[machine]?.agents ?? []).reduce<RawTask | null>((n, a) => (a.task === id && (!n || (a.active ?? 0) > (n.active ?? 0)) ? a : n), null);
+  const newest = (machine: string) => (flows[machine] ? newestRows(flows[machine]).get(id) ?? null : null);
   const chain: string[] = [];
   const down = (from: string, at?: RawTask | null) => {
     const links = (flows[from]?.machine.submachines ?? []).filter((l) => (!at || l.state === at.state) && l.machine !== root && !chain.includes(l.machine));
