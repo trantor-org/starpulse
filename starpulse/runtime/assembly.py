@@ -10,23 +10,16 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.board.adapters import native, policy_store, project_machines
-from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.policy import Policy, profile_matrix
-from starpulse.board.model.seam import Board
+from starpulse.board.model.seam import TASK_ACTOR, Board
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-from starpulse.github.adapters.outbound.queue import backlogs
-from starpulse.github.adapters.outbound.verdicts import Backlogs
 from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT, SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
-from starpulse.pulls.adapters.inbound.task_actor import ACTOR
-from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
 from starpulse.runtime.config import Config, ConfigError, runs_adapter
@@ -34,14 +27,19 @@ from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
-lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
+lazy from starpulse.board.adapters import native, policy_store, project_machines
+lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
+lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
+lazy from starpulse.github.adapters.outbound.queue import backlogs
+lazy from starpulse.github.adapters.outbound.verdicts import Backlogs
+lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 
 logger = logging.getLogger(__name__)
 
 
 def _holder_activity(config: Config) -> Callable[[str], dict[str, Any]]:
-    harness = config.session_harness()
-    return lambda assignee: harness.activity(assignee, time.time())
+    harness = functools.cache(config.session_harness)  # built at the first card that asks, so a worker that draws none never imports it
+    return lambda assignee: harness().activity(assignee, time.time())
 
 
 @functools.cache
@@ -111,7 +109,7 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
         *(name for names in domains.values() for name in names),
         *(f"{name}/*" for name in live_instances(config)),
     ]
-    drawn = board.machines(qualify, [*listed, SCHEDULER_ACTOR, *([ACTOR] if config.task_actor else [])])
+    drawn = board.machines(qualify, [*listed, SCHEDULER_ACTOR, *([TASK_ACTOR] if config.task_actor else [])])
     # Every harness adapter writes this one machine, so the page draws it unless the board declares a machine of that name.
     machines = {**drawn, **{name: m for name, m in SESSION_MACHINES.items() if name not in drawn}}
     if config.ci:
@@ -161,7 +159,7 @@ def assemble(
         readable=board.readable,
         activity=_holder_activity(config),
         default_profiles=profile_matrix(rows) if rows is not None else {},
-        change_url=GitHubAdapter().link_url,
+        change_url=lambda ref: GitHubAdapter().link_url(ref),
     )
     return board, feed
 
