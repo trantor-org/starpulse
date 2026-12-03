@@ -212,6 +212,10 @@ dependency. The owner, a task the owner depends on, a task a finder holds, a tas
 or Needs attention never wait. The actor's `covering(task)` read answers the owners of the open incidents whose scope
 selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
+A fix shipped by hand closes an incident as a delivered one does: the task actor writes the open owner's `delivers`
+Link for a merged pull request whose title names the owner, when no task links it, its branch names no task and it
+merged since the incident opened.
+
 The same reach subscribes the sessions to the incident: the bridge gives the holder of a working-lane task in a type's
 reach the subject `incident.<type>.>` beside the task's own, and drops it when the task leaves the working lane or
 finishes, so a session told of one incident is not woken by the next after it has moved on. The notifier posts one line,
@@ -618,7 +622,7 @@ type = "native"
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
 #            | { to = "Done", while = true }   ... and a write that leaves the task in Done
 #            | { write = true }                every write, whatever the task's state
-#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, pull_proof, matrix_profile, qa_verdict, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
+#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, no_added_dependency, pull_proof, matrix_profile, qa_verdict, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
 #              none_of over a list of them
 #   unless_actor = ["temporal/reconciler"]         actors the rule does not judge: operator, agent, <instance>/<workflow>
 # [[board.guards]]

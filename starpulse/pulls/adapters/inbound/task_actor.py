@@ -109,6 +109,7 @@ from starpulse.pulls.model.task_actor.derivation import (
     FAULT,
     FAULT_NEXT,
     TERMINAL,
+    epoch,
     successor_url,
 )
 
@@ -610,6 +611,8 @@ class TaskActor:
         self._link = link
         self._answer_link = answer_link
         self._branches_read: set[str] = set()
+        #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
+        self._titles_linked: set[str] = set()
         self._alive = alive
         self._enqueued = notices.get("enqueued", _ignore)
         #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
@@ -1647,9 +1650,31 @@ class TaskActor:
                 linked.add(name)
         return linked
 
+    def _link_incident_fixes(self) -> set[str]:
+        # A fix shipped without deliver: no task links it and its branch names none, so its title pairs it with the
+        # open incident owner it names, when it merged since the incident opened.
+        keys, linked = self._feed.keys, set[str]()
+        if keys is None:
+            return linked
+        for record in self._store.find(state="MERGED", held_only=True, bodies=False):
+            url = f"https://github.com/{record['repo']}/pull/{record['number']}"
+            if not record["mergedAt"] or url in self._by_pr or url in self._titles_linked:
+                continue
+            if keys.for_branch(record.get("headRefName")) is not None:  # the branch's task owns it
+                continue
+            # only the tasks the title names are read, so a pull request update never costs a board read
+            for name in {match[0] for match in keys.key.finditer(record["title"])}:
+                scope = self._incident_scope(self._feed.task(name, lean=True))
+                # an incident recorded before the open time was kept takes any merge
+                if scope and epoch(record["mergedAt"]) >= scope.get("at", 0):
+                    self._link(name, url)
+                    self._titles_linked.add(url)
+                    linked.add(name)
+        return linked
+
     def _read_pulls(self) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""
-        touched = self._link_branches()
+        touched = self._link_branches() | self._link_incident_fixes()
         watched = {url: set(names) for url, names in self._by_pr.items()}
         for closed, successor in self._successors.items():  # its merge closes the tasks the closed one asked about
             watched.setdefault(successor, set()).update(self._by_pr.get(closed, ()))
@@ -2853,9 +2878,14 @@ class TaskActor:
     def _open_incidents(self) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Each open task recording an incident, with the incident's scope."""
         for owner in self._feed.open_tasks():
-            if INCIDENT_LABEL in owner.get("labels", ()) and owner["state"] != self._feed.roles.done:
-                if scope := self._memory.of(owner["id"]).get(INCIDENT_LABEL):
-                    yield owner, scope
+            if scope := self._incident_scope(owner):
+                yield owner, scope
+
+    def _incident_scope(self, owner: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        # the scope of the incident the open task `owner` records, until it is Done
+        if owner is None or INCIDENT_LABEL not in owner.get("labels", ()) or owner["state"] == self._feed.roles.done:
+            return None
+        return self._memory.of(owner["id"]).get(INCIDENT_LABEL)
 
     def _incident_owner(self, source: str, row: Mapping[str, Any]) -> str | None:
         """The open task the incident `source` waits on: the owner an open incident records, else the `--owner` task the
@@ -2894,6 +2924,7 @@ class TaskActor:
             scope = {
                 "source": source,
                 "finder": row["finder"],
+                "at": row["at"],
                 "kinds": list(reach.kinds),
                 "areas": list(reach.areas),
                 **({"failingPull": True} if failing else {}),
