@@ -85,7 +85,7 @@ from starpulse.board.model.seam import (
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, start_requests
 from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.incident_scope import Reach, chosen, token
+from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
@@ -117,8 +117,6 @@ if TYPE_CHECKING:  # annotation only: the pull store and the event log open the 
 lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)
-#: The label of an incident's owner task, and the key of its actor memory that records the incident.
-INCIDENT_LABEL = "incident"
 
 __all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "moves_of"]
 
@@ -2628,7 +2626,7 @@ class TaskActor:
     def dispatched(self, name: str, session: str, rebind: bool = False) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one
         the operator answered, to In Progress, whoever relayed the answer: it takes no session slot, so the cap never holds
-        it. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention task where it is.
+        it. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention or Review task where it is.
         A task another session holds keeps that holder, since its lease ends only with its own session
         (`session_ended`). An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
         own, which its bridge quiets, and the answering command found the task still in Needs attention."""
@@ -2636,9 +2634,11 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             roles = self._feed.roles
-            if agent is None or not session or agent["state"] not in (roles.ready, roles.attention, roles.working):
+            if agent is None or not session or agent["state"] not in (roles.ready, roles.attention, roles.working, roles.review):
                 why = "no session" if not session else "no feed row" if agent is None else f"state {agent['state']}"
                 logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
+                return
+            if agent["state"] == roles.review and not rebind:
                 return
             holder = str((self._read(name) or {}).get("assignee") or "")
             if holder and not same_session(holder, session):
@@ -2647,7 +2647,7 @@ class TaskActor:
                 )
                 return
             parked = agent["state"] == roles.attention
-            rebound = parked and rebind  # its session runs on under a new id: the task stays parked, no start to bound
+            rebound = rebind and agent["state"] in (roles.attention, roles.review)  # its session runs on under a new id: the task stays where it is, no start to bound
             answered = False
             if parked and not rebound:
                 text = needs_attention_text((self._feed.task(name) or {}).get("description", ""))
@@ -2781,22 +2781,11 @@ class TaskActor:
         return [
             owner["id"]
             for owner, scope in self._open_incidents()
-            if not scope.get("failingPull")
-            and name != owner["id"]
-            and name not in self._dependency_closure(owner["id"])
-            and Reach(tuple(scope["kinds"]), tuple(scope["areas"])).selects(agent)
+            if holds(owner, scope, agent, self._dependency_closure(owner["id"]))
         ]
 
     def _dependency_closure(self, owner: str) -> set[str]:
-        """Every task `owner` waits on, directly or through another dependency: parking one of them on the owner's incident
-        would make the owner wait on itself."""
-        seen: set[str] = set()
-        pending = list((self._feed.task(owner, lean=True) or {}).get("dependencies", ()))
-        while pending:
-            if (dep := pending.pop()) not in seen and dep != owner:
-                seen.add(dep)
-                pending.extend((self._feed.task(dep, lean=True) or {}).get("dependencies", ()))
-        return seen
+        return dependency_closure(owner, lambda name: (self._feed.task(name, lean=True) or {}).get("dependencies", ()))
 
     def _open_incidents(self) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Each open task recording an incident, with the incident's scope."""

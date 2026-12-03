@@ -14508,6 +14508,18 @@
             ],
             "default": null,
             "description": "When `last_message` was written, ISO 8601; present with it."
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The holder session's local transcript id, the key its harness events carry; absent when no running session holds the task."
           }
         },
         "required": [

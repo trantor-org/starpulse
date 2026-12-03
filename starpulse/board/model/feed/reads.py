@@ -9,6 +9,7 @@ from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
+from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -221,6 +222,17 @@ class ReadMethods:
         if (held := getattr(self._pinned, "tasks", None)) is not None:
             return list(held)
         return self._open_index.tasks()
+
+    def open_incidents(self) -> list[dict]:
+        """Each open task recording an incident that is not Done, as the scheduler reads it with the incident's scope
+        under `incident`: the task actor keeps the scope in the owner's memory, and the owner's Done closes the incident."""
+        return [
+            {**card, "incident": scope}
+            for card in self.scheduled_tasks()
+            if INCIDENT_LABEL in card["labels"]
+            and card["state"] != self._roles.done
+            and (scope := ((self._row(card["id"]) or {}).get("actor_memory") or {}).get(INCIDENT_LABEL))
+        ]
 
     @contextmanager
     def one_read(self) -> Iterator[None]:

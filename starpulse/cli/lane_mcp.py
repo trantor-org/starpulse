@@ -33,7 +33,7 @@ lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.board.model.policy_diff import policy_of
 lazy from starpulse.contracts.task_keys import native_keys
 
-__all__ = ["LaneTools", "lane_argv", "lane_server", "main", "served_lanes"]
+__all__ = ["LaneTools", "lane_argv", "lane_server", "main", "unavailable_server", "served_lanes"]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -167,6 +167,11 @@ def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
     return server
 
 
+def unavailable_server(reason: str) -> FastMCP:
+    """A server with no tool that tells the session why, so a refused start never reaches it as a bare closed connection."""
+    return FastMCP("starpulse-lane", instructions=f"The starpulse tools are unavailable: {reason}", version="1")
+
+
 def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
     error = best_match(Draft202012Validator(schema).iter_errors(arguments))
     if error is None:
@@ -235,8 +240,14 @@ def served_lanes(base: str) -> dict[str, Any]:
     return lanes_of(policy_of(body.get("policies", {})))
 
 
+def _unavailable(reason: str) -> int:
+    print(f"starpulse mcp: {reason}", file=sys.stderr)
+    unavailable_server(reason).run(transport="stdio", show_banner=False, log_level="warning")
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    """Serve the lane tools of the task the current branch is for over stdio."""
+    """Serve the lane tools of the task the current branch is for over stdio, or no tool and the reason when it cannot start."""
 
     root = Path.cwd()
     branch = subprocess.run(  # noqa: S603 - a fixed argv
@@ -250,13 +261,11 @@ def main(argv: list[str]) -> int:
     try:
         prefix = agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
     except agent_wire.CliError as refused:
-        print(f"starpulse mcp: the board's task prefix is unread: {refused}", file=sys.stderr)
-        return 2
+        return _unavailable(f"the board's task prefix is unread: {refused}")
     keys = native_keys(prefix)
     task = os.environ.get("STARPULSE_TASK") or keys.for_branch(branch)
     if task is None or not keys.matches(task):
-        print(f"starpulse mcp: {task or branch!r} names no task; set STARPULSE_TASK to {prefix}-<n>", file=sys.stderr)
-        return 2
+        return _unavailable(f"{task or branch!r} names no task; set STARPULSE_TASK to {prefix}-<n>")
     task = keys.canonical(task)
 
     document: dict[str, Any] = {}

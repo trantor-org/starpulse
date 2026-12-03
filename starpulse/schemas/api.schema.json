@@ -9226,6 +9226,18 @@
           "default": null,
           "description": "When the session's last turn was written, ISO 8601; absent when unknown."
         },
+        "session": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The holder session's local transcript id, the key its harness events carry; absent when no running session holds the task."
+        },
         "state": {
           "description": "`working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task.",
           "enum": [

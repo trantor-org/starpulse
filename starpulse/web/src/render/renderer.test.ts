@@ -113,10 +113,10 @@ describe("the Recent feed's lines", () => {
     expect(line).toMatchObject({ who: "TASK-6160", task: "TASK-6160", where: "harness" });
   });
 
-  it("shortens the id of a session that holds no task", () => {
+  it("names a session that holds no task for its harness, never its id", () => {
     const [line] = feedOf([session("SESSION_STARTED")], [], [], 20);
 
-    expect(line.who).toBe("92ead411");
+    expect(line.who).toBe("harness");
   });
 });
 

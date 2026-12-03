@@ -149,10 +149,10 @@ def dispatch_task(
     status and JSON body.
 
     The task actor pins the session and moves the lane, or, for a `rebind` (a parked session resumed under a new id),
-    leaves a Needs attention task where it is; this writes nothing. It refuses, 409, what the actor
+    leaves a Needs attention or Review task where it is; this writes nothing. It refuses, 409, what the actor
     would leave: a task another session holds (unless `replaces`, the `base` assignee, names that holder, whom the
     caller found dead), a session that already holds another task In Progress, a frozen task, a task outside Ready,
-    Needs attention and In Progress, and a session its harness cannot confirm live. A dispatch the event log did not append is a
+    Needs attention and In Progress (Review too for a `rebind`), and a session its harness cannot confirm live. A dispatch the event log did not append is a
     502, never a 202.
     """
     if dispatch is None:
@@ -171,9 +171,9 @@ def dispatch_task(
         return 409, {
             "error": f"{task} is frozen by {frozen['by']}: {frozen['reason']}; it takes no dispatch until they or the operator lift the freeze"
         }
-    if agent["state"] not in (roles.ready, roles.attention, roles.working):
+    if agent["state"] not in (roles.ready, roles.attention, roles.working, *([roles.review] if rebind else [])):
         return 409, {
-            "error": f"{task} is in {agent['state']}: a session is dispatched only to a Ready, Needs attention or In Progress task"
+            "error": f"{task} is in {agent['state']}: a session is dispatched only to a Ready, Needs attention or In Progress task, or a Review one it resumes"
         }
     if holder and not same_session(holder, session) and not (replaces and same_session(holder, replaces)):
         return 409, {"error": f"{task} is already In Progress, held by {holder}"}

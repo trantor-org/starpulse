@@ -7,6 +7,7 @@ from functools import cached_property
 from pydantic import ValidationError
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
+from starpulse.event_log.store.event_store import UUID
 from starpulse.machine_engine.model.transitions import Table, tables
 
 #: How many of a task's latest steps travel with it, so a page that connected after several steps can still walk each one.
@@ -58,7 +59,7 @@ class Placer:
         trail = [*(before["trail"] if before else []), step]
         agent = {
             "id": task,
-            "title": task,
+            "title": flow if run and UUID.fullmatch(run) else task,  # a session id never names its row
             "model": "",
             "task": task,
             "state": state,

@@ -63,7 +63,7 @@ import { staged } from "./staged";
 import { whenShown } from "./shown";
 import { fitLevel, refitView, toScreen, wheelFactor, zoomAbout, zoomedIn, type View } from "./zoom";
 import { loadFonts } from "./fonts";
-import { feedOf, finished, heldTasks } from "./feed";
+import { feedOf, finished, heldTasks, rowName } from "./feed";
 import { dagData, kanbanTasks, loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
@@ -593,10 +593,12 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     };
     return next;
   }
+  /** Every session's task the page has seen held, so an exited session's feed lines keep its name. */
+  const held = new Map<string, string>();
   /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
   function heartbeat() {
     if (!S) return;
-    const feed: FeedLine[] = feedOf(EVENTS(), S.dags, runEvents.lines, T, heldTasks(S.board)).map((l) => ({ ...l, time: hhmm(l.at) })), mv = [...new Set(EVENTS().filter((e) => e.from && e.at <= T && T - e.at < TRAVEL).map((e) => e.machine))].sort();
+    const feed: FeedLine[] = feedOf(EVENTS(), S.dags, runEvents.lines, T, heldTasks(S.board, held)).map((l) => ({ ...l, time: hhmm(l.at) })), mv = [...new Set(EVENTS().filter((e) => e.from && e.at <= T && T - e.at < TRAVEL).map((e) => e.machine))].sort();
     const now = hud.get();
     if (feed.map((f) => f.key + f.at + f.time).join() !== now.feed.map((f) => f.key + f.at + f.time).join()) hud.set({ feed });
     if (mv.join() !== now.moving.join()) hud.set({ moving: mv });
@@ -928,7 +930,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         return `<div class="k">machine path · ${esc(h.o.from)} → ${esc(h.o.to)}</div><div class="n">${h.o.back ? "the task returns from the skill" : "a task opens this skill"}</div>`;
       case "ltask": {
         const { flow, agent } = h.o, oth = sessionsOf(sky.flows, flow, agent).filter((b) => b.agent.id !== agent.id || b.machine !== flow);
-        return `<b>${esc(agent.task || agent.title)}</b> <span class="k">${esc(boardTitle(agent))}</span><br>${esc(stName(flow, agent.state))} <span class="k">on ${esc(flow)} · ${hhmm(agent.active ?? 0)}</span>` +
+        return `<b>${esc(rowName(agent, flow))}</b> <span class="k">${esc(boardTitle(agent))}</span><br>${esc(stName(flow, agent.state))} <span class="k">on ${esc(flow)} · ${hhmm(agent.active ?? 0)}</span>` +
           (oth.length ? `<br><span class="k">also on</span> ${oth.map((b) => `${esc(b.machine)} › ${esc(stName(b.machine, b.agent.state))}`).join(", ")}` : "") + `<div class="k">its path is traced in order · click to pin it</div>`;
       }
       case "row": {
@@ -1015,13 +1017,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** A click on a ledger task pins its path and lists its sessions and its steps in the panel. */
   function openLedgerTask(o: LTask) {
     const sky = S!, all = sessionsOf(sky.flows, o.flow, o.agent);
-    pinLedger({ flow: o.flow, id: o.agent.id, task: o.agent.task ?? null, label: o.agent.task || o.agent.title || o.agent.id, machines: all.map((b) => b.machine) });
+    pinLedger({ flow: o.flow, id: o.agent.id, task: o.agent.task ?? null, label: rowName(o.agent, o.flow), machines: all.map((b) => b.machine) });
     const top = scene!.top!, steps = traceSteps(sky.flows, all, top.machine, ensureMled()?.ledgerHas ?? (() => false));
     const colOf = (m: string) => {
       const init = sky.flows[m]?.machine.states.find((s) => s.initial)?.id ?? sky.flows[m]?.machine.states[0]?.id;
       return (m === top.machine ? scene!.mStates[init ?? ""]?.color : top.rows.find((r) => r.name === m)?.nodes.find((n) => n.id === init)?.color) ?? RAMP[2];
     };
-    panel.innerHTML = `<span class="x">✕</span><h2>${esc(o.agent.task || o.agent.title)}</h2><div class="k">${esc(boardTitle(o.agent) || o.agent.title || "")}</div>
+    panel.innerHTML = `<span class="x">✕</span><h2>${esc(rowName(o.agent, o.flow))}</h2><div class="k">${esc(boardTitle(o.agent))}</div>
       <table>${all.map((b) => `<tr class="mrow"><td><i style="background:${colOf(b.machine)}"></i>${esc(b.machine)}</td><td>${esc(stName(b.machine, b.agent.state))}</td><td style="text-align:right;color:var(--muted)">${hhmm(b.agent.active ?? 0)}</td></tr>`).join("")}</table>
       <div class="k" style="margin-top:10px">path · ${steps.length} steps, in order</div><table class="trace">${steps.map((s) => `<tr><td>${s.n}</td><td>${s.kind === "entry" ? `<b>${esc(s.b.machine)}</b> <span class="k">entered from ${esc(stName(s.a.machine, s.a.state))}</span>` : `${esc(stName(s.a.machine, s.a.state))} → ${esc(stName(s.b.machine, s.b.state))} <span class="k">${esc(s.b.machine)}</span>`}</td><td>${hhmm(s.at)}</td></tr>`).join("")}</table>`;
     openPanel();

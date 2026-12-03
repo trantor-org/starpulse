@@ -756,6 +756,7 @@ class Loop:
             self._ledger,
             log=log,
             refusals_logged=self._refusals_logged if lane is None else None,
+            incidents=self._feed.open_incidents(),
         )
         if log:
             self._count(decisions)

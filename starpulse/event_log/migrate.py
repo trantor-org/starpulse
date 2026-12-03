@@ -51,7 +51,7 @@ _RUNNING = threading.Lock()
 #: A revision id a chain writes: numbered before generated ids, Alembic's twelve hex digits since.
 _REVISION_ID = re.compile(r"\d+|[0-9a-f]{12}")
 #: A revision script's two assignments, read as text so the check of a store never imports Alembic.
-_REVISION_LINE = re.compile(r"^revision\b[^=\n]*=\s*\"(\w+)\"", re.MULTILINE)
+_REVISION_LINE = re.compile(r"^revision\b[^=\n]*=\s*[\"'](\w+)[\"']", re.MULTILINE)
 _DOWN_LINE = re.compile(r"^down_revision\b[^=\n]*=(.*)$", re.MULTILINE)
 
 
@@ -71,14 +71,14 @@ def alembic_config(db: Connection, migrations: Path = _MIGRATIONS, *, board: str
 
 
 @cache
-def _graph(migrations: Path = _MIGRATIONS) -> dict[str, list[str]]:
+def _graph(migrations: Path) -> dict[str, list[str]]:
     """Each revision of the chain in `migrations` mapped to the revisions it revises."""
     graph: dict[str, list[str]] = {}
     for script in sorted((migrations / "versions").glob("*.py")):
         source = script.read_text()
         if found := _REVISION_LINE.search(source):
             down = _DOWN_LINE.search(source)
-            graph[found.group(1)] = re.findall(r"\"(\w+)\"", down.group(1)) if down else []
+            graph[found.group(1)] = re.findall(r"[\"'](\w+)[\"']", down.group(1)) if down else []
     return graph
 
 
@@ -100,8 +100,8 @@ def _revisions(migrations: Path = _MIGRATIONS) -> frozenset[str]:
 
 def chain() -> tuple[str | None, dict[str, list[str]]]:
     """The chain this release ships: its one head (None for an empty or forked chain) and each revision's parents."""
-    heads = _heads()
-    return (heads[0] if len(heads) == 1 else None), dict(_graph())
+    heads = _heads(_MIGRATIONS)
+    return (heads[0] if len(heads) == 1 else None), dict(_graph(_MIGRATIONS))
 
 
 def _squashed(recorded: str | None) -> bool:
@@ -109,7 +109,7 @@ def _squashed(recorded: str | None) -> bool:
     numbered, so a generated id a newer release wrote never reads as one, however it sorts."""
     return (
         recorded is not None
-        and recorded not in _revisions()
+        and recorded not in _revisions(_MIGRATIONS)
         and recorded.isdigit()
         and len(recorded) == len(PRE_SQUASH_HEAD)
         and recorded <= PRE_SQUASH_HEAD
@@ -121,7 +121,7 @@ def _below_squash(recorded: str | None) -> bool:
 
 
 def _ahead(recorded: str | None) -> bool:
-    return recorded is not None and recorded not in _revisions() and not _squashed(recorded)
+    return recorded is not None and recorded not in _revisions(_MIGRATIONS) and not _squashed(recorded)
 
 
 def _newer(recorded: str | None) -> bool:
@@ -132,7 +132,7 @@ def _newer(recorded: str | None) -> bool:
 
 def _settled(db: Connection) -> bool:
     """Whether `migrate` has nothing to do: the store is at the head and holds no reader floor table."""
-    return _recorded(db) == _head() and not inspect(db).has_table(_FLOOR_TABLE)
+    return _recorded(db) == _head(_MIGRATIONS) and not inspect(db).has_table(_FLOOR_TABLE)
 
 
 def settled(engine: Engine) -> bool:
@@ -181,7 +181,7 @@ def migrate(engine: Engine, board: str | None = None) -> None:
                 db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
             db.execute(
                 text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
-                {"base": next(rev for rev, parents in _graph().items() if not parents)},
+                {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
             )
         command.upgrade(alembic_config(db, board=board), "head")
         db.commit()
@@ -207,5 +207,5 @@ def require_migrated(engine: Engine) -> None:
     nothing."""
     with engine.connect() as db:
         recorded = _recorded(db)
-        if recorded != _head() and not _newer(recorded):
+        if recorded != _head(_MIGRATIONS) and not _newer(recorded):
             raise _refusal(engine, recorded)

@@ -2561,6 +2561,10 @@ export interface SessionActivity {
    */
   last_turn_at?: string | null;
   /**
+   * The holder session's local transcript id, the key its harness events carry; absent when no running session holds the task.
+   */
+  session?: string | null;
+  /**
    * `working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task.
    */
   state: "working" | "idle" | "unknown";
