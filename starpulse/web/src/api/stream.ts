@@ -100,7 +100,7 @@ const taskOf = ({ model, prs, previousLane, sessionActivity, milestone, dependen
   ...t, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
   previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, runs,
 });
-const settledOf = ({ id: _id, ...s }: GqlSettled): Settled => s;
+const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model, state: s.state, title: s.title });
 
 /** The runs tagged with a task, newest first, by task id. */
 function runsByTask(dags: Dag[]): Map<string, TaskRun[]> {
@@ -112,7 +112,7 @@ function runsByTask(dags: Dag[]): Map<string, TaskRun[]> {
       seen.add(run.runId);
       by.set(run.task, [...(by.get(run.task) ?? []), { startedAt: run.startedAt, status: run.status, url: run.url ?? "" }]);
     }
-  for (const runs of by.values()) runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  for (const runs of by.values()) runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
   return by;
 }
 
@@ -158,8 +158,15 @@ const hold = (read: Read, jobs: Jobs): Held => {
     roles: read.board.roles, machines: read.board.machines, dags: jobs.items, domains: jobs.domains, cues: jobs.cues, pools: jobs.pools, error: jobs.error,
     runs, strip: null, pins: [],
   };
-  for (const t of read.tasks.items) upsertCard(held, t);
-  for (const { machine, ...t } of read.tasks.machineTasks) upsertOther(held, machine, t);
+  // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
+  for (const t of read.tasks.items) {
+    held.cards.set(t.id, taskOf(t, runs.get(t.id) ?? []));
+    if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
+  }
+  for (const t of read.tasks.machineTasks) {
+    const tasks = held.others.get(t.machine) ?? new Map<string, RawTask>();
+    held.others.set(t.machine, tasks.set(t.id, { id: t.id, title: t.title, model: t.model, task: t.task, state: t.state, steps: t.steps, active: t.active, trail: t.trail }));
+  }
   return held;
 };
 

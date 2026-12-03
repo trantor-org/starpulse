@@ -246,7 +246,15 @@ export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
 /** How long a session has sat idle, counting up by the minute: "<1m", "1m", "2m". */
 export const idleAge = (seconds: number) => (seconds < 60 ? "<1m" : ago(seconds));
 
-const byId = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+const ID = /^(.*?)(\d+(?:\.\d+)*)$/;
+/** Task ids by prefix then number, subtask numbers part by part (`TASK-2`, `TASK-2.1`, `TASK-10`): a plain compare, as `localeCompare` builds a collator on its first call and on each call that passes options. */
+export const byId = (a: string, b: string) => {
+  const [x, y] = [ID.exec(a), ID.exec(b)];
+  if (!x || !y || x[1] !== y[1]) return a < b ? -1 : a > b ? 1 : 0;
+  const [m, n] = [x[2].split("."), y[2].split(".")];
+  const i = m.findIndex((part, at) => Number(part) !== Number(n[at]));
+  return i < 0 ? m.length - n.length : Number(m[i]) - Number(n[i] ?? -1);
+};
 
 /** Whether the lane's tasks fold into stacks: the Waiting lane. */
 export const stacked = (roles: Roles, lane: string) => lane === roles.waiting;
@@ -313,7 +321,7 @@ export function layout(tasks: KanbanTask[], names: Record<string, string>, roles
   const visible = drawn.filter(
 (t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
   const columns = lanes.map((id): Column => {
-    const here = visible.filter((t) => t.lane === id).sort((a, b) => b.entered - a.entered || b.id.localeCompare(a.id, undefined, { numeric: true }));
+    const here = visible.filter((t) => t.lane === id).sort((a, b) => b.entered - a.entered || byId(b.id, a.id));
     const keys = [...new Set(here.map((t) => t.milestone))].sort((a, b) => milestoneNumber(b) - milestoneNumber(a));
     const buckets = keys.map((milestone): Bucket => {
       const inBucket = here.filter((t) => t.milestone === milestone);
@@ -471,5 +479,5 @@ export function holders(tasks: KanbanTask[], roles: Roles, counts = holdCounts(t
   return tasks
     .filter((t) => (counts.get(t.id) ?? 0) > 0 && !(t.lane === roles.waiting && t.openDeps > 0))
     .map((task) => ({ task, holds: counts.get(task.id)! }))
-    .sort((a, b) => b.holds - a.holds || a.task.id.localeCompare(b.task.id, undefined, { numeric: true }));
+    .sort((a, b) => b.holds - a.holds || byId(a.task.id, b.task.id));
 }
