@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import Field, JsonValue, SkipValidation, model_validator
+from pydantic import Field, JsonValue, SerializeAsAny, SkipValidation, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.task_graph import GraphBoard, GraphTask, OccurrencePage, PullRequest, SchedulerRead, TaskPage
@@ -41,7 +41,7 @@ class GraphqlData(_Api):
 class GraphqlResponse(_Api):
     """`POST /graphql`: the data the query asked for, and the errors it met; a query the schema refuses has errors only."""
 
-    data: SkipValidation[GraphqlData | None] = Field(None, description="Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.")
+    data: SkipValidation[SerializeAsAny[GraphqlData | None]] = Field(None, description="Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.")
     errors: list[GraphqlError] | None = None
 
     @model_validator(mode="after")
