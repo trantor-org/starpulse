@@ -55,36 +55,48 @@ def storage_exposition(*, database: Path | None, archive: Path, board: Path) -> 
     )
 
 
-def cached(read: Callable[[], str], span: float = CACHE_S) -> Callable[[], str]:
+class Held[T]:
     """`read`, asked at most once in `span` seconds (`CACHE_S` by default). The first caller waits for the first read,
-    and so do callers arriving during it; a later one past the span gets the last text at once while one thread reads
-    the next."""
-    held: tuple[float, str] | None = None
-    lock = threading.Lock()
-    refreshing = False
+    and so do callers arriving during it; a later one past the span gets the last value at once while one thread reads
+    the next; a `span` of 0 reads for every caller. `current` takes the value and leaves that thread to `refresh_if_due`, so a caller can start it once its
+    answer is sent."""
 
-    def refresh() -> None:
-        nonlocal held, refreshing
+    def __init__(self, read: Callable[[], T], span: float = CACHE_S) -> None:
+        self._read, self._span = read, span
+        self._held: tuple[float, T] | None = None
+        self._lock = threading.Lock()
+        self._refreshing = False
+
+    def __call__(self) -> T:
+        value = self.current()
+        self.refresh_if_due()
+        return value
+
+    def current(self) -> T:
+        if not self._span:
+            return self._read()
+        with self._lock:
+            if self._held is None:
+                value = self._read()
+                self._held = (time.monotonic(), value)  # stamped when the read ends
+            return self._held[1]
+
+    def refresh_if_due(self) -> None:
+        with self._lock:
+            if not self._span or self._held is None or self._refreshing or time.monotonic() - self._held[0] < self._span:
+                return
+            self._refreshing = True
+        threading.Thread(target=self._refresh, name="storage-metrics", daemon=True).start()
+
+    def _refresh(self) -> None:
         try:
-            text = read()
-            with lock:
-                held = (time.monotonic(), text)  # stamped when the read ends
+            value = self._read()
+            with self._lock:
+                self._held = (time.monotonic(), value)  # stamped when the read ends
         finally:
-            with lock:
-                refreshing = False
+            with self._lock:
+                self._refreshing = False
 
-    def get() -> str:
-        nonlocal held, refreshing
-        with lock:
-            if held is None:
-                text = read()
-                held = (time.monotonic(), text)  # stamped when the read ends
-            elif time.monotonic() - held[0] >= span and not refreshing:
-                refreshing = True
-                threading.Thread(target=refresh, name="storage-metrics", daemon=True).start()
-            return held[1]
-
-    return get
 
 
 def docs_exposition(board: Path, engine: Engine) -> str:

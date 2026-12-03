@@ -4,6 +4,7 @@ path by its convention.
 
 from typing import TYPE_CHECKING
 
+from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -48,8 +49,10 @@ def render(api: Api) -> str:
 
 @reading
 def prometheus(request: Request) -> Response:
-    text = seams(request).exposition()
-    return answer(request, text.encode(), content_type="text/plain; version=0.0.4; charset=utf-8")
+    page = seams(request).exposition
+    response = answer(request, page.current(), content_type="text/plain; version=0.0.4; charset=utf-8")
+    response.background = BackgroundTask(page.refresh_if_due)  # after the last byte: the render must not slow this answer
+    return response
 
 
 routes: list[ApiRoute] = [

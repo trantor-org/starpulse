@@ -44,19 +44,21 @@ export function ViewportRow({ initial, estimate, force = false, children }: { in
     return node && register ? register(node, setNear) : undefined;
   }, [register]);
   const shown = near || force;
-  const [measured, setMeasured] = useState(0);
-  useLayoutEffect(() => {
+  // the height is read when the observer reports it, after layout, and kept in a ref: a shown row draws no different for it, so it is no render
+  const measured = useRef(0);
+  useEffect(() => {
     const node = row.current;
-    if (!node || !shown) return;
-    const measure = () => setMeasured((last) => node.offsetHeight || last);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const watching = new ResizeObserver(measure);
+    if (!node || !shown || typeof ResizeObserver === "undefined") return;
+    const watching = new ResizeObserver(() => void (measured.current = node.offsetHeight || measured.current));
     watching.observe(node);
     return () => watching.disconnect();
   }, [shown]);
+  // the placeholder takes the last measured height as it replaces the contents, before paint: a write to the node, not a render
+  useLayoutEffect(() => {
+    if (!shown && measured.current && row.current) row.current.style.minBlockSize = `${measured.current}px`;
+  }, [shown]);
   return (
-    <div ref={row} className="viewport-row" data-viewport-row="" style={shown ? undefined : { minBlockSize: measured || estimate } as CSSProperties}>
+    <div ref={row} className="viewport-row" data-viewport-row="" style={shown ? undefined : { minBlockSize: estimate } as CSSProperties}>
       {shown ? children : null}
     </div>
   );
