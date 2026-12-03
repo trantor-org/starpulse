@@ -19,6 +19,7 @@ import sys
 import threading
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -393,6 +394,7 @@ def default_starters(
 
     def github_events(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.ingest import Producer
+        from starpulse.event_log.head_rollups import last_rollup
         from starpulse.event_log.readmodel.read_model import ReadModel
         from starpulse.github.adapters.inbound import consumer
         from starpulse.runs.adapters.inbound.status_resync import Resync
@@ -414,6 +416,7 @@ def default_starters(
             _PullLinks(ReadModel(log.engine)),
             log.signal_wake,
             Resync(log, woodpecker),
+            partial(last_rollup, log.engine),
         )
 
     known: dict[str, Starter] = {

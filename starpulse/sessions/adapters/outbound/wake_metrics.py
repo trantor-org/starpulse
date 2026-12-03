@@ -5,7 +5,8 @@ it moved to, since the board's read side lags a move by a moment (`none` for a s
 no task names, `unknown` when the board's read side is not up yet). A repeat is a line whose subject and payload
 (its text without the event id) this session already received. Session and task ids are in the log line, never a label.
 The bridge runs in the `contexts` child and the Page API serves `/metrics`, so the counters travel as the exposition
-kept in the event log's state, as `starpulse.bridge.metrics` does; a restart resets them.
+kept in the event log's state, as `starpulse.bridge.metrics` does; a restart resets them. What each session received is
+kept there too, as digests, so a line sent again after a restart still counts as a repeat.
 """
 
 import hashlib
@@ -22,6 +23,7 @@ from starpulse.sessions.ports.notify import Line
 logger = logging.getLogger(__name__)
 
 STATE = "bridge.wakes"
+_SEEN_STATE = "bridge.wakes.seen"
 _MOVED_TO = re.compile(r"\blane=(\S+)")
 #: Deliveries remembered for repeat detection, oldest forgotten first.
 _REMEMBERED = 4096
@@ -45,7 +47,7 @@ class Wakes:
         self._repeats = Counter(
             "starpulse_wake_repeats", "Lines whose subject and payload the session already received", labels, registry=self._registry
         )
-        self._seen: dict[tuple[str, str, str], None] = {}
+        self._seen: dict[str, None] = dict.fromkeys(log.state(_SEEN_STATE)[1] or ())
 
     def __call__(self, session: str, lines: Sequence[Line]) -> None:
         if not lines:
@@ -54,6 +56,7 @@ class Wakes:
             for line in lines:
                 self._record(session, line)
             self._log.put_state(STATE, generate_latest(self._registry).decode())
+            self._log.put_state(_SEEN_STATE, list(self._seen))
         except Exception:
             logger.warning("session %s: the wakes were not counted", session, exc_info=True)
 
@@ -62,7 +65,7 @@ class Wakes:
         moved = _MOVED_TO.search(line.payload) if event == "moved" else None
         lane = moved[1] if moved else (self._lane_of(task) or "closed") if task else "none"
         digest = hashlib.sha256((line.payload or line.text).encode()).hexdigest()[:12]
-        key = (session, line.subject, digest)
+        key = hashlib.sha256("\0".join((session, line.subject, digest)).encode()).hexdigest()[:16]
         repeat = key in self._seen
         self._seen.pop(key, None)
         self._seen[key] = None

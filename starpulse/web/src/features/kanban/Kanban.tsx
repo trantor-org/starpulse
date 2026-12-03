@@ -30,7 +30,7 @@ import { frozenNote } from "../../shared/frozen";
 import { SearchClear } from "../../shared/SearchClear";
 import { useScrollRest } from "../../shared/scrollRest";
 import { TaskView } from "./TaskView";
-import { PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, fetchRecord, fetchRevisions, type TaskRecord } from "./taskViewModel";
+import { PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, fetchMachineRows, mergeRows, fetchRecord, fetchRevisions, type TaskRecord } from "./taskViewModel";
 import type { Pull, Roles } from "../../api";
 import { pageBuild } from "../../api/pageBuild";
 
@@ -160,7 +160,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
         <div className="mach released" title="Left Waiting when its dependencies finished">
           <span className="p" /><b>released</b>
         </div>
-      ) : live && task.phase && task.lane === roles.working ? (
+      ) : task.phase && task.lane === roles.working ? (
         <PhaseTrack at={task.phase} hot={now - task.phase.at < HOT_S} />
       ) : live && (
         <div className={`mach${now - live.at < HOT_S ? " hot" : ""}`}>
@@ -422,7 +422,17 @@ function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, m
     void fetchRevisions(task.id).then((n) => current && setRevisions(n));
     return () => { current = false; };
   }, [task.id, saves]);
-  const full = useMemo(() => (record ? withRecordPulls(task, record, roles) : task), [task, record, roles]);
+  // the Kanban's stream holds only the harness and ci rows, so an opened task reads all of its own once
+  const [rows, setRows] = useState<KanbanTask["machines"]>([]);
+  useEffect(() => {
+    let current = true;
+    void fetchMachineRows(task.id).then((r) => current && setRows(r));
+    return () => { current = false; };
+  }, [task.id]);
+  const full = useMemo(() => {
+    const withRows = { ...task, machines: mergeRows(rows, task.machines) };
+    return record ? withRecordPulls(withRows, record, roles) : withRows;
+  }, [task, rows, record, roles]);
   return (
       <TaskView task={full} tasks={tasks} record={record} revisions={revisions} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
         profiles={profiles} milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}

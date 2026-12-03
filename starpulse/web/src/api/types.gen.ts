@@ -1526,6 +1526,10 @@ export interface GraphTask {
    */
   machineStates: TaskMachineState[];
   /**
+   * The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.
+   */
+  machineTasks: MachineTask[];
+  /**
    * The milestone the task is filed under; null for none.
    */
   milestone?: Ref | null;
@@ -1787,6 +1791,34 @@ export interface TaskMachineState {
    * Seconds since the epoch the task entered `state`.
    */
   since: number;
+  state: string;
+  [k: string]: unknown;
+}
+/**
+ * One task of a machine other than the board, as the stored body draws it under `machine`.
+ */
+export interface MachineTask {
+  active: number;
+  id: string;
+  machine: string;
+  model: string;
+  state: string;
+  steps: number;
+  /**
+   * The board task it is tied to, null when none.
+   */
+  task?: string | null;
+  title: string;
+  trail: TrailStep[];
+  [k: string]: unknown;
+}
+/**
+ * One step of a machine task's trail: the state it entered, the event that moved it and when.
+ */
+export interface TrailStep {
+  at: number;
+  event: string;
+  id?: string | null;
   state: string;
   [k: string]: unknown;
 }
@@ -2069,34 +2101,6 @@ export interface TaskPage {
    * Every task the filter keeps, whatever page `offset` and `limit` cut from them.
    */
   total: number;
-  [k: string]: unknown;
-}
-/**
- * One task of a machine other than the board, as the stored body draws it under `machine`.
- */
-export interface MachineTask {
-  active: number;
-  id: string;
-  machine: string;
-  model: string;
-  state: string;
-  steps: number;
-  /**
-   * The board task it is tied to, null when none.
-   */
-  task?: string | null;
-  title: string;
-  trail: TrailStep[];
-  [k: string]: unknown;
-}
-/**
- * One step of a machine task's trail: the state it entered, the event that moved it and when.
- */
-export interface TrailStep {
-  at: number;
-  event: string;
-  id?: string | null;
-  state: string;
   [k: string]: unknown;
 }
 /**

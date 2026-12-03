@@ -520,14 +520,24 @@ class HistoryStore:
 
     def lane_path(self, task: str) -> list[dict]:
         """`{at, from, to}` for each time the task changed lane, oldest first; a task never seen has none."""
-        c = _lane_changes.c
+        return self.lane_paths([task])[task]
+
+    def lane_paths(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
+        """Each task's `lane_path`, read for all of them in two statements: the UUID each key names, then their lane changes."""
+        c, keys = _lane_changes.c, list(dict.fromkeys(tasks))
+        if not keys:
+            return {}
+        paths: dict[str, list[tuple]] = {task: [] for task in keys}
         with self.engine.connect() as db:
+            uuids = dict(zip(db.execute(select(*(task_uuid.of(task) for task in keys))).one(), keys, strict=True))
             rows = db.execute(
-                select(c.observed_at, c.old_status, c.new_status, c.actor)
-                .where(c.task_uuid == task_uuid.of(task))
+                select(c.task_uuid, c.observed_at, c.old_status, c.new_status, c.actor)
+                .where(c.task_uuid.in_(uuids))
                 .order_by(*_LANE_ORDER)
             ).all()
-        return lane_changes([tuple(row) for row in rows])
+        for uuid, *row in rows:
+            paths[uuids[uuid]].append(tuple(row))
+        return {task: lane_changes(found) for task, found in paths.items()}
 
     def stays(self, task: str, machine: str | None = None) -> list[dict]:
         """The task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""

@@ -13,7 +13,7 @@ vi.mock("./render/hudViews", () => ({ loadHudViews: views.load }));
 vi.mock("./render/renderer", () => ({
   renderer: (...args: unknown[]) => {
     made.calls.push(args);
-    made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), refresh: vi.fn() };
+    made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() };
     return made.spy;
   },
 }));
@@ -141,6 +141,8 @@ describe("the page's boot", () => {
     expect(document.getElementById("c")!.classList.contains("off")).toBe(true);
     expect(document.getElementById("crumb")!.classList.contains("off")).toBe(true);
     expect(made.spy.show).toHaveBeenCalledWith(false);
+    expect(made.spy.follow, "the stream reads the Kanban's lighter view, not the Star Map's").toHaveBeenCalledExactlyOnceWith("kanban");
+    expect(made.spy.follow.mock.invocationCallOrder[0]).toBeLessThan(made.spy.start.mock.invocationCallOrder[0]);
     expect(mount, "the view's chunks load beside the snapshot, not behind it").toHaveBeenCalledTimes(1);
     expect(marked()).toBe(false);
     expect(document.getElementById("root")!.style.visibility, "the page's empty counts are not painted ahead of the snapshot").toBe("hidden");
@@ -161,6 +163,7 @@ describe("the page's boot", () => {
 
     expect(made.calls[0][4], "no first draw of the Star Map is the page's mark").toBeUndefined();
     expect(made.spy.show).toHaveBeenCalledWith(false);
+    expect(made.spy.follow, "the drill-in draws the machines' tasks, so the Star Map's view is read beneath it").toHaveBeenCalledExactlyOnceWith("star-map");
     expect(mount).toHaveBeenCalledTimes(1);
   });
 

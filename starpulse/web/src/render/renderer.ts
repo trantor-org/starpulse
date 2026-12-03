@@ -32,7 +32,7 @@ import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, hosted, merge, stateCount, withLedgers, type Move, type Sky } from "./sky";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
-import { foldRows, openStream, type Link } from "../api/stream";
+import { foldRows, openStream, type BoardView, type Link } from "../api/stream";
 import { openLedger, type LedgerMarks } from "../api/ledgerStream";
 import { MERGE_EVENT } from "../features/level/ledger";
 import { UPDATING, linkHud } from "./connection";
@@ -149,7 +149,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (first) restoreFocus();
   }), publishLater = staged();
   // The stream the page reads its snapshot and every change after it from.
-  let stream: { close(): void } | null = null, last = 0, requestedAt = 0;
+  let stream: ReturnType<typeof openStream> | null = null, last = 0, requestedAt = 0;
+  /** The stored view the stream reads: the Star Map's until the page says it opened another. */
+  let reads: BoardView = "star-map";
   // The open Ledger's rows and the stream that feeds them: the snapshot carries none, so they are held here and put back into every sky `merge` builds.
   let ledgerRows: Sky["ledgers"] = {}, ledgerOpen: { event: string; stream: { close(): void } } | null = null;
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
@@ -1336,7 +1338,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       loop.wake();
       // the first layout measures label widths and the first frame draws them: both wait for the page's fonts, which index.html preloads
       void loadFonts().then(() => {
-        if (!stopped) stream = openStream(connection);
+        if (!stopped) stream = openStream(connection, undefined, undefined, reads);
       });
       fanTimer = window.setInterval(paintFan, 1000);
     },
@@ -1388,6 +1390,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       // the Board drew no frame behind the other view: the next one shows the sky as it now stands, not the steps it missed
       replace = true;
       loop.wake();
+    },
+    follow(view) {
+      reads = view;
+      stream?.view(view);
     },
     spot(target, near = false) {
       spotted = target;

@@ -24,7 +24,7 @@ import { boardCount } from "./features/kanban/kanbanModel";
 import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
 import { AdminPage, Dags, Kanban, SunsDrillIn, prefetchViews } from "./lazyViews";
-import { onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
+import { boardView, onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
 import { usePhone } from "./shared/usePhone";
 import { renderer as makeRenderer } from "./render/renderer";
 import type { Renderer } from "./render/rendererTypes";
@@ -175,6 +175,8 @@ export function App() {
   useEffect(() => {
     renderer.current?.show(view === "constellation" && !drill);
   }, [view, drill]);
+  // the drill-in draws the machines' tasks too, so the Star Map's view stays read beneath it
+  useEffect(() => renderer.current?.follow(boardView(view)), [view]);
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, out of the drill-in, refitted when it is already the one shown
   const open = (p: Path) => {

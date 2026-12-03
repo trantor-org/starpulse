@@ -36,19 +36,28 @@ export interface StreamHandlers {
   clock?(skew: number): void;
 }
 
-const TASK =
-  "id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description " +
-  "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } " +
-  "sessionActivity { state last_turn_at } awaiting { event pr } slotHeld frozen { by at reason } skill { name states current next { kind name } } phase substate";
-const SETTLED = "id state at created title model milestone labels";
-const MACHINE_TASK = "machine id title model task state steps active trail { state event at id }";
-const MACHINE =
-  "name source states { id name initial final role priority } transitions { source target event cite { skill quote } } " +
-  "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers";
-export const READ =
-  `query { tasks { position items { ${TASK} } settled { ${SETTLED} } milestoneDone { milestone done } archivedToday machineTasks { ${MACHINE_TASK} } } ` +
-  `board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ${MACHINE} } } }`;
-const TASK_CHANGES = `subscription ($from: Int!) { tasks(from: $from) { id machine task { ${TASK} } settled { ${SETTLED} } machineTask { ${MACHINE_TASK} } } }`;
+/** The stored view a page reads (`GET /api/views/<name>`): the Kanban's cards alone off the Star Map, and every machine's tasks besides on it. */
+export type BoardView = "kanban" | "star-map";
+
+/** A view's document: its fragments, the query its first read runs, a second query read once the first is drawn (`rows`, the Kanban's harness and ci rows) and the subscription that follows them, each by name. */
+interface ViewDocument {
+  document: string;
+  query: string;
+  rows?: string;
+  subscription: string;
+}
+
+const documentOf = (document: string): ViewDocument => {
+  const named = (kind: string) => [...document.matchAll(new RegExp(`^\\s*${kind}\\s+(\\w+)`, "gm"))].map((m) => m[1]);
+  const [query = "", rows] = named("query");
+  return { document, query, rows, subscription: named("subscription")[0] ?? "" };
+};
+
+async function readView(name: BoardView, post: Post, signal: AbortSignal): Promise<{ query: string }> {
+  const resp = await post(`/api/views/${name}`, { signal });
+  if (!resp.ok) throw new Error(`the ${name} view failed to load`);
+  return (await resp.json()) as { query: string };
+}
 
 interface GqlPull {
   repo: string;
@@ -61,7 +70,7 @@ interface GqlPull {
   mergedAt: string | null;
   mergeSha: string | null;
 }
-type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "type" | "workable" | "description" | "criteria" | "skill" | "awaiting" | "frozen"> & {
+type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "type" | "workable" | "description" | "skill" | "awaiting" | "frozen"> & {
   model: string | null;
   milestone: { key: string } | null;
   dependencies: { task: { key: string } | null; criterion: number | null }[];
@@ -79,10 +88,12 @@ interface GqlChange {
   machine: string;
   task: GqlTask | null;
   settled: GqlSettled | null;
-  machineTask: GqlMachineTask | null;
+  /** Asked by the Star Map's view alone. */
+  machineTask?: GqlMachineTask | null;
 }
+type GqlRow = GqlMachineTask & { machine: string };
 interface Read {
-  tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks: (GqlMachineTask & { machine: string })[] };
+  tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks?: GqlRow[] };
   board: { taskPrefix: string; roles: Roles; machines: Machine[] & { name: string }[] };
 }
 
@@ -96,9 +107,9 @@ const pullOf = (p: GqlPull): Pull => ({
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
 const dependencyOf = ({ task, criterion }: GqlTask["dependencies"][number]) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
-/** A task as the page's card holds it: the view's fields renamed to the card's, its `runs` the runs tagged with it. */
-const taskOf = ({ model, prs, previousLane, sessionActivity, slotHeld, milestone, dependencies, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
-  ...t, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
+/** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`, its `runs` the runs tagged with it. */
+const taskOf = ({ model, prs, previousLane, sessionActivity, slotHeld, milestone, dependencies, phase, substate, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
+  ...t, stored: { phase, substate }, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
   previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, slot_held: slotHeld, runs,
 });
 const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model, state: s.state, title: s.title });
@@ -164,10 +175,7 @@ const hold = (read: Read, jobs: Jobs): Held => {
     held.cards.set(t.id, taskOf(t, runs.get(t.id) ?? []));
     if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
   }
-  for (const t of read.tasks.machineTasks) {
-    const tasks = held.others.get(t.machine) ?? new Map<string, RawTask>();
-    held.others.set(t.machine, tasks.set(t.id, { id: t.id, title: t.title, model: t.model, task: t.task, state: t.state, steps: t.steps, active: t.active, trail: t.trail }));
-  }
+  holdRows(held, read.tasks.machineTasks ?? []);
   return held;
 };
 
@@ -190,6 +198,10 @@ function upsertOther(held: Held, machine: string, t: GqlMachineTask): boolean {
   if (next === before) return false;
   tasks.set(t.id, next);
   return true;
+}
+
+function holdRows(held: Held, rows: GqlRow[]): void {
+  for (const { machine, ...t } of rows) upsertOther(held, machine, t);
 }
 
 /** `held` with one task change folded in; whether anything differs. */
@@ -255,23 +267,29 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   };
 }
 
-/** The read index.html's head started while the bundle loaded: the first connection takes it once, and every later one asks for itself. */
-function takeEarlyRead(): { read: Promise<Response> } | undefined {
-  const w = globalThis as { __earlyRead?: { read: Promise<Response> } };
+/** The Kanban's reads index.html's head started while the bundle loaded (its stored view, then that view's query): the first connection takes them once, and every later one asks for itself. */
+function takeEarlyRead(): { view: Promise<{ query: string }>; read: Promise<Response> } | undefined {
+  const w = globalThis as { __earlyRead?: { view: Promise<{ query: string }>; read: Promise<Response> } };
   const early = w.__earlyRead;
   delete w.__earlyRead;
   return early;
 }
 
 /**
- * One read of the board (`tasks` and `board` over POST /graphql, the jobs over POST /api/jobs), then the subscriptions that follow it
- * (`tasks` and `jobs` from the positions the reads answered, the merge Ledger's marks) and one health subscription (`watch`)
+ * One read of the board (`view`'s stored document, then its query over POST /graphql, the jobs over POST /api/jobs, then its rows query when it has one), then the subscriptions that follow it
+ * (the document's `tasks` subscription and `jobs` from the positions the reads answered, the merge Ledger's marks) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop, marked `stale`.
  */
-export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watch: Watch = (on) => openHealth(on, post)): { close(): void } {
+export function openStream(
+  handlers: StreamHandlers,
+  post: Post = apiFetch,
+  watch: Watch = (on) => openHealth(on, post),
+  view: BoardView = "star-map",
+): { close(): void; view(next: BoardView): void } {
   const stop = new AbortController();
+  const views = new Map<BoardView, ViewDocument>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
   let held: Held | null = null;
@@ -376,18 +394,29 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
     open = { close: () => ((over = true), streams.forEach((s) => s.close())) };
     [reading, connected, fresh] = [true, false, false];
     streams.push(watch({ health: onHealth, end }));
-    let read: Read | undefined;
+    let read: Read;
     let jobs: Jobs | null;
+    let doc: ViewDocument;
     const early = takeEarlyRead();
+    const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+    const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
+    late.catch(() => {});
+    const query = (operationName: string) => post("/graphql", { method: "POST", body: JSON.stringify({ query: doc.document, operationName }), signal: limit });
+    /** A query's data, given up on at `limit`. */
+    const dataOf = async <T>(asked: Promise<Response>): Promise<T> => {
+      const resp = await Promise.race([asked, late]);
+      const data = resp.ok ? ((await Promise.race([resp.json(), late])) as { data?: T }).data : undefined;
+      if (!data) throw new Error("the board's read failed");
+      return data;
+    };
     try {
-      const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
-      const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
-      late.catch(() => {});
       const jobsRead = readJobs(post);
       jobsRead.catch(() => {});
-      const resp = await (early ? Promise.race([early.read, late]) : post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: limit }));
-      read = resp.ok ? ((await Promise.race([resp.json(), late])) as { data?: Read }).data : undefined;
-      if (!read) throw new Error("the board's read failed");
+      const name = view;
+      const ahead = name === "kanban" ? early : undefined;
+      doc = views.get(name) ?? documentOf((await (ahead ? Promise.race([ahead.view, late]) : readView(name, post, limit))).query);
+      views.set(name, doc);
+      read = await dataOf<Read>(ahead ? ahead.read : query(doc.query));
       jobs = await jobsRead.catch(() => null);
     } catch {
       return end();
@@ -400,10 +429,23 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
     if (over) return;
     if (!jobs) return end();
     held = hold(read, jobs);
+    if (doc.rows) {
+      // a page with nothing drawn paints its cards ahead of the rows; one holding a Board keeps it until they are in
+      if (!shown) {
+        fresh = true;
+        hand();
+      }
+      try {
+        holdRows(held, Object.values((await dataOf<{ tasks: Record<string, GqlRow[]> }>(query(doc.rows))).tasks).flat());
+      } catch {
+        return end();
+      }
+      if (over) return;
+    }
     [fresh, attempts] = [true, 0];
     const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));
     streams.push(
-      follow<GqlChange>(TASK_CHANGES, "tasks", read.tasks.position, { change: (c) => fold("task", foldChange(held!, c)), end }, post),
+      follow<GqlChange>(doc.document, "tasks", read.tasks.position, { change: (c) => fold("task", foldChange(held!, c)), end }, post, doc.subscription),
       followJobs(jobs.position, { jobs: (list, error, beside) => fold("dags", foldJobs(held!, list, error, beside)), end }, post),
       openLedger("MERGED", { head: (page) => fold("ledgers", foldMarks(held!, page)), rows: (_, marks) => fold("ledgers", foldMarks(held!, marks)) }, post),
     );
@@ -417,6 +459,16 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
       clearTimeout(timer);
       clearTimeout(lost);
       open?.close();
+    },
+    /** Read `next` from now on: an open connection ends and reads it at once, the Board it drew held until the new read is handed over. */
+    view(next) {
+      if (next === view) return;
+      view = next;
+      if (!open || stop.signal.aborted) return;
+      open.close();
+      open = null;
+      clearTimeout(timer);
+      void connect();
     },
   };
 }

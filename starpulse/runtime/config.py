@@ -34,6 +34,7 @@ from starpulse.board.model.search_config import Search, SearchError, parse_searc
 from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
+from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.event_log.incident_scope import Reach, Situation
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
@@ -179,8 +180,8 @@ class Config:
     """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: nothing can be started."""
     level: Level | None = None
     """The `[level]` flow graph above the Board; none when the config has no such table."""
-    views: Mapping[str, str] = field(default_factory=dict)
-    """The GraphQL document each `[[views]]` entry stores, by the view's name."""
+    views: Mapping[str, str] = field(default_factory=task_graphql.shipped_views)
+    """The GraphQL document of each view by its name: the shipped ones, each `[[views]]` entry replacing or adding one."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     event_log_retention_days: int = _DEFAULTS.event_log_retention_days
@@ -494,7 +495,7 @@ def load(path: Path | None) -> Config:
         file.session_start_url,
         _level(file.level),
         producers=_producers(file.producers),
-        views={view.name: view.query for view in file.views},
+        views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
         event_log_retention_days=file.event_log_retention_days,
         event_log_archive_dir=file.event_log_archive_dir,
         repos=_repos(file.repos),

@@ -7,12 +7,16 @@
 <link rel="icon" href="data:,">
 <script>
 (function () {
-  // The Board's first read, asked for now so it runs while the bundle loads: src/api/stream.ts's first connection takes the answer over instead of
-  // asking again, and reads the change cursor from it. The query is stream.ts's READ, which src/shared/indexHtml.test.ts holds this copy to.
-  window.__earlyRead = { read: fetch("/graphql", {
-    method: "POST", headers: { "X-StarPulse-Client": "web", "content-type": "application/json" },
-    body: JSON.stringify({ query: "query { tasks { position items { id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } sessionActivity { state last_turn_at } awaiting { event pr } slotHeld frozen { by at reason } skill { name states current next { kind name } } phase substate } settled { id state at created title model milestone labels } milestoneDone { milestone done } archivedToday machineTasks { machine id title model task state steps active trail { state event at id } } } board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { name source states { id name initial final role priority } transitions { source target event cite { skill quote } } submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers } } }" }),
-  }) };
+  // The Board's first read, asked for now so it runs while the bundle loads: the Kanban's stored view (GET /api/views/kanban), then the query it holds.
+  // src/api/stream.ts's first connection takes both answers over instead of asking again, and reads the change cursor from the query's.
+  var headers = { "X-StarPulse-Client": "web", "content-type": "application/json" };
+  var view = fetch("/api/views/kanban", { headers: headers }).then(function (r) { return r.json(); });
+  var read = view.then(function (v) {
+    return fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: v.query, operationName: /^\s*query\s+(\w+)/m.exec(v.query)[1] }) });
+  });
+  view.catch(function () {});
+  read.catch(function () {});
+  window.__earlyRead = { view: view, read: read };
   // A task the address names: its record is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over.
   var query = new URLSearchParams(window.location.search), task = query.get("task");

@@ -1277,6 +1277,11 @@ type Task {
   """The task's path on a machine the page draws, an error for any other."""
   machinePath(machine: String!): MachinePath!
 
+  """
+  The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.
+  """
+  machineTasks: [MachineTask!]!
+
   """How many times the task's plan was rewritten after work began."""
   planRevisions: Int!
 
@@ -1515,7 +1520,7 @@ type TaskPage {
   archivedToday: Int!
 
   """The tasks of every machine but the board; `only` keeps that machine's."""
-  machineTasks(only: String = null): [MachineTask!]!
+  machineTasks(only: String = null, trail: Int = null): [MachineTask!]!
 }
 
 """One scheduler run a task's id names, linked to the run's own page."""

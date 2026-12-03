@@ -3,6 +3,8 @@ import { LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
 import { READ_TIMEOUT_MS } from "./jobs";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
+import kanban from "../../../schemas/views/kanban.graphql?raw";
+import starMap from "../../../schemas/views/star-map.graphql?raw";
 
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
@@ -20,6 +22,8 @@ const READ = {
   tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
   board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
 };
+const HARNESS_ROW = { machine: "harness", id: "TASK-1", title: "TASK-1", model: "p", task: "TASK-1", state: "working", steps: 1, active: 200, trail: [] };
+const ROWS = { tasks: { harness: [HARNESS_ROW], ci: [] } };
 const JOBS = { items: [], domains: [], cues: [], pools: [], error: null, position: 3 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 
@@ -32,14 +36,26 @@ function server(read: typeof READ = READ) {
   const open: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
   const pings: Record<string, () => void> = {};
   const gone = new Set<string>();
-  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false };
+  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, holdRows: false, failRows: false };
   const never = (init?: RequestInit) => new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
+  const operations: string[] = [];
   const post = async (url: string, init?: RequestInit) => {
     if (control.down) throw new Error("unreachable");
-    const query = url === "/graphql" ? (JSON.parse(String(init?.body)).query as string) : url;
-    const field = /subscription[^{]*{\s*(\w+)/.exec(query)?.[1];
-    seen.push(field ?? (url === "/graphql" ? "read" : url));
+    const body = url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
+    if (body?.operationName) operations.push(body.operationName);
+    // a view's document holds its query and its subscription both: the operation it names says which one runs
+    const field = body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
+    const rows = body?.operationName === "KanbanRows";
+    seen.push(rows ? "rows" : (field ?? (url === "/graphql" ? "read" : url)));
+    const view = /^\/api\/views\/(.+)$/.exec(url)?.[1];
+    if (view) return Response.json({ name: view, query: { kanban, "star-map": starMap }[view] });
+    if (rows) {
+      if (control.holdRows) await new Promise<void>((go) => holds.push(go));
+      const failed = control.failRows;
+      control.failRows = false; // one failed read: the next connection's answers
+      return failed ? new Response("{}", { status: 500 }) : Response.json({ data: ROWS });
+    }
     if (!field && url === "/graphql") {
       if (control.hang) return never(init);
       if (control.failRead || control.hold) await new Promise<void>((go) => holds.push(go));
@@ -72,7 +88,7 @@ function server(read: typeof READ = READ) {
     open[field].close();
   };
   const release = () => holds.splice(0).forEach((go) => go());
-  return { post, seen, push, end, gone, control, release, reads: () => seen.filter((q) => q === "read").length };
+  return { post, seen, operations, push, end, gone, control, release, reads: () => seen.filter((q) => q === "read").length };
 }
 
 const lanes = (sky: Snapshot) => sky.flows.find((f) => f.name === "board")!.agents.map((a) => `${a.id}:${a.state}`);
@@ -90,14 +106,17 @@ describe("openStream", () => {
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const asked: string[] = [];
     const win: { location: { search: string }; __earlyRead?: unknown } = { location: { search: "?view=kanban" } };
-    new Function("window", "fetch", head)(win, (_: string, init: RequestInit) => (asked.push(JSON.parse(String(init.body)).query), Promise.resolve(Response.json({ data: READ }))));
+    new Function("window", "fetch", head)(win, (url: string, init: RequestInit) => {
+      asked.push(url === "/graphql" ? JSON.parse(String(init.body)).operationName : url);
+      return Promise.resolve(url === "/graphql" ? Response.json({ data: READ }) : Response.json({ name: "kanban", query: kanban }));
+    });
     vi.stubGlobal("__earlyRead", win.__earlyRead);
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([asked.length, s.reads(), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([1, 0, ["TASK-1:ready"], true]);
+    expect([asked, s.seen.filter((q) => q === "read" || q.startsWith("/api/views")), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/views/kanban", "Kanban"], [], ["TASK-1:ready"], true]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
@@ -105,6 +124,36 @@ describe("openStream", () => {
     expect(s.reads()).toBe(1);
     stream.close();
     vi.unstubAllGlobals();
+  });
+
+  const harness = (sky: Snapshot) => sky.flows.find((f) => f.name === "harness")?.agents.map((a) => a.id) ?? [];
+  const withHarness = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] } };
+
+  it("draws the Kanban's cards before its harness and ci rows are in, then follows the changes", async () => {
+    const s = server(withHarness);
+    s.control.holdRows = true;
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([s.operations, lanes(skies.at(-1)!), harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["Kanban", "KanbanRows"], ["TASK-1:ready"], [], false]);
+
+    s.release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["TASK-1"], true]);
+    stream.close();
+  });
+
+  it("drops the connection and reads again when the Kanban's rows read fails", async () => {
+    const s = server(withHarness);
+    s.control.failRows = true;
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+
+    expect([s.reads(), s.seen.filter((q) => q === "rows").length, s.seen.includes("tasks")]).toEqual([2, 2, true]);
+    stream.close();
   });
 
   it("asks for the jobs while the tasks read is still unanswered", async () => {
@@ -121,14 +170,14 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started never answers", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { read: new Promise<Response>(() => {}) });
+    vi.stubGlobal("__earlyRead", { view: Promise.resolve({ query: kanban }), read: new Promise<Response>(() => {}) });
     // the native timeout signal ignores the fake clock
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
       return c.signal;
     });
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post);
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + RETRY_CAP_MS);
 
     expect(s.reads()).toBe(1);
@@ -182,8 +231,8 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     const asked = queries.filter((q) => /\btasks\b/.test(q));
     expect(asked.some((q) => q.includes("tasks(from:"))).toBe(true);
-    expect(asked.some((q) => q.startsWith("query"))).toBe(true);
-    for (const q of asked) expect(q).not.toMatch(/\b(pauseReason|readable)\b/);
+    expect(asked.some((q) => /^\s*query\b/m.test(q))).toBe(true);
+    for (const q of asked) expect(q.replace(/#.*$/gm, "")).not.toMatch(/\b(pauseReason|readable)\b/);
     stream.close();
   });
 
@@ -228,6 +277,24 @@ describe("openStream", () => {
   });
 
   const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  it("reads the Kanban's stored view off the Star Map and the Star Map's on it, runs each by its operation names, and reconnects with the other's on a switch", async () => {
+    const s = server({ ...READ, tasks: { ...READ.tasks, machineTasks: undefined as never } });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await settle();
+    s.push("health", HEALTH);
+    await settle();
+    expect(s.seen.filter((url) => url.startsWith("/api/views/"))).toEqual(["/api/views/kanban"]);
+    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanChanges"]);
+    expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
+
+    stream.view("star-map");
+    await settle();
+    expect(s.seen.filter((url) => url.startsWith("/api/views/"))).toEqual(["/api/views/kanban", "/api/views/star-map"]);
+    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanChanges", "StarMap", "StarMapChanges"]);
+    stream.close();
+  });
   const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}) => {
     const s = server(read);
     const skies: Snapshot[] = [];

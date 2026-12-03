@@ -21,6 +21,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import suppress
 from functools import lru_cache, partial
 from inspect import isawaitable
 from typing import Annotated, Any
@@ -34,6 +35,9 @@ from graphql import (
     FragmentDefinitionNode,
     FragmentSpreadNode,
     GraphQLError,
+    GraphQLList,
+    GraphQLNonNull,
+    GraphQLObjectType,
     GraphQLOutputType,
     GraphQLResolveInfo,
     InlineFragmentNode,
@@ -49,6 +53,7 @@ from graphql import (
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
 from pydantic_core import to_json
+from graphql.pyutils import Undefined
 from starlette.requests import Request
 from starlette.responses import Response
 from strawberry.printer import print_schema
@@ -285,6 +290,7 @@ async def _tasks(
 ) -> dict:
     if offset < 0 or limit is not None and limit < 1:
         raise GraphQLError("tasks takes an offset of 0 or more and a limit of 1 or more")
+    info.context.setdefault("asked", set()).update(node.name.value for node in _selected(info._raw_info))
     position = info.context[
         "api"
     ].snapshots.position()  # before the read: a change after it is replayed, none is missed
@@ -333,8 +339,8 @@ class _Spliced(list):
 
 
 def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
-    """The `tasks` field's one plain `items` selection as `ViewMethods.cards` takes it, else None: a fragment, alias
-    clash, argument, directive or field the feed does not write takes the executor's path."""
+    """The `tasks` field's one plain `items` selection, its fragments spread in, as `ViewMethods.cards` takes it, else
+    None: an alias clash, argument, directive or field the feed does not write takes the executor's path."""
     if len(info.field_nodes) != 1:
         return None
     selections = info.field_nodes[0].selection_set.selections
@@ -343,12 +349,28 @@ def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
     items = [node for node in selections if node.name.value == "items"]
     if len(items) != 1 or items[0].alias is not None or items[0].selection_set is None:
         return None
-    return _plain(SCHEMA.type_map["Task"], items[0].selection_set.selections, CARD_FIELDS)
+    return _plain(SCHEMA.type_map["Task"], _spread(info, items[0].selection_set.selections), CARD_FIELDS)
 
 
-def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str] | None = None) -> Shape | None:
+def _spread(info: GraphQLResolveInfo, selections: Iterable[SelectionNode]) -> list[SelectionNode]:
+    """`selections` with each undirected fragment spread and untyped inline fragment replaced by its own, so a view's
+    card fragment reads as the fields it names; a directive or a type condition stays, for `_plain` to refuse."""
+    spread: list[SelectionNode] = []
+    for node in selections:
+        if isinstance(node, FragmentSpreadNode) and not node.directives and node.name.value in info.fragments:
+            spread += _spread(info, info.fragments[node.name.value].selection_set.selections)
+        elif isinstance(node, InlineFragmentNode) and not node.directives and node.type_condition is None:
+            spread += _spread(info, node.selection_set.selections)
+        else:
+            spread.append(node)
+    return spread
+
+
+def _plain(
+    kind: Any, selections: Iterable[SelectionNode], names: frozenset[str] | None = None, written: frozenset = _WRITTEN
+) -> Shape | None:
     """`selections` on `kind` as a shape: each field's response key, name and subselection; None when one is not a
-    plain field of `names` (a nested one: of no resolver), or two share a key."""
+    plain field of `names` (a nested one: of no resolver, `written` aside), or two share a key."""
     shape = []
     for node in selections:
         if not isinstance(node, FieldNode) or node.arguments or node.directives:
@@ -356,12 +378,12 @@ def _plain(kind: Any, selections: Iterable[SelectionNode], names: frozenset[str]
         name = node.name.value
         field = kind.fields.get(name)
         if field is None or (
-            name not in names if names is not None else _resolved(field) and (kind.name, name) not in _WRITTEN
+            name not in names if names is not None else _resolved(field) and (kind.name, name) not in written
         ):
             return None
         sub = None
         if node.selection_set is not None:
-            sub = _plain(get_named_type(field.type), node.selection_set.selections)
+            sub = _plain(get_named_type(field.type), node.selection_set.selections, written=written)
             if sub is None:
                 return None
         shape.append(((node.alias or node.name).value, name, sub))
@@ -388,11 +410,15 @@ def _fields(
             yield from _fields(info, fragment.selection_set.selections, spread)
 
 
+def _selected(info: GraphQLResolveInfo) -> Iterator[FieldNode]:
+    # The fields selected under the resolving field.
+    return _fields(info, (node for field in info.field_nodes for node in field.selection_set.selections))
+
+
 def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[str]]:
     """The `BoardFeed.listed` reads the `tasks` field's `items` and `filters` need, as its arguments: none, so every
     read, when it selects a field `_CARD_READS` does not name."""
-    tasks_fields = _fields(info, (node for field in info.field_nodes for node in field.selection_set.selections))
-    items = [node for node in tasks_fields if node.name.value == "items" and node.selection_set]
+    items = [node for node in _selected(info) if node.name.value == "items" and node.selection_set]
     names = {field.name.value for item in items for field in _fields(info, item.selection_set.selections)}
     if not names <= _CARD_READS.keys():
         return []
@@ -402,17 +428,26 @@ def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[st
     ]
 
 
-def _read(parent: dict, info: strawberry.Info, name: str) -> asyncio.Future:
-    """The feed's `name` read once per query however many fields ask for it, and only when one does."""
-    key = f"read:{name}"
-    if key not in parent:
-        parent[key] = asyncio.ensure_future(_worker(info, getattr(info.context["feed"], name)))
-    return parent[key]
+#: The feed reads each done field of a page answers from.
+_DONE_READS = {
+    "settled": ("settled",),
+    "milestoneDone": ("settled", "milestone_counts"),
+    "archivedToday": ("archived_today",),
+}
+
+
+def _done(parent: dict, info: strawberry.Info) -> asyncio.Future:
+    # The done reads the query's `tasks` fields ask for, once per page and in one worker hop: each hop costs CPU.
+    if "done" not in parent:
+        names = {read for name in info.context["asked"] for read in _DONE_READS.get(name, ())}
+        feed = info.context["feed"]
+        parent["done"] = asyncio.ensure_future(_worker(info, lambda: {name: getattr(feed, name)() for name in names}))
+    return parent["done"]
 
 
 async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
     roles = {"done": info.context["feed"].roles.done}
-    return {"settled": await _read(parent, info, "settled"), "now": info.context["api"].clock(), "roles": roles}
+    return {"settled": (await _done(parent, info))["settled"], "now": info.context["api"].clock(), "roles": roles}
 
 
 @task_list("settled")
@@ -421,7 +456,7 @@ async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> li
     spliced = info.context.get("spliced")
     raw = info._raw_info
     if spliced is not None and len(raw.field_nodes) == 1 and not raw.field_nodes[0].directives:
-        shape = _plain(get_named_type(raw.return_type), raw.field_nodes[0].selection_set.selections)
+        shape = _plain(get_named_type(raw.return_type), _spread(raw, raw.field_nodes[0].selection_set.selections))
         if shape is not None:  # a plain selection: the entries' JSON is written whole, not field by field
             token = f"spliced-{uuid4().hex}"
             spliced[token] = to_json([{key: row[name] for key, name, _ in shape} for row in rows]).decode()
@@ -431,21 +466,27 @@ async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> li
 
 @task_list("milestoneDone")
 async def _milestone_done(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    data, counts = await asyncio.gather(_settled_data(parent, info), _read(parent, info, "milestone_counts"))
-    return [
-        {"milestone": name, "done": count} for name, count in milestone_done({**data, "milestone_done": counts}).items()
-    ]
+    counts = (await _done(parent, info))["milestone_counts"]
+    done = milestone_done({**await _settled_data(parent, info), "milestone_done": counts})
+    return [{"milestone": name, "done": count} for name, count in done.items()]
 
 
 @task_list("archivedToday")
 async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info) -> int:
-    return await _read(parent, info, "archived_today")
+    return (await _done(parent, info))["archived_today"]
 
 
 @task_list("machineTasks")
-async def _machine_tasks(info: strawberry.Info, only: str | None = None) -> list[dict]:
+async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:
     placed = await _worker(info, info.context["feed"].machine_agents, only)
+    if trail is not None:
+        placed = [(name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed]
     return [{"machine": name, **agent} for name, agent in placed]
+
+
+@task("machineTasks")
+async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
+    return [row for row in await _machine_tasks(info) if row["task"] == agent["id"]]
 
 
 _HISTORY_ONLY = frozenset(
@@ -454,6 +495,7 @@ _HISTORY_ONLY = frozenset(
         "lanePath",
         "machinePath",
         "machineStates",
+        "machineTasks",
         "planRevisions",
         "events",
         "stays",
@@ -908,10 +950,14 @@ def _history_key(agent: dict, info: strawberry.Info) -> str:
 
 @task("lanePath")
 async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    lane_path = info.context["api"].history.lane_path
-    return await _listed(
-        agent, info, "lanePath", lambda cards: {card["id"]: lane_path(_history_key(card, info)) for card in cards}
-    )
+    lane_paths = info.context["api"].history.lane_paths
+
+    def read(cards: list[dict]) -> dict[str, list[dict]]:
+        keys = {card["id"]: _history_key(card, info) for card in cards}
+        paths = lane_paths(set(keys.values()))
+        return {card: paths[key] for card, key in keys.items()}
+
+    return await _listed(agent, info, "lanePath", read)
 
 
 @task("machineStates")
@@ -1096,8 +1142,52 @@ LIMIT = 65536
 _LABEL_FIELDS = 4
 
 
+class _Unplain(Exception):
+    """A value `_project` leaves to the executor, which answers it or reports its error."""
+
+
+def _project(kind: Any, value: Any, shape: Shape | None) -> Any:
+    """`value` answered as `kind` with `shape`'s fields, as the executor's default resolvers answer a plain dict."""
+    if isinstance(kind, GraphQLNonNull):
+        if value is None:
+            raise _Unplain
+        kind = kind.of_type
+    if value is None:
+        return None
+    if callable(value):
+        raise _Unplain
+    if isinstance(kind, GraphQLList):
+        if not isinstance(value, list | tuple):
+            raise _Unplain
+        return [_project(kind.of_type, item, shape) for item in value]
+    if shape is None:
+        serialized = kind.serialize(value)
+        if serialized is None or serialized is Undefined:
+            raise _Unplain
+        return serialized
+    if type(value) is not dict:
+        raise _Unplain
+    fields = kind.fields
+    return {key: _project(fields[name].type, value.get(name), sub) for key, name, sub in shape}
+
+
+def _list_shape(item_type: GraphQLOutputType, field_details_list: Any, info: GraphQLResolveInfo) -> Shape | None:
+    """The shape of a list of objects whose every field, however deep, is a plain undirected one of no resolver."""
+    kind = get_named_type(item_type)
+    if not isinstance(kind, GraphQLObjectType) or kind.is_type_of is not None:
+        return None
+    nodes = [details.node for details in field_details_list]
+    if any(details.defer_usage for details in field_details_list) or any(
+        node.directives or node.selection_set is None for node in nodes
+    ):
+        return None
+    selections = _spread(info, [selection for node in nodes for selection in node.selection_set.selections])
+    return _plain(kind, selections, written=frozenset())
+
+
 class _Leaves(IncrementalExecutor):
-    """graphql-core's executor, passing a `_Spliced` list through as its encoded cards."""
+    """graphql-core's executor, passing a `_Spliced` list through as its encoded cards and answering a list of plain
+    dicts by `_project`, not field by field; a value it cannot answer so takes the executor's own path."""
 
     def complete_iterable_value(  # type: ignore[override]
         self,
@@ -1110,6 +1200,10 @@ class _Leaves(IncrementalExecutor):
     ) -> Any:
         if type(items) is _Spliced:
             return list(items)
+        shape = _list_shape(item_type, field_details_list, info) if isinstance(items, list | tuple) else None
+        if shape is not None:
+            with suppress(_Unplain, GraphQLError, TypeError, ValueError):
+                return [_project(item_type, item, shape) for item in items]
         return super().complete_iterable_value(item_type, field_details_list, info, path, items, position_context)
 
 
@@ -1326,10 +1420,13 @@ async def _run(request: Request, operation: list[str]) -> Response:
         return await _follow(request, payload, document, subscribed, context)
     spliced: dict[str, str] = {}
     spans: dict[str, tuple[float, float]] = {}
-    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced, "spans": spans})
+    held = {**context, "spliced": spliced, "spans": spans}
+    succeeded, result = await _execute(payload, document, errors, held)
     body = encode("graphql", result)
-    for token, array in spliced.items():
-        body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
+    # graphql-core's executor is in a reference cycle that holds the context until a full collection: drop its cards now
+    held.clear()  # `lists` and the resolvers' per-request caches
+    for token in list(spliced):
+        body = body.replace(f'["{token}"]'.encode(), spliced.pop(token).encode(), 1)
     response = answer(request, body, 200 if succeeded else 400)
     if spans:
         response.headers["server-timing"] = _server_timing(

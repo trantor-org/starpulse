@@ -1,13 +1,13 @@
 """The ports of the `events` consumer: its queue over the inbox, the ingest it posts to, and the links from a pull request to a task."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from starpulse.github.model.delivery import Delivery
 
-__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Queue", "Reader", "Stop", "Wake"]
+__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Published", "Queue", "Reader", "Stop", "Wake"]
 
 
 @dataclass(frozen=True)
@@ -84,6 +84,10 @@ class Links(Protocol):
     def task_for(self, repository: str, number: int) -> str | None:
         """The task with a link to the pull request, or `None`."""
         ...
+
+
+#: The data of the last rollup published for a (task, repository, pull request number), or None.
+Published = Callable[[str, str, int], Mapping[str, Any] | None]
 
 
 @dataclass(frozen=True)
