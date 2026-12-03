@@ -129,6 +129,11 @@ def get_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
     return board_read.read_flows(base, detail=detail)
 
 
+def get_task(base: str, task_id: str) -> dict[str, Any]:
+    """The board the server at `base` answers narrowed to `task_id` (`board_read.read_task`): what a one-task verb reads."""
+    return board_read.read_task(base, task_id)
+
+
 def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The status and JSON body of the list `path` answers `body` with, every item on one page: a first page that holds
     fewer than its `total` is asked again for that many."""

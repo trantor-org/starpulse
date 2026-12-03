@@ -229,14 +229,12 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
             # The archived file keeps the status and holder it had when archived; the lane is archived and none holds it.
             record = {**record, "status": "Archived", "assignee": ""}
         return {"task": args.task, "text": render_text(record, done=done)}
-    snapshot = agent_wire.flows(args, environ)
-    wanted = args.task.casefold()
-    agents = {agent["id"].casefold(): agent for agent in board_flow(snapshot)["agents"]}
-    if (agent := agents.get(wanted)) is None:
-        if carrier := _carrier(agent_wire.server_url(args.server, environ), args.task):
-            return show(argparse.Namespace(**{**vars(args), "task": carrier}), environ)
-        return _show_cold(agent_wire.server_url(args.server, environ), args.task, snapshot)
     base = agent_wire.server_url(args.server, environ)
+    snapshot = agent_wire.get_task(base, args.task)  # the one task, never the whole board: a show is the commonest read
+    if (agent := next(iter(board_flow(snapshot)["agents"]), None)) is None:
+        if carrier := _carrier(base, args.task):
+            return show(argparse.Namespace(**{**vars(args), "task": carrier}), environ)
+        return _show_cold(base, args.task, snapshot)
     if agent["state"] == roles_of(snapshot).done and "description" not in agent:
         return _show_cold(base, agent["id"], snapshot)
     # a task only the snapshot holds has no record, so no plan; any other failure is the caller's to see
