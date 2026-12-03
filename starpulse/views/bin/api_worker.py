@@ -89,7 +89,6 @@ lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
-lazy from starpulse.views.model.encoding import encode_snapshot
 
 
 @dataclasses.dataclass(frozen=True)
@@ -259,7 +258,7 @@ def serve_page(
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
         github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
     )
-    snapshots = Snapshots(SnapshotStore(log.engine, encode_snapshot), log, stop)
+    snapshots = Snapshots(SnapshotStore(log.engine), log, stop)
     gc.callbacks.append(PAUSES.callback)
     bound_full_collections()
     app = page_app(feed, snapshots, host.static, store, board, services, caught_up=caught_up)

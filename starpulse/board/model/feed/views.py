@@ -231,40 +231,20 @@ def read_model_detail(
     }
 
 
-def _cold_stub(summary: Mapping[str, Any]) -> dict:
-    record = {
-        "title": summary["title"],
-        "profile": (summary.get("meta") or {}).get("profile") or "",
-        "labels": list(summary["labels"]),
-        "milestone": summary["milestone"],
-        "type": summary["type"],
-        "follows": (summary.get("meta") or {}).get("follows", ""),
-    }
-    return {"id": summary["id"], "state": lane_id(summary["state"]), "entered": summary["updated_at"], "record": record}
-
-
 class ViewMethods:
-    def cold_page(self, before: float | None, limit: int, milestone: str | None = None) -> tuple[list[dict], bool]:
-        """`GET /api/done`: the next `limit` cold done stubs entered before `before` (None: the newest), and whether
-        older ones remain, of `milestone` alone when given. The page ends after the last stub sharing its final
-        timestamp, so the next page's `entered < before` skips none."""
-        size = limit + 1
-        while True:
-            rows = [_cold_stub(item) for item in self._read_model.archived(before, size, milestone)]
-            if len(rows) < size or rows[-1]["entered"] != rows[limit - 1]["entered"]:
-                break
-            size *= 2
-        end = limit
-        while end < len(rows) and rows[end]["entered"] == rows[limit - 1]["entered"]:
-            end += 1
-        return rows[:end], len(rows) > end
-
-    def archived_cards(self, ids: Collection[str] | None = None, since: float | None = None) -> list[dict]:
-        """The archived Tasks as cards, newest first: those `ids` names and changed at or after `since`, when given."""
+    def archived_cards(
+        self, ids: Collection[str] | None = None, since: float | None = None, milestone: str | None = None, limit: int | None = None
+    ) -> list[dict]:
+        """The archived Tasks as cards, newest first: those `ids` names and changed at or after `since` and of `milestone`,
+        when given, and only the newest `limit` of them."""
         return [
             summary_agent(summary, defaults=self._default_profiles)
-            for summary in self._read_model.archived(None, None, ids=ids, since=since)
+            for summary in self._read_model.archived(None, limit, milestone, ids, since)
         ]
+
+    def archived_count(self, milestone: str | None = None) -> int:
+        """How many Tasks are archived, of `milestone` when given."""
+        return self._read_model.archived_count(milestone)
 
     def run_list(self) -> dict[str, Any]:
         """`POST /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""

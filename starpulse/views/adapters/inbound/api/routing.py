@@ -19,7 +19,6 @@ from starpulse.views.adapters.inbound.api import (
     machines,
     milestones,
     openapi,
-    snapshot,
     steps,
     tasks,
     view_queries,
@@ -67,7 +66,6 @@ def api_routes(api: Api) -> list[ApiRoute]:
     """Every route under `/api`, a resource at a time. Within a resource a more specific path comes before the one
     that also matches it."""
     return [
-        *snapshot.routes(api),
         *board.routes(api),
         *tasks.routes(api),
         *machines.routes(api),

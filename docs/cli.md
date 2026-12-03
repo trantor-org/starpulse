@@ -58,9 +58,9 @@ lists exactly the verbs there are.
 
 | Verb | Arguments | Document |
 |---|---|---|
-| `snapshot` | | the server's full snapshot, the one verb that reads it whole (`/api/snapshot?view=full`, [Cold done tasks](serving.md#cold-done-tasks)): `graphs`, `flows`, `dags`, `pools`, `pulls`, `settled` (each Done task archived in the last day, by id, as `{state, at, created, title, model, milestone, labels}`, `at` its epoch seconds), ...; each `flows` entry but the Board's also carries `ties` (`{kind, machine, state, dag, when}`: `declared` or `dag`), `parent`, `depth`, `chain`, `nested`, `last` and `stuck` (`{machine, state, since}`, a task idle over 2 h), rolled up from the machines nested below it |
-| `board` | `--state`, `--milestone`, `--no-cold`, `--limit`, `--label`, `--profile`, `--assignee`, `--type` | `columns`: each `{state, name, tasks}`; a task is `{id, title, lane, phase, substate, done_at, profile, assignee, milestone, type, labels, dependencies, waiting_on, criteria, pause_reason, readable, source, follows, prs, moves}`, `phase` the state of an `in_progress` task's In Progress machine and `substate` the state of that phase's submachine (null when it has none; only the current phase's submachines count); while a submachine holds the task and the In Progress machine has no state for it, `phase` is the state that submachine is linked to, `done_at` the ISO time a `done` task entered the lane (null otherwise), `profile` the agent profile it is routed to and `assignee` the session that last claimed it (empty when none has), `criteria` each acceptance criterion as `{text, checked}`, `pause_reason` why a `needs_attention` task waits for a person (empty otherwise), `--profile` keeping only tasks routed to that profile, `--assignee` only that session's tasks (`--holder` and a `--assignee` value starting with `@` are the one-release aliases of the old keys) and `--type` only tasks of that type; `--milestone` also lists the milestone's done tasks past their hot day (`/api/done` cards: no `dependencies`, `criteria`, `prs` or `moves`) |
-| `search` | `QUERY...`, `--limit`, `--label`, `--finished-within-days`, `--before` | `query` and `hits`: each task holding every word of the query as `{task, title, lane, score, snippet, field}, `field` naming the part that matched (`title`, `description`, `criteria`, `notes`, `comments` or `task`)`, best match first, at most `--limit` (1 to 100, default 10); each `--label` keeps only the tasks carrying it, and `--finished-within-days N` drops a task that finished more than `N` days ago; `--before TASK` keeps only tasks of `TASK`'s prefix with a lower number, applied before `--limit` cuts; a blank query, a limit out of range or a window that is not a positive integer or a `--before` that is no task key exits 1, and a server that keeps no index exits 3 |
+| `snapshot` | | the server's board state, read through the task query (`POST /graphql`, [Cold done tasks](serving.md#cold-done-tasks)): `flows`, `dags`, `pulls`, `settled` (each Done task archived in the last day, by id, as `{state, at, created, title, model, milestone, labels}`, `at` its epoch seconds), `interactive`, `roles`, `error`, `cues`, `domains` and `now`; each `flows` entry but the Board's also carries `ties` (`{kind, machine, state, dag, when}`: `declared` or `dag`), `parent`, `depth`, `chain`, `nested`, `last` and `stuck` (`{machine, state, since}`, a task idle over 2 h), rolled up from the machines nested below it |
+| `board` | `--state`, `--milestone`, `--no-cold`, `--limit`, `--label`, `--profile`, `--assignee`, `--type` | `columns`: each `{state, name, tasks}`; a task is `{id, title, lane, phase, substate, done_at, profile, assignee, milestone, type, labels, dependencies, waiting_on, criteria, pause_reason, readable, source, follows, prs, moves}`, `phase` the state of an `in_progress` task's In Progress machine and `substate` the state of that phase's submachine (null when it has none; only the current phase's submachines count); while a submachine holds the task and the In Progress machine has no state for it, `phase` is the state that submachine is linked to, `done_at` the ISO time a `done` task entered the lane (null otherwise), `profile` the agent profile it is routed to and `assignee` the session that last claimed it (empty when none has), `criteria` each acceptance criterion as `{text, checked}`, `pause_reason` why a `needs_attention` task waits for a person (empty otherwise), `--profile` keeping only tasks routed to that profile, `--assignee` only that session's tasks (`--holder` and a `--assignee` value starting with `@` are the one-release aliases of the old keys) and `--type` only tasks of that type; `--milestone` also lists the milestone's done tasks past their hot day (cards with no `dependencies`, `criteria`, `prs` or `moves`) |
+| `search` | `QUERY...`, `--limit`, `--label`, `--finished-within-days`, `--before`, `--similar` | `query` and `hits`: each task the index ranks nearest the words as `{task, title, lane}`, best match first, at most `--limit` (1 to 100, default 10); each `--label` keeps only the tasks carrying it, and `--finished-within-days N` drops a task that finished more than `N` days ago; `--before TASK` keeps only tasks of `TASK`'s prefix with a lower number; the server ranks 100 tasks and these narrow them; a blank query, a limit out of range or a window that is not a positive integer or a `--before` that is no task key exits 1, and a server that keeps no index exits 3 |
 | `task show` | `TASK` | a task as above, with its `description`, in which each bare `TASK-N` is a link to the task's card on the Board and each `#N` (three digits or more) a link to the task's pull request of that number, while code spans, existing links and bare URLs stay as written; a task done over 24 h ago is read whole from its board record, lane `done` with its `done_at` and merged `prs` (a settled row reads `archived` only when its file is not Done); a completed or archived task has only its `id` and where it settled as `lane` |
 | `task find` | `--source`, `--done` | `source` and `tasks`: each open task filed under the key as `{id, title, state}`, an empty list when none (exit 0); with `--done`, each Done task filed under it, archived or not, as `{id, state}` |
 | `task moves` | `TASK` | `task`, `lane` and `moves`: each column the task may move to as `{allowed, reason, skill}`, as the agent meets it |
@@ -72,7 +72,7 @@ lists exactly the verbs there are.
 | `task restore` | `TASK` | `task`: the archived task's file moved back to the board's tasks, byte for byte; a task whose number is already open, whose file name is taken or that is not archived exits 1, a retired task is returned the same way; a board that does not restore tasks exits 3 |
 | `task retire` | `TASK` | `task`: a finished task (Done, in the completed tasks or archived) taken off the board into the server's history store, its file kept byte for byte under its name, so the board's reads and numbering scan fewer files while a new task still numbers past it and a transition rule's dependency on it keeps the state it was retired in; an open or unknown task, a number already kept with other text, or a board not yet started on its store exits 1 and keeps the file; a board that does not retire tasks exits 3 |
 | `task retired` | `TASK` (optional) | `tasks`: every retired task, or the one `TASK` names (matched ignoring case), each `{task, name, text}` with its file name and text; an unretired task gives `[]`; a board that keeps no retired tasks exits 3 |
-| `task cold-done` | none | `tasks`: every Done task past its hot day, newest first, each card from `/api/done`, paged until the server has no more; exit 3 when the server cannot list them |
+| `task cold-done` | none | `tasks`: every Done task past its hot day, newest first, each card from the task query (`archived: true`), paged until the server has no more; exit 3 when the server cannot list them |
 | `task complete` | `TASK` | `task`: a Done task moved to the board's completed tasks, where it is still read and edited; a task that is not Done (or already completed) is refused with the board's reason and skill (exit 1), an unknown task exits 4, a board that does not complete tasks exits 3 |
 | `task reopen` | `TASK` | `task`: a Done task, in the board's tasks or its completed ones, returned to In Progress with `--reason` as a `Reopened from Done:` comment written by the task actor; a task that is not Done, or one a merged pull request cites, is refused with the reason (exit 1), a board that does not reopen tasks exits 3 |
 | `task dispatch` | `TASK`, `--session`, `--harness`, `--replaces`, `--rebind` | `ok`, `task`, `session`, `reason`, `skill` and `not_live` (the session the harness does not confirm live, else empty): `PUT /api/tasks/{id}` with `changes.assignee` (and `base.assignee` for `--replaces`) publishes `SESSION_DISPATCHED` for the session (an opaque string; `--session`, else `STARPULSE_SESSION`, required) and the task; the task actor pins it as the task's `assignee` and moves a Ready or Needs attention task to In Progress, and the lane moves only then. `--replaces` names a dead holder whose lease ends first. `--rebind` (`rebind: true`) marks the task's own session resumed under a new id: the actor pins it and leaves a Needs attention or Review task where it is. A task another session holds, a session already holding another In Progress task, or a task outside Ready, Needs attention and In Progress (Review too for `--rebind`) is refused with the holder or task named (exit 1) and nothing published; an unknown task exits 4, a board that cannot dispatch exits 3 |
@@ -109,21 +109,21 @@ lists exactly the verbs there are.
 | `skills install` | `--claude`, `--user`, `--force` | `scope` and `installed`: each `{harness, skill, path, was}`; exit 1 when a copy was modified since install |
 | `help --agent` | | `exit_codes` and `verbs` |
 
-`search` reads `GET /api/search?q=QUERY[&limit=N][&label=L]...[&finished_within_days=N][&before=TASK]`: the words of `q` are each a quoted phrase and all must match, so
+`search` reads the task query (`POST /graphql`, `tasks(filter: {similarTo: QUERY})`) and answers `{query, hits}`, each hit `{task, title, lane}`, best match first: the words of `q` are each a quoted phrase and all must match, so
 punctuation (`PROJ-45`, `NEAR`, `title:`) is text and never query syntax. A task is searchable by its key, title,
 description, acceptance criteria, notes and comments, and a match in the title
 ranks above one in the description, which ranks above one in a criterion, a note or a comment; words are matched by their
-stem (`rotation` finds `rotate`). `score` is higher for a better match, `lane` is the lane the task is in now (or
-`completed` or `archived` once it settled) and `snippet` is the text around the match in the part `field` names, the first of title, description, criteria, notes, comments to hold a query word. The index is a SQLite FTS5
+stem (`rotation` finds `rotate`). `lane` is the lane the task is in now (or
+`completed` or `archived` once it settled). A blank query is refused (exit 2). The server ranks the 100 best tasks through the index and keeps those the board holds; the verb's `--limit` (1 to 100, default 10), `--label`, `--finished-within-days` and `--before` then narrow them. The index is a SQLite FTS5
 table in the instance's own database, filled from the board on the first read, so every adapter is searched the same way, and kept current as each task is placed, edited, moved or retracted; a
-task placed again unchanged, as every task is on a restart, writes nothing. A SQLite built without FTS5 serves none: the route answers 404 and the verb exits 3.
+task placed again unchanged, as every task is on a restart, writes nothing. A SQLite built without FTS5 serves none: `similarTo` is refused with HTTP 400 and the verb exits 3.
 
-Without filters a search reaches every task, open or settled, of any age. Each `label` (repeatable) keeps only the
-tasks carrying that label, matched whole (`disk` does not match `disk-usage`). `finished_within_days=N` keeps every
+Without filters a search reaches every task, open or settled, of any age. Each `--label` (repeatable) keeps only the
+tasks carrying that label, matched whole (`disk` does not match `disk-usage`). `--finished-within-days N` keeps every
 open task and drops one that finished more than `N` days ago: a completed or archived task finished when it settled
 (a settled task the board gives no time for counts as older than any window), and a task in the done lane when it
 entered that lane (when the lane history does not date that entry, the first time the index saw it there). A task
-keeps its earliest finish time until it reopens, so a restart moves none later. `before=TASK` keeps only the tasks
+keeps its earliest finish time until it reopens, so a restart moves none later. `--before TASK` keeps only the tasks
 of `TASK`'s prefix with a lower number, so `before=PROJ-11` keeps `PROJ-9` and not `PROJ-SUB-3`. All narrow the lexical and the vector hits alike. The index keeps each task's labels and finish
 time beside its text, outside the text's digest, so an index written before them gains them as each task is next
 placed, as every task is on a restart, without embedding anything again.
@@ -134,17 +134,14 @@ The `[search]` table's `embeddings_url` is optional ([Config file](serving.md#co
 lexical order above and nothing calls out. Set, `serve` sends each task's title and description to that
 OpenAI-compatible endpoint in the background, one task to a request so a query never waits behind a batch, and keeps one vector per task and `model`; a query whose vector is held (the last 256 queries are kept)
 has its lexical hits (up to the 50 best) ordered by half their bm25 score, relative to the best hit's, and half the cosine similarity of
-their vector to the query's, so `score` is that blend. A task whose vector is not stored yet counts as no similarity.
+their vector to the query's, so the order is that blend. A task whose vector is not stored yet counts as no similarity.
 A task that holds none of the query's words is a hit too when the cosine similarity of its vector to the query's is at
-least 0.55, so a reworded description still finds the task it rewords; its `snippet` is the task's opening and its
-`score` is half that similarity. The server holds the unit vectors as one matrix and scores them in a single product, reading again only the vectors
+least 0.55, so a reworded description still finds the task it rewords; it ranks by half that similarity. The server holds the unit vectors as one matrix and scores them in a single product, reading again only the vectors
 of tasks a write changed, so a search over thousands of tasks takes milliseconds and never waits for a write. Without a vector for the query (no endpoint, or one that does not answer within a second) a query still
 needs every word to match. An endpoint that does not answer leaves the lexical order and is retried every minute.
 
-A search never waits for the endpoint: a query whose vector is not held is answered by the lexical order at once and
-embedded in the background (at most 4 at a time), so its repeat is blended. `starpulse search --similar QUERY` and
-`GET /api/search/similar` take the same query and answer the same body but wait to embed a new query, for a caller
-that needs the meaning ranking on its first ask.
+A search waits for the endpoint to embed a query whose vector is not held (the verb times out after 10 s with exit 3), so the meaning
+ranking holds on the first ask and a repeat answers from the kept vector; `--similar` is kept for callers that passed it and changes nothing.
 
 A move carries the actor that makes it. The machine YAML names, per event, who fires it (`writers`), and each move
 the server offers lists them as `writers`; a move is a `PUT /api/tasks/{id}` with `changes.status`, over the `base` status the mover read, and `actor`; the page sends
@@ -182,7 +179,7 @@ carries it back, and a `Written.advice` string rides in the write's answer (`adv
 the writer has none). The native adapter's writer records the assignee as the task's frontmatter `assignee` (the harness session-end event removes it) and adds no line to its notes.
 
 `doctor` runs every check even when one fails, so one call names every fault. The checks: `config` (the config file
-loads), `server` (it answers `/api/snapshot`), `adapter:board` and one `adapter:<name>` per `[[runs]]` instance (it is
+loads), `server` (it answers `/graphql`), `adapter:board` and one `adapter:<name>` per `[[runs]]` instance (it is
 producing: the Board is read, the instance lists workflows and reports no error).
 
 Two contract checks read the config against the machines' cues. `cue:<instance>/<workflow>` runs once per cued
@@ -409,7 +406,7 @@ lane's `tools` and no more. A lane that declares no tools denies nothing. A deni
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_query`, `board_search`, `board_similar`, `board_create`, `board_edit`, `board_link`, `board_unlink`, `board_doc`,
+`/api/openapi` (`board_query`, `board_create`, `board_edit`, `board_link`, `board_unlink`, `board_doc`,
 `board_doc_edit`, `board_doc_create`; `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write
 only in a lane a session works a task in (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`). A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits

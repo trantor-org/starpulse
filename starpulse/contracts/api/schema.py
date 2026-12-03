@@ -39,12 +39,10 @@ from starpulse.contracts.api.dto.milestones import (
     DocRecord,
     Milestones,
     MilestoneRecord,
-    RetiredTasks,
-    TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
+from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
@@ -82,7 +80,6 @@ from starpulse.contracts.api.dto.results import (
     Started,
     TakenOver,
 )
-from starpulse.contracts.api.dto.search import SearchResults
 from starpulse.contracts.api.dto.snapshot import Snapshot
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import (
@@ -94,13 +91,11 @@ class ApiContract(_Api):
     """The root of `api.schema.json`: every body as a property, so the generated types name each one."""
 
     snapshot: Snapshot
-    donePage: DonePage
     machines: MachinePage
     dailyReports: DailyReports
     machineDetail: MachineRecord
     graphqlResponse: GraphqlResponse
     viewShown: ViewShown
-    searchResults: SearchResults
     spend: Spend
     trajectories: Trajectories
     harnesses: Harnesses
@@ -109,12 +104,10 @@ class ApiContract(_Api):
     readyReport: ReadyReport
     jobs: Jobs
     job: DagBody
-    taskRecords: TaskRecords
     milestones: Milestones
     milestoneRecord: MilestoneRecord
     docs: Docs
     docRecord: DocRecord
-    retiredTasks: RetiredTasks
     requests: list[
         StartRequest
         | StepsRequest

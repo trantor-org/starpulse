@@ -226,6 +226,11 @@ class ReadModel:
         """The ids of every archived Task."""
         return set(self._ids(queries.archived_ids()))
 
+    def archived_count(self, milestone: str | None = None) -> int:
+        """How many Tasks are archived, of `milestone` when given."""
+        with self._reading() as db:
+            return db.execute(queries.archived_count(milestone)).scalar_one()
+
     def archived_since(self, since: float) -> int:
         """How many Tasks were archived at or after `since`."""
         with self._reading() as db:

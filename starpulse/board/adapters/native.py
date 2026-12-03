@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import yaml
-from sqlalchemy import and_, delete, func, insert, or_, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, qa_verdicts, ref_uuids, stored_milestones
@@ -70,7 +70,6 @@ from starpulse.board.model.seam import (
     TASK_ACTOR,
     Board,
     MoveWriter,
-    RetiredReader,
     TaskArchiver,
     TaskCompleter,
     TaskCreator,
@@ -1195,10 +1194,6 @@ class _Retired:
         A `milestone` keeps only the tasks whose front matter names it."""
         return list(self.each(task, milestone))
 
-    def projected(self, project: Callable[[str], Any], task: str = "", milestone: str = "") -> list[tuple[str, Any]]:
-        """`rows` as `[(id, project(text))]`: only what `project` keeps outlives its page."""
-        return [(row["task"], project(row["text"])) for row in self.each(task, milestone)]
-
     def each(self, task: str, milestone: str) -> Iterator[dict[str, str]]:
         """The rows `rows` answers, by id, a page of them at a time."""
         after = ""
@@ -1219,31 +1214,6 @@ class _Retired:
             if len(page) < _RETIRED_PAGE:
                 return
             after = page[-1]["task"]
-
-    def page(self, limit: int, before: str) -> tuple[list[dict[str, str]], str | None]:
-        """The `limit` retired tasks after the cursor `before` ("" for the first page), newest retired first, as
-        `[{task, name, text}]`, and the cursor of the page that follows, None on the last. A cursor is the last row's
-        `retired_at` and id, `<retired_at>|<task>`; one that is not raises `ValueError`."""
-        if self.engine is None:
-            return [], None
-        columns = (retired_tasks.c.task, retired_tasks.c.name, retired_tasks.c.text, retired_tasks.c.retired_at)
-        query = (
-            select(*columns).order_by(retired_tasks.c.retired_at.desc(), retired_tasks.c.task.desc()).limit(limit + 1)
-        )
-        if before:
-            at, _, task = before.partition("|")
-            older = float(at)
-            query = query.where(
-                or_(
-                    retired_tasks.c.retired_at < older,
-                    and_(retired_tasks.c.retired_at == older, retired_tasks.c.task < task),
-                )
-            )
-        with self.engine.connect() as db:
-            found = db.execute(query).all()
-        last = found[limit - 1] if len(found) > limit else None
-        rows = [{"task": row.task, "name": row.name, "text": row.text, "legacy": RETIRED} for row in found[:limit]]
-        return rows, f"{last.retired_at!r}|{last.task}" if last else None
 
     def text(self, task: str) -> str | None:
         """The retired `task`'s file text, None when it is not retired. The id is looked up as spelled, upper-cased and
@@ -1381,14 +1351,6 @@ def _retirer(shelf: _Shelf, retired: _Retired, roles: StateRoles, prefix: str) -
         return Written(True, f"Retired task {task}")
 
     return retire
-
-
-def _retired_reader(retired: _Retired) -> RetiredReader:
-    def read(task: str, milestone: str, /) -> Iterable[Mapping[str, str]]:
-        rows = retired.each(task, milestone)
-        return list(rows) if task else rows
-
-    return read
 
 
 def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], guard: Guard) -> TaskRestorer:
@@ -1857,9 +1819,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "complete": _completer(shelf, roles, settings.get("complete_keep_labels"), gate),
             "reopen": _reopener(shelf, roles, retired, gate),
             "retire": _retirer(shelf, retired, roles, config.prefix),
-            "retired": _retired_reader(retired),
-            "retired_projected": retired.projected,
-            "retired_page": retired.page,
             "read_doc": native_docs.reader(root, docs_index),
             "docs": native_docs.lister(root, docs_index),
             "create_doc": native_docs.creator(root, docs_index),

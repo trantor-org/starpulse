@@ -1,30 +1,9 @@
-"""The milestones, docs and retired records."""
+"""The milestones and docs."""
 
-from typing import Any
 
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
-
-
-class TaskRecord(_Api):
-    """The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the
-    task query's `record`."""
-
-    id: str = Field("", description="The task's stored UUID, which never changes with its key; empty for a task with none yet.")
-    key: str = Field("", description="The task's key, such as `TASK-45`: the same as `task`.")
-    aliases: list[str] = Field(default_factory=list, description="The keys the task answered to before a rename: each still resolves.")
-    task: str
-    record: dict[str, Any]
-    archived: bool = Field(False, description="The task was archived: read from the archive, off the board's lanes.")
-    entered: float | None = Field(None, description="When the task last changed in the read model: its entry into its lane, an archived Done task's into Done.")
-    done: str | None = Field(None, description="The id of the board's Done lane, which a task's status is read against.")
-
-
-class TaskRecords(_Api):
-    """`GET /api/task-records?ids=A,B`: the `TaskRecord` of each named task the board can read, in the order named."""
-
-    records: list[TaskRecord]
 
 
 class MilestoneRecord(_Api):
@@ -77,29 +56,3 @@ class Docs(_Api):
 
     items: list[DocSummary]
     total: int
-
-
-class RetiredTask(_Api):
-    """A retired task as the board's history store keeps it: its id, its file name and the file's text, byte-for-byte."""
-
-    task: str
-    name: str
-    text: str
-    legacy: str = Field(description="Why the record is legacy: a retired task is kept as file text, never as Events.")
-
-
-class RetiredDependencies(_Api):
-    """A retired task's id and the task ids its file lists as dependencies, with no name or text."""
-
-    task: str
-    dependencies: list[str]
-
-
-class RetiredTasks(_Api):
-    """`GET /api/retired[?task=<id>][&milestone=<id>][&fields=dependencies][&limit=<n>][&before=<cursor>]`: the one
-    retired task `task` names, those of `milestone`, or else a page of them, newest retired first, with `next` the
-    `before` of the page that follows (null on the last); with `fields=dependencies` each is `{task, dependencies}`
-    alone."""
-
-    tasks: list[RetiredTask] | list[RetiredDependencies]
-    next: str | None = Field(None, description="The `before` cursor of the next page; null on the last page.")

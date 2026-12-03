@@ -3,7 +3,7 @@
 `starpulse.board.adapters.native.board` builds the one a `[board]` table of type `native` names.
 """
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
@@ -42,8 +42,6 @@ __all__ = [
     "NOTICES",
     "OPERATOR",
     "RETRO_MARKER",
-    "RetiredProjector",
-    "RetiredReader",
     "TaskArchiver",
     "TaskCompleter",
     "TaskCreator",
@@ -146,17 +144,6 @@ TaskReopener = Callable[..., Written]
 #: Take a finished task's file off the board into its retired tasks, kept whole. A Done task, or an archived one in any
 #: state, is retired; an open or unknown task, or one whose number is already retired with other text, is refused.
 TaskRetirer = Callable[[str], Written]
-#: The retired task `task` as `[{task, name, text}]` (id, file name and file text), empty when it is not retired; a blank
-#: `task` reads every retired task, by id, as an iterator that reads a page of rows at a time, so a caller encoding the
-#: rows one by one never holds them all.
-RetiredReader = Callable[[str, str], Iterable[Mapping[str, str]]]
-#: `(project, task, milestone)` as `[(id, project(text))]` over the same retired tasks `RetiredReader` reads, the texts
-#: read a page at a time and dropped once projected, so a caller wanting only what `project` keeps holds no text.
-RetiredProjector = Callable[[Callable[[str], Any], str, str], list[tuple[str, Any]]]
-#: One page of the retired tasks, newest retired first: `(limit, before)` as the rows (`{task, name, text}`) after the
-#: cursor `before` ("" for the first page) at most `limit` long, and the cursor of the page that follows, None on the
-#: last. A `before` that is no cursor raises `ValueError`.
-RetiredPager = Callable[[int, str], tuple[list[Mapping[str, str]], str | None]]
 #: Move a Done task out of the lanes into the board's completed tasks; one that is not Done, is already completed or has
 #: no file is refused. A completed task is still read and edited.
 TaskCompleter = Callable[[str], Written]
@@ -279,12 +266,6 @@ class Board:
     """Returns a Done task to the working State, its file back in the board's tasks."""
     retire: TaskRetirer
     """Takes a finished task off the board into its retired tasks."""
-    retired: RetiredReader
-    """Reads the retired tasks."""
-    retired_projected: RetiredProjector
-    """Reads the retired tasks through a projection of each text."""
-    retired_page: RetiredPager
-    """Reads the retired tasks a page at a time, newest first."""
     create: TaskCreator
     """Creates a task in the first lane when the page asks for a new one."""
     milestones: MilestoneLister

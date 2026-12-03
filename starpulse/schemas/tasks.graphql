@@ -1338,6 +1338,32 @@ type Task {
   """Who froze the task, when and why; null for a task no one froze."""
   frozen: Frozen
 
+  """
+  The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.
+  """
+  resumeHeld: Boolean!
+
+  """Seconds since the epoch of the task's last write of any kind."""
+  updatedAt: Float!
+
+  """
+  The events a Waiting task waits on, or an operator answer; empty for none.
+  """
+  startCriteria: [JSON!]!
+
+  """
+  What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks.
+  """
+  ask: JSON
+
+  """The key of the finished task this one follows up; empty when none."""
+  follows: String!
+
+  """
+  The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.
+  """
+  released: JSON
+
   """The acceptance criteria, in order."""
   criteria: [Criterion!]!
 

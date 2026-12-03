@@ -70,8 +70,8 @@ record. A modal the page drew ahead of the click waits inert, and the row's note
 It only reads: it opens task modals and closes them, and switches views, but never writes. It drives the system
 Chrome (`--channel chrome`), so Playwright's own browser download is not needed. It prints one row per surface with
 its sample count, p50, p95 and budget, marks a row over budget `OVER`, and lists every `/api` request the page made
-that no row times. It exits 1 on either, so a new page request is measured before it can pass. A route that needs a
-record (`/api/task-records`) reads the first one the task query (`POST /graphql`) lists; the task list, the task detail
+that no row times. It exits 1 on either, so a new page request is measured before it can pass. A row that needs a
+record reads the first one the task query (`POST /graphql`) lists; the task list, the task detail
 and its record are timed as `/graphql tasks`, `/graphql task` and `/graphql task record` rows; a route the server does not
 serve reports its status in the row's note. Wall-clock times on a busy host carry its load: run it more than once
 before reading one slow row as a regression.
@@ -173,8 +173,8 @@ holds the `health` subscription (a POST to `/graphql`) open, then reads a random
 from `page_latency.py`'s `READS` and `GRAPHQL` (a POST to `/graphql`) every 0.5 to 2 seconds. The first viewer probes every route once (the `discovery`
 row, not judged) and skips one that does not answer 200, as a server with no milestones, docs or scheduler does not; the
 viewers that spawn meanwhile wait for its answer. Every judged read asks for gzip and leaves the body compressed: a viewer's browser inflates it on the viewer's
-machine, and inflating a crowd's bodies in Locust's one process timed that process, not the server (the 5 MB
-`/api/snapshot` takes about 28 ms of the one thread every viewer shares). `-u` is
+machine, and inflating a crowd's bodies in Locust's one process timed that process, not the server (a 5 MB
+body takes about 28 ms of the one thread every viewer shares). `-u` is
 the crowd, `-r` how many join a second, `-t` the run; without `--headless` Locust serves its web UI on port 8089 and
 charts the crowd live.
 

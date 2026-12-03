@@ -1,4 +1,4 @@
-"""The snapshot `/api/snapshot` sends and its pieces."""
+"""The page's board state, which it folds from the stream, and its pieces: no route sends it whole."""
 
 from pydantic import Field
 
@@ -52,7 +52,7 @@ class Snapshot(_Api):
     cold_done: list[str] | None = Field(
         default=None,
         description="The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: "
-        "the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does.",
+        "the page reads them from the task query.",
     )
     archived_today: int | None = Field(
         default=None, description="How many tasks were archived since local midnight, the window of the Done count."

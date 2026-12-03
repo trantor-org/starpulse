@@ -322,11 +322,8 @@ GET /              the page, built by `pnpm --filter @starpulse/web build` into 
                    reads it asks for nothing but its `/graphql` subscriptions
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
-GET /api/snapshot  the Board as one response, for the CLI: without each task's description and criteria
-                   (the task query's `record`) and with only the day's settled tasks, each active task keeping its `moves`;
-                   `?view=full` and `/api/flows` send this same stored body (gzip once per stored body), which
-                   `starpulse snapshot` and `starpulse board|task|machines|machine|doctor|incident` read; a verb
-                   that needs a task's description or criteria reads the task query's `record`
+POST /graphql      the CLI's reads: `starpulse snapshot` and `starpulse board|task|search|machines|machine|doctor|incident` ask its
+                   `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
 POST /api/jobs     {position, items, total, domains, cues, pools, error}, taking {offset, limit} (0 and 50 by default): a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
@@ -380,12 +377,6 @@ PUT /api/machines, PUT /api/machines/{name}
                    live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
                    schema refuses, a parent link its parent does not hold, or `policies` on a machine other than the
                    Board is 422
-GET /api/done[?before=T][&limit=N][&milestone=M]
-                   {tasks, more}: the next `limit` done tasks (default 20, at most 100) past their hot day,
-                   newest done first, each {id, title, state, model, labels, milestone, type, follows, entered} read from the
-                   board on request. `before` is the `entered` of the last one held (epoch seconds; none: the newest). `milestone`
-                   keeps the tasks of that milestone, filtered in the read model, so `board --milestone` pages only that milestone.
-                   A board that cannot read a task is 404, a bad `before` or `limit` 400
 POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
                    {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}],
                    `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the
@@ -448,7 +439,7 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   `urgency`, `tier`, `source`, `follows`, `created_by` and `frozen` its `meta` names (`starpulse/contracts/routing.py`),
   when the value is in the field's vocabulary and the field is unset; `meta` keeps every key until its removal slice. The
   `Report` counts each field's open Tasks before (named in `meta`) and after (held by the row), and `starpulse migrate`
-  logs both, so a value a field refuses shows as counts that differ. A retired task reads legacy in `/api/retired` (`legacy` is
+  logs both, so a value a field refuses shows as counts that differ. A retired task reads legacy in `starpulse task retired` (`legacy` is
   `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events
@@ -527,7 +518,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 ran as page deltas, to run after each `Projector.catch_up`. Without a read model the in-memory path serves unchanged. `serve`
 folds the History into the read tables on each commit to the store: `Projector.fold_tasks` on a `task-fold` thread of its own, so a new Task's row waits for no other fold, and on the `read-model-follow` thread `Projector.fold_machines`, then `follow_read_model`, then `Projector.index` for search, so the page never waits on the index, draws the board from them
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
-pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived` and `entered` reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. `GET /api/task-records?ids=A,B` returns those records in one read as `{records: [...]}`, leaving out a task the board cannot read. A record costs about 3 ms, so a read of 8 ids holds p95 under the 50 ms budget in a local load run and 50 ids read about 180 ms; the agent CLI reads 8 at a time. The search index is its
+pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived` and `entered` reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. The search index is its
 own FTS table, queried by term and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_latency.py` (nightly) serves 20,000 Tasks with 18,000 archived and holds every read surface to the page
 budget and the board to its soft memory limit.
@@ -921,7 +912,7 @@ arrived), and `starpulse.caught_up_s` when the request waited for the workers' w
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 an `embed` for a search's vector, and a `sql` for each statement the request ran, with the statement's first 500
-characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/api/search" && duration > 1s }`.
+characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/graphql" && duration > 1s }`.
 
 ## Scheduler
 
@@ -1505,9 +1496,9 @@ step, and the step it is in.
 ## Cold done tasks
 
 A task is hot for 24 h after it enters `done`, then cold: the board feed holds only its `id`, `state` and
-`entered` time, and `GET /api/snapshot` omits it. A hot task keeps its record in `flows`; a lane change out of `done`
+`entered` time, and the page's snapshot omits it. A hot task keeps its record in `flows`; a lane change out of `done`
 (a reopen) reloads the cold task from its board file onto its new lane within that one change, and cooling itself
-publishes nothing, so a page keeps a card until it reloads. The page's snapshot (`/api/snapshot`) is slim:
+publishes nothing, so a page keeps a card until it reloads. The page's snapshot is slim:
 
 - `flows` carries open and hot done tasks, each without `description` and `criteria` (read them from
   the task query's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
@@ -1522,13 +1513,12 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
-- `/api/snapshot`, `?view=full` and `/api/flows` serve this one stored body: the CLI verbs read `/api/flows`, `/api/jobs`,
-  the task query and the routes above, and a verb that needs a task's description or criteria reads the task query's
-  `record`.
+- the CLI verbs read `/api/jobs`, the task query and the routes above, and a verb that needs a task's description or
+  criteria reads the task query's `record`.
 
-`GET /api/done[?before=<entered>][&limit=20][&milestone=<id>]` returns `{tasks, more}`, the next page of cold done tasks, newest done
-first, each `{id, title, state, model, labels, milestone, type, follows, entered}`, its card fields from the read model when the feed has one (no board file is opened), else read from the board on request. `before` is
-the `entered` of the last task held; `limit` is 1-100; `milestone` keeps that milestone's tasks. A board that cannot read a task answers 404. A cold task has no
+The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks
+newest first from one range of `ix_starpulse_tasks_archived_at`, and `finishedWithinDays` keeps the Done ones that entered a done lane
+in that many days. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import capture from "./fixtures/events-snapshot.json";
-// /api/snapshot from the live board on 2026-11-14, trimmed to its In Progress tasks, their titles replaced by their ids
+// the board snapshot read from the live board on 2026-11-14, trimmed to its In Progress tasks, their titles replaced by their ids
 import liveCapture from "./fixtures/live-snapshot.json";
 import type { Snapshot } from "../api";
 import type { Galaxy, Pt, Scene } from "./scene";

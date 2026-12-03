@@ -25,12 +25,12 @@ test("a write's own content type is kept", async () => {
 
 test("a read is sent with no content type", async () => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/snapshot");
+  await apiFetch("/api/harnesses");
   expect(sentType(fetcher)).toBeNull();
 });
 
 test.each([undefined, "GET", "POST"])("a %s request names the page as its client", async (method) => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/snapshot", { method });
+  await apiFetch("/api/harnesses", { method });
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Client")).toBe("web");
 });

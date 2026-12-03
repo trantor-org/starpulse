@@ -1,15 +1,7 @@
-"""The paged and read routes of the done tasks and the machines."""
+"""The read routes of the machines and daily reports."""
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineType
-from starpulse.contracts.api.dto.task import RawTask
-
-
-class DonePage(_Api):
-    """`GET /api/done`: the next page of done tasks past their hot day, newest first, and whether older ones remain."""
-
-    tasks: list[RawTask]
-    more: bool
 
 
 class MachineRow(_Api):

@@ -5,10 +5,6 @@ the last byte sent. `route` is the path template; `params` is `none` for an empt
 `shape` is the sorted, comma-joined query names the route accepts, `none` with no query and `other` when any name is
 outside them; `caller` is the `X-StarPulse-Client` header when it names a first-party client in `CALLERS`, else
 `other`. No label ever carries a param's value or an unlisted name, so the set never grows with what clients send.
-
-`/api/flows` is also read apart: `starpulse_flows_read_seconds{source}` holds the seconds the body took to make, `source`
-being `rebuild` when the read fetched a body the writer stored anew and `cached` when it served the body an earlier read
-fetched. Its reads per caller are the `caller` label of the histogram above.
 """
 
 from urllib.parse import parse_qsl
@@ -24,13 +20,6 @@ _durations = Histogram(
     "starpulse_request_duration_seconds",
     "Seconds an /api read took from arrival to the last byte sent, by route template, query shape, caller and, for `/graphql`, operation name",
     ["route", "params", "shape", "caller", "operation"],
-    buckets=BUCKETS,
-    registry=_registry,
-)
-_flows = Histogram(
-    "starpulse_flows_read_seconds",
-    "Seconds an /api/flows read took to make its body, by whether it fetched a newly stored body or served a cached one",
-    ["source"],
     buckets=BUCKETS,
     registry=_registry,
 )
@@ -58,10 +47,6 @@ def observe(
     caller = client if client in CALLERS else "other"
     params = "present" if query_string else "none"
     _durations.labels(route, params, _shape(accepted, query_string), caller, operation).observe(seconds)
-
-
-def observe_flows(source: str, seconds: float) -> None:
-    _flows.labels(source).observe(seconds)
 
 
 def exposition() -> str:
