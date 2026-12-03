@@ -1,6 +1,6 @@
 ---
 name: fix-checks
-description: Takes a StarPulse task's pull request with failing checks, including one a merge queue evicted for failed checks, from the failing check names and run link through the logs to a pushed fix and green checks, or parks the task when the fault is not its branch's. Use when a task PR's required check is red, when a merge queue drops a task PR for failing checks, or when review-fix or deliver hands off a red check. Not for review threads or merge conflicts, which review-fix answers, and not for a failing test before delivery.
+description: Takes a task PR's failing checks, including a merge-queue eviction, through the logs to a pushed fix and green checks, or parks the task when the fault is not its branch's. Use when a task PR's required check is red. Not for review threads or merge conflicts.
 machine: machine.yaml
 ---
 

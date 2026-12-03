@@ -1,6 +1,6 @@
 ---
 name: mitigate
-description: Stops a failing or runaway service, process or container from getting worse before diagnosing it, rechecks its health, and asks why only once it is green. Use when a process pins CPU or memory, a disk is filling, a service is down or crash-looping, a container is unhealthy, or an alert reports live impact, before reading its logs or profiling it. Not for a failure that has already stopped, a failing test, or a postmortem.
+description: Stops a failing or runaway service, process or container from getting worse before diagnosing it, then asks why. Use when a process pins CPU or memory, a disk fills, a service crash-loops, or an alert reports live impact. Not for a stopped failure or a postmortem.
 machine: machine.yaml
 ---
 

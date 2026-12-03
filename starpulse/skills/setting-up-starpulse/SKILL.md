@@ -1,6 +1,6 @@
 ---
 name: setting-up-starpulse
-description: Gets StarPulse running and checks that an install works. Use when asked to set up, start or configure StarPulse, to connect a runs adapter or Claude Code session telemetry, or when a starpulse command reports the server is unreachable.
+description: Gets StarPulse running and checks the install. Use when asked to set up or start StarPulse, connect an adapter or session telemetry, or when a starpulse command reports the server unreachable.
 ---
 
 # Setting Up StarPulse
