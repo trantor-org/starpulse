@@ -2494,7 +2494,9 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             texts = self._comments(agent) if agent else None
-        if texts and ANSWER_COMMENT.match(texts[-1]):
+        # the resume's own move comments `Dispatched:` after the answer it followed
+        newest = next((text for text in reversed(texts or ()) if not text.startswith(derivation.DISPATCHED_NOTE)), "")
+        if ANSWER_COMMENT.match(newest):
             return
         self.holder_settled(name)
 
@@ -2717,7 +2719,7 @@ class TaskActor:
                 self._hold(name, session)  # a holder from before the link store: the dispatch adopts it
                 return
             changes = {"status": roles.working, "assignee": session} if moving else {"assignee": session}
-            comment = f"Dispatched: {session} holds it."
+            comment = f"{derivation.DISPATCHED_NOTE} {session} holds it."
             refusal = self._judged(name, changes, comment) if moving else Written(True, name)
             self._dispatching[name] = session
             written = (
