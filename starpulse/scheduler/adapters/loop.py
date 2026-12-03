@@ -497,6 +497,8 @@ class Loop:
                     woken = self.wants(kind, data) or woken
                 if woken:
                     self._safely(self._sampler.sample)
+                    # its own sample's status is no news: it would wake it again
+                    self._sampled_at = self._sampler.readings()[1]
                     self._safely(self.tick)
         finally:
             self._events = None

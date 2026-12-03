@@ -12937,7 +12937,7 @@
       },
       "StartCriterion": {
         "additionalProperties": false,
-        "description": "One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.",
+        "description": "One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits\non, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent\njudges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.",
         "properties": {
           "id": {
             "maxLength": 200,
@@ -12947,11 +12947,25 @@
           "kind": {
             "enum": [
               "event",
-              "operator"
+              "operator_answer",
+              "check"
+            ],
+            "type": "string"
+          },
+          "gate": {
+            "enum": [
+              "start",
+              "stop"
             ],
             "type": "string"
           },
           "subject": {
+            "type": "string"
+          },
+          "met": {
+            "type": "boolean"
+          },
+          "evidence": {
             "type": "string"
           },
           "ask": {

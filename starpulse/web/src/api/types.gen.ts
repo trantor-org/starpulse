@@ -2842,15 +2842,20 @@ export interface FrozenEdit {
   reason?: string | null;
 }
 /**
- * One Start Criterion: the event `subject` a Waiting task waits on, or an operator's answer to `ask`.
+ * One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
+ * on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent
+ * judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.
  */
 export interface StartCriterion {
   acceptMet?: boolean;
   ask?: string;
   commit?: string;
+  evidence?: string;
   expectBy?: string;
+  gate?: "start" | "stop";
   id: string;
-  kind: "event" | "operator";
+  kind: "event" | "operator_answer" | "check";
+  met?: boolean;
   subject: string;
 }
 /**
