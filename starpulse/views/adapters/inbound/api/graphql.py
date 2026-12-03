@@ -422,6 +422,8 @@ async def _machine_tasks(info: strawberry.Info) -> list[dict]:
 _HISTORY_ONLY = frozenset(
     {"id", "lanePath", "machinePath", "machineStates", "planRevisions", "events", "stays", "traces", "sessions", "__typename"}
 )
+#: The fields the task's id alone answers: its spend reads the fold rows by that id.
+_ID_ONLY = frozenset({"id", "spend", "__typename"})
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "__typename"})
 
@@ -440,6 +442,8 @@ async def _task(info: strawberry.Info, id: strawberry.ID) -> dict | None:
     if _selects_only(info._raw_info, _FILE_ONLY):
         file = await _file(id, info)
         return None if file is None else {"id": file["key"], "uuid": file["id"], "entered": file["entered"]}
+    if _selects_only(info._raw_info, _ID_ONLY):
+        return await _worker(info, info.context["feed"].named, id)
     return await _worker(
         info, partial(info.context["feed"].held, lean=_selects_only(info._raw_info, _HISTORY_ONLY)), id
     )
