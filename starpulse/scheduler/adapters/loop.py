@@ -205,7 +205,8 @@ class Loop:
 
     def _sessions_used(self) -> dict[str, float]:
         """Sessions per harness: the loop's runs that are at work, and each task held In Progress outside them, counted on
-        the default harness because the harness machine does not say which harness opened it."""
+        the harness its stopped run started under, else on the default harness: the harness machine does not say which
+        harness opened a task the loop never ran."""
         # A task awaiting its own PR's CI checks still holds its slot: see the ADR
         # "A Task Holds Its Session Slot Until Its Pull Request CI Finishes".
         use: dict[str, float] = {}
@@ -221,8 +222,9 @@ class Loop:
             for task, (_, demand) in list(self._granted.items())
             if demand.get("sessions") and task in agents and agents[task]["state"] != working
         }
-        if outside := len(self._held_outside() | entering):
-            use[DEFAULT_HARNESS] = use.get(DEFAULT_HARNESS, 0.0) + outside
+        for task in self._held_outside() | entering:
+            harness = parked.harness if (parked := self._parked.get(task)) else DEFAULT_HARNESS
+            use[harness] = use.get(harness, 0.0) + 1
         return use
 
     def _at_work(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
@@ -306,7 +308,7 @@ class Loop:
                 self._refused or data["enabled"] and (data.get("next") or {}).get("verdict") == "starting"
             )
         if kind == "task":
-            if data["id"] in self._running:
+            if data["id"] in self._running or (self._blocked and data["id"] in self._parked):
                 return not self._blocked or self._leaves(data["agent"]) and self._capacity_event()
             agent = data["agent"]
             return not self._blocked and agent is not None and self._may_enter(agent)

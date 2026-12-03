@@ -1,6 +1,6 @@
 ---
 name: writing-starpulse-adapters
-description: Connects a tracker, a harness or a scheduler to StarPulse by writing an adapter against its machine-events or runs contract, testing it with the adapter kit, and posting machine events and runs to the CloudEvents ingest. Use when asked to push lifecycle events or workflow runs from a harness, a hook or a scheduler into StarPulse, or to test an adapter. StarPulse serves its own Markdown board and offers no board contract, so a Linear or GitHub tracker is not an adapter.
+description: Connects a tracker, harness or scheduler to StarPulse by writing and testing an adapter against its machine-events or runs contract. Use when asked to push lifecycle events or runs into StarPulse. Not for a Linear or GitHub tracker, since StarPulse offers no board contract.
 ---
 
 # Writing StarPulse Adapters

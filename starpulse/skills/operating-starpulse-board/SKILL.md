@@ -1,6 +1,6 @@
 ---
 name: operating-starpulse-board
-description: Operates a task board that runs on StarPulse through the starpulse CLI, never by editing task files or calling its HTTP API. Use when a project's board runs on StarPulse and the work is picking what to work on next, finding why a task (PROJ-45) cannot move to a column, moving a task to a column, or checking what a task waits on.
+description: Operates a StarPulse task board through the starpulse CLI, never by editing task files or calling its HTTP API. Use to pick the next task, find why a task cannot move, move it, or check what it waits on.
 ---
 
 # Operating the StarPulse Board

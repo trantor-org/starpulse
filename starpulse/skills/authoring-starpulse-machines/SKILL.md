@@ -1,6 +1,6 @@
 ---
 name: authoring-starpulse-machines
-description: Writes and checks the lifecycle machine YAML that StarPulse draws and enforces, with `starpulse machine validate` and `starpulse machine import mermaid`. Use when asked to add or change a board's columns, states, events, transitions, guards, writers (who may make a move, such as operator-only) or submachines, or to turn a Mermaid stateDiagram into a machine file.
+description: Writes and checks the lifecycle machine YAML StarPulse enforces, with `starpulse machine validate` and `import mermaid`. Use when adding or changing a board's columns, states, transitions, guards, writers or submachines, or converting a Mermaid stateDiagram.
 ---
 
 # Authoring StarPulse Machines
