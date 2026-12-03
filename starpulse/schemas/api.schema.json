@@ -4200,6 +4200,18 @@
           "default": null,
           "description": "The skill the task is in, null when none holds it."
         },
+        "slotHeld": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task actor holds the task's start or resume until a session slot is free."
+        },
         "source": {
           "description": "Where the task came from: the `source` its creation recorded, empty for none.",
           "type": "string"
@@ -7774,6 +7786,18 @@
           ],
           "default": null,
           "description": "The skill machine an In Progress task is held in; absent off the held view."
+        },
+        "slot_held": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A card whose start or resume the task actor holds until a session slot is free; null otherwise."
         },
         "source": {
           "anyOf": [

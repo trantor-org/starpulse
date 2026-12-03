@@ -120,6 +120,10 @@ class RawTask(_Api):
         description="The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; "
         "null when it holds none.",
     )
+    slot_held: bool | None = Field(
+        default=None,
+        description="A card whose start or resume the task actor holds until a session slot is free; null otherwise.",
+    )
     holds: list[str] | None = Field(
         default=None,
         description="Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; "

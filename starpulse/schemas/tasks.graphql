@@ -1335,6 +1335,11 @@ type Task {
   """
   awaiting: Awaiting
 
+  """
+  The task actor holds the task's start or resume until a session slot is free.
+  """
+  slotHeld: Boolean
+
   """Who froze the task, when and why; null for a task no one froze."""
   frozen: Frozen
 

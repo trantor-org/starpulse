@@ -10,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.claims import unfreeze_refusal
+from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import (
     ARCHIVE_REQUEST,
     CLOSE_REASON,
@@ -257,8 +257,13 @@ def _completed(task: str, feed: BoardFeed, complete: TaskCompleter) -> tuple[int
     return 200, {"task": task}
 
 
+def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
+    """Whether the harness no longer confirms the freezing session running: the task actor rechecks it before it lifts."""
+    return bool(session := freezer_session(frozen)) and live is not None and not live(session)
+
+
 def _freeze_requested(
-    task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor, started: Callable[[str], bool]
+    task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor, started: Callable[[str], bool], live: Live | None
 ) -> tuple[int, dict[str, Any]]:
     """Record a request that the task actor freeze `task`, or lift its freeze: the actor alone writes `frozen`."""
     if (agent := held_task(feed, task)) is None:
@@ -267,7 +272,7 @@ def _freeze_requested(
     first = f"{FREEZE_REQUEST} {request.freeze}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
     frozen = agent.get("frozen")
-    if not freezing and frozen and (refusal := unfreeze_refusal(task, frozen, by, started=started(task))):
+    if not freezing and frozen and (refusal := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live))):
         return 409, {"error": refusal}
     comment = f"{first}\n{REQUESTED_BY} {by}"
     written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
@@ -513,7 +518,7 @@ def put_task(
     if request.park is not None:
         return park_task(task, request.park, request.comment or "", who, feed, board.read, board.edit)
     if request.freeze is not None or request.unfreeze is not None:
-        return _freeze_requested(task, request, who, feed, board.edit, started)
+        return _freeze_requested(task, request, who, feed, board.edit, started, live)
     if request.reopen is not None:
         return _reopened(task, request.reopen, who, feed, board.reopen, landed, opened)
     if request.completed is not None:

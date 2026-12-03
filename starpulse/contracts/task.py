@@ -114,7 +114,7 @@ EXTRA: dict[str, frozenset[str]] = {
         {
             "model", "session_activity", "prs", "delivered", "runs", "task", "steps", "trail", "active", "pause_reason",
             "readable", "skill", "interactive", "previous", "moves", "entered", "workable", "workable_since", "stored",
-            "awaiting", "uuids", "resume_held", "holds",
+            "awaiting", "uuids", "resume_held", "slot_wanted", "slot_held", "holds",
         }
     ),
     "column": frozenset(

@@ -391,7 +391,8 @@ def cards(done: str, shape: Shape, parts: bool = False, attention: str = "") -> 
     """The live Tasks (`live`, changed since the bound `since`), in id order, each as its card's JSON text `card`, an
     object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of its row the
     fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `labels` as JSON text, the meta's `profile`
-    and `awaited`, `skill`, `substate`, and the description of a Task in the `attention` lane as `waiting`."""
+    and `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the `attention`
+    lane as `waiting`."""
     values = [_OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name](done) for _, name, sub in shape]
     card = func.json_object(
         *(part for (key, _, _), value in zip(shape, values, strict=True) for part in (literal(key), value))
@@ -406,6 +407,8 @@ def cards(done: str, shape: Shape, parts: bool = False, attention: str = "") -> 
             type_coerce(tasks.c.labels, String).label("labels"),  # JSON text: decoded only for a card with no profile
             _at(tasks.c.meta, "$.profile", text=True).label("profile"),
             _at(tasks.c.actor_memory, "$.awaited").label("awaited"),
+            _at(tasks.c.actor_memory, "$.resume_held").label("resume_held"),
+            _at(tasks.c.actor_memory, "$.slot_wanted").label("slot_wanted"),
             tasks.c.skill,
             tasks.c.substate,
         ]

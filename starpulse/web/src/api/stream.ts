@@ -39,7 +39,7 @@ export interface StreamHandlers {
 const TASK =
   "id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description " +
   "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha } previousLane criteria { text checked } " +
-  "sessionActivity { state last_turn_at } awaiting { event pr } frozen { by at reason } skill { name states current next { kind name } } phase substate";
+  "sessionActivity { state last_turn_at } awaiting { event pr } slotHeld frozen { by at reason } skill { name states current next { kind name } } phase substate";
 const SETTLED = "id state at created title model milestone labels";
 const MACHINE_TASK = "machine id title model task state steps active trail { state event at id }";
 const MACHINE =
@@ -68,6 +68,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   prs: GqlPull[];
   previousLane: string | null;
   sessionActivity: RawTask["session_activity"];
+  slotHeld: boolean | null;
   phase: string | null;
   substate: string | null;
 };
@@ -96,9 +97,9 @@ const pullOf = (p: GqlPull): Pull => ({
 const dependencyOf = ({ task, criterion }: GqlTask["dependencies"][number]) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its `runs` the runs tagged with it. */
-const taskOf = ({ model, prs, previousLane, sessionActivity, milestone, dependencies, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
+const taskOf = ({ model, prs, previousLane, sessionActivity, slotHeld, milestone, dependencies, ...t }: GqlTask, runs: TaskRun[]): RawTask => ({
   ...t, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, runs,
+  previous: previousLane, prs: prs.map(prUrl), session_activity: sessionActivity, slot_held: slotHeld, runs,
 });
 const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model, state: s.state, title: s.title });
 
