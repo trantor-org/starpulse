@@ -13,7 +13,7 @@ import { TaskView } from "./TaskView";
 import { sessionNickname } from "./nickname";
 import { forgetSpend } from "./spend";
 import { board, card, props, record, task } from "../../tests/taskViewFixtures";
-import { closesOnKey, copyText, copyToClipboard, menuKey, onScrim, type StartCriterion } from "./taskViewModel";
+import { closesOnKey, copyToClipboard, menuKey, onScrim, type StartCriterion } from "./taskViewModel";
 
 const styles = readFileSync(new NodeURL("../../style.css", import.meta.url), "utf8");
 
@@ -81,14 +81,16 @@ describe("the task view's header", () => {
     }
   });
 
-  it("draws the id, Copy, lane, Open in Star Map and the actions in one row, with the title below", () => {
+  it("draws the id as its copy button, then lane, Open in Star Map and the actions in one row, with the title below", () => {
     const head = headOf(draw());
     const at = (text: string) => head.indexOf(text);
 
-    for (const text of ["TASK-9", "Copy", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"']) expect(at(text), text).toBeGreaterThan(-1);
-    const order = ["TASK-9", "Copy", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"'].map(at);
+    for (const text of ["TASK-9", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"']) expect(at(text), text).toBeGreaterThan(-1);
+    const order = ["TASK-9", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"'].map(at);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(at('data-field="title"')).toBeGreaterThan(at('aria-label="Close"'));
+    expect(head).toMatch(/<button[^>]*class="tid"[^>]*aria-label="Copy TASK-9"[^>]*>TASK-9<\/button>/);
+    expect(head).not.toContain("copybtn");
     expect(draw()).not.toContain('class="tvfoot"');
     // a <header> inside the board matches `#kb header`, which would centre the row and set the title in capitals
     expect(draw()).not.toMatch(/<header/);
@@ -124,12 +126,11 @@ describe("the task view's header", () => {
     expect(menuKey({ open: true, on: 0 }, "Escape", [true, true])).toMatchObject({ pick: null, handled: true, state: { open: false } });
   });
 
-  it("copies 'TASK-N title' to the clipboard", async () => {
+  it("reports whether the clipboard took the text", async () => {
     const writeText = vi.fn(async () => {});
 
-    expect(copyText(task, "A new title")).toBe("TASK-9 A new title");
-    expect(await copyToClipboard("TASK-9 Redraw the view", { writeText })).toBe(true);
-    expect(writeText).toHaveBeenCalledWith("TASK-9 Redraw the view");
+    expect(await copyToClipboard("TASK-9", { writeText })).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("TASK-9");
     expect(await copyToClipboard("x", { writeText: async () => { throw new Error("refused"); } })).toBe(false);
     expect(await copyToClipboard("x", undefined)).toBe(false);
   });

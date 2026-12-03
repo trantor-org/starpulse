@@ -13,7 +13,7 @@ import { asOperator, warnsOf } from "./move";
 import { SpendRail } from "./spend";
 import type { Pull, Roles } from "../../api";
 import {
-  LABEL_FIELDS, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyText, copyToClipboard, dependencyRows, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setDetailField, taskActivity, taskBody, toggleItem, unlistedPulls,
+  LABEL_FIELDS, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setDetailField, taskActivity, taskBody, toggleItem, unlistedPulls,
   type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type LabelField, type MenuState, type Section, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
@@ -485,7 +485,7 @@ export function TaskView(p: TaskViewProps) {
   const [copied, setCopied] = useState(false);
   const [freezing, setFreezing] = useState(false);
   const [freezeWhy, setFreezeWhy] = useState("");
-  const copy = () => void copyToClipboard(copyText(p.task, base.title)).then((ok) => {
+  const copy = () => void copyToClipboard(p.task.id).then((ok) => {
     if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -551,10 +551,8 @@ export function TaskView(p: TaskViewProps) {
       <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.record && !p.readNote}>
         <div className="tvhead">
           <div className="tvmeta">
-            <span className="tid">{p.task.id}</span>
-            <button className={`copybtn${copied ? " ok" : ""}`} title={`Copy “${copyText(p.task, base.title)}”`} aria-label="Copy id and title" onClick={copy}>
-              <span className="g">⧉</span>{copied ? "Copied" : "Copy"}
-            </button>
+            {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
+            <button type="button" className={`tid${copied ? " ok" : ""}`} style={{ minWidth: `calc(${Math.max(p.task.id.length, "Copied".length)} * (1ch + .02em))` }} title={`Copy ${p.task.id}`} aria-label={`Copy ${p.task.id}`} onClick={copy}>{copied ? "Copied" : p.task.id}</button>
             <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} />
             {p.saving && <span className="k">saving</span>}
             {p.task.frozen && <span className="frozenote">❄ {frozenNote(p.task.frozen)}</span>}

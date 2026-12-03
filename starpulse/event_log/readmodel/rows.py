@@ -2,9 +2,10 @@
 
 from collections.abc import Collection, Mapping
 
-from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, select, update
 from sqlalchemy.dialects import sqlite
 
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
@@ -12,17 +13,13 @@ from starpulse.event_log.readmodel.tables import board_keys, comments, criteria,
 from starpulse.event_log.store.event_store import UUID
 
 
-#: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
-#: The frozen `comments` column is never read: a Task's comments come from their own table.
-_TASK = select(*(column for column in tasks.c if column.name != "comments")).where(or_(tasks.c.id == bindparam("id"), tasks.c.uuid == bindparam("id")))
+#: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
+#: never read: a Task's comments come from their own table.
+_TASK = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "id" = :id OR "uuid" = :id'
 #: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads the primary key, so the read
 #: never scans the table.
-_CRITERIA = select(criteria).where(criteria.c.task_uuid == bindparam("uuid")).order_by(criteria.c.kind, criteria.c.n)
-_COMMENTS = (
-    select(comments.c.at, comments.c.actor, comments.c.text, comments.c.created)
-    .where(comments.c.task_uuid == bindparam("uuid"))
-    .order_by(comments.c.n)
-)
+_CRITERIA = f'SELECT {fixed_sql.columns(criteria)} FROM "{criteria.name}" WHERE "task_uuid" = :uuid ORDER BY "kind", "n"'
+_COMMENTS = f'SELECT "at", "actor", "text", "created" FROM "{comments.name}" WHERE "task_uuid" = :uuid ORDER BY "n"'
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_uuid == bindparam("uuid"))
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
@@ -44,11 +41,12 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
 
     Without `with_comments` the row lists no comments, so a fold onto it lists only the ones it adds, which `save_all`
     numbers after those stored: the projector's read, which never reads a long comment list to add one."""
-    found = db.execute(_TASK, {"id": task_id}).mappings().first()
+    found = db.exec_driver_sql(_TASK, {"id": task_id}).mappings().first()
     if found is None:
         return None, 0
-    items = db.execute(_CRITERIA, {"uuid": found["uuid"]}).mappings()
-    notes = db.execute(_COMMENTS, {"uuid": found["uuid"]}).mappings() if with_comments else []
+    found = fixed_sql.decode(tasks, found)
+    items = [fixed_sql.decode(criteria, item) for item in db.exec_driver_sql(_CRITERIA, {"uuid": found["uuid"]}).mappings()]
+    notes = db.exec_driver_sql(_COMMENTS, {"uuid": found["uuid"]}).mappings() if with_comments else []
     row = {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "criteria": [{key: value for key, value in item.items() if key != "task_uuid"} for item in items],

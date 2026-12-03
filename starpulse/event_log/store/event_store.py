@@ -9,18 +9,34 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Connection, Engine, ScalarSelect, bindparam, func, insert, literal_column, select, text
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Engine,
+    ScalarSelect,
+    bindparam,
+    func,
+    insert,
+    literal_column,
+    select,
+    text,
+)
 from sqlalchemy.exc import IntegrityError
 
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.store.tables import stream_events
 
+_EVENTS = f'"{stream_events.name}"'
 _OF_STREAM = (
     stream_events.c.subject_kind == bindparam("kind"),
     stream_events.c.subject_id == bindparam("subject"),
 )
-#: Built once, so a read pays neither building the statement nor its cache key, which cost more than running it.
-_STREAM = select(stream_events).where(*_OF_STREAM, stream_events.c.version > bindparam("after")).order_by(stream_events.c.version)
-_HEAD = select(func.coalesce(func.max(stream_events.c.version), 0)).where(*_OF_STREAM)
+#: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`).
+_STREAM = (
+    f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
+    'WHERE "subject_kind" = :kind AND "subject_id" = :subject AND "version" > :after ORDER BY "version"'
+)
+_HEAD = f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = :subject'
 _OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 #: The key a `TaskKeyed` Event carries, spelled as `ix_starpulse_stream_events_task_key` indexes it.
@@ -36,11 +52,19 @@ def stream_keyed(key: str | ColumnElement) -> ScalarSelect[str]:
 
 def streams_keyed(db: Connection, keys: Collection[str]) -> dict[str, str]:
     """`stream_keyed` of each of `keys` some stream carries, in one read."""
-    found = select(stream_events.c.subject_id, _KEY).where(stream_events.c.type == "TaskKeyed", _KEY.in_(list(keys))).order_by(stream_events.c.id)
+    found = (
+        select(stream_events.c.subject_id, _KEY)
+        .where(stream_events.c.type == "TaskKeyed", _KEY.in_(list(keys)))
+        .order_by(stream_events.c.id)
+    )
     return {key: subject for subject, key in db.execute(found)}  # the newest of several wins
 
 
-_KEYED = select(stream_keyed(bindparam("key")))
+#: The `stream_keyed` of a key: the partial index `ix_starpulse_stream_events_task_key` serves it, which needs the type as a literal.
+_KEYED = (
+    f"SELECT subject_id FROM {_EVENTS} WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
+    "ORDER BY id DESC LIMIT 1"
+)
 _NAMED = "SELECT subject_id AS name FROM starpulse_stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
 _HIGHEST = text(
     f"SELECT max(CAST(substr(name, :cut) AS INTEGER)) FROM ({' UNION ALL '.join(_NAMED.format(n=n) for n in range(3))} "
@@ -57,7 +81,7 @@ def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
     carries the key, and any other name, a key no stream carries included, is its own stream."""
     if subject_kind != "task" or UUID.fullmatch(subject_id):
         return subject_id
-    return db.execute(_KEYED, {"key": subject_id}).scalar() or subject_id
+    return db.exec_driver_sql(_KEYED, {"key": subject_id}).scalar() or subject_id
 
 
 def _minted(subject_kind: str, subject_id: str, rows: list[dict[str, Any]]) -> str | None:
@@ -76,6 +100,7 @@ class CannotUpcast(ValueError):
 
 class LegacyStream(Exception):
     """An append named a stream that holds an Event no upcast reaches."""
+
 
 if TYPE_CHECKING:
     from pydantic import JsonValue, TypeAdapter
@@ -207,8 +232,10 @@ class EventStore:
         for event in events:
             _check(subject_kind, event.type, self._as_read(event))
         at = time.time() if at is None else at
-        if self._upcasters and not any(event.type == MIGRATED for event in events) and (
-            reason := (self.legacy(subject_kind, subject_id) if legacy is None else legacy)
+        if (
+            self._upcasters
+            and not any(event.type == MIGRATED for event in events)
+            and (reason := (self.legacy(subject_kind, subject_id) if legacy is None else legacy))
         ):
             raise LegacyStream(f"{subject_id} is legacy and takes no write until it is migrated: {reason}")
         rows = [
@@ -270,8 +297,8 @@ class EventStore:
     def read_in(self, db: Connection, subject_kind: str, subject_id: str, after: int = 0) -> list[StoredEvent]:
         """`read` inside the caller's transaction `db`."""
         subject = stream_of(db, subject_kind, subject_id)
-        found = db.execute(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
-        return [self._upcasters.apply(_stored(row)) for row in found]
+        found = db.exec_driver_sql(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
+        return [self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row))) for row in found]
 
     def read_after(self, subject_kind: str, position: int, limit: int = 1000) -> list[StoredEvent]:
         """Up to `limit` Events of every `subject_kind` stream after `position`, in the order they were appended."""
@@ -310,7 +337,9 @@ class EventStore:
     def count_in(self, db: Connection, subject_kind: str, subject_id: str, type: str) -> int:
         """How many Events of `type` the stream holds, read inside the caller's transaction `db`."""
         query = select(func.count()).where(*_OF_STREAM, stream_events.c.type == type)
-        return db.execute(query, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}).scalar_one()
+        return db.execute(
+            query, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}
+        ).scalar_one()
 
     def heads(self, subject_kind: str) -> dict[str, int]:
         """The newest version of every stream of `subject_kind`, in one query."""
@@ -328,7 +357,9 @@ class EventStore:
         sqlite3 hands over one GIL retake at a time. A stream name is read by index range, never every Event."""
         glob = "".join(f"[{char}]" if char in "*?[" else char for char in prefix.lower())
         cased = [f"{case}-" for case in (prefix.lower(), prefix.upper(), prefix.capitalize())]
-        ranges = {f"{edge}{n}": name for n, low in enumerate(cased) for edge, name in (("lo", low), ("hi", f"{low[:-1]}."))}
+        ranges = {
+            f"{edge}{n}": name for n, low in enumerate(cased) for edge, name in (("lo", low), ("hi", f"{low[:-1]}."))
+        }
         found = _HIGHEST.bindparams(kind=subject_kind, glob=f"{glob}-[0-9]*", cut=len(prefix) + 2, **ranges)
         with self._engine.connect() as db:
             return db.execute(found).scalar_one() or 0
@@ -340,7 +371,9 @@ class EventStore:
 
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:
-        return db.execute(_HEAD, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}).scalar_one()
+        return db.exec_driver_sql(
+            _HEAD, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}
+        ).scalar_one()
 
 
 # Built on a kind's first append, so a board read never loads pydantic.

@@ -76,7 +76,7 @@ from starpulse.contracts.api.dto.task_graph import (
     TaskPage,
 )
 from starpulse.contracts.task_graphql import SDL
-from starpulse.event_log.readmodel.queries import Shape
+from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams

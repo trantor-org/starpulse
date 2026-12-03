@@ -106,6 +106,12 @@ def transient(text: str) -> bool:
     return _TRANSIENT.search(text) is not None
 
 
+def held_elsewhere(text: str) -> bool:
+    """Whether `text` refuses a start because another running session already holds the task: the task is running, so
+    nothing failed, and a start sent again would only be stopped the same way."""
+    return "is held by running session" in text
+
+
 def follow_failed(failed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
     """Call `failed` at each failed start and once now, for a start that failed while the actor was down."""
     log.follow_state(FAILED, failed, stop, thread_name="task-actor-failed", catch_up=True)

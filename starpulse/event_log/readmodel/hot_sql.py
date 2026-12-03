@@ -1,0 +1,293 @@
+"""The read model's hot reads as fixed SQL, run by `Connection.exec_driver_sql` (`fixed_sql`), so a cold worker's first
+request builds and compiles no statement.
+
+The tests run each beside the SQLAlchemy statement it replaced, on a seeded store: the same rows, the same indexes.
+"""
+
+from collections.abc import Callable, Collection
+from functools import lru_cache
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, Column, Float
+
+from starpulse.contracts.tiers import DEFAULT_TIER
+from starpulse.event_log.readmodel.queries import CARD, SUMMARY
+from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.tables import pull_requests
+from starpulse.machine_engine.model.board_lanes import done_lanes
+
+#: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
+Shape = tuple[tuple[str, str, "Shape | None"], ...]
+
+_T = f'"{tasks.name}"'
+_LANE = "lower(replace({}, ' ', '_'))"
+_DONE = "(:done, :completed)"
+
+
+def done_params(done: str) -> dict[str, str]:
+    """The parameters of the SQL that names the done lanes."""
+    return dict(zip(("done", "completed"), done_lanes(done), strict=True))
+
+
+def _column(name: str) -> str:
+    return f'{_T}."{name}"'
+
+
+def _q(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+#: Whether the Task has no dependency outside the done lanes; a dependency with no row blocks too: it is a Task the board
+#: has not imported yet.
+_UNBLOCKED = (
+    f'NOT (EXISTS (SELECT 1 FROM json_each({_T}."dependencies") AS dependency '
+    f'LEFT OUTER JOIN {_T} AS target ON target."id" = dependency.value '
+    f'WHERE target."id" IS NULL OR target."archived" = 0 AND ({_LANE.format("target.state")} NOT IN {_DONE})))'
+)
+#: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
+#: index `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)` serves it.
+_LIVE = f'{_T}."archived" = 0 AND (({_LANE.format(_T + ".state")} NOT IN {_DONE}) OR {_T}."updated_at" >= :since)'
+
+_READY = f'SELECT {_T}."id" FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state" = :state AND {_UNBLOCKED}'
+_READY_ONE = f'{_READY} AND {_T}."id" = :only ORDER BY {_T}."id"'
+_READY_ALL = f'{_READY} ORDER BY {_T}."id"'
+
+
+def ready(only: bool = False) -> str:
+    """The ids of unarchived Tasks in the bound `state` that are unblocked by the done lanes (`done_params`), in id order;
+    with `only`, just the bound `only` Task's id when it is one."""
+    return _READY_ONE if only else _READY_ALL
+
+
+def _keyed(shape: Shape, value: Callable[[str], str]) -> str:
+    return "json_object(" + ", ".join(f"{_q(key)}, {value(name)}" for key, name, _ in shape) + ")"
+
+
+def _at(cell: str, path: str, text: bool = False) -> str:
+    """`cell`'s JSON value at `path`: JSON (`->`), or with `text` its SQL value (`->>`)."""
+    return f"{cell} {'->>' if text else '->'} {_q(path)}"
+
+
+def _meta_text(name: str) -> str:
+    return f"coalesce({_at(_column('meta'), '$.' + name, text=True)}, '')"
+
+
+def _float(column: str) -> str:
+    """The column as a JSON value: SQLite renders a REAL to 15 digits, so a float is printed to the 17 that round-trip it."""
+    return f"json(CASE WHEN ({column} IS NULL) THEN 'null' ELSE printf('%!.17g', {column}) END)"
+
+
+def _card_criteria(shape: Shape) -> str:
+    # rows already in key order: the aggregate's own ORDER BY sorts each card's again
+    checked = "CASE WHEN anon_1.checked THEN json('true') ELSE json('false') END"
+    item = _keyed(shape, {"kind": "anon_1.kind", "text": "anon_1.text", "checked": checked}.__getitem__)
+    rows = (
+        f'SELECT "kind", "text", "checked" FROM "{criteria.name}" '
+        f'WHERE "task_uuid" = {_T}."uuid" AND "kind" = \'ac\' ORDER BY "n"'
+    )
+    return f"(SELECT json_group_array({item}) FROM ({rows}) AS anon_1)"
+
+
+def _pull_files() -> str:
+    """The paths the pull store's record says `pull`, one pull request a row holds, changes; the row does not hold them."""
+    table = f'"{pull_requests.name}"'
+    return (
+        f"json((SELECT {table}.\"detail\" -> '$.files' FROM {table} "
+        f'WHERE {table}."repo" = {_at("pull.value", "$.repo", text=True)} '
+        f'AND {table}."number" = {_at("pull.value", "$.number", text=True)}))'
+    )
+
+
+def _card_prs(shape: Shape) -> str:
+    item = _keyed(shape, lambda name: _pull_files() if name == "files" else _at("pull.value", f"$.{name}"))
+    return (
+        f'json((SELECT json_group_array({item} ORDER BY pull."key") '
+        f"FROM json_each(coalesce({_T}.\"prs\", '[]')) AS pull))"
+    )
+
+
+def _card_frozen(shape: Shape) -> str:
+    frozen = _at(_column("meta"), "$.frozen")
+    held = f"(json_type({_T}.\"meta\", '$.frozen') = 'object' AND ({frozen}) != '{{}}')"
+    return f"CASE WHEN {held} THEN {_keyed(shape, lambda name: _at(f'({frozen})', f'$.{name}'))} END"
+
+
+def _card_ref(key: str, shape: Shape) -> str:
+    """The item `key` names as a `Ref`: its UUID the task's meta stamped, else its key."""
+    uuid = f'{_T}."meta" ->> printf(\'$.uuids."%s"\', {key})'
+    return _keyed(shape, {"id": f"coalesce(nullif({uuid}, ''), {key})", "key": key}.__getitem__)
+
+
+def _card_milestone(shape: Shape) -> str:
+    milestone = f'{_T}."milestone"'
+    return f"CASE WHEN (coalesce({milestone}, '') = '') THEN NULL ELSE {_card_ref(milestone, shape)} END"
+
+
+def _card_dependencies(shape: Shape) -> str:
+    text = "dependency.value"
+    mark = f"instr({text} || '#', '#')"
+    after = f"substr({text}, {mark} + 1)"
+    criterion = f"CASE WHEN ({after} != '' AND ({after} NOT GLOB '*[^0-9]*')) THEN CAST({after} AS INTEGER) END"
+    fixed = {"kind": "'TASK'", "criterion": criterion, "question": "NULL"}
+
+    def part(name: str, sub: Shape | None) -> str:
+        return _card_ref(f"trim(substr({text}, 1, {mark} - 1))", sub or ()) if name == "task" else fixed[name]
+
+    item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
+    return (
+        f'json((SELECT json_group_array({item} ORDER BY dependency."key") '
+        f"FROM json_each(coalesce({_T}.\"dependencies\", '[]')) AS dependency))"
+    )
+
+
+#: The SQL of each scalar card field as JSON, read as `summary_agent`, `read_model_detail` and the `Task` resolvers draw it.
+_PLAIN: dict[str, str] = {
+    "id": _column("id"),
+    "uuid": _column("uuid"),
+    "key": _column("id"),
+    "title": _column("title"),
+    "state": _LANE.format(_column("state")),
+    "impact": _meta_text("impact"),
+    "urgency": _meta_text("urgency"),
+    "source": _meta_text("source"),
+    "tier": f"coalesce(nullif({_at(_column('meta'), '$.tier', text=True)}, ''), {_q(DEFAULT_TIER)})",
+    "assignee": _column("assignee"),
+    "labels": f"json({_column('labels')})",
+    "type": _column("type"),
+    "kind": _column("kind"),
+    "size": _column("size"),
+    "workable": f"json(CASE WHEN ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
+    "created": _float(_column("created_at")),
+    "entered": _float(_column("entered_at")),
+    "description": f"coalesce({_column('description')}, '')",
+    "previousLane": (
+        f"CASE WHEN (coalesce({_column('previous')}, '') = '') THEN NULL ELSE {_LANE.format(_column('previous'))} END"
+    ),
+    "phase": _column("phase"),
+    "substate": _column("substate"),
+    "aliases": f"json({_column('aliases')})",
+    "startCriteria": f"json({_column('start_criteria')})",
+    "ask": f"json(nullif({_column('ask')}, '{{}}'))",
+    "released": f"json({_column('released')})",
+    "follows": _meta_text("follows"),
+    "resumeHeld": (
+        f"json(CASE WHEN ({_at(_column('actor_memory'), '$.resume_held', text=True)}) THEN 'true' ELSE 'false' END)"
+    ),
+    "updatedAt": _float(_column("updated_at")),
+}
+#: The SQL of each object card field as JSON, from the selection of it.
+_OBJECTS: dict[str, Callable[[Shape], str]] = {
+    "criteria": _card_criteria,
+    "prs": _card_prs,
+    "frozen": _card_frozen,
+    "milestone": _card_milestone,
+    "dependencies": _card_dependencies,
+}
+#: Every card field `cards` writes; an object one takes a selection of fields its stored JSON holds.
+CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
+
+
+@lru_cache(maxsize=32)  # a string per selection; a client picks the selection, so the memo is bounded
+def cards(shape: Shape, parts: bool = False) -> str:
+    """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`), in id order, each as its card's JSON
+    text `card`, an object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of
+    its row the fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `labels` as JSON text, the meta's
+    `profile` and `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the bound
+    `attention` lane as `waiting`."""
+    values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
+    card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ") AS card"
+    columns = [card]
+    if parts:
+        columns += [
+            _column("id"),
+            f"{_LANE.format(_column('state'))} AS lane",
+            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END AS waiting",
+            _column("assignee"),
+            f"{_column('labels')} AS labels",  # JSON text: decoded only for a card with no profile
+            f"{_at(_column('meta'), '$.profile', text=True)} AS profile",
+            f"{_at(_column('actor_memory'), '$.awaited')} AS awaited",
+            f"{_at(_column('actor_memory'), '$.resume_held')} AS resume_held",
+            f"{_at(_column('actor_memory'), '$.slot_wanted')} AS slot_wanted",
+            _column("skill"),
+            _column("substate"),
+        ]
+    return f"SELECT {', '.join(columns)} FROM {_T} WHERE {_LIVE} ORDER BY {_column('id')}"
+
+
+#: A criterion whole, as `listed` reads it.
+_CRITERION: Shape = (("kind", "kind", None), ("text", "text", None), ("checked", "checked", None))
+
+
+def _in_ids(ids: Collection[str], params: dict[str, Any]) -> str:
+    """Whether the Task is one of `ids`, bound into `params`; none of an empty `ids`."""
+    named = {f"id{n}": task for n, task in enumerate(ids)}
+    params.update(named)
+    return f"{_column('id')} IN ({', '.join(f':{name}' for name in named)})"
+
+
+def _json_value(column: Column[Any]) -> str:
+    """The column of `listed`'s rows as a JSON value, by its type."""
+    cell = f'anon_2."{column.name}"'
+    if isinstance(column.type, JSON):
+        return f"json({cell})"
+    if isinstance(column.type, Boolean):
+        return f"json(CASE WHEN {cell} THEN 'true' ELSE 'false' END)"
+    return _float(cell) if isinstance(column.type, Float) else cell
+
+
+def listed(
+    columns: Collection[str], workable: bool, with_criteria: bool, only: Collection[str] | None
+) -> tuple[str, dict[str, Any]]:
+    """The live Tasks (changed since the bound `since`), those of `only` when given, as one JSON array in id order, each
+    holding only `columns`, whether it is `ready` when `workable` and its `criteria` when asked: the SQL and the
+    parameters it binds besides `since` and `done_params`."""
+    chosen = [column for column in (*CARD, tasks.c.prs) if column.name in columns]
+    selected = [_column(column.name) for column in chosen]
+    fields = [f"{_q(column.name)}, {_json_value(column)}" for column in chosen]
+    if workable:
+        selected.append(f"({_UNBLOCKED}) AS ready")
+        fields.append("'ready', json(CASE WHEN anon_2.ready THEN 'true' ELSE 'false' END)")
+    if with_criteria:
+        selected.append(f"{_card_criteria(_CRITERION)} AS criteria")
+        fields.append("'criteria', json(anon_2.criteria)")
+    params: dict[str, Any] = {}
+    where = _LIVE if only is None else f"{_LIVE} AND {_in_ids(sorted(only), params)}"
+    rows = f"SELECT {', '.join(selected)} FROM {_T} WHERE {where}"
+    return (
+        f'SELECT json_group_array(json_object({", ".join(fields)}) ORDER BY anon_2."id") FROM ({rows}) AS anon_2',
+        params,
+    )
+
+
+def archived(
+    before: float | None,
+    limit: int | None,
+    milestone: str | None = None,
+    ids: Collection[str] | None = None,
+    since: float | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """The archived Tasks changed before `before` (None: any time), with their meta, newest first: one range of the
+    archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after
+    it. A page (`limit`) orders by the index alone, so it reads that many rows and sorts none; a read of every one breaks
+    a tie by id."""
+    params: dict[str, Any] = {}
+    where = [f"{_column('archived')} = 1"]
+    if milestone is not None:
+        where.append(f"{_column('milestone')} = :milestone")
+        params["milestone"] = milestone
+    if ids is not None:
+        where.append(_in_ids(ids, params))
+    if since is not None:
+        where.append(f"{_column('updated_at')} >= :since")
+        params["since"] = since
+    if before is not None:
+        where.append(f"{_column('updated_at')} < :before")
+        params["before"] = before
+    order = f"{_column('updated_at')} DESC"
+    if limit is None:
+        order += f", {_column('id')}"
+    else:
+        params["limit"] = limit
+    selected = ", ".join(_column(column.name) for column in (*SUMMARY, tasks.c.meta))
+    sql = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}"
+    return sql if limit is None else f"{sql} LIMIT :limit", params
