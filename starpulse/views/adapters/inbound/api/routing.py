@@ -6,7 +6,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property, partial
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from starpulse.views.adapters.inbound.api import (
@@ -26,7 +26,8 @@ from starpulse.views.adapters.inbound.api import (
 )
 from starpulse.views.adapters.inbound.api.streams import Streams
 from starpulse.views.adapters.inbound.api.table import ApiRoute
-from starpulse.views.adapters.outbound.storage_metrics import cached
+from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.adapters.outbound.storage_metrics import Held
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.model.board_feed import BoardFeed
@@ -51,13 +52,11 @@ class Api:
     page_gauge: Callable[[], str] | None = None
 
     @cached_property
-    def exposition(self) -> Callable[[], str]:
-        """The `/metrics` page: one render per `scrape_cache_s`, else one per scrape."""
+    def exposition(self) -> Held[Encoded]:
+        """The `/metrics` page, and its gzip made with it: one render per `scrape_cache_s`, else one per scrape."""
         from starpulse.views.adapters.inbound.api.metrics import render  # metrics imports this module's seams
 
-        read = partial(render, self)
-        span = self.services.scrape_cache_s
-        return cached(read, span) if span else read
+        return Held(lambda: Encoded.of(render(self).encode()), self.services.scrape_cache_s)
 
     @cached_property
     def streams(self) -> Streams:

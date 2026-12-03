@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { Profiler, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Viewport, ViewportRow } from "./ViewportRows";
@@ -7,6 +7,7 @@ import { Viewport, ViewportRow } from "./ViewportRows";
 let host: HTMLDivElement, root: Root;
 let notify: IntersectionObserverCallback;
 let options: IntersectionObserverInit | undefined;
+let resized: ResizeObserverCallback[];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,6 +15,12 @@ beforeEach(() => {
     constructor(callback: IntersectionObserverCallback, init?: IntersectionObserverInit) { notify = callback; options = init; }
     observe() {}
     unobserve() {}
+    disconnect() {}
+  });
+  resized = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) { resized.push(callback); }
+    observe() {}
     disconnect() {}
   });
   host = document.body.appendChild(document.createElement("div"));
@@ -53,6 +60,7 @@ describe("viewport rows", () => {
     act(() => root.render(
       <Viewport><ViewportRow initial estimate={96}><span>card</span></ViewportRow></Viewport>,
     ));
+    act(() => resized.forEach((cb) => cb([], {} as ResizeObserver)));
     const row = host.querySelector<HTMLElement>("[data-viewport-row]")!;
     const flip = (isIntersecting: boolean) => act(() => notify(
       [{ target: row, isIntersecting } as unknown as IntersectionObserverEntry], {} as IntersectionObserver));
@@ -61,6 +69,20 @@ describe("viewport rows", () => {
     flip(true);
     flip(false);
     expect(row.style.minBlockSize).toBe("82px");
+    height.mockRestore();
+  });
+
+  it("draws a shown row in one render: measuring it sets no state, so the first read of its height is not a second render", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(82);
+    const renders: string[] = [];
+    act(() => root.render(
+      <Profiler id="row" onRender={(_, phase) => renders.push(phase)}>
+        <Viewport><ViewportRow initial estimate={96}><span>card</span></ViewportRow></Viewport>
+      </Profiler>,
+    ));
+    act(() => resized.forEach((cb) => cb([], {} as ResizeObserver)));
+
+    expect(renders).toEqual(["mount"]);
     height.mockRestore();
   });
 });

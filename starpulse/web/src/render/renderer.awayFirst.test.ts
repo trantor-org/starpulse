@@ -2,7 +2,7 @@
 // A page opened on another view (a task link, the Kanban) gets its first snapshot with the Star Map hidden: the Star Map is not laid out
 // then, for a layout costs the view being drawn a few hundred milliseconds. It is laid out, as a first one, the moment it is shown.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Machine, RawTask, Snapshot } from "../api";
+import type { Dag, Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
@@ -28,10 +28,11 @@ const machine = (ids: string[]): Machine => ({
   transitions: [],
 });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
-const snap = (state: string, now = 1_700_000_000): Snapshot => ({
+const finished: Dag = { name: "deliver", status: "succeeded", runId: "r", startedAt: "", finishedAt: "2023-11-14T22:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] };
+const snap = (state: string, now = 1_700_000_000, dags: Dag[] = []): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],
-  dags: [],
+  dags,
   domains: [],
   cues: [],
   settled: {},
@@ -74,15 +75,15 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     document.body.innerHTML = "";
   });
 
-  async function open(away: boolean) {
+  async function open(away: boolean, hud = new HudStore(), dags: Dag[] = []) {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, hud, { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
     r.start();
     if (away) r.show(false);
     await vi.advanceTimersByTimeAsync(0);
-    push.handlers!.snapshot(snap("ready"));
+    push.handlers!.snapshot(snap("ready", undefined, dags));
     await vi.advanceTimersByTimeAsync(200);
     return r;
   }
@@ -94,6 +95,16 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     r.show(true);
 
     expect(laid.count).toBe(1);
+    r.stop();
+  });
+
+  it("tells the page of its first snapshot with the board in it: the Recent feed follows in that write's task, not ahead of it in a render of its own", async () => {
+    const hud = new HudStore(), told: ReturnType<HudStore["get"]>[] = [];
+    hud.subscribe(() => told.push(hud.get()));
+    const r = await open(true, hud, [finished]);
+
+    expect(told[0].tree).not.toBeNull();
+    expect(told.at(-1)!.feed).toHaveLength(1);
     r.stop();
   });
 

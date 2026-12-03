@@ -1,9 +1,9 @@
 """The inbox purge, whole-inbox rather than per consumer: no consumer's own rows can pin another's body.
 
 Past `RETENTION` a delivery no consumer has pending leaves the live inbox, archived first when a dead row still names
-it (`restore` brings it back for a `requeue`). A delivery every consumer skipped keeps no body once `SKIP_GRACE` has
-let a slow consumer seed it, except for the events a reader or the reconcile reads back. A delivery no consumer holds a row
-for (one none handles) counts as skipped once a consumer holds a row at or past it.
+it (`restore` brings it back for a `requeue`). A delivery every consumer finished or skipped keeps no body once
+`SKIP_GRACE` has let a slow consumer seed it, except for the events a reader or the reconcile reads back. A delivery no
+consumer holds a row for (one none handles) counts as skipped once a consumer holds a row at or past it.
 """
 
 import base64
@@ -23,7 +23,7 @@ from starpulse.github.model.events import RETENTION
 
 __all__ = ["SKIP_GRACE", "purge", "restore"]
 
-#: How long a skipped delivery keeps its body, so a consumer that seeds late still reads it.
+#: How long a settled delivery keeps its body, so a consumer that seeds late still reads it.
 SKIP_GRACE = 6 * 3600
 
 #: The events whose bodies a reader (`inbox_reader`) or the reconcile reads, skipped or not.
@@ -51,7 +51,7 @@ def _newest_held():  # noqa: ANN202
 
 
 def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
-    """Empty the bodies every consumer skipped, then delete the deliveries past `RETENTION` that none has pending.
+    """Empty the bodies every consumer finished or skipped, then delete the deliveries past `RETENTION` that none has pending.
 
     The newest inbox row stays: SQLite hands the next save `max(id) + 1`, so a purge that emptied the table would
     reuse ids below a claim's cursor, in any process, and that claim would never seed the new deliveries.
@@ -61,7 +61,7 @@ def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
         inbox.c.received_at < now - SKIP_GRACE,
         inbox.c.event.not_in(_READ),
         func.length(inbox.c.body) > 0,
-        ~exists().where(state.delivery_id == inbox.c.delivery_id, state.status != "skipped"),
+        ~_has("pending", "dead"),
         inbox.c.id <= _newest_held(),
     )
     old = and_(

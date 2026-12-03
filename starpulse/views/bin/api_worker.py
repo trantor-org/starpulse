@@ -69,7 +69,7 @@ from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_colle
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
 from starpulse.views.adapters.outbound.storage_metrics import (
     SCRAPE_CACHE_S,
-    cached,
+    Held,
     docs_exposition,
     storage_exposition,
 )
@@ -239,7 +239,7 @@ def serve_page(
         # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep
         lane_metrics=lane_metrics_of(log),
         autopilot_metrics=lambda: autopilot_exposition(log),
-        storage_metrics=cached(
+        storage_metrics=Held(
             lambda: storage_exposition(
                 database=Path(sqlite_file) if (sqlite_file := make_url(url).database) else None,
                 archive=base / config.event_log_archive_dir,
@@ -253,7 +253,7 @@ def serve_page(
         skill_cost_metrics=skill_cost.metrics_of(log),
         child_cpu_metrics=child_cpu_metrics_of(log),
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
-        github_metrics=cached(host.github_metrics(config, base), SCRAPE_CACHE_S),
+        github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
     )
     snapshots = Snapshots(SnapshotStore(log.engine, encode_snapshot), log, stop)
     gc.callbacks.append(PAUSES.callback)

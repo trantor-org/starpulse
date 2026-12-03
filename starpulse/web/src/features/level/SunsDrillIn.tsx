@@ -77,16 +77,19 @@ function Tip({ tip }: { tip: ReturnType<typeof sceneOf>["tip"] }) {
   );
 }
 
-/** The size of `el`'s content box, kept current; 0 × 0 until it is laid out (jsdom never lays out). */
+/** The whole-pixel size of `el`'s content box, kept current; 0 × 0 until it is laid out (jsdom never lays out). The observer's own box is fractional and never rounds up, so a stage sized to it cannot overflow `el` by a sliver and raise a scrollbar. */
 function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null), [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => setSize((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+    const read = (box?: ResizeObserverSize) => {
+      const w = Math.floor(box?.inlineSize ?? el.clientWidth), h = Math.floor(box?.blockSize ?? el.clientHeight);
+      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
+    };
     read();
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(read);
+    const ro = new ResizeObserver((entries) => read(entries.at(-1)?.contentBoxSize?.[0]));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

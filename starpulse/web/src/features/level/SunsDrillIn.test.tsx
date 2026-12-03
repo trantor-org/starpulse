@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Roles } from "../../api/types.gen";
 import { applyPack, packTokens } from "../../tests/themeFixtures";
+import sheet from "../../style.css?raw";
 import { SunsDrillIn, type DrillTask } from "./SunsDrillIn";
 
 const roles = { working: "In Progress" } as Roles;
@@ -223,5 +224,38 @@ describe("SunsDrillIn", () => {
     act(() => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })));
     field.remove();
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it("holds the stage's size once its scrollbar comes and goes, so the page stops resizing", () => {
+    // a 900.6 × 700.6 body: clientWidth/Height round up where the content box does not, and the stage fits its scrollport only when it is no bigger than that box
+    const BAR = 15, OUTER = { w: 900.6, h: 700.6 };
+    const reserved = /#sd \.sd-body \{[^}]*scrollbar-gutter:\s*stable/.test(sheet);
+    const stageOf = (body: Element) => {
+      const { style } = body.querySelector<HTMLElement>(".sd-stage")!;
+      return { w: parseFloat(style.width), h: parseFloat(style.height) };
+    };
+    const box = (body: Element) => {
+      const stage = stageOf(body);
+      const tall = reserved || stage.h > OUTER.h, wide = stage.w > OUTER.w - (tall ? BAR : 0);
+      return { w: OUTER.w - (tall ? BAR : 0), h: OUTER.h - (wide ? BAR : 0) };
+    };
+    const isBody = (el: Element) => el.classList.contains("sd-body");
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) { return isBody(this) ? Math.round(box(this).w) : 0; });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return isBody(this) ? Math.round(box(this).h) : 0; });
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: ResizeObserverCallback) { observers.push(cb); } observe() {} disconnect() {} });
+    mount();
+    const body = document.querySelector(".sd-body")!;
+    const frame = () => {
+      const { w, h } = box(body);
+      act(() => observers.forEach((cb) => cb([{ contentBoxSize: [{ inlineSize: w, blockSize: h }] }] as unknown as ResizeObserverEntry[], {} as ResizeObserver)));
+      return stageOf(body);
+    };
+
+    const sizes = Array.from({ length: 12 }, frame);
+
+    expect(sizes.slice(-4)).toEqual(Array(4).fill(sizes.at(-1)));
+    const { w, h } = box(body), stage = sizes.at(-1)!;
+    expect([stage.w <= w, stage.h <= h]).toEqual([true, true]);
   });
 });

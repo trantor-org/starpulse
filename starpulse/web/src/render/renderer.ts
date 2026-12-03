@@ -515,8 +515,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     publish();
     paintFan();
     paintMerge();
-    if (away) heartbeat(); // the canvas draws no frame behind another view, but the Recent feed beside it stays current
-    else loop.wake();
+    if (!away) loop.wake();
   }
   /** Holds the rows of the one Ledger that is open and follows it: opening another closes the stream of the last and drops its rows, and the page shows a loading state until the first page arrives. */
   function watchLedger(event: string | null) {
@@ -554,7 +553,11 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   function publish() {
     publishLater(() => {
       const next = compose();
-      return () => write(next);
+      return () => {
+        write(next);
+        // the canvas draws no frame behind another view, but the Recent feed beside it stays current; written in the HUD's own task, it draws with it
+        if (away) heartbeat();
+      };
     });
   }
   /** A delta rarely changes what the HUD shows, so only changed fields reach React and an unchanged HUD does not re-render; a field that
