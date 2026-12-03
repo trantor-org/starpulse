@@ -55,7 +55,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradi
 *, *::before, *::after { cursor: default; }
 canvas { position: fixed; left: 0; top: 0; display: block; }
 
-#c { left: var(--nav); right: var(--rail); height: 100%; will-change: opacity; }
+
+#c { left: var(--nav); right: var(--rail); height: 100%; will-change: opacity; background: radial-gradient(circle var(--sky, 75vmax) at 50% 55%, var(--bg1), var(--bg0)); }
 #c.off { opacity: 0; pointer-events: none; }
 #first-run { position: fixed; z-index: 1; top: 72px; left: var(--nav); right: var(--rail); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 7px;
   color: var(--muted); font-size: calc(12px * var(--fs)); }
