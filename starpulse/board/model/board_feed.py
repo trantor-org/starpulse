@@ -8,7 +8,7 @@ the event log (`machine_tasks`), and each runs adapter instance's workflows from
 import queue
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Executor
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -100,7 +100,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         processes: Mapping[str, Sequence[tuple[str, Sequence[str]]]] | None = None,
         clock: Callable[[], float] = time.time,
         roles: StateRoles | None = None,
-        standing: Callable[[str, str], Mapping[str, Any] | None] = lambda *_: None,
+        standing: Callable[[str, Collection[str]], Mapping[str, Mapping[str, Any] | None]] = lambda *_: {},
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
         default_profiles: Mapping[str, Mapping[str, str]] | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},

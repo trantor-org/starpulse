@@ -1631,7 +1631,7 @@ class TaskActor:
         if (
             record
             and self._checks
-            and self._unrolled(record)
+            and (self._unrolled(record) or self._draft_passed(record))
             and self._check_due(key := (url, record["headRefOid"]), record)
         ):
             self._checked[key] = None
@@ -1694,6 +1694,12 @@ class TaskActor:
             and not record["isDraft"]
             and (record["rollup"] is None or record["rollup"].get("state") == "pending" or not record["headRefOid"])
         )
+
+    @staticmethod
+    def _draft_passed(record: dict[str, Any]) -> bool:
+        """Whether the record is a draft whose head passed: the ready event that would end it may never have been applied."""
+        passed = checks_verdict(record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"])
+        return record["state"] == "OPEN" and record["isDraft"] and passed == "pass"
 
     def _settle_checks(self, url: str, record: dict[str, Any], read: Callable[[dict[str, Any]], None]) -> None:
         failed = False

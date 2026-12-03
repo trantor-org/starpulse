@@ -149,7 +149,7 @@ until the run ends.
   under its usual load. The default holds every row to the budget, which is what the soak runner's hold is judged by.
 - A URL selects a running server and takes `--pid`; `--replay-multiple` is refused with one, and `--pid` without one.
 
-No schedule runs this mode: start it by hand for 4 hours against main's tip, and `release.yml` does not soak a tag. The
+No schedule runs this mode: start it by hand for 4 hours against main's tip, and no release pipeline soaks a tag. The
 seeded server's scratch directory is removed when the run exits; the report stays where `--report` names it
 (`.tmp/soak.json` above).
 

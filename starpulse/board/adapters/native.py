@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -1978,9 +1978,9 @@ _STANDING_KEPT = 512
 _MOVING = ("version", "updated_at")
 
 
-def _standing(guard: Guard, view: TaskView) -> Callable[[str, str], dict[str, Any] | None]:
-    """The board rules' verdict on moving the task `task` to `lane` as its History stands now, or None for a task with no
-    History or no refusing rule.
+def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], dict[str, dict[str, Any] | None]]:
+    """The board rules' verdict on moving the task `task` to each of `lanes` as its History stands now: a lane with no
+    refusing rule maps to None, and a task with no History to no lane.
 
     A task is read once and each lane judged once while it stands (its History row), the verdicts shared by every reader
     thread: judging the rules costs tens of milliseconds, the read and parse under one."""
@@ -1988,9 +1988,9 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, str], dict[str, An
     versions: dict[str, tuple[str, dict, str, dict[str, dict[str, Any] | None]]] = {}
     judging = threading.Lock()
 
-    def standing(task: str, lane: str) -> dict[str, Any] | None:
+    def standing(task: str, lanes: Collection[str]) -> dict[str, dict[str, Any] | None]:
         if (row := view.row(task)) is None:
-            return None
+            return {}
         with judging:
             held = versions.get(row["id"])
             content = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
@@ -1999,9 +1999,10 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, str], dict[str, An
                 held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {})
                 if len(versions) > _STANDING_KEPT:
                     del versions[next(iter(versions))]
-            if lane not in held[3]:
-                held[3][lane] = guard.standing(held[1], held[2], lane)
-            return held[3][lane]
+            for lane in lanes:
+                if lane not in held[3]:
+                    held[3][lane] = guard.standing(held[1], held[2], lane)
+            return {lane: held[3][lane] for lane in lanes}
 
     return standing
 

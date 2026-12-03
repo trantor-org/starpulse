@@ -267,9 +267,10 @@ class Board:
     """Archives a task from any column."""
     restore: TaskRestorer
     """Returns an archived task to the board's tasks."""
-    standing: Callable[[str, str], Mapping[str, Any] | None]
-    """The update to the move of a task to a lane that the board's rules make for the task as it stands: a refusal, and
-    the verdict of each actor a rule exempts (`Move.actors`)."""
+    standing: Callable[[str, Collection[str]], Mapping[str, Mapping[str, Any] | None]]
+    """The update to the move of a task to each of the lanes that the board's rules make for the task as it stands: a
+    refusal, and the verdict of each actor a rule exempts (`Move.actors`); None for a lane no rule refuses. The task is
+    read once for all its lanes."""
     readable: Callable[[Mapping[str, Any], str], str]
     """What the board's `readable` rules find broken in the description of a task, or "" when it reads well."""
     complete: TaskCompleter
