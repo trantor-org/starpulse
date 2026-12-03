@@ -159,7 +159,7 @@ def start_criteria(row: Row) -> list[NewEvent]:
     an entry that is no event wait, like a legacy Task, stays unmigrated and is reported."""
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
-    entries, unconverted = block_criteria(row["description"])
+    entries, unconverted = block_criteria(row["description"], strict=True)
     if unconverted:
         raise CannotUpcast(f"Start Criteria {', '.join(unconverted)} wait on no event")
     if row["start_criteria"] or not entries:
@@ -187,16 +187,26 @@ def asked(row: Row) -> list[NewEvent]:
 step("ask-field-renewed")(asked)
 
 
-def _declared(description: str) -> list[dict[str, Any]]:
-    """The mappings of the description's legacy `start_criteria` block that carry an id, as written."""
+def _declared(description: str, *, strict: bool = False) -> list[dict[str, Any]]:
+    """The mappings of the description's legacy `start_criteria` block that carry an id, as written. No section, fence or
+    key is no block; a `strict` read (the migration's) refuses a block it cannot read whole, which a step must not
+    mark migrated as empty."""
     section = _SECTION.search(description)
     fenced = _FENCE.search(section.group(1)) if section else None
     try:
         parsed = yaml.safe_load(fenced.group(1)) if fenced else None
-    except yaml.YAMLError:
+    except yaml.YAMLError as exc:
+        if strict:
+            raise CannotUpcast("its Start Criteria block is not valid YAML") from exc
         return []
     listed = parsed.get("start_criteria") if isinstance(parsed, dict) else None
-    return [raw for raw in listed if isinstance(raw, dict) and raw.get("id")] if isinstance(listed, list) else []
+    if strict and (fenced and parsed is not None and not isinstance(parsed, dict) or listed is not None and not isinstance(listed, list)):
+        raise CannotUpcast("its Start Criteria block holds no start_criteria list")
+    entries = listed if isinstance(listed, list) else []
+    declared = [raw for raw in entries if isinstance(raw, dict) and raw.get("id")]
+    if strict and len(declared) < len(entries):
+        raise CannotUpcast("a Start Criteria entry is no mapping with an id")
+    return declared
 
 
 def _holds(entry: dict[str, Any]) -> bool:
@@ -211,11 +221,11 @@ def _holds(entry: dict[str, Any]) -> bool:
     return True
 
 
-def block_criteria(description: str) -> tuple[list[dict[str, Any]], list[str]]:
+def block_criteria(description: str, *, strict: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """The description's legacy block as Start Criteria entries, and the ids of those that are no event wait or the field would refuse."""
     entries: list[dict[str, Any]] = []
     unconverted: list[str] = []
-    for raw in _declared(description):
+    for raw in _declared(description, strict=strict):
         subject = raw.get("query") or raw.get("expr")
         if raw.get("kind") != "event" or not isinstance(subject, str) or not subject:
             unconverted.append(str(raw["id"]))

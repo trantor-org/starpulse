@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from starpulse.event_log.event_log import use_pool_role
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.listen import listen_options
 lazy from starpulse.runtime.config import rehearsing
@@ -67,6 +68,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
     parser = worker_parser()
     args = parser.parse_args(argv)
+    use_pool_role(args.context)
     if args.context == "api":
         from starpulse.cli import doctor
         from starpulse.runtime import listen, sched, wiring
