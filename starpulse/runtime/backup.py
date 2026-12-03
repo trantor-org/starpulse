@@ -1,7 +1,8 @@
-"""`starpulse backup --to <dir> [--keep N]`: a verified, vacuumed copy of the history store, written into `--to`.
+"""`starpulse backup --to <dir> --accept-wal-cost [--keep N]`: a verified, vacuumed copy of the history store, written into `--to`.
 
 `VACUUM INTO` writes the copy under a read lock held only for the copy, so the WAL-mode store keeps serving. The copy
 is proven with `PRAGMA integrity_check` before it counts, and only the newest `--keep` copies stay in the directory.
+On the live store the copy takes 9 to 30 minutes and pins the WAL checkpoint, so a run needs `--accept-wal-cost`.
 A store that is not SQLite exits 2: its own backup tool owns that. The summary is one JSON line on stdout.
 """
 
@@ -75,8 +76,20 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="starpulse backup", description=__doc__)
     p.add_argument("--to", type=Path, required=True, help="directory the copies are written to")
     p.add_argument("--keep", type=positive_int, default=14, help="copies kept in --to, the newest (default 14)")
+    p.add_argument(
+        "--accept-wal-cost",
+        action="store_true",
+        help="required: the copy of the live store holds a read lock for 9-30 minutes, the WAL grows and board writes slow",
+    )
     p.add_argument("--config", type=Path, help="the starpulse.toml that names the store, as `serve` reads it")
     args = p.parse_args(argv)
+    if not args.accept_wal_cost:
+        print(
+            "backup: on the live store this holds a read lock for 9-30 minutes, the WAL grows about 1.4 MB/s and "
+            "StarPulse History WAL Over Bound fires; prefer the newest snapshot, or pass --accept-wal-cost",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         path = discover(args.config)

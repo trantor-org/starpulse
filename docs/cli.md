@@ -439,10 +439,10 @@ numbered revisions keep their names; nothing orders revisions by id.
 
 ## Backing up the store
 
-`starpulse backup --to DIR [--keep N] [--config starpulse.toml]` writes a `VACUUM INTO` copy of the SQLite store the config
+`starpulse backup --to DIR --accept-wal-cost [--keep N] [--config starpulse.toml]` writes a `VACUUM INTO` copy of the SQLite store the config
 names into `DIR` as `starpulse-<local time>.db`, proves it with `PRAGMA integrity_check`, and keeps the newest `N` copies
 (default 14). It prints one JSON line with the copy's path, `integrity` and the `kept` count, and exits 2 for a store that
-is not SQLite, which its own backup tool owns. The read lock is held only for the copy, so `serve` keeps answering.
+is not SQLite, which its own backup tool owns. The read lock is held only for the copy, so `serve` keeps answering, but on the live store the copy takes 9 to 30 minutes; without `--accept-wal-cost` the command exits 2 and copies nothing.
 
 ## Session folds in the history database
 
