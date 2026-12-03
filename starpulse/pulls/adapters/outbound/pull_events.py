@@ -169,16 +169,23 @@ _DELTAS: dict[tuple[str, str], Callable[[Record, Mapping[str, Any], float], Reco
     (GITHUB_MACHINE, "PR_CLOSED"): _closed("CLOSED"),
 }
 
-_TASK_DELTAS = {
-    "PR_READY": lambda *_: {"isDraft": False},
-    # no head: `checks` pending until the delivery names the new one; the rollup forgets the replaced head's verdict, so a
-    # read of that head begun before the push and saved after it never reads green again
-    "PUSHED": lambda _record, _fields, at: {
+def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
+    data = fields.get("data")
+    if isinstance(data, Mapping) and data.get("sha") and data["sha"] == record["headRefOid"]:
+        return {}  # a push of the head the record holds replaced nothing, and no later check event would name it again
+    return {
         "headRefOid": "",
         "requiredChecks": [],
         "mergeable": "UNKNOWN",
         "rollup": {"sha": "", "state": "pending", "at": at},
-    },
+    }
+
+
+_TASK_DELTAS = {
+    "PR_READY": lambda *_: {"isDraft": False},
+    # no head: `checks` pending until the delivery names the new one; the rollup forgets the replaced head's verdict, so a
+    # read of that head begun before the push and saved after it never reads green again
+    "PUSHED": _pushed,
 }
 _DELTAS |= dict.fromkeys(ROLLUPS, _rollup)
 _DELTAS[REPORTED] = _reported
