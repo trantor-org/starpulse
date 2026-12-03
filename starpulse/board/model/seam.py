@@ -49,6 +49,7 @@ __all__ = [
     "TaskCreator",
     "TaskEditor",
     "TaskReader",
+    "TaskRememberer",
     "TaskReopener",
     "TaskRestorer",
     "TaskRetirer",
@@ -116,6 +117,9 @@ class AssigneeWriter(Protocol):
 
 #: One task's full record keyed by its editable fields, or None when the board has no such task.
 TaskReader = Callable[[str], Mapping[str, Any] | None]
+
+#: Keeps each named task's whole `actorMemory`, `{task: memory}`, in one write for the task actor, and answers each task's `Written`.
+TaskRememberer = Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]]
 
 
 class TaskEditor(Protocol):
@@ -353,3 +357,6 @@ class Board:
     """Whether an open task owns the red required check of a task's pull request, given the task's id, having parked the
     task on that owner, so the bridge acks the failing-checks event without waking the holder; a raise wakes it. No
     task's red check is owned when the config sets no `owned` command."""
+    remember: TaskRememberer | None = None
+    """Keeps the actor memory of many tasks at once, a write each, in one transaction; None when the board has none, and the
+    actor then edits one task at a time."""

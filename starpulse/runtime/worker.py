@@ -6,7 +6,7 @@ Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `system
 `starpulse.runs.bin.adapter_worker`; `flow-metrics` is the Flow Metrics context, run by
 `starpulse.flow_metrics.bin.flow_metrics_worker`; `search` is the Search context's embedding catch-up, run by
 `starpulse.board.bin.search_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
-`github` is the webhook listener alone, run by `run_contexts` as `conformance` is; `sweeper` is the one leased sweeper, run by `starpulse.sweeper.bin.sweeper_worker`;
+`github` is the webhook listener alone, run by `run_contexts` as `conformance` is;
 `contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
 
 `pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 #: The run Adapters that run as their own workers (`starpulse.runs.bin.adapter_worker`): `serve`'s `contexts` child runs one as a thread for each that a `[[runs]]` instance names.
 OPT_IN = ("github-actions", "systemd", "woodpecker")
-CONTEXTS = ("api", "pulls", "scheduler", "runs", "flow-metrics", "search", "board", "sweeper", *OPT_IN, "contexts", "conformance", "github")
+CONTEXTS = ("api", "pulls", "scheduler", "runs", "flow-metrics", "search", "board", *OPT_IN, "contexts", "conformance", "github")
 
 
 def worker_parser() -> argparse.ArgumentParser:
@@ -165,10 +165,6 @@ def main(argv: list[str] | None = None) -> None:
             history_store=history_store,
             hold=hold,
         )
-    if args.context == "sweeper":
-        from starpulse.sweeper.bin import sweeper_worker
-
-        return sweeper_worker.main(argv, parser, **loader, hold=hold)
     if args.context == "search":
         from starpulse.board.bin import search_worker
 

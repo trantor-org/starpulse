@@ -1937,10 +1937,20 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
+    edit_recorded = reopening(completing_edit(history.recorded(made.edit, unstarted=_unstarted(made.roles))))
+
+    def remember(memories: Mapping[str, Mapping[str, Any]]) -> dict[str, Written]:
+        left = history.remembered(memories, TASK_ACTOR)
+        return {
+            name: edit_recorded(name, {"actorMemory": memory}, "", actor=TASK_ACTOR) if name in left else Written(True, name)
+            for name, memory in memories.items()
+        }
+
     recorded = {
         "writer": reopening(completing(history.recorded(made.writer, moves=True))),
         "assign": history.recorded(made.assign),
-        "edit": reopening(completing_edit(history.recorded(made.edit, unstarted=_unstarted(made.roles)))),
+        "edit": edit_recorded,
+        "remember": remember,
         "archive": history.recorded(made.archive),
         "restore": history.recorded(made.restore),
         "reopen": reopening(history.recorded(made.reopen)),

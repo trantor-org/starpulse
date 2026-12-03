@@ -15,13 +15,13 @@ const board: Machine = {
   states: [state("backlog", "Backlog"), state("ready", "Ready"), state("review", "Review")],
   transitions: [{ source: "backlog", target: "ready", event: "task_ready" }, { source: "ready", target: "review", event: "pr_opened" }],
   writers: { pr_opened: [{ actor: "runs/pr-watch", trigger: "schedule" }] },
-  dagActors: ["runs/pr-watch", "runs/sweeper"],
+  dagActors: ["runs/pr-watch", "runs/reaper"],
   launches: { "runs/triage": { skill: "triaging", machine: "" } },
 };
 const data: DagData = {
   now: 3600, facts: {},
-  dags: [dag("runs/pr-watch"), dag("runs/sweeper"), dag("runs/triage"), dag("runs/cued")],
-  domains: [{ name: "Board", dags: ["runs/pr-watch", "runs/sweeper", "runs/triage", "runs/cued"].map((name) => ({ name })) }],
+  dags: [dag("runs/pr-watch"), dag("runs/reaper"), dag("runs/triage"), dag("runs/cued")],
+  domains: [{ name: "Board", dags: ["runs/pr-watch", "runs/reaper", "runs/triage", "runs/cued"].map((name) => ({ name })) }],
   pools: [{ name: "runs/main", cap: 2, running: 0, queued: 0 }],
   cues: [{ dag: "runs/pr-watch", event: "task_ready", state: "ready", on: "a push to main" }, { dag: "runs/cued", event: "ghost", state: "ready", on: "never" }],
   flows: [{ name: "board", machine: board }],
@@ -70,7 +70,7 @@ describe("a Board tie links to its transition's Ledger", () => {
 
   it("leaves a launches or acts tie a plain chip in the modal", async () => {
     await draw();
-    for (const name of ["triage", "sweeper"]) {
+    for (const name of ["triage", "reaper"]) {
       await click(row(name));
       expect(q(".dgm .tierow .tie")).not.toBeNull();
       expect(q(".dgm .tierow a")).toBeNull();

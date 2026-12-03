@@ -104,7 +104,7 @@ layers = [
     "starpulse.views",
     "starpulse.cli",
     # producers
-    "starpulse.pulls | starpulse.scheduler | starpulse.sweeper | starpulse.bridge",
+    "starpulse.pulls | starpulse.scheduler | starpulse.bridge",
     "starpulse.sessions",
     "starpulse.runs | starpulse.harness_telemetry",
     # derived

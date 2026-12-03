@@ -10,6 +10,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
+from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker
 from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import RETRY_AFTER_S, may_write, source_refusal, write_refusal
@@ -70,8 +71,10 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
 
 
 def answered(request: Request, kind: str, body: dict, status: int) -> Response:
-    """The write's answer; a 503 asks the client to send it again after `RETRY_AFTER_S`."""
-    return answer(request, encode(kind, body), status, retry_after=RETRY_AFTER_S if status == 503 else None)
+    """The write's answer, raising its refusal for a status of 400 or more."""
+    if status >= 400:
+        raise refusal(status, body)
+    return answer(request, encode(kind, body), status)
 
 
 def _cross_site(request: Request) -> tuple[int, dict[str, str]] | None:
@@ -81,8 +84,8 @@ def _cross_site(request: Request) -> tuple[int, dict[str, str]] | None:
 
 def refused(request: Request) -> Response | None:
     """The refusal of a write another web page may have sent, or None; `/graphql` takes it for its POST."""
-    refusal = _cross_site(request)
-    return None if refusal is None else answer(request, encode("error", refusal[1]), refusal[0])
+    found = _cross_site(request)
+    return None if found is None else answer(request, encode("error", found[1]), found[0])
 
 
 def body(request: Request, size: int) -> bytes:
@@ -117,28 +120,25 @@ def pushed(request: Request, kind: str, ingest: Pushed, limit: int) -> Response:
     except ValueError:
         declared = 0
     if declared > limit:
-        return answer(request, encode(kind, {"error": f"a body is at most {limit} bytes"}), 413, close=True)
+        raise refusal(413, {"error": f"a body is at most {limit} bytes"}, close=True)
     status, result = ingest(request.headers.get("Authorization"), body(request, max(declared, 0)))
     return answered(request, kind, result, status)
 
 
-class WriteRefused(Exception):
-    """A write the guard refused: the status and the `error` body it is answered with."""
-
-    def __init__(self, status: int, body: dict[str, str]) -> None:
-        super().__init__(status)
-        self.status, self.body = status, body
-
-
 async def write_guard(request: Request) -> None:
     """The one guard of every write route, a dependency of each: a write another web page may have sent, or from an
-    address outside `writers`, raises `WriteRefused` before the handler reads a byte of the body."""
-    refusal = _cross_site(request)
-    if refusal is None and not may_write(source := client(request)):
-        refusal = source_refusal("A write", source)
-    if refusal is not None:
-        raise WriteRefused(*refusal)
+    address outside `writers`, raises its `Refusal` before the handler reads a byte of the body."""
+    refused = _cross_site(request)
+    if refused is None and not may_write(source := client(request)):
+        refused = source_refusal("A write", source)
+    if refused is not None:
+        raise refusal(*refused)
 
 
-async def refuse_write(request: Request, refusal: WriteRefused) -> Response:
-    return answer(request, encode("error", refusal.body), refusal.status)
+async def refuse(request: Request, refusal: Refusal) -> Response:
+    """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
+    the write now, the `Retry-After` that asks the client to send it again."""
+    body = refusal.model.__pydantic_serializer__.to_json(refusal.model, by_alias=True, exclude_unset=True)
+    return answer(
+        request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
+    )

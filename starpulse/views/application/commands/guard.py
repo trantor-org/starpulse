@@ -5,7 +5,7 @@ A write that names a task the feed has not placed waits up to `REPLAY_WAIT_S` fo
 with `Retry-After`, which a client sends again, never 404 for a task the replay has yet to reach. Every handler parses its
 body through the request model it is declared with (`with_request`, `contracts.api.dto.requests`): a body that is not
 JSON, not an object, or holds an unnamed key, a field of the wrong type or a blank `actor`, `session` or `harness` answers
-400 `invalid request: <field>: <reason>` for its first fault (a key the route does not take first), whatever the route's own "400 for" list names."""
+422 `invalid request: <field>: <reason>` for its first fault (a key the route does not take first), whatever the route's own "400 for" list names."""
 
 import functools
 import ipaddress
@@ -91,13 +91,15 @@ def source_refusal(what: str, source: str) -> tuple[int, dict[str, str]]:
 
 
 def _invalid(error: ValidationError, model: type[BaseModel]) -> tuple[int, dict[str, Any]]:
-    """The 400 for a body its request model refuses: its first fault, a key the route does not take before any other,
-    with the field it is in, the model's name and the JSON schema a valid value of that field meets."""
+    """The 422 for a body its request model refuses: its first fault, a key the route does not take before any other,
+    with the field it is in, the model's name and the JSON schema a valid value of that field meets, and every fault
+    as FastAPI words it under `detail`."""
     faults = error.errors()
     fault = next((f for f in faults if f["type"] == "extra_forbidden"), faults[0])
     where = ".".join(str(part) for part in fault["loc"])
-    return 400, {
+    return 422, {
         "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}",
+        "detail": [{"loc": list(f["loc"]), "msg": f["msg"], "type": f["type"]} for f in faults],
         "model": error.title,
         "schema": _schema_at(model.model_json_schema(), fault["loc"]),
     }
@@ -132,7 +134,7 @@ def with_request[R: BaseModel, **P](
     model: type[R], what: str, context: Callable[..., dict[str, Any]] | None = None
 ) -> Callable[[Callable[Concatenate[R, P], _Answer]], Callable[Concatenate[str, bytes, P], _Answer]]:
     """Make a handler of a parsed `model` into a write route's: `what` is refused 403 from a source outside `writers`, a body
-    `model` refuses is the one 400 `_invalid` words, and the handler takes the parsed request in the body's place.
+    `model` refuses is the one 422 `_invalid` words, and the handler takes the parsed request in the body's place.
     `context` reads the validation context (the board's task `keys`) from the handler's own arguments."""
 
     def decorate(handler: Callable[Concatenate[R, P], _Answer]) -> Callable[Concatenate[str, bytes, P], _Answer]:

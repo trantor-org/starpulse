@@ -54,7 +54,6 @@ from starpulse.runtime.nats_server import Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import SessionHarness
-from starpulse.sweeper.config import Sweeper, SweeperError, parse_sweeper
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
@@ -246,8 +245,6 @@ class Config:
     """The GitHub intake listener the `contexts` child runs (`[github]`); no table: none runs."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`); `enabled = false`: none starts."""
-    sweeper: Sweeper = field(default_factory=Sweeper)
-    """The sweeper's pass interval and the kinds and housekeeping it runs as commands (`[sweeper]`); no table: an hourly pass."""
 
     def reads_domains_at_start(self) -> bool:
         """Whether an instance lists no domains and its adapter reads them from its workflows as `serve` starts."""
@@ -331,14 +328,6 @@ def _github(raw: object) -> GitHub | None:
     try:
         return parse_github(raw)
     except GitHubConfigError as exc:
-        raise ConfigError(str(exc)) from exc
-
-
-def _sweeper(raw: object) -> Sweeper:
-    """The `[sweeper]` table, or its defaults when the config has none; a refusal is a `ConfigError`."""
-    try:
-        return parse_sweeper(raw)  # type: ignore[arg-type]
-    except SweeperError as exc:
         raise ConfigError(str(exc)) from exc
 
 
@@ -547,7 +536,6 @@ def load(path: Path | None) -> Config:
                 for name, each in file.bridge.situations.items()
             },
         ),
-        sweeper=_sweeper(file.sweeper),
         github_token_env=file.github_token_env,
         take_over_command=tuple(file.take_over_command) if file.take_over_command is not None else None,
         webhook_producer=file.webhook_producer,

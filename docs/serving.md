@@ -251,35 +251,6 @@ holder or hand it back, such as an operator's close or a red PR's return to the 
 
 A resumed process has a new socket and token: it registers again by running `starpulse subscribe` for any subject.
 
-### The sweeper
-
-`starpulse worker sweeper` (a `ctx-sweeper` thread of the `contexts` child under `serve`) is the one reconciler. It
-passes once at start and every `[sweeper] interval_s` (default 3600 s). A pass runs each kind in order, then the
-housekeeping steps, and writes one journal line (`sweeper: pass N: github=0 ...`) naming each kind and its correction
-count. The built-in `github` kind (with `[github] reconcile_token_env`) reconciles the inbox against GitHub. The event-log prune is a housekeeping step of the pass.
-
-A project declares more kinds and housekeeping as commands, each printing its result on its last line, a count (`3`) or
-`{"corrected": 3, "sampled": 8}`:
-
-```toml
-[sweeper]
-interval_s = 3600
-
-[[sweeper.kinds]]
-name = "sessions"
-command = ["bin/sweep-sessions"]
-timeout_s = 120
-
-[[sweeper.housekeeping]]
-name = "tmp-purge"
-command = ["bin/purge-tmp"]
-```
-
-One process holds the `sweeper` lease row of `starpulse_leases` (its pid). A second `starpulse worker sweeper` exits 1
-naming the holder; a row whose pid is gone is taken over. `/metrics` carries `starpulse_sweeper_passes_total`,
-`starpulse_sweeper_samples_total{kind}`, `starpulse_sweeper_corrections_total{kind}` and
-`starpulse_sweeper_errors_total{kind}`. A kind or step that fails or times out counts an error and the pass goes on.
-
 ### What the page shows when the server restarts
 
 The page keeps its last Board on screen while the connection is down and says why in the navigator's header, where the dot
@@ -339,6 +310,12 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 Every write (POST /api/..., PUT /api/admin) must be `Content-Type: application/json` (else 415) and carry
 no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
 It listens on --host, 127.0.0.1 by default.
+Every handler returns a model, and a refusal is one typed exception per status (`errors.Refusal`, built by `errors.refusal(status, body)`):
+400, 403, 404, 409 and 503, each answering `{"error": ...}` plus the fields its model names (`skill`, `holder`, `stale` with `current`),
+and the document lists each under its own status, so no schema stands under two. A body its request model refuses answers 422 with
+`{error, detail, model, schema}`, `detail` naming each faulty field (a string for an integer field is one); a request model stays strict, and
+a refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
+2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents` and `POST /intake/grafana`, which queue everything they accept.
 
 GET /              the page, built by `pnpm --filter @starpulse/web build` into static/: one view
                    that drills Board → Board state → machine, or Board → workflow. After its first
@@ -785,7 +762,7 @@ applied_by = "pin-bump"
 # max_body_bytes = 5242880               # a larger body is answered 413 (default 5 MiB)
 # host = "127.0.0.1"                     # the address to bind (default 127.0.0.1)
 # port = 8767                            # the port to bind (default 8767)
-# reconcile_token_env = "GITHUB_APP_TOKEN"  # the environment variable that holds the token the listener redelivers failed deliveries with at start and the divergence kind reads GitHub with (unset: neither)
+# reconcile_token_env = "GITHUB_APP_TOKEN"  # the environment variable that holds the token the listener redelivers failed deliveries with at start (unset: none)
 ```
 
 ### Runs adapters
@@ -846,7 +823,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `claude_code` (table): Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).
 - `github` (table): Runs the GitHub intake listener in the `contexts` child: it saves each signed webhook delivery to the `github_inbox` table before it answers (see docs/sources.md).
 - `bridge` (`[bridge]` table): The NATS bridge's server that `serve` supervises unless `enabled = false` (see The NATS server).
-- `sweeper` (table): Sets the sweeper's pass `interval_s` (default 3600) and declares its kinds (`[[sweeper.kinds]]`) and housekeeping (`[[sweeper.housekeeping]]`) as commands, each with a `name`, a `command` argv and an optional `timeout_s`; a kind prints its correction count (see docs/serving.md).
 
 #### IncidentReachFile
 

@@ -11,16 +11,8 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 
-from starpulse.contracts.api.dto.errors import (
-    ApiError,
-    DeliveredElsewhere,
-    NotHolder,
-    NotLive,
-    SkillRefusal,
-    StaleEdit,
-    UnrecognisedUrl,
-)
-from starpulse.contracts.api.registry import ROUTES, Op, writes
+from starpulse.contracts.api.dto.errors import REFUSED, ApiError
+from starpulse.contracts.api.registry import ROUTES, Op
 from starpulse.contracts.api.schema import _Generator
 
 #: Where the document is written, beside `api.schema.json`.
@@ -62,15 +54,7 @@ def _ref(models: list[type[BaseModel]]) -> dict[str, Any]:
     return refs[0] if len(refs) == 1 else {"anyOf": refs}
 
 
-#: The refusals a write route answers under each status, which every write route declares beside its `4XX` union.
-_REFUSED: dict[str, tuple[type[ApiError], ...]] = {
-    "400": (ApiError, SkillRefusal, UnrecognisedUrl),
-    "403": (ApiError, NotHolder),
-    "409": (ApiError, SkillRefusal, StaleEdit, DeliveredElsewhere, NotLive),
-}
-
-
-def _answers(op: Op, is_write: bool) -> dict[str, Any]:
+def _answers(op: Op, refuses: bool) -> dict[str, Any]:
     models = models_of(op.body)
     failed = [m for m in models if issubclass(m, ApiError)]
     passed = [m for m in models if m not in failed]
@@ -83,19 +67,18 @@ def _answers(op: Op, is_write: bool) -> dict[str, Any]:
     answers: dict[str, Any] = {
         status: {"description": "The answer", "content": {op.media: {"schema": schema}}} for status in op.status
     }
-    for status, media, description in op.extra:
+    for status, media, description, *model in op.extra:
         answer = answers.setdefault(status, {"description": description, "content": {}})
-        answer["content"][media] = {"schema": {"type": "string"} if media == "text/event-stream" else schema}
-    if failed:  # each refusal extends `ApiError`, so a rich body also matches it: `anyOf`, never `oneOf`
-        for status, bodies in _REFUSED.items() if is_write else ():
-            answers[status] = {
-                "description": "A refusal",
-                "content": {"application/json": {"schema": _ref([m for m in failed if m in bodies])}},
-            }
-        answers["4XX"] = {
-            "description": "A refusal",
-            "content": {"application/json": {"schema": _ref(failed)}},
+        answer["content"][media] = {
+            "schema": _ref(model) if model else {"type": "string"} if media == "text/event-stream" else schema
         }
+    if refuses:  # one model of each status, so no schema stands under two
+        for status, bodies in REFUSED.items():
+            answers.setdefault(str(status), {"description": "A refusal", "content": {}})["content"][
+                "application/json"
+            ] = {"schema": _ref(list(bodies))}
+    elif failed:  # each refusal extends `ApiError`, so a rich body also matches it: `anyOf`, never `oneOf`
+        answers["4XX"] = {"description": "A refusal", "content": {"application/json": {"schema": _ref(failed)}}}
     return answers
 
 
@@ -164,7 +147,7 @@ def _operation(method: str, path: str, op: Op) -> dict[str, Any]:
         operation["requestBody"] = {"required": True, "content": {op.request: {"schema": {"type": "object"}}}}
     elif op.request is not None:
         operation["requestBody"] = {"required": True, "content": {"application/json": {"schema": _ref([op.request])}}}
-    return {**operation, "responses": _answers(op, writes(method, path))}
+    return {**operation, "responses": _answers(op, method != "GET")}
 
 
 @cache
@@ -173,7 +156,12 @@ def _document() -> dict[str, Any]:
     for (method, path), op in ROUTES.items():
         paths.setdefault(path, {})[method.lower()] = _operation(method, path, op)
     requests = {m for op in ROUTES.values() if not isinstance(op.request, str) for m in models_of(op.request)}
-    answered = {m for op in ROUTES.values() for m in models_of(op.body)}
+    refusals = [model for models in REFUSED.values() for model in models]
+    answered = {
+        model
+        for (method, _), op in ROUTES.items()
+        for model in [*models_of(op.body), *(refusals if method != "GET" else ()), *(m for e in op.extra for m in e[3:])]
+    }
     _, defs = models_json_schema(
         [(m, "validation") for m in requests] + [(m, "serialization") for m in answered - requests],
         by_alias=True,

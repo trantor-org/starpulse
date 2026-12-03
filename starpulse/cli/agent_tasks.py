@@ -321,7 +321,7 @@ def move(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
         return {"ok": False, "task": task, "to": args.to, "reason": message, "skill": reply.get("skill", ""), "advice": ""}
     if status == 404:
         raise agent_wire.CliError("not_found", message)
-    if status in (400, 403):
+    if status in (400, 403, 422):
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
@@ -381,7 +381,7 @@ def _lifecycle(
         }
     if status == 404 and any(text in message for text in _TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
-    if status in (400, 403):
+    if status in (400, 403, 422):
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
@@ -402,7 +402,7 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     body |= {"rebind": True} if args.rebind else {}
     status, reply = agent_wire.put(base, path, body)
     message = reply.get("error") or f"{base} answered {status} for {path}"
-    if status == 202:
+    if status == 200:
         return {"ok": True, "task": args.task, "session": reply.get("session", ""), "reason": "", "skill": "", "not_live": ""}
     if status == 409:
         return {
@@ -415,7 +415,7 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
         }
     if status == 404 and any(text in message for text in _TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
-    if status in (400, 403, 501):
+    if status in (400, 403, 422, 501):
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
@@ -433,7 +433,7 @@ def task_start(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str
         return {"ok": False, "task": args.task, "url": "", "reason": message, "skill": reply.get("skill", "")}
     if status == 404 and any(text in message for text in _TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
-    if status in (400, 403, 404, 501):
+    if status in (400, 403, 404, 422, 501):
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
@@ -477,8 +477,8 @@ def record_call(
         # The server gives both 404s as text only: a board that keeps no such records, else one that is not open.
         absent = (f"is not an open {noun}", f"is not a {noun}", *missing)
         raise agent_wire.CliError("not_found" if any(text in message for text in absent) else "unavailable", message)
-    if status in (400, 403, 409):
-        # A 400 names the request model and the schema of the field it refused, so the caller sees a valid value.
+    if status in (400, 403, 409, 422):
+        # A 400 or 422 names the request model and the schema of the field it refused, so the caller sees a valid value.
         raise agent_wire.CliError("refused", message, **{key: document[key] for key in ("model", "schema") if key in document})
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
@@ -583,7 +583,7 @@ def _create_batch(args: argparse.Namespace, environ: Mapping[str, str], base: st
     text = _read(args.batch)
     specs = json.loads(text)
     status, reply = agent_wire.put_keyed(base, path, {"tasks": specs, **writer(args, environ)}, args.request_key)
-    results = record_call(base, path, status, reply)["results"]
+    results = record_call(base, path, status, reply, ok=(201,))["results"]
     created = [result["task"] for result in results if "task" in result]
     unblocked = {result["task"]: result["unblocked"] for result in results if result.get("unblocked")}
     refused = {str(position): result["error"] for position, result in enumerate(results, 1) if "error" in result}

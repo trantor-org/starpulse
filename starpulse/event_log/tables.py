@@ -86,8 +86,7 @@ worker_state = Table(
     Column("updated_at", Float, nullable=False),
 )
 
-#: The one process that holds a singleton worker's role (the sweeper), by role `name`: `holder` is its pid, `taken_at`
-#: the epoch second it took the role. A row whose holder process is gone is taken over (`sweeper.lease`).
+#: Dead: a singleton worker's lease, which nothing writes or reads now. A later release drops it.
 leases = Table(
     "starpulse_leases",
     metadata,

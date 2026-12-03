@@ -16,10 +16,10 @@ from datetime import UTC, datetime
 import yaml
 
 from starpulse.contracts.adapters import RunsSink, RunStatus
-from starpulse.contracts.task_keys import TaskKeys, native_keys
+from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import Unreported, keys_of, node
+from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: The pipeline events shown first, in the order the page lists them; any other event the server reports follows.
@@ -257,11 +257,6 @@ class Poller:
                 self.sink.set_dags(None, str(exc))
             except (ValueError, KeyError, TypeError) as exc:  # an answer not in the shape `listing` reads
                 self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
-
-
-def read(url: str, keys: TaskKeys | None = None) -> list[dict]:
-    """The workflows of the repository at `url`, as the sweeper's `runs` kind compares them with the projection."""
-    return Poller(Unreported(), get, url, keys or native_keys()).listing()
 
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:

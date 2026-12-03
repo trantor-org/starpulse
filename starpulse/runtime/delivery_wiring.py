@@ -205,6 +205,7 @@ def start_delivery(
             log=log,
             publish=_incident_publisher(config),
             create=owner_creator(board, ACTOR),
+            remember=board.remember,
             incidents=config.bridge.incidents,
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed

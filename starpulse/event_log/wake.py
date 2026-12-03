@@ -7,8 +7,8 @@ from collections.abc import Callable
 #: a failure, never a read of a healthy log.
 RETRY_DELAY = 1.0
 
-#: How long the commit watch waits for a commit by another process on a platform with no file watch, in seconds: the
-#: sweeper's default interval (`Sweeper.interval_s`), the longest any reader of the log is asked to be behind.
+#: How long the commit watch waits for a commit by another process on a platform with no file watch, in seconds: an
+#: hour, the longest any reader of the log is asked to be behind.
 FALLBACK_WAKE_S = 3600.0
 
 

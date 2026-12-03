@@ -50,15 +50,24 @@ def tier_of(task: Mapping[str, Any]) -> str:
     return match[1] if match else ""
 
 
-def demand(task: Mapping[str, Any], policy: Scheduler, ledger: Ledger) -> dict[str, float]:
+def demand(
+    task: Mapping[str, Any],
+    policy: Scheduler,
+    ledger: Ledger,
+    means: dict[tuple[str, int], dict[str, float] | None] | None = None,
+) -> dict[str, float]:
     """What `task` draws on each dimension: the mean peak of past runs of its tier and size once `MIN_RUNS` exist, else
     its prior: its points times its tier's weight as a share of CPU and memory, one session, its points of review.
 
     A tier with no weight prices at the dearest, so a task of an unknown profile never fits where a known one would not.
+    `means` keeps what the ledger answered per tier and size, for a caller pricing many tasks in one pass.
     """
     tier, size = tier_of(task), points(task, policy.unsized_points)
-    if (measured := ledger.measured(tier, size, MIN_RUNS)) is not None:
-        return measured
+    means = {} if means is None else means
+    if (tier, size) not in means:
+        means[tier, size] = ledger.measured(tier, size, MIN_RUNS)
+    if (measured := means[tier, size]) is not None:
+        return dict(measured)
     percent = size * policy.tier_weights.get(tier, max(policy.tier_weights.values())) * PERCENT_PER_UNIT
     return {"cpu": percent, "memory": percent, "sessions": 1, "review": size}
 
@@ -214,10 +223,11 @@ def decide(
     reserved = dict.fromkeys(DIMENSIONS, 0.0)
     held = dict.fromkeys(DIMENSIONS, 0.0)  # what the blockers need, kept from every other Ready task
     workable = [task for task in tasks if task["workable"] and (task["state"] == lane or task["id"] in starting)]
+    means: dict[tuple[str, int], dict[str, float] | None] = {}
 
     # the blockers first, so the room they hold is known; the decisions last, after the room the others take is known
     for task in sorted(workable, key=lambda task: (not _blocker(task), _leftover(task))):
-        need = demand(task, policy, ledger)
+        need = demand(task, policy, ledger, means)
         first = _blocker(task) and task["id"] not in starting
         if task["id"] in starting and task["id"] not in entering:
             need = {**need, "sessions": 0}

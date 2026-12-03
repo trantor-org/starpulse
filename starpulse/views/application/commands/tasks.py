@@ -482,7 +482,7 @@ def create_task(
     """Create the task `request` names, or each of its `tasks`: the HTTP status and JSON body, which holds the new
     task's id.
 
-    A batch answers 200 with a result per spec, in order: the new `task` id or the `error` that refused it. One
+    A batch answers 201 with a result per spec, in order: the new `task` id or the `error` that refused it. One
     refusal leaves the others created; a board set to `cohort_milestone` refuses each spec with no `milestone` in a batch
     of two or more; a spec naming a `ref:<label>` dependency on an earlier spec's `ref` gets that
     spec's new id, and is refused when that spec was.
@@ -504,7 +504,8 @@ def _created(
 ) -> tuple[int, dict[str, Any]]:
     who = who_of(request)
     if request.tasks is None:
-        return _create(request, who, create, feed, {}, board, duplicates=duplicates)
+        status, body = _create(request, who, create, feed, {}, board, duplicates=duplicates)
+        return (201 if status == 200 else status), body  # a duplicate check files nothing, and still answers the create's one success
     siblings: dict[str, str] = {}
     results = []
     for spec in request.tasks:
@@ -514,7 +515,7 @@ def _created(
         if status == 201 and spec.ref:
             siblings[spec.ref] = body["task"]
         results.append(body)
-    return 200, {"results": results}
+    return 201, {"results": results}
 
 
 @with_request(TaskPutRequest, "Writing a task", context=lambda task, feed, board, *_, **__: {"keys": getattr(board, "keys", None)})

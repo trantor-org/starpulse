@@ -662,14 +662,6 @@ class ConfigFile(_Table):
         default_factory=BridgeFile,
         description="The NATS bridge's server that `serve` supervises unless `enabled = false` (see The NATS server).",
     )
-    sweeper: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "Sets the sweeper's pass `interval_s` (default 3600) and declares its kinds (`[[sweeper.kinds]]`) and "
-            "housekeeping (`[[sweeper.housekeeping]]`) as commands, each with a `name`, a `command` argv and an "
-            "optional `timeout_s`; a kind prints its correction count (see docs/serving.md)."
-        ),
-    )
 
     @field_validator("board")
     @classmethod

@@ -13,8 +13,8 @@ SQLite read transaction would stop WAL checkpoints and grow the `-wal` file with
 A tail sleeps until something wakes it, never on a timer. An append in this process wakes every waiting tail at once,
 and on SQLite so does a commit by another process: one watcher thread per log blocks on a file watch of the store
 (`event_log.watch`: inotify or kqueue) and rereads `PRAGMA data_version` when the watch fires. A `StopEvent` ends the
-wait too (`EventLog.wait_for_append`). A platform with no file watch falls back to waking every `FALLBACK_WAKE_S`, the
-sweeper's interval, and logs once that it has none.
+wait too (`EventLog.wait_for_append`). A platform with no file watch falls back to waking every `FALLBACK_WAKE_S`, an
+hour, and logs once that it has none.
 
 `data_version` moves on every commit, a follower's own checkpoint write included, so `run_on_wake` takes a `signal`: a
 statement for what its step reads, which the watcher reads after each commit and shares among the followers of one
@@ -49,6 +49,7 @@ from sqlalchemy.pool import NullPool
 
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.follower_wakes import STATE as WAKES_STATE, samples as wake_samples
+from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
 from starpulse.event_log.tables import events, settings, worker_state
@@ -1023,6 +1024,7 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     else:
         engine = create_engine(url, connect_args=connect_args, pool_size=_POOL_SIZE, max_overflow=_POOL_OVERFLOW)
     event.listen(engine, "connect", _sqlite_pragmas)
+    log_holders_on_lock(engine)
     return engine
 
 
@@ -1035,4 +1037,5 @@ def unpooled_engine(engine: Engine) -> Engine:
         return engine
     unpooled = create_engine(engine.url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT}, poolclass=NullPool)
     event.listen(unpooled, "connect", _sqlite_pragmas)
+    log_holders_on_lock(unpooled)
     return unpooled

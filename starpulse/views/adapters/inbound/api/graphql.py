@@ -1148,18 +1148,35 @@ def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
     return document, validate(SCHEMA, document)
 
 
-async def _timed(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
+def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
+    """Middleware: each field's first start and last finish under its top-level response key in the context's `spans`,
+    so a top-level field's time counts its nested fields. Sync unless the resolver is async: a coroutine per field costs."""
     started = time.monotonic()
+
+    def record() -> None:
+        root = info.path
+        while root.prev is not None:
+            root = root.prev
+        spans = info.context["spans"]
+        first, last = spans.get(root.key, (started, started))
+        spans[root.key] = (min(first, started), max(last, time.monotonic()))
+
     try:
         result = resolve(parent, info, **args)
-        return await result if isawaitable(result) else result
-    finally:
-        info.context["timings"][info.path.key] = (time.monotonic() - started) * 1000
+    except BaseException:
+        record()
+        raise
+    if not isawaitable(result):
+        record()
+        return result
 
+    async def finish() -> Any:
+        try:
+            return await result
+        finally:
+            record()
 
-def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
-    """Middleware: a top-level field's duration, in ms, lands under its response key in the context's `timings`."""
-    return resolve(parent, info, **args) if info.path.prev is not None else _timed(resolve, parent, info, **args)
+    return finish()
 
 
 def _server_timing(timings: Mapping[str, float]) -> str:
@@ -1220,14 +1237,14 @@ async def _run(request: Request, operation: list[str]) -> Response:
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
     spliced: dict[str, str] = {}
-    timings: dict[str, float] = {}
-    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced, "timings": timings})
+    spans: dict[str, tuple[float, float]] = {}
+    succeeded, result = await _execute(payload, document, errors, {**context, "spliced": spliced, "spans": spans})
     body = encode("graphql", result)
     for token, array in spliced.items():
         body = body.replace(f'["{token}"]'.encode(), array.encode(), 1)
     response = answer(request, body, 200 if succeeded else 400)
-    if timings:
-        response.headers["server-timing"] = _server_timing(timings)
+    if spans:
+        response.headers["server-timing"] = _server_timing({key: (end - start) * 1000 for key, (start, end) in spans.items()})
     return response
 
 

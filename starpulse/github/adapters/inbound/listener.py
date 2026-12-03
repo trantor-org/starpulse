@@ -49,7 +49,7 @@ HELD_MAX = 1000
 class _Refused:
     """The deliveries the store refused, saved again in arrival order by one thread as soon as it takes writes, until
     `stop` is set or the oldest has waited `GIVE_UP_S`. They live in memory only: each was answered 503, so GitHub lists
-    it failed and the sweeper's reconcile redelivers whatever this gave up. One thread holds one connection of the
+    it failed and the listener's start redelivers whatever this gave up. One thread holds one connection of the
     shared engine however many wait."""
 
     def __init__(self, inbox: Inbox, stop: threading.Event) -> None:

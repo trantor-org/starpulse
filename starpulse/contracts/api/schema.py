@@ -11,15 +11,28 @@ from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import (
     ApiError,
+    BadGateway,
+    BadRequest,
+    Conflict,
     DeliveredElsewhere,
+    Forbidden,
+    NotFound,
     NotHolder,
     NotLive,
+    SkillBadRequest,
+    SkillConflict,
     SkillRefusal,
     StaleEdit,
+    TooLarge,
+    Unauthorized,
+    Unavailable,
+    Unimplemented,
+    Unprocessable,
     UnrecognisedUrl,
+    UnsupportedMedia,
     WindowTooLong,
 )
-from starpulse.contracts.api.dto.graphql import GraphqlRequest, GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.milestones import (
     Docs,
@@ -148,6 +161,21 @@ class ApiContract(_Api):
         | NotLive
         | DeliveredElsewhere
         | UnrecognisedUrl
+        | BadRequest
+        | SkillBadRequest
+        | Forbidden
+        | NotFound
+        | Conflict
+        | SkillConflict
+        | TooLarge
+        | Unauthorized
+        | UnsupportedMedia
+        | Unprocessable
+        | Unimplemented
+        | BadGateway
+        | Unavailable
+        | GraphqlNotFound
+        | GraphqlGone
     ]
 
 

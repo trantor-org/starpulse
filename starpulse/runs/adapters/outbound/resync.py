@@ -1,4 +1,4 @@
-"""Follows the `runs:resync` entries the sweeper's `runs` kind writes, so an adapter lists its source again."""
+"""Follows the `runs:resync` entries a commit status writes, so an adapter lists its source again."""
 
 import logging
 import threading

@@ -100,6 +100,7 @@ class OpenIndex:
         if (since := self._horizon()) <= self._pruned:
             return
         self._pruned = since
-        for card in [card for card in self._cards.values() if card["state"] == self._roles.done and card["updated_at"] < since]:
+        done = self._roles.done
+        for card in [card for card in self._cards.values() if card["state"] == done and card["updated_at"] < since]:
             self._drop(card["id"])
             self._ordered = None

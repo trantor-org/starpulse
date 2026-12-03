@@ -142,7 +142,7 @@ describe("the Board card", () => {
   });
 
   it("tells a refused hours value in the box, keeps it in the field and says Not saved.", async () => {
-    const store = board(vi.fn(async () => new Response(JSON.stringify({ error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" }), { status: 400 })) as never);
+    const store = board(vi.fn(async () => new Response(JSON.stringify({ error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" }), { status: 422 })) as never);
     await mount(store);
     const input = row("Kanban").querySelector("input")!;
     await act(async () => {

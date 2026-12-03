@@ -41,6 +41,21 @@ def forget_starts(url: str) -> None:
         engine.dispose()
 
 
+#: The worker state holding, by worker, `[boot, exit code]` of a worker that exited non-zero soon after it started in
+#: that boot (`serve`'s supervisor writes it, `null` once the restart has run stable). Readiness names it `CRASHED`, apart
+#: from a context still starting, so a release that crashes is told from one that is slow.
+EXITED_STATE = "exited"
+CRASHED = "crashed"
+
+
+def record_exit(url: str, boot: str, worker: str, code: int | None) -> None:
+    """Record that `worker` exited with `code` in boot `boot`, or with `None` that its restart has run stable. Raises on a
+    database error."""
+    from starpulse.event_log.event_log import EventLog
+
+    EventLog(url).put_state_entry(EXITED_STATE, worker, None if code is None else [boot, code])
+
+
 #: The context whose process is the one writer of the Board's dating; `/api/health` names it apart from the others.
 WRITER = "board"
 
@@ -72,6 +87,16 @@ def _started(log: EventLog, expected: Sequence[str], boot: str | None) -> list[s
     return [context for context in expected if stamps.get(context) != boot]
 
 
+def _crashed(log: EventLog, boot: str) -> list[str]:
+    """Each worker that exited non-zero in `boot` and has not run stable since, as `name (exit code)`."""
+    try:
+        _, kept = log.state(EXITED_STATE)
+    except SQLAlchemyError:  # no `worker_state` table: the store component names why
+        return []
+    exits = kept if isinstance(kept, dict) else {}
+    return [f"{worker} (exit {value[1]})" for worker, value in exits.items() if isinstance(value, list) and value[0] == boot]
+
+
 def readiness(
     log: EventLog, feed: BoardFeed, contexts: Sequence[str], boot: str | None
 ) -> Callable[[], dict[str, Any]]:
@@ -91,7 +116,10 @@ def readiness(
                 else _part(True, "started" if WRITER in contexts else "not run here")
             )
             others = [context for context in missing if context != WRITER]
-            contexts_part = _part(False, f"not started: {', '.join(others)}") if others else _part(True, "all started")
+            crashed = _crashed(log, boot)
+            details = [f"{CRASHED}: {', '.join(crashed)}"] if crashed else []
+            details += [f"not started: {', '.join(others)}"] if others else []
+            contexts_part = _part(False, "; ".join(details)) if details else _part(True, "all started")
         components = {
             "store": _store(log),
             "board": _part(feed.ready.is_set(), "assembled" if feed.ready.is_set() else "not assembled"),
