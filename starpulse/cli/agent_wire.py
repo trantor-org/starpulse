@@ -191,8 +191,8 @@ def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = F
     return reply["data"]
 
 
-def post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    return _send("POST", base, path, body)
+def post(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    return _send("POST", base, path, body, timeout)
 
 
 def put(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -203,7 +203,9 @@ def delete(base: str, path: str, body: dict[str, Any] | None = None) -> tuple[in
     return _send("DELETE", base, path, body)
 
 
-def _send(method: str, base: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+def _send(
+    method: str, base: str, path: str, body: dict[str, Any] | None, timeout: float = 10.0
+) -> tuple[int, dict[str, Any]]:
     """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
 
     A 503 that carries `Retry-After` is the server asking the caller to send the write again, and raises `CliError`
@@ -218,7 +220,7 @@ def _send(method: str, base: str, path: str, body: dict[str, Any] | None) -> tup
     try:
         with urllib.request.urlopen(
             request,
-            timeout=10.0,  # seconds the board writer or the runs adapter may take to answer
+            timeout=timeout,  # seconds the board writer or the runs adapter may take to answer
         ) as resp:
             return resp.status, _json_or_empty(resp)
     except urllib.error.HTTPError as exc:  # before OSError, which it subclasses

@@ -39,7 +39,7 @@ const snap = (...states: string[]): Snapshot => ({
   now: 1_700_000_000,
 }) as Snapshot;
 
-/** Each frame paints the sky's wash with one fillRect, so this counts the frames drawn. */
+/** Each frame clears the canvas with one clearRect, so this counts the frames drawn. */
 const frames = { n: 0 };
 
 /** Canvas 2D that accepts every call the Board's layout and frames make. */
@@ -50,7 +50,7 @@ function stubContext(cv: HTMLCanvasElement) {
       if (p in store) return store[p];
       if (p === "canvas") return cv;
       if (p === "createRadialGradient" || p === "createLinearGradient") return () => ({ addColorStop() {} });
-      if (p === "fillRect") return () => void frames.n++;
+      if (p === "clearRect") return () => void frames.n++;
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
     },

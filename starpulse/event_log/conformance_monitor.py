@@ -81,7 +81,7 @@ CHECKPOINT = "conformance:checkpoint"
 #: Raised when what a checkpoint holds, or how an entry is counted, changes, so an older one is replayed over.
 CHECKPOINT_VERSION = 8
 #: Seconds after a cursor moves before its changed checkpoint is saved.
-CHECKPOINT_DEBOUNCE_S = 10.0
+CHECKPOINT_DEBOUNCE_S = 300.0
 _STREAMS = (lane_events.STREAM, events.STREAM)
 
 logger = logging.getLogger(__name__)

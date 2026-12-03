@@ -73,6 +73,8 @@ import { traceDraw } from "./traceDraw";
 // the seeded night sky and its twinkle, the same as the current board's backdrop
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+/** The alpha steps of a star's twinkle. */
+const STAR_LEVELS = 4;
 const STARS = Array.from({ length: 160 }, () => ({ x: rnd(), y: rnd(), r: rnd() * 1.1 + 0.2, p: rnd() * TAU }));
 
 
@@ -1173,7 +1175,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     boardDrawing.drawStars();
     drawTrace();
   }
-  let wash: { w: number; h: number; g?: CanvasGradient } = { w: 0, h: 0 };
+  /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
+  let wash = { w: 0, h: 0 };
   let shown1 = false;
   const frame = (now: number) => {
     if (away) return; // the canvas is hidden behind another view
@@ -1211,16 +1214,21 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // the current board's night sky: a radial wash and 160 slow-twinkling stars with a slight parallax against the view
     if (wash.w !== W || wash.h !== H) {
-      wash = { w: W, h: H, g: cx.createRadialGradient(W * 0.5, H * 0.55, 0, W * 0.5, H * 0.55, Math.max(W, H) * 0.75) };
-      wash.g!.addColorStop(0, token("bg1"));
-      wash.g!.addColorStop(1, token("bg0"));
+      cv.style.setProperty("--sky", `${Math.max(W, H) * 0.75}px`);
+      wash = { w: W, h: H };
     }
-    cx.fillStyle = wash.g!;
-    cx.fillRect(0, 0, W, H);
-    for (const s of STARS) {
-      cx.fillStyle = rgba(token("ink"), 0.08 + 0.12 * (0.5 + 0.5 * Math.sin(clock * 0.6 + s.p)));
+    cx.clearRect(0, 0, W, H);
+    // the twinkle steps through STAR_LEVELS alphas, so the sky is that many fills and not one per star
+    const lit = STARS.map((s) => Math.round((0.5 + 0.5 * Math.sin(clock * 0.6 + s.p)) * STAR_LEVELS));
+    for (let l = 0; l <= STAR_LEVELS; l++) {
+      cx.fillStyle = rgba(token("ink"), 0.08 + (0.12 * l) / STAR_LEVELS);
       cx.beginPath();
-      cx.arc(s.x * W, (((s.y * H + view.y * 0.06 * s.r) % H) + H) % H, s.r, 0, TAU);
+      STARS.forEach((s, i) => {
+        if (lit[i] !== l) return;
+        const y = (((s.y * H + view.y * 0.06 * s.r) % H) + H) % H;
+        cx.moveTo(s.x * W + s.r, y);
+        cx.arc(s.x * W, y, s.r, 0, TAU);
+      });
       cx.fill();
     }
     if (scene) {
@@ -1285,11 +1293,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     lastInput = performance.now();
     loop.wake(true);
   };
-  /** A theme change repaints the night sky's gradient, which is otherwise cached by canvas size, and draws the next frame in the new colors. */
-  const onTheme = () => {
-    wash = { w: 0, h: 0 };
-    wake();
-  };
 
   const probe = (): Probe => {
     const sc = scene, l = level(), canvas = { w: W, h: H }, open = panel.classList.contains("open");
@@ -1326,7 +1329,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       cv.addEventListener("wheel", onWheel, { passive: false });
       (window as unknown as { flowProbe: () => Probe }).flowProbe = probe;
       for (const [target, type] of wakers) target.addEventListener(type, wake);
-      addEventListener("sp:theme", onTheme);
+      addEventListener("sp:theme", wake);
       resize();
       loop.wake();
       // the first layout measures label widths and the first frame draws them: both wait for the page's fonts, which index.html preloads
@@ -1348,7 +1351,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       clearInterval(fanTimer);
       clearTimeout(saveT);
       for (const [target, type] of wakers) target.removeEventListener(type, wake);
-      removeEventListener("sp:theme", onTheme);
+      removeEventListener("sp:theme", wake);
       removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("mousemove", onMove);
