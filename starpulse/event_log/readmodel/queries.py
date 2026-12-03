@@ -36,7 +36,7 @@ from sqlalchemy import (
 
 from starpulse.contracts.tiers import DEFAULT_TIER
 from starpulse.event_log.readmodel.tables import criteria, tasks
-from starpulse.event_log.tables import task_links
+from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.board_lanes import done_lanes
 
 SUMMARY = (
@@ -288,11 +288,22 @@ def _card_criteria(shape: Shape) -> ColumnElement[Any]:
     return select(func.json_group_array(item)).scalar_subquery()
 
 
+def _pull_files(pull: ColumnElement[Any]) -> ColumnElement[Any]:
+    """The paths the pull store's record says `pull`, one pull request a row holds, changes; the row does not hold them."""
+    record = select(_at(pull_requests.c.detail, "$.files")).where(
+        pull_requests.c.repo == _at(pull, "$.repo", text=True),
+        pull_requests.c.number == _at(pull, "$.number", text=True),
+    )
+    return func.json(record.correlate_except(pull_requests).scalar_subquery())
+
+
 def _card_prs(shape: Shape) -> ColumnElement[Any]:
     pull = (
         func.json_each(func.coalesce(type_coerce(tasks.c.prs, String), "[]")).table_valued("key", "value").alias("pull")
     )
-    item = _keyed(shape, lambda name: _at(pull.c.value, f"$.{name}"))
+    item = _keyed(
+        shape, lambda name: _pull_files(pull.c.value) if name == "files" else _at(pull.c.value, f"$.{name}")
+    )
     return func.json(select(func.json_group_array(item).aggregate_order_by(pull.c.key)).scalar_subquery())
 
 
@@ -355,6 +366,13 @@ _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
     "previousLane": lambda _: case((func.coalesce(tasks.c.previous, "") == "", None), else_=_lane(tasks.c.previous)),
     "phase": lambda _: tasks.c.phase,
     "substate": lambda _: tasks.c.substate,
+    "aliases": lambda _: func.json(type_coerce(tasks.c.aliases, String)),
+    "startCriteria": lambda _: func.json(type_coerce(tasks.c.start_criteria, String)),
+    "ask": lambda _: func.json(func.nullif(type_coerce(tasks.c.ask, String), "{}")),
+    "released": lambda _: func.json(type_coerce(tasks.c.released, String)),
+    "follows": lambda _: _meta_text("follows"),
+    "resumeHeld": lambda _: func.json(case((_at(tasks.c.actor_memory, "$.resume_held", text=True), "true"), else_="false")),
+    "updatedAt": lambda _: _json_value(tasks.c.updated_at),
 }
 #: The SQL of each object card field as JSON, from the selection of it.
 _OBJECTS: dict[str, Callable[[Shape], ColumnElement[Any]]] = {
@@ -369,11 +387,11 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 
 
 @lru_cache(maxsize=32)  # a statement per selection, as `listed`; a client picks the selection, so the memo is bounded
-def cards(done: str, shape: Shape, parts: bool = False) -> Select[Any]:
+def cards(done: str, shape: Shape, parts: bool = False, attention: str = "") -> Select[Any]:
     """The live Tasks (`live`, changed since the bound `since`), in id order, each as its card's JSON text `card`, an
     object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of its row the
-    fields SQL leaves to the feed are drawn from: `lane`, `assignee`, `labels` as JSON text, the meta's `profile` and
-    `awaited`, `skill` and `substate`."""
+    fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `labels` as JSON text, the meta's `profile`
+    and `awaited`, `skill`, `substate`, and the description of a Task in the `attention` lane as `waiting`."""
     values = [_OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name](done) for _, name, sub in shape]
     card = func.json_object(
         *(part for (key, _, _), value in zip(shape, values, strict=True) for part in (literal(key), value))
@@ -381,7 +399,9 @@ def cards(done: str, shape: Shape, parts: bool = False) -> Select[Any]:
     columns = [card.label("card")]
     if parts:
         columns += [
+            tasks.c.id,
             _lane(tasks.c.state).label("lane"),
+            case((_lane(tasks.c.state) == attention, tasks.c.description)).label("waiting"),
             tasks.c.assignee,
             type_coerce(tasks.c.labels, String).label("labels"),  # JSON text: decoded only for a card with no profile
             _at(tasks.c.meta, "$.profile", text=True).label("profile"),
