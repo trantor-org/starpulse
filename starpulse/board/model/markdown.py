@@ -134,10 +134,14 @@ REOPEN_CLEARED = "Reopen cleared:"
 CLOSE_REASON = "Closed with a reason:"
 #: A comment recording the operator's answer: `backlog-task answer`'s line, or the audit comment of a relayed answer.
 ANSWER_COMMENT = re.compile(r"\W*Operator answer\b")
-#: An answer comment whose words open with the choice to archive.
-ARCHIVE_ANSWER = re.compile(r"\W*Operator answer\b\s*(?:\([^)]*\))?:\s*archive\b", re.I)
-#: An answer comment whose words open with the choice to redeliver.
-REDELIVER_ANSWER = re.compile(r"\W*Operator answer\b\s*(?:\([^)]*\))?:\s*redeliver\b", re.I)
+#: What precedes an answer's choice: its opening words, or the option a relayed decision card names `Chosen:`.
+_CHOICE = r"\A\W*Operator answer\b(?:\s*(?:\([^)]*\))?:|.*?(?<!Not )\bChosen:)\s*"
+#: An answer comment choosing to archive.
+ARCHIVE_ANSWER = re.compile(_CHOICE + r"archive\b", re.I | re.S)
+#: An answer comment choosing to redeliver.
+REDELIVER_ANSWER = re.compile(_CHOICE + r"redeliver\b", re.I | re.S)
+#: An answer comment choosing to wait.
+WAIT_ANSWER = re.compile(_CHOICE + r"wait\b", re.I | re.S)
 
 _OPERATOR_ANSWER = re.compile(r"(?m)^Operator answer \(\w+:[\w-]+#[\w-]+\): ")
 

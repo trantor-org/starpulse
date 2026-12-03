@@ -24,6 +24,7 @@ from starpulse.board.model.markdown import (
     REDELIVER_ANSWER,
     REOPEN_CLEARED,
     UNFREEZE_REQUEST,
+    WAIT_ANSWER,
     WAIT_REQUEST,
     attention_reason,
     needs_attention_reason,
@@ -43,6 +44,8 @@ DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
 #: The options a Needs attention ask offers for a task whose session ended with work left.
 RESTART_OR_RESCOPE = ("restart it in a new session", "rescope the task")
 DONE_HELD = "Held from Done:"
+#: The opening of the comment the actor writes as it pins a dispatched session.
+DISPATCHED_NOTE = "Dispatched:"
 #: The opening of the comment that answers an archive request whose pull request merged.
 ARCHIVE_DROPPED = "Archive request dropped:"
 #: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
@@ -433,12 +436,13 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None
 
 
 def closed_answer(facts: TaskFacts, agent: Agent, texts: Sequence[str], ask: str) -> str | None:
-    """The operator's answer after the last `ask` comment once the task's session has settled, else None: a session that
-    ended its turn on the answer redelivered nothing."""
+    """The operator's newest answer after the last `ask` comment once the task's session has settled, else None: a
+    session that ended its turn on the answer redelivered nothing."""
     if not facts.settling(agent["id"]):
         return None
     asked = [index for index, text in enumerate(texts) if text.strip() == ask.strip()]
-    return next((text.strip() for text in texts[asked[-1] + 1 :] if ANSWER_COMMENT.match(text)), None) if asked else None
+    after = texts[asked[-1] + 1 :] if asked else ()
+    return next((text.strip() for text in reversed(after) if ANSWER_COMMENT.match(text)), None)
 
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -471,8 +475,9 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
     statement = next((text.strip() for text in texts if text.strip().startswith(NO_MERGE)), None)
     if statement is None:
         answer = closed_answer(facts, agent, texts, closed[1])
-        # an archive answer archives, a redeliver answer asks for the work again
-        statement = None if answer and (ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer)) else answer
+        # an archive answer archives; a redeliver or wait answer keeps the task open
+        keeps = answer and (ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer) or WAIT_ANSWER.match(answer))
+        statement = None if keeps else answer
     if statement is None:
         return None
     return closed[0], f"Every pull request it cites closed unmerged, every criterion is checked: {closed[0]}. {statement}"
