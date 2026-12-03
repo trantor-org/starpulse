@@ -780,7 +780,7 @@ def _parser() -> argparse.ArgumentParser:
     start.add_argument("task", help="the task's key (`PROJ-45`)")
     start.add_argument("--profile", required=True, help="the agent profile the session runs (`@agent-standard-medium`)")
     start.add_argument("--harness", default="claude", help="the harness key from agent-harnesses.toml that runs it")
-    start.add_argument("--mode", default="headless", choices=("interactive", "headless"), help="how the session runs")
+    start.add_argument("--mode", default="interactive", choices=("interactive", "headless"), help="how the session runs")
     park = leaf(
         task_verbs,
         "park",

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// A theme change redraws the night sky: the radial wash is cached by canvas size, so before this it kept the old background until the
-// canvas was resized.
+// The night sky is the canvas element's own background, so a frame clears the canvas and does not shade the sky again, and a theme change
+// reaches it through the page's color variables.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../api";
 import { applyTheme } from "../features/admin/theme/apply";
@@ -20,20 +20,14 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
-/** Canvas 2D that records the color stops of every gradient it is asked for, in order. */
+/** Canvas 2D that counts the clears it is asked for. */
 function stubContext(cv: HTMLCanvasElement) {
-  const store: Record<string, unknown> = {}, washes: string[][] = [];
+  const store: Record<string, unknown> = {}, clears = { n: 0 };
   const cx = new Proxy({} as Record<string, unknown>, {
     get: (_, p: string) => {
       if (p in store) return store[p];
       if (p === "canvas") return cv;
-      if (p === "createRadialGradient") {
-        return () => {
-          const stops: string[] = [];
-          washes.push(stops);
-          return { addColorStop: (_at: number, color: string) => stops.push(color) };
-        };
-      }
+      if (p === "clearRect") return () => void clears.n++;
       if (p === "createLinearGradient") return () => ({ addColorStop() {} });
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
@@ -41,7 +35,7 @@ function stubContext(cv: HTMLCanvasElement) {
     set: (_, p: string, v) => ((store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
   vi.spyOn(cv, "getContext").mockReturnValue(cx);
-  return washes;
+  return clears;
 }
 
 describe("the night sky after a theme change", () => {
@@ -61,25 +55,23 @@ describe("the night sky after a theme change", () => {
     document.body.innerHTML = "";
   });
 
-  it("is drawn again in the new background, with no resize", async () => {
-    const slate = build(BUILTIN.starpulse, SLATE).t;
-    const lifted = build(BUILTIN.starpulse, { ...SLATE, bg0: SLATE.bg1, bg1: SLATE.stack }).t;
-    applyTheme(slate);
+  it("is the canvas's own background, sized once, and a frame only clears the canvas", async () => {
+    applyTheme(build(BUILTIN.starpulse, SLATE).t);
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
-    const washes = stubContext(cv);
+    const clears = stubContext(cv);
     const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
     r.start();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(washes.at(-1)).toEqual([slate.bg1, slate.bg0]);
+    const sky = cv.style.getPropertyValue("--sky");
+    expect(sky).toMatch(/^[\d.]+px$/);
+    const drawn = clears.n;
+    expect(drawn).toBeGreaterThan(0);
 
-    applyTheme(lifted);
+    applyTheme(build(BUILTIN.starpulse, { ...SLATE, bg0: SLATE.bg1, bg1: SLATE.stack }).t);
     await vi.advanceTimersByTimeAsync(2000);
-    expect(washes.at(-1)).toEqual([lifted.bg1, lifted.bg0]);
-
-    applyTheme(slate);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(washes.at(-1)).toEqual([slate.bg1, slate.bg0]);
+    expect(clears.n).toBeGreaterThan(drawn);
+    expect(cv.style.getPropertyValue("--sky")).toBe(sky);
     r.stop();
   });
 });

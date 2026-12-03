@@ -83,9 +83,24 @@ _BEST = (
     f"SELECT {_TABLE}.rowid AS row{{task}}, bm25({_TABLE}, {_WEIGHTS}) AS rank FROM {_TABLE} WHERE {_TABLE} MATCH :query"
     f"), best AS MATERIALIZED (SELECT row, rank FROM matched WHERE 1{{filtered}} ORDER BY rank, row LIMIT :limit) "
 )
-_SEARCH = (
-    f"{_BEST}SELECT {_TABLE}.task, {_TABLE}.title, {_TABLE}.lane, -best.rank AS score, {_LOCATED} FROM best JOIN {_TABLE} "
-    f"ON {_TABLE}.rowid = best.row WHERE {_TABLE} MATCH :query ORDER BY best.rank, {_TABLE}.task"
+
+
+def _one_row(select: str, *columns: str) -> str:
+    """`select`'s rows, in its order, as one JSON array in one row. `sqlite3` gives up the GIL at every step, and a thread
+    asking for it back waits behind the API worker's other runnable threads, up to the interpreter's switch interval
+    (0.5 ms there) for each: a search stepping through fifty rows one at a time cost 100 to 200 ms live for 25 ms of work."""
+    members = ", ".join(f"'{column}', {column}" for column in columns)
+    return f"SELECT json_group_array(json_object({members})) FROM ({select})"
+
+
+_SEARCH = _one_row(
+    f"{_BEST}SELECT {_TABLE}.task AS task, {_TABLE}.title AS title, {_TABLE}.lane AS lane, -best.rank AS score, {_LOCATED} "
+    f"FROM best JOIN {_TABLE} ON {_TABLE}.rowid = best.row WHERE {_TABLE} MATCH :query ORDER BY best.rank, {_TABLE}.task",
+    "task",
+    "title",
+    "lane",
+    "score",
+    "located",
 )
 _DIGEST = text(f"SELECT digest FROM {_TABLE} WHERE rowid = :row")
 _DELETE = text(f"DELETE FROM {_TABLE} WHERE rowid = :row")
@@ -114,15 +129,21 @@ _DROP_OTHER_RECIPES = text(f"DELETE FROM {_VECTORS} WHERE model != :model")
 #: The text a task is embedded as, which keys its vector with the model: the title and Description, as the query is a
 #: task-like sentence, and changing it makes every vector again.
 _EMBEDDED_TEXT = "title+description"
-_RANKED = (
-    f"{_BEST}SELECT {_TABLE}.task, {_TABLE}.title, {_TABLE}.lane, -best.rank AS score, best.row AS row "
-    f"FROM best JOIN {_TABLE} ON {_TABLE}.rowid = best.row ORDER BY best.rank, {_TABLE}.task"
+_RANKED = _one_row(
+    f"{_BEST}SELECT {_TABLE}.task AS task, {_TABLE}.title AS title, {_TABLE}.lane AS lane, -best.rank AS score, "
+    f"best.row AS row FROM best JOIN {_TABLE} ON {_TABLE}.rowid = best.row ORDER BY best.rank, {_TABLE}.task",
+    "task",
+    "title",
+    "lane",
+    "score",
+    "row",
 )
 #: Where a query's words sit in the named rows: `snippet` runs seven times a row, so only a ranked query's survivors of the
 #: cut to `limit` are located, never its whole pool.
 _LOCATE = text(
-    f"SELECT {_TABLE}.rowid AS row, {_LOCATED} FROM {_TABLE} "
-    f"WHERE {_TABLE} MATCH :query AND {_TABLE}.rowid IN (SELECT value FROM json_each(:rows))"
+    f"WITH located AS MATERIALIZED (SELECT {_TABLE}.rowid AS row, {_LOCATED} FROM {_TABLE} "
+    f"WHERE {_TABLE} MATCH :query AND {_TABLE}.rowid IN (SELECT value FROM json_each(:rows))) "
+    "SELECT json_group_array(json_object('row', row, 'located', located)) FROM located"
 )
 #: Every embedded task, for a query whose meaning (not its words) is what is wanted; `snippet` is the task's opening.
 _EMBEDDED_SELECT = (
@@ -551,17 +572,18 @@ class SearchIndex:
             scan = _scan(near.matrix, _unit(np.array(vector, dtype=np.float32)))
         with self._engine.connect() as connection:
             if vector is None:
-                rows = connection.execute(
+                found = connection.execute(
                     text(_SEARCH.format(filtered=filtered, task=task)),
                     {"query": match, "words": _any(query), "limit": limit, **narrowing},
-                )
-                return [_named(dict(row._mapping), query) for row in rows]
+                ).scalar_one()
+                return [_named(hit, query) for hit in json.loads(found)]
             with tracer.start_as_current_span("lexical"):
-                rows = connection.execute(
-                    text(_RANKED.format(filtered=filtered, task=task)),
-                    {"query": match, "limit": max(limit, _POOL), **narrowing},
+                hits = json.loads(
+                    connection.execute(
+                        text(_RANKED.format(filtered=filtered, task=task)),
+                        {"query": match, "limit": max(limit, _POOL), **narrowing},
+                    ).scalar_one()
                 )
-                hits = [dict(row._mapping) for row in rows]
             with tracer.start_as_current_span("near"):
                 similarities = np.concatenate([part.result() for part in scan])
                 # a hit's similarity is read from the held unit vectors, never from its stored blob: reading fifty
@@ -598,14 +620,18 @@ class SearchIndex:
                 best = sorted(hits, key=lambda hit: -hit["score"])[:limit]
             with tracer.start_as_current_span("locate"):
                 words = [hit["row"] for hit in best if "row" in hit]  # a near hit's snippet is its opening, held
-                located = {
-                    row.row: _named({"located": row.located}, query)
-                    for row in (
-                        connection.execute(_LOCATE, {"query": match, "words": _any(query), "rows": json.dumps(words)})
-                        if words
-                        else ()
-                    )
-                }
+                located = (
+                    {
+                        found["row"]: _named({"located": found["located"]}, query)
+                        for found in json.loads(
+                            connection.execute(
+                                _LOCATE, {"query": match, "words": _any(query), "rows": json.dumps(words)}
+                            ).scalar_one()
+                        )
+                    }
+                    if words
+                    else {}
+                )
         return [{k: v for k, v in hit.items() if k != "row"} | located.get(hit.get("row"), {}) for hit in best]
 
     def warm(self) -> None:

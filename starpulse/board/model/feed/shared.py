@@ -30,7 +30,7 @@ PUSHED_INSTANCE = "pushed"
 
 #: How long a running reader waits after a change before it saves the Board, in seconds, so a burst is one save; a
 #: restart reads again what arrived since.
-SAVE_DEBOUNCE = 10.0
+SAVE_DEBOUNCE = 300.0
 
 #: How far back a task's entry into a lane is an occurrence a run can pair with, in seconds: as far as a tied workflow's recent runs reach.
 LEDGER_WINDOW = 86400.0

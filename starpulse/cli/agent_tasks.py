@@ -419,13 +419,15 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
+_START_WAIT_S = 80.0  # the Start service waits up to 75 s on session_start
+
 
 def task_start(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Ask the board to start a session on the task through `POST /api/start`, without claiming it: the session the
     service opens is the one that dispatches. A refusal is `ok: false` with its reason."""
     base = agent_wire.server_url(args.server, environ)
     body = {"task": args.task, "profile": args.profile, "harness": args.harness, "mode": args.mode}
-    status, reply = agent_wire.post(base, "/api/start", {**body, "actor": AGENT})
+    status, reply = agent_wire.post(base, "/api/start", {**body, "actor": AGENT}, timeout=_START_WAIT_S)
     message = reply.get("error") or f"{base} answered {status} for /api/start"
     if status == 200:
         return {"ok": True, "task": args.task, "url": reply.get("url", ""), "reason": "", "skill": ""}
