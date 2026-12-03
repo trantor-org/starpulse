@@ -34,6 +34,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import Signal
+from starpulse.event_log import session_tasks
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.tables import settings, signal_fold_parts, signal_folds
 from starpulse.flow_metrics.adapters.outbound import stays, traces
@@ -177,7 +178,9 @@ class SessionLedger:
                 "rows": json.loads(json.dumps([*chain(*parts[LEDGER].values()), *held.result.get("rows", ())])),
                 "tail": [*chain(*parts[TAIL].values()), *held.result.get("tail", ())],
             }
-            folded = ledger.apply(state, batch, self._keys, self._analytics, ended)
+            folded = ledger.apply(
+                state, batch, self._keys, self._analytics, ended, bound=session_tasks.bound(db, harness, session)
+            )
             finished = cases_of(folded.rows)
             current = finished.pop() if finished else None
             traces.write(db, harness, session, finished, unfinished=False)

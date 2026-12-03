@@ -2,7 +2,7 @@
 
 A step is a `request` signal, whichever thread made it (`origin` says which). Its calls are the `tool` signals it
 issued, and it carries the activities they performed and one key each: the shell command the instance's redactor
-left, else the tool's name. Its task is the one `session_health.attribution` names for the request.
+left, else the tool's name. Its task is the one the board dispatched the session to, or none.
 
 The export's order cannot say which request issued a call: Claude Code starts a tool while the response is still
 streaming and logs the request when the stream ends, so a result can come before its own request. A call belongs to

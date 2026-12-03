@@ -1,6 +1,8 @@
-"""Which task each signal of a session belongs to.
+"""Which task each signal of a session belongs to, as a transcript reads it.
 
-The task a signal belongs to is the one the export's launch branch names under the board's `TaskKeys`, until a `claim`
+A session's spend does not use this: the ledger bills a session to the task the board's task actor bound it to
+(`flow_metrics.model.ledger`). A transcript read has no binding, so the task a signal belongs to is read from its own
+signals as below. The task a signal belongs to is the one the export's launch branch names under the board's `TaskKeys`, until a `claim`
 signal (a command or a `Skill` call the `[analytics]` `claims` patterns matched) or a `branch` signal (a shell's `git
 switch` or `git checkout`) names another. A launch branch that names no task leaves the session's first signals with none
 to hold, so they belong to the first task a claim or branch signal names: a session's work before its claim is that
@@ -16,13 +18,12 @@ calls exported after it, and a stored command is matched as stored, after redact
 
 import re
 from collections.abc import Iterator, Sequence
-from math import inf
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import Signal, claim_key, claimed
 
-__all__ = ["attribution", "attributed", "session_signals"]
+__all__ = ["attributed", "session_signals"]
 
 
 def _read_time_claims(ordered: list[Signal], claims: Sequence[re.Pattern[str]], keys: TaskKeys) -> list[Signal]:
@@ -51,14 +52,9 @@ def session_signals(
     return _read_time_claims(ordered, analytics.claims, keys)
 
 
-def attribution(
-    ordered: list[Signal], keys: TaskKeys | None, carry: tuple[str | None, str | None] | None = None
-) -> tuple[list[tuple[str | None, Signal]], str | None, str | None, float]:
-    """Each signal of one session, oldest first, with the task it belongs to (see the module docstring), then the task
-    in force, the first task named after the last signal and the time of the first signal that names a task (`-inf`
-    when the stretch starts named, `inf` when none does). `carry`, the pair an earlier stretch of the session ended
-    on, starts the stretch where that one stopped."""
-    task, first = carry or (keys.for_branch(ordered[0].branch) if keys and ordered else None, None)
+def attributed(ordered: list[Signal], keys: TaskKeys | None) -> Iterator[tuple[str | None, Signal]]:
+    """Each signal of one session, oldest first, with the task it belongs to (see the module docstring)."""
+    task = keys.for_branch(ordered[0].branch) if keys and ordered else None
     tasks: list[str | None] = []
     for s in ordered:
         if s.kind == "claim" and keys and keys.matches(s.name):
@@ -67,11 +63,5 @@ def attribution(
             task = named
         tasks.append(task)
     # A task, once named, is never unnamed, so the signals still None are those before the first naming signal.
-    first = first or next((t for t in tasks if t is not None), None)
-    named_at = next((s.time for t, s in zip(tasks, ordered, strict=True) if t), inf)
-    return [(t or first, s) for t, s in zip(tasks, ordered, strict=True)], task, first, named_at if None in tasks[:1] else -inf
-
-
-def attributed(ordered: list[Signal], keys: TaskKeys | None) -> Iterator[tuple[str | None, Signal]]:
-    """Each signal of one session, oldest first, with the task it belongs to (see the module docstring)."""
-    yield from attribution(ordered, keys)[0]
+    first = next((t for t in tasks if t is not None), None)
+    yield from ((t or first, s) for t, s in zip(tasks, ordered, strict=True))
