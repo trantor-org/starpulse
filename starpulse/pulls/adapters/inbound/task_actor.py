@@ -2707,7 +2707,8 @@ class TaskActor:
     def dispatched(self, name: str, session: str, rebind: bool = False) -> None:
         """A session was dispatched to `name`: pin it as the task's holder, and move a Ready task, or a Needs attention one
         the operator answered, to In Progress, whoever relayed the answer: it takes no session slot, so the cap never holds
-        it. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention or Review task where it is.
+        it. An unanswered Needs attention task its holder is dispatched to again stays parked; one no session holds moves,
+        that dispatch being a fresh start. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention or Review task where it is.
         A task another session holds keeps that holder, since its lease ends only with its own session
         (`session_ended`). An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
         own, which its bridge quiets, and the answering command found the task still in Needs attention."""
@@ -2738,7 +2739,8 @@ class TaskActor:
             )  # its session runs on under a new id: the task stays where it is, no start to bound
             answered = False
             if parked and not rebound:
-                text = needs_attention_text((self._feed.task(name) or {}).get("description", ""))
+                description = (self._feed.task(name) or {}).get("description", "")
+                text = needs_attention_text(description)
                 answered = _AGENT_ANSWER in text
                 if not answered and _unstarted_why(session) in text:
                     logger.info(
@@ -2749,6 +2751,12 @@ class TaskActor:
                         holder or "none",
                     )
                     return  # the replay of the dispatch the task is parked for, which never started; an answer ends it
+                if holder and not operator_answered(description):
+                    logger.info(
+                        "task actor: %s stays parked on its unanswered ask, dispatched again to %s", name, session
+                    )
+                    self._hold(name, session)
+                    return
             if not rebound:
                 self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
             moving = agent["state"] != roles.working and not rebound

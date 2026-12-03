@@ -101,13 +101,14 @@ class Subscriber:
 
     def _holder(self, agent: dict[str, Any] | None) -> tuple[str, Rules, list[str]]:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
-        holder), its kind's rules, and the subjects of the incident types whose reach the task is in: a working task
-        matching a type's kinds and areas."""
+        holder), its kind's rules (else the `default` table's), and the subjects of the incident types whose reach the task
+        is in: a working task matching a type's kinds and areas."""
         if not agent or agent.get("state") in FINISHED:
             return "", Rules(), []
         working = self._feed().roles.working if self._reach else ""
         incidents = [f"{INCIDENT}{kind}.>" for kind, reach in self._reach.items() if reach.covers(agent, working)]
-        return token(agent.get("assignee") or ""), self._rules.get(agent.get("kind") or "", Rules()), incidents
+        rules = self._rules.get(agent.get("kind") or "", self._rules.get("default", Rules()))
+        return token(agent.get("assignee") or ""), rules, incidents
 
     def reconcile(self) -> None:
         """Drop each task's subjects from every session that does not hold the task now (an open task showing no holder is left, as the claim may not be folded), and give each holder the
