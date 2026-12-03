@@ -199,17 +199,17 @@ def done_dot(agent: dict) -> dict:
 
 
 def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, str]] = {}) -> dict:
-    """An archived Done task as the snapshot's `settled` carries it: the read model keeps only when it last changed, so
-    that is when it settled, and it has no creation date."""
-    agent = summary_agent(summary, defaults=defaults)
+    """An archived Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
+    keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
+    profile = summary["profile"] or (default_profile(summary, defaults) if defaults else None)
     return {
-        "state": agent["state"],
+        "state": lane_id(summary["state"]),
         "at": summary["updated_at"],
         "created": None,
-        "title": agent["title"],
-        "model": agent["model"],
-        "milestone": agent["milestone"],
-        "labels": agent["labels"],
+        "title": summary["title"],
+        "model": profile or "",
+        "milestone": summary["milestone"],
+        "labels": list(summary["labels"]),
     }
 
 

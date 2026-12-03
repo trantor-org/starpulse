@@ -345,6 +345,8 @@ _PLAIN: dict[str, Callable[[str], ColumnElement[Any]]] = {
     "assignee": lambda _: tasks.c.assignee,
     "labels": lambda _: func.json(type_coerce(tasks.c.labels, String)),
     "type": lambda _: tasks.c.type,
+    "kind": lambda _: tasks.c.kind,
+    "size": lambda _: tasks.c.size,
     "workable": lambda done: func.json(case((unblocked(done), "true"), else_="false")),
     "created": lambda _: _json_value(tasks.c.created_at),
     "entered": lambda _: _json_value(tasks.c.entered_at),
@@ -437,9 +439,11 @@ def archived_since(since: float) -> Select[Any]:
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
-    """The Done Tasks archived at or after `since`, with their meta, unordered: one range of the archive-time index,
-    which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
-    return _settled(done, since, only, *SUMMARY, tasks.c.meta)
+    """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws (`profile`: the
+    meta's): one range of the archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only`
+    limits them to one."""
+    entry = (tasks.c.id, tasks.c.state, tasks.c.updated_at, tasks.c.title, tasks.c.milestone, tasks.c.labels)
+    return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, _meta_text("profile").label("profile"))
 
 
 def settled_ids(done: str, since: float) -> Select[Any]:
