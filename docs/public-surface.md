@@ -28,7 +28,7 @@ internal and can change in any release.
   exports.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- `starpulse search QUERY` and its routes `GET /api/search?q=` and `GET /api/search/similar?q=` (`--similar`, which waits to embed a new query): the board's tasks ranked by an instance-local full-text index, as `{query, hits}` ([each verb](cli.md)); the index and its module are internal.
+- `starpulse search QUERY`, read through the `similarTo` filter of the task query in `POST /graphql`: the board's tasks ranked by an instance-local full-text index ([each verb](cli.md)); the index and its module are internal.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of `api.schema.json`: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state

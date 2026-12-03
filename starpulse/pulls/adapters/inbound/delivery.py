@@ -72,7 +72,7 @@ class Projected:
         time, so one that read an older projection never sets the feed after one that read a newer.
 
         A projection kept before a pull carried its `repo` is unreadable: its pulls fail the snapshot
-        contract, so every `/api/snapshot` would 500 until the worker keeps a new one.
+        contract, so every board read would fail until the worker keeps a new one.
         """
         with self._applying:
             try:

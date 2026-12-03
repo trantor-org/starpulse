@@ -86,7 +86,7 @@ from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import stored_record
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
-from starpulse.views.application.queries.responses import PAGE_LIMIT, spend_response, task_pulls
+from starpulse.views.application.queries.responses import spend_response, task_pulls
 from starpulse.views.model.encoding import encode, milestone_done, recent_settled
 
 #: The resolver of each field a type answers, by the type's model: `Types` attaches them to the Strawberry fields.
@@ -145,6 +145,12 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "skill": ("skill", "substate"),
     "sessionActivity": ("assignee", "active"),
     "awaiting": ("actor_memory", "assignee", "active"),
+    "resumeHeld": ("actor_memory",),
+    "updatedAt": ("updated_at",),
+    "startCriteria": ("start_criteria",),
+    "ask": ("ask",),
+    "follows": ("meta",),
+    "released": ("released",),
 }
 #: What each `TaskFilter` field narrows the cards on, beyond their id and lane.
 _FILTER_READS = {
@@ -160,6 +166,8 @@ _UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo")
 #: The most tasks a `similarTo` filter ranks.
 _SIMILAR = 100
 _DAY = 86400.0
+#: The most rows an occurrences read serves at once.
+_PAGE_LIMIT = 100
 
 
 async def _worker(info: strawberry.Info, call: Any, *args: Any) -> Any:
@@ -288,6 +296,13 @@ async def _tasks(
         narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
     days = narrowing.get("finishedWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
+    if limit is not None and narrowing.keys() <= {"archived", "milestone"} and narrowing.get("archived"):
+        milestone = narrowing.get("milestone")  # a page of the archive reads that many rows of one index range, never every archived task
+        items = (await _worker(info, feed.archived_cards, None, None, milestone, offset + limit))[offset:]
+        total = await _worker(info, feed.archived_count, milestone)
+        listed = {agent["id"]: agent for agent in items}
+        info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
+        return {"position": position, "items": items, "total": total}
     agents = await _worker(info, _candidates, feed, _card_reads(info._raw_info, narrowing), narrowing, since)
     placed = await _worker(info, _placed, feed, narrowing, agents)
     finished = (lane_id(feed.roles.done), since or 0.0)
@@ -497,8 +512,8 @@ async def _done_with_source(info: strawberry.Info, source: str) -> list[str]:
 
 @query("occurrences")
 async def _occurrences(info: strawberry.Info, event: str, offset: int = 0, limit: int = 50) -> dict | None:
-    if offset < 0 or not 0 < limit <= PAGE_LIMIT:
-        raise GraphQLError(f"occurrences takes an offset of 0 or more and a limit from 1 to {PAGE_LIMIT}")
+    if offset < 0 or not 0 < limit <= _PAGE_LIMIT:
+        raise GraphQLError(f"occurrences takes an offset of 0 or more and a limit from 1 to {_PAGE_LIMIT}")
     return await _worker(info, info.context["feed"].ledger_rows, event, offset, limit)
 
 
@@ -523,7 +538,12 @@ def _board() -> dict:
 
 @board("columns")
 def _columns(info: strawberry.Info) -> list[dict]:
-    return info.context["feed"].machines["board"]["states"]
+    return _prioritised(info.context["feed"].machines["board"]["states"])
+
+
+def _prioritised(states: list[dict]) -> list[dict]:
+    """`states` each with its `priority`, zero where the machine declares none, as the page draws it."""
+    return [{"priority": 0, **state} for state in states]
 
 
 @board("roles")
@@ -546,7 +566,12 @@ def _machines(info: strawberry.Info) -> list[dict]:
     machines = info.context["feed"].machines
     names = ("board", *(name for name in machines if name != "board"))
     return [
-        {**machines[name], "name": name, "submachines": [_link(link) for link in machines[name].get("submachines", ())]}
+        {
+            **machines[name],
+            "name": name,
+            "states": _prioritised(machines[name]["states"]),
+            "submachines": [_link(link) for link in machines[name].get("submachines", ())],
+        }
         for name in names
     ]
 
@@ -726,6 +751,26 @@ def _drawn(agent: dict, info: strawberry.Info, key: str, empty: Any, *, lean: bo
 async def _recorded(agent: dict, info: strawberry.Info, key: str, empty: Any, lean: bool) -> Any:
     record = await _record(agent, info, lean=lean)
     return empty if record is None or record[key] is None else record[key]
+
+
+@task("resumeHeld")
+def _resume_held(agent: strawberry.Parent[dict]) -> bool:
+    return bool(agent.get("resume_held"))
+
+
+@task("updatedAt")
+def _updated_at(agent: strawberry.Parent[dict]) -> float:
+    return agent.get("updated_at") or agent.get("entered") or 0.0
+
+
+@task("startCriteria")
+def _start_criteria(agent: strawberry.Parent[dict]) -> list[dict]:
+    return agent.get("start_criteria") or []
+
+
+@task("follows")
+def _follows(agent: strawberry.Parent[dict]) -> str:
+    return agent.get("follows") or ""
 
 
 @task("criteria")

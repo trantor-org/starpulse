@@ -1,36 +1,18 @@
-"""The Board's snapshot as the Board writer stored it, and the deltas the writer stored after it.
+"""The deltas the Board writer stored: one thread wakes with the event log, reads the rows the writer added, and puts
+them on the streams open."""
 
-The API builds no snapshot (the StarPulse API Worker Only Serves ADR): a request serves the stored body, and a stream
-attaches at the sequence the body reflects and takes the rows past it. One thread wakes with the event log, reads the
-rows the writer added, and puts them on the streams open.
-"""
-
-import json
 import logging
 import queue
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, NamedTuple
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel.signals import DELTAS
-from starpulse.event_log.readmodel.snapshot_store import LIVE, SnapshotStore
+from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 from starpulse.event_log.wake import StopEvent
-from starpulse.views.adapters.inbound.compression import Encoded
-from starpulse.views.adapters.outbound import request_durations
 
 logger = logging.getLogger(__name__)
-
-
-class NotStored(Exception):
-    """The Board writer has stored no snapshot yet."""
-
-
-class Served(NamedTuple):
-    #: The sequence of the last delta the snapshot reflects.
-    seq: int
-    snapshot: dict[str, Any]
 
 
 class Snapshots:
@@ -40,13 +22,6 @@ class Snapshots:
         #: another process writes the snapshot.
         self.caught_up: Callable[[float], bool] = lambda _timeout: True
         self._lock = threading.Lock()
-        #: The body `take` last decoded and what it decoded to, under `_taking`; a body stored again at an unmoved
-        #: sequence is another `Encoded`.
-        self._taken: tuple[Encoded, Served] | None = None
-        self._taking = threading.Lock()
-        #: The body last read of each view (`LIVE` is the snapshot's), with the stamp and sequence it was stored at; a
-        #: newer stamp replaces it.
-        self._bodies: dict[str, tuple[tuple[int, float], int, Encoded]] = {}
         #: The newest delta put on the streams, and the queue of each stream open.
         self._head = store.head()
         self._streams: list[queue.Queue] = []
@@ -60,42 +35,6 @@ class Snapshots:
             )
         ]
         self.readers[0].start()
-
-    def stored(self, view: str = LIVE) -> tuple[int, Encoded]:
-        """The sequence and body, with its gzip, the writer stored for `view`: `LIVE`, the one body the page, `?view=full`,
-        `/api/flows` and the agent CLI read, or a body made outside the folds (`pulls`); the body is read from the
-        store only when it was stored again."""
-        stamp = self._store.stamp(view)
-        if stamp is None:
-            raise NotStored
-        with self._lock:
-            held = self._bodies.get(view)
-        if held is not None and held[0] == stamp:
-            return held[1], held[2]
-        if (row := self._store.body(view)) is None:
-            raise NotStored(view)
-        encoded = Encoded(row[1], row[2])
-        with self._lock:
-            self._bodies[view] = (stamp, row[0], encoded)
-        return row[0], encoded
-
-    def flows(self) -> Encoded:
-        """The `/api/flows` body, the one the writer stored, which the agent CLI reads about once a second: no read decodes
-        or encodes the snapshot. The seconds the read took are observed by whether it fetched a newly stored body."""
-        started = time.monotonic()
-        held = self._bodies.get(LIVE)
-        body = self.stored()[1]
-        source = "cached" if held is not None and held[2] is body else "rebuild"
-        request_durations.observe_flows(source, time.monotonic() - started)
-        return body
-
-    def take(self) -> Served:
-        """The stored snapshot as a dict, decoded once per stored body however many streams and requests read it."""
-        seq, encoded = self.stored()
-        with self._taking:
-            if self._taken is None or self._taken[0] is not encoded:
-                self._taken = encoded, Served(seq, json.loads(encoded.body))
-            return self._taken[1]
 
     def _advance(self) -> None:
         with self._lock:

@@ -19,12 +19,10 @@ from starpulse.contracts.api.dto.milestones import (
     DocRecord,
     Milestones,
     MilestoneRecord,
-    RetiredTasks,
-    TaskRecords,
 )
 from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.pages import DailyReports, DonePage, MachinePage
+from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     HarnessesRequest,
@@ -64,8 +62,6 @@ from starpulse.contracts.api.dto.results import (
     Started,
     TakenOver,
 )
-from starpulse.contracts.api.dto.search import SearchResults
-from starpulse.contracts.api.dto.snapshot import Snapshot
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import (
     Spend,
@@ -73,19 +69,13 @@ from starpulse.contracts.api.dto.transitions import (
 
 #: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
 RESPONSES: dict[str, Any] = {
-    "/api/snapshot": Snapshot,
     "/api/machines/": MachineRecord,
     "/api/harnesses": Harnesses,
     "/api/doctor": ContractReport,
     "/api/health": ReadyReport,
-    "/api/flows": Snapshot,
     "/api/jobs/": DagBody,
-    "/api/task-records": TaskRecords,
     "/api/milestones/": MilestoneRecord,
     "/api/docs/": DocRecord,
-    "/api/retired": RetiredTasks,
-    "/api/search": SearchResults,
-    "/api/search/similar": SearchResults,
     "/api/views/": ViewShown,
     "/api/admin": Admin,
 }
@@ -125,15 +115,12 @@ def writes(method: str, path: str) -> bool:
 #: Every body a route may send, by route: what `encode` validates a body against.
 BODIES: dict[str, Any] = {
     "error": ApiError,
-    "snapshot": Snapshot,
     "machines": MachinePage | ApiError,
     "daily_reports": DailyReports | ApiError,
     "machine": MachineRecord | ApiError,
     "machine_create": MachineAccepted | ApiError,
     "machine_put": MachineAccepted | ApiError,
     "machine_retire": MachineRetired | ApiError,
-    "done": DonePage | ApiError,
-    "search": SearchResults | ApiError,
     "spend": Spend | ApiError | WindowTooLong,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
@@ -142,9 +129,7 @@ BODIES: dict[str, Any] = {
     "ready": ReadyReport,
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
-    "task_records": TaskRecords,
     "start": Started | ApiError,
-    "retired": RetiredTasks | ApiError,
     "create": Created | CreatedEach | DuplicatesChecked | ApiError,
     "task_link_put": Link | ApiError,
     "task_link_delete": Link | ApiError,
@@ -208,8 +193,6 @@ _STREAM = "text/event-stream"
 #: Every route the app serves outside the page's own files, by method and path: the model of each body it takes and
 #: answers with. `tests/unit/contracts/test_openapi.py` fails when the app mounts a route this table lacks.
 ROUTES: dict[tuple[str, str], Op] = {
-    ("GET", "/api/snapshot"): _read("The board snapshot", "snapshot", "view"),
-    ("GET", "/api/flows"): Op("The flows of the board", Snapshot),
     ("GET", "/api/doctor"): _read("The contract report", "doctor"),
     ("GET", "/api/health"): Op(
         "Whether the server is ready",
@@ -224,15 +207,8 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Write a machine's next version over the base named, with its policy rows", "machine_put", MachineRecord
     ),
     ("DELETE", "/api/machines/{name}"): _write("Retire a machine, keeping every version", "machine_retire"),
-    ("GET", "/api/done"): _read("A page of finished tasks", "done", "before", "limit", "milestone"),
-    ("GET", "/api/search"): _read("Search tasks", "search", "before", "finished_within_days", "label", "limit", "q"),
-    ("GET", "/api/search/similar"): _read(
-        "Tasks like a text", "search", "before", "finished_within_days", "label", "limit", "q"
-    ),
     ("GET", "/api/harnesses"): _read("The harnesses and their windows", "harnesses"),
     ("PUT", "/api/harnesses"): _write("Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest),
-    ("GET", "/api/task-records"): _read("Task records, the ids named when given", "task_records", "ids"),
-    ("GET", "/api/retired"): _read("Retired tasks", "retired", "before", "fields", "limit", "milestone", "task"),
     ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),

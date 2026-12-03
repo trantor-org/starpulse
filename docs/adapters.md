@@ -14,9 +14,8 @@ The `starpulse.board.Board` the server holds says:
 - a `writer(task, status, actor)` for moves made on the page or by an agent (each task's `moves` may list the
   `writers` the machine declares per event), an `assign` for assignee changes, a `read`, `edit` and `archive` for the
   full task record and guarded edits and archives, a `restore(task)` that returns an archived or retired task to
-  the board (`PUT /api/tasks/{id}` with `archived: false`), a `retire(task)` and `retired(task)`
-  that keep a finished task in the history store instead (`PUT /api/tasks/{id}` with `retired: true`,
-  `GET /api/retired[?task=<id>][&fields=dependencies]`), a `complete(task)` that takes a
+  the board (`PUT /api/tasks/{id}` with `archived: false`), a `retire(task)` that keeps a finished
+  task in the history store instead (`PUT /api/tasks/{id}` with `retired: true`), a `complete(task)` that takes a
   Done task out of the lanes (archived, where `read` and `edit` still find it), and a `create(title, details)`
   that makes a task whole, in one write, in the board's starting lane or the lane a `status` detail names, with the
   details the page filled (description, priority, impact, urgency, labels, milestone, assignee, dependencies,

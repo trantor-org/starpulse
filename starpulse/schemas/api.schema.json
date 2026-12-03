@@ -2912,26 +2912,6 @@
       "title": "DomainProcess",
       "type": "object"
     },
-    "DonePage": {
-      "description": "`GET /api/done`: the next page of done tasks past their hot day, newest first, and whether older ones remain.",
-      "properties": {
-        "more": {
-          "type": "boolean"
-        },
-        "tasks": {
-          "items": {
-            "$ref": "#/$defs/RawTask"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "tasks",
-        "more"
-      ],
-      "title": "DonePage",
-      "type": "object"
-    },
     "DuplicatesChecked": {
       "description": "A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates.",
       "properties": {
@@ -3932,6 +3912,19 @@
           "description": "The task was archived: its record is read from the archive, off the board's lanes.",
           "type": "boolean"
         },
+        "ask": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks."
+        },
         "assignee": {
           "anyOf": [
             {
@@ -3986,6 +3979,10 @@
             "$ref": "#/$defs/GraphMachineEvent"
           },
           "type": "array"
+        },
+        "follows": {
+          "description": "The key of the finished task this one follows up; empty when none.",
+          "type": "string"
         },
         "frozen": {
           "anyOf": [
@@ -4136,6 +4133,23 @@
           "description": "Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.",
           "type": "object"
         },
+        "released": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it."
+        },
+        "resumeHeld": {
+          "description": "The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.",
+          "type": "boolean"
+        },
         "runs": {
           "description": "The scheduler runs that name the task, each once, newest first.",
           "items": {
@@ -4205,6 +4219,14 @@
           "default": null,
           "description": "The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when\nthe telemetry cannot be read."
         },
+        "startCriteria": {
+          "description": "The events a Waiting task waits on, or an operator answer; empty for none.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
         "state": {
           "description": "The state the task is in, lower-cased, spaces as `_`.",
           "type": "string"
@@ -4243,6 +4265,10 @@
         },
         "type": {
           "type": "string"
+        },
+        "updatedAt": {
+          "description": "Seconds since the epoch of the task's last write of any kind.",
+          "type": "number"
         },
         "urgency": {
           "type": "string"
@@ -4284,6 +4310,10 @@
         "traces",
         "moves",
         "interactive",
+        "resumeHeld",
+        "updatedAt",
+        "startCriteria",
+        "follows",
         "criteria",
         "pauseReason",
         "readable",
@@ -8256,90 +8286,6 @@
       "title": "Retired",
       "type": "object"
     },
-    "RetiredDependencies": {
-      "description": "A retired task's id and the task ids its file lists as dependencies, with no name or text.",
-      "properties": {
-        "dependencies": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "task": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "task",
-        "dependencies"
-      ],
-      "title": "RetiredDependencies",
-      "type": "object"
-    },
-    "RetiredTask": {
-      "description": "A retired task as the board's history store keeps it: its id, its file name and the file's text, byte-for-byte.",
-      "properties": {
-        "legacy": {
-          "description": "Why the record is legacy: a retired task is kept as file text, never as Events.",
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "task": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "task",
-        "name",
-        "text",
-        "legacy"
-      ],
-      "title": "RetiredTask",
-      "type": "object"
-    },
-    "RetiredTasks": {
-      "description": "`GET /api/retired[?task=<id>][&milestone=<id>][&fields=dependencies][&limit=<n>][&before=<cursor>]`: the one\nretired task `task` names, those of `milestone`, or else a page of them, newest retired first, with `next` the\n`before` of the page that follows (null on the last); with `fields=dependencies` each is `{task, dependencies}`\nalone.",
-      "properties": {
-        "next": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The `before` cursor of the next page; null on the last page."
-        },
-        "tasks": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/RetiredTask"
-              },
-              "type": "array"
-            },
-            {
-              "items": {
-                "$ref": "#/$defs/RetiredDependencies"
-              },
-              "type": "array"
-            }
-          ]
-        }
-      },
-      "required": [
-        "tasks"
-      ],
-      "title": "RetiredTasks",
-      "type": "object"
-    },
     "Roles": {
       "description": "Which of the board's States play which part, as its machine declares them: a client reads these and never a\nState's name.",
       "properties": {
@@ -9122,59 +9068,6 @@
       "title": "SchedulerSessionCap",
       "type": "object"
     },
-    "SearchHit": {
-      "description": "One task a search found: where it is now, and the text around the match.",
-      "properties": {
-        "field": {
-          "default": "",
-          "type": "string"
-        },
-        "lane": {
-          "type": "string"
-        },
-        "score": {
-          "type": "number"
-        },
-        "snippet": {
-          "type": "string"
-        },
-        "task": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "task",
-        "title",
-        "lane",
-        "score",
-        "snippet"
-      ],
-      "title": "SearchHit",
-      "type": "object"
-    },
-    "SearchResults": {
-      "description": "`GET /api/search?q=&limit=&label=&finished_within_days=&before=`: the tasks holding every word of `q`, best\nmatch first, each carrying every `label`, with `finished_within_days` open or finished within that many days, and\nwith `before` (a task key) of its prefix and created before it. `GET /api/search/similar` takes the same query and\nanswers the same body, waiting to embed a query it holds no vector for.",
-      "properties": {
-        "hits": {
-          "items": {
-            "$ref": "#/$defs/SearchHit"
-          },
-          "type": "array"
-        },
-        "query": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "query",
-        "hits"
-      ],
-      "title": "SearchResults",
-      "type": "object"
-    },
     "SessionActivity": {
       "description": "What a held working task's holder session is doing, read from its transcript when the snapshot is drawn.",
       "properties": {
@@ -9514,7 +9407,7 @@
             }
           ],
           "default": null,
-          "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the stored body never carries them (the page reads them from `/api/done` and the task query), a feed's own snapshot does."
+          "description": "The ids of the done tasks from before local midnight that the board feed holds as a stub, left out of `flows`: the page reads them from the task query."
         },
         "cues": {
           "anyOf": [
@@ -10750,86 +10643,6 @@
       "title": "TaskPutRequest",
       "type": "object"
     },
-    "TaskRecord": {
-      "description": "The full record of a task from the board's reader, keyed by its editable fields: a `task-records` row, and the\ntask query's `record`.",
-      "properties": {
-        "aliases": {
-          "description": "The keys the task answered to before a rename: each still resolves.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "archived": {
-          "default": false,
-          "description": "The task was archived: read from the archive, off the board's lanes.",
-          "type": "boolean"
-        },
-        "done": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The id of the board's Done lane, which a task's status is read against."
-        },
-        "entered": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "When the task last changed in the read model: its entry into its lane, an archived Done task's into Done."
-        },
-        "id": {
-          "default": "",
-          "description": "The task's stored UUID, which never changes with its key; empty for a task with none yet.",
-          "type": "string"
-        },
-        "key": {
-          "default": "",
-          "description": "The task's key, such as `TASK-45`: the same as `task`.",
-          "type": "string"
-        },
-        "record": {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        "task": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "task",
-        "record"
-      ],
-      "title": "TaskRecord",
-      "type": "object"
-    },
-    "TaskRecords": {
-      "description": "`GET /api/task-records?ids=A,B`: the `TaskRecord` of each named task the board can read, in the order named.",
-      "properties": {
-        "records": {
-          "items": {
-            "$ref": "#/$defs/TaskRecord"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "records"
-      ],
-      "title": "TaskRecords",
-      "type": "object"
-    },
     "TaskRun": {
       "description": "One scheduler run a task's id names, linked to the run's own page.",
       "properties": {
@@ -11917,9 +11730,6 @@
     "docs": {
       "$ref": "#/$defs/Docs"
     },
-    "donePage": {
-      "$ref": "#/$defs/DonePage"
-    },
     "graphqlResponse": {
       "$ref": "#/$defs/GraphqlResponse"
     },
@@ -12005,20 +11815,11 @@
       },
       "type": "array"
     },
-    "retiredTasks": {
-      "$ref": "#/$defs/RetiredTasks"
-    },
-    "searchResults": {
-      "$ref": "#/$defs/SearchResults"
-    },
     "snapshot": {
       "$ref": "#/$defs/Snapshot"
     },
     "spend": {
       "$ref": "#/$defs/Spend"
-    },
-    "taskRecords": {
-      "$ref": "#/$defs/TaskRecords"
     },
     "trajectories": {
       "$ref": "#/$defs/Trajectories"
@@ -12029,13 +11830,11 @@
   },
   "required": [
     "snapshot",
-    "donePage",
     "machines",
     "dailyReports",
     "machineDetail",
     "graphqlResponse",
     "viewShown",
-    "searchResults",
     "spend",
     "trajectories",
     "harnesses",
@@ -12044,12 +11843,10 @@
     "readyReport",
     "jobs",
     "job",
-    "taskRecords",
     "milestones",
     "milestoneRecord",
     "docs",
     "docRecord",
-    "retiredTasks",
     "requests",
     "answers"
   ],

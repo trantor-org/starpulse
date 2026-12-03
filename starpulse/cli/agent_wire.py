@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from starpulse.cli.agent_keys import SNAPSHOT_IDENTITY_KEYS
 from starpulse.sessions.ports.harness import SessionHarness
+lazy from starpulse.cli import board_read
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
 #: serve's default `--port`, where a server runs unless the caller says otherwise.
@@ -119,27 +119,14 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
         if isinstance(base, Server) and (refusal := base.refusal(exc.code, body)):
             raise refusal from exc
         return exc.code, body, wait
-    except TimeoutError as exc:  # before OSError: a slow search is not an unreachable server
-        if path.startswith("/api/search"):
-            raise CliError("unavailable", f"slow search at {base}: timed out after 10s") from exc
-        raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
     except (OSError, ValueError) as exc:
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
 
 
-def _read_document(base: str, path: str, keys: set[str], noun: str) -> dict[str, Any]:
-    """The JSON object the server at `base` answers `path` with; one without every key of `keys` is no StarPulse server."""
-    status, document = get(base, path)
-    if status != 200:
-        raise CliError("unavailable", f"{base} answered {status} for {path.split('?')[0]}: is it a StarPulse server?")
-    if not isinstance(document, dict) or not document.keys() >= keys:
-        raise CliError("unavailable", f"{base} answered {path.split('?')[0]} with no StarPulse {noun}: is it a StarPulse server?")
-    return document
-
-
-def get_flows(base: str) -> dict[str, Any]:
-    """The flows the server at `base` answers: the one stored body, each flow whole with the roles, settled tasks and pull requests a verb reads."""
-    return _read_document(base, "/api/flows", {"flows", "roles", "settled", "dags", "error"}, "flows")
+def get_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
+    """The board the server at `base` answers, built from its task query: each flow whole with the roles, settled tasks and pull
+    requests a verb reads; `detail` adds each active task's moves, criteria and verdict."""
+    return board_read.read_flows(base, detail=detail)
 
 
 def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -159,13 +146,13 @@ def get_runs(base: str) -> dict[str, Any]:
     return document
 
 
-def flows(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    return get_flows(server_url(args.server, environ))
+def flows(args: argparse.Namespace, environ: Mapping[str, str], *, detail: bool = False) -> dict[str, Any]:
+    return get_flows(server_url(args.server, environ), detail=detail)
 
 
 def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The `snapshot` verb's document: the whole board, which only a caller that asks for all of it reads."""
-    return _read_document(server_url(args.server, environ), "/api/snapshot?view=full", set(SNAPSHOT_IDENTITY_KEYS), "snapshot")
+    """The `snapshot` verb's document: the whole board, with every active task's moves."""
+    return flows(args, environ, detail=True)
 
 
 def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = False) -> dict[str, Any]:

@@ -5,38 +5,6 @@
     "version": "1"
   },
   "paths": {
-    "/api/snapshot": {
-      "get": {
-        "summary": "Snapshot",
-        "operationId": "snapshot_api_snapshot_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/flows": {
-      "get": {
-        "summary": "Flows",
-        "operationId": "flows_api_flows_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/doctor": {
       "get": {
         "summary": "Doctor",
@@ -69,54 +37,6 @@
         }
       }
     },
-    "/api/done": {
-      "get": {
-        "summary": "Done",
-        "operationId": "done_api_done_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/search": {
-      "get": {
-        "summary": "Search",
-        "operationId": "search_api_search_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/search/similar": {
-      "get": {
-        "summary": "Similar",
-        "operationId": "similar_api_search_similar_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/harnesses": {
       "get": {
         "summary": "Harnesses",
@@ -135,38 +55,6 @@
       "put": {
         "summary": "Handle",
         "operationId": "handle_api_harnesses_put",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/task-records": {
-      "get": {
-        "summary": "Task Records",
-        "operationId": "task_records_api_task_records_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/retired": {
-      "get": {
-        "summary": "Retired",
-        "operationId": "retired_api_retired_get",
         "responses": {
           "200": {
             "description": "Successful Response",

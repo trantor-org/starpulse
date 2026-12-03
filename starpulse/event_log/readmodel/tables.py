@@ -149,8 +149,8 @@ comments = Table(
     Column("created", String),
 )
 
-#: The Board writer's encoded snapshot, one row (view `live`): `seq` is the last `starpulse_snapshot_deltas`
-#: row the body reflects.
+#: Dead: the Board writer's encoded snapshot, which the routes that served it no longer do; nothing writes or reads it,
+#: and the next release drops it.
 snapshots = Table(
     "starpulse_snapshots",
     metadata,
@@ -172,4 +172,4 @@ snapshot_deltas = Table(
     Column("data", JSON, nullable=False),
 )
 
-SNAPSHOT_TABLES = (snapshots, snapshot_deltas)
+SNAPSHOT_TABLES = (snapshot_deltas,)

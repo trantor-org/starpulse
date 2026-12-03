@@ -1,28 +1,17 @@
 """The output keys each agent verb documents in `starpulse help --agent`, and the snapshot keys a server must answer."""
 
 SNAPSHOT_KEYS = (
-    "graphs",
     "flows",
     "dags",
-    "pools",
     "pulls",
-    "mergeStrip",
-    "mergePins",
     "settled",
-    "milestone_done",
-    "archived_today",
     "interactive",
     "roles",
     "error",
     "cues",
     "domains",
-    "reading",
     "now",
 )
-
-# What makes a document a StarPulse snapshot; any other key may come or go between releases.
-SNAPSHOT_IDENTITY_KEYS = ("graphs", "flows", "now")
-
 
 TASK_KEYS = (
     "id",

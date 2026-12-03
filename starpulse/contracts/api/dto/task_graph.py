@@ -328,6 +328,20 @@ class GraphTask(_Api):
         None, description="What the task actor awaits for the task (checks, a record, a machine); null when nothing."
     )
     frozen: Frozen | None = Field(None, description="Who froze the task, when and why; null for a task no one froze.")
+    resumeHeld: bool = Field(
+        ..., description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor."
+    )
+    updatedAt: float = Field(..., description="Seconds since the epoch of the task's last write of any kind.")
+    startCriteria: list[dict[str, Any]] = Field(
+        ..., description="The events a Waiting task waits on, or an operator answer; empty for none."
+    )
+    ask: dict[str, Any] | None = Field(
+        None, description="What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks."
+    )
+    follows: str = Field(..., description="The key of the finished task this one follows up; empty when none.")
+    released: dict[str, Any] | None = Field(
+        None, description="The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it."
+    )
     criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     pauseReason: str = Field(
         ...,

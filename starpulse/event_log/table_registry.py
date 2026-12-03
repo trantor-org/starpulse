@@ -31,7 +31,7 @@ def _t(*names: str) -> tuple[str, ...]:
 
 
 FAMILIES: dict[str, Family] = {
-    "snapshots": Family(_t("snapshots", "snapshot_deltas"), _t("tasks")),
+    "snapshots": Family(_t("snapshot_deltas"), _t("tasks")),
     "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds", "signal_fold_parts")),
 }
 _DURABLE = _t(
@@ -45,7 +45,7 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
     **dict.fromkeys(_t("worker_state"), "ephemeral"),
-    **dict.fromkeys(_t("step_summaries", "gaps", "task_verdicts", "leases"), "dead"),
+    **dict.fromkeys(_t("step_summaries", "gaps", "task_verdicts", "leases", "snapshots"), "dead"),
 }
 
 

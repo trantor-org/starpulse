@@ -96,11 +96,11 @@ TAGS = {
 }
 _SEGMENT_TAG = {
     **dict.fromkeys(
-        "task task-diff task-cost-to-go tasks task-records move start edit archive verdict rating "
-        "miss restore take-over retired dispatch review complete reopen done search incidents".split(),
+        "task task-diff task-cost-to-go tasks move start edit archive verdict rating "
+        "miss restore take-over dispatch review complete reopen incidents".split(),
         "tasks",
     ),
-    **dict.fromkeys("snapshot flows machines harnesses history daily-reports".split(), "board"),
+    **dict.fromkeys("machines harnesses history daily-reports".split(), "board"),
     **dict.fromkeys("jobs admin".split(), "jobs"),
     "intake": "ingest",
     **dict.fromkeys("doctor health steps".split(), "ops"),

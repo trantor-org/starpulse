@@ -259,7 +259,7 @@ def _machine(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
             {**state, "count": len(tasks[state["id"]]), "tasks": tasks[state["id"]]} for state in machine["states"]
         ],
         "transitions": machine["transitions"],
-        **{key: machine[key] for key in ("submachines", "launches", "writers") if key in machine},
+        **{key: machine[key] for key in ("submachines", "launches", "writers") if machine.get(key)},
     }
     if args.format == "dot":
         document |= {"format": "dot", "diagram": dot(flow["name"], machine)}
@@ -347,7 +347,8 @@ def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dic
     """One line per task change the server announces after the position it is read at, `{event: "task", data}` with
     `data` the `tasks` change; `--machine` keeps the changes on that machine and `--task` that task's."""
     base = agent_wire.server_url(args.server, environ)
-    flows = [flow["name"] for flow in agent_wire.get_flows(base)["flows"]]
+    drawn = agent_wire.graphql(base, "query { board { machines { name } } }", {})["board"]["machines"]
+    flows = [machine["name"] for machine in drawn]
     if args.machine and args.machine not in flows:
         raise agent_wire.CliError("not_found", f"{args.machine} is not a machine; the server draws {', '.join(flows)}")
     position = agent_wire.graphql(base, "query { tasks { position } }", {})["tasks"]["position"]
@@ -705,7 +706,7 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument(
         "--similar",
         action="store_true",
-        help="wait to embed a new query, so tasks near its meaning rank, instead of answering by words at once",
+        help="accepted and ignored: a search always waits to embed its query",
     )
     task = verbs.add_parser("task", description="one task of the Board", help="one task of the Board")
     task_verbs = task.add_subparsers(dest="verb", required=True, metavar="verb")

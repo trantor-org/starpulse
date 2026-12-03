@@ -8,7 +8,6 @@ from typing import Any
 
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.adapters.native_scan import dependencies
 from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import unfreeze_refusal
@@ -336,38 +335,6 @@ def _retired(task: str, retire: TaskRetirer) -> tuple[int, dict[str, Any]]:
     if not written.ok:
         return 409, {"error": written.output, "skill": written.skill}
     return 200, {"task": task}
-
-
-def retired_list(board: Board, task: str, milestone: str = "", fields: str = "") -> tuple[int, dict[str, Any]]:
-    """The retired task `task` names, or every retired task for a blank one, each {task, name, text}, only those of
-    `milestone` when it is not blank: the HTTP status and JSON body, whose `tasks` for a blank `task` may be an iterator
-    reading a page of rows at a time. `fields=dependencies` answers each as {task, dependencies} alone, the ids its
-    file lists. Reading is not LAN-limited."""
-    if fields not in ("", "dependencies"):
-        return 400, {"error": f"fields {fields!r} is not a retired projection; use dependencies"}
-    if not fields:
-        return 200, {"tasks": board.retired(task, milestone)}
-    edges = board.retired_projected(dependencies, task, milestone)
-    return 200, {"tasks": [{"task": id_, "dependencies": found} for id_, found in edges]}
-
-
-#: How many retired tasks `GET /api/retired` answers when `?limit=` is absent, and the most it answers at once.
-RETIRED_PAGE = 200
-RETIRED_PAGE_LIMIT = 500
-
-
-def retired_page(board: Board, limit: str, before: str) -> tuple[int, dict[str, Any]]:
-    """One page of the retired tasks, newest retired first, each {task, name, text}: at most `limit` (default
-    `RETIRED_PAGE`, the text of a query) after the cursor `before`, and `next`, the cursor of the page that follows,
-    when there is one: the HTTP status and JSON body. A limit or cursor that is malformed is 400."""
-    try:
-        size = int(limit) if limit else RETIRED_PAGE
-        if not 0 < size <= RETIRED_PAGE_LIMIT:
-            raise ValueError(limit)
-        rows, following = board.retired_page(size, before)
-    except ValueError:
-        return 400, {"error": f"retired takes a ?limit= from 1 to {RETIRED_PAGE_LIMIT} and the ?before= of a previous page's next"}
-    return 200, {"tasks": rows, "next": following}
 
 
 def _create_details(request: CreateSpec) -> dict[str, Any]:

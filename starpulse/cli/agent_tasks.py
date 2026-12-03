@@ -20,7 +20,7 @@ from typing import Any
 from starpulse.board.model.plain_text import render as render_text
 from starpulse.board.model.seam import OPERATOR
 from starpulse.board.model.view import AGENT, board_columns, board_flow, cold_agent, done_ids, roles_of, task_view
-from starpulse.cli import agent_wire, step_times
+from starpulse.cli import agent_wire, board_read, step_times
 from starpulse.cli.agent_keys import LIFECYCLE_KEYS
 from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import cited_pull
@@ -69,7 +69,7 @@ _CHECKLIST_DESTS = ("{}", "reword_{}", "remove_{}", "check_{}", "uncheck_{}")
 
 
 def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    snapshot = agent_wire.flows(args, environ)
+    snapshot = agent_wire.flows(args, environ, detail=True)
     states = board_flow(snapshot)["machine"]["states"]
     if args.state and args.state not in (ids := [s["id"] for s in states]):
         raise agent_wire.CliError("usage", f"unknown state {args.state}; the board has {', '.join(ids)}")
@@ -105,25 +105,48 @@ def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
 
 _FINISHED = "query Finished($ids: [ID!]!) { finished(ids: $ids) }"
 
-#: Done tasks one `/api/done` request asks for.
+#: Archived tasks one page of the task query asks for.
 _COLD_PAGE = 100
+_ARCHIVE = (
+    "query Archive($filter: TaskFilter!, $limit: Int!, $offset: Int!) { board { roles { done } } "
+    "tasks(filter: $filter, limit: $limit, offset: $offset) { total items { %s } } }"
+)
+
+
+def _archived(base: str, fields: str, filters: dict[str, Any], *, finished: bool | None = None) -> Iterator[dict[str, Any]]:
+    """Every archived task of `filters`, newest first, a page of the task query at a time; only the Done ones past their hot
+    day when `finished`, only the others when it is False."""
+    offset = 0
+    while True:
+        data = agent_wire.graphql(
+            base,
+            _ARCHIVE % f"id state {fields}",
+            {"filter": {"archived": True, **filters}, "limit": _COLD_PAGE, "offset": offset},
+            whole=True,
+        )
+        page = data["tasks"]["items"]
+        done = data["board"]["roles"]["done"]
+        yield from (task for task in page if finished is None or (task["state"] == done) == finished)
+        offset += len(page)
+        if not page or offset >= data["tasks"]["total"]:
+            return
+
+
+_COLD_CARD = "title model milestone { key } labels type follows entered created"
 
 
 def _cold_done(base: str, milestone: str | None, limit: int | None = None) -> Iterator[dict[str, Any]]:
     """Every done task past its hot day, of `milestone` when given, as a board card, newest first; the snapshot lists
-    them by id only. `limit` asks one page of that many and stops there."""
-    before = ""
-    asked = f"&milestone={urllib.parse.quote(milestone, safe='')}" if milestone else ""
-    while True:
-        status, page = agent_wire.get(base, f"/api/done?limit={limit or _COLD_PAGE}{asked}{before}")
-        if status != 200:
-            raise agent_wire.CliError(
-                "unavailable", f"{base} answered {status} for /api/done: cannot list the done tasks"
-            )
-        yield from page["tasks"]
-        if limit or not page["more"]:
+    them by id only. `limit` stops after that many."""
+    filters = {"milestone": milestone} if milestone else {}
+    for count, task in enumerate(_archived(base, _COLD_CARD, filters, finished=True), 1):
+        yield {
+            **{key: task[key] for key in ("id", "title", "state", "labels", "type", "follows", "entered", "created")},
+            "model": task["model"] or "",
+            "milestone": (task["milestone"] or {}).get("key", ""),
+        }
+        if count == limit:
             return
-        before = f"&before={page['tasks'][-1]['entered']}"
 
 
 # Code, an existing link or a bare URL is kept as written; only a bare id outside them is linked.
@@ -192,14 +215,7 @@ _MOVES = "query($id: ID!) { task(id: $id) { moves { to allowed reason skill writ
 
 def _read_moves(base: str, task_id: str) -> dict[str, dict[str, Any]]:
     """The board's verdict on each column for a task whose stored card carries none, in the shape a snapshot card holds."""
-    listed = agent_wire.graphql(base, _MOVES, {"id": task_id})["task"]["moves"]
-    return {
-        move["to"]: {
-            **{key: move[key] for key in ("allowed", "reason", "skill", "writers")},
-            "actors": {actor["actor"]: {key: actor[key] for key in ("allowed", "reason", "skill")} for actor in move["actors"]},
-        }
-        for move in listed
-    }
+    return board_read.read_moves(agent_wire.graphql(base, _MOVES, {"id": task_id})["task"]["moves"])
 
 
 def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -804,24 +820,26 @@ def task_retire(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
 
 
-#: The most retired tasks one page of `starpulse task retired` takes: the server's own most.
-_RETIRED_PAGE = 500
+_RETIRED_TEXT = "record"
+_RETIRED_IDS = "dependencies { task { key } }"
 
 
 def task_retired(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base = agent_wire.server_url(args.server, environ)
-    asked = (("task", args.task), ("milestone", args.milestone), ("fields", "dependencies" if args.ids else ""))
-    filters = {key: value for key, value in asked if value}
-    tasks: list[Any] = []
-    params = filters or {"limit": _RETIRED_PAGE}  # every retired task is read a page at a time, newest retired first
-    while True:
-        path = f"/api/retired?{urllib.parse.urlencode(params)}"
-        status, reply = agent_wire.get(base, path)
-        answered = record_call(base, path, status, reply, noun="retired task")
-        tasks += answered["tasks"]
-        if filters or not answered.get("next"):
-            return {"tasks": tasks}
-        params = {"limit": _RETIRED_PAGE, "before": answered["next"]}
+    filters = {key: value for key, value in (("ids", [args.task] if args.task else None), ("milestone", args.milestone)) if value}
+    if args.ids:
+        return {
+            "tasks": [
+                {"task": task["id"], "dependencies": [dep["task"]["key"] for dep in task["dependencies"] if dep["task"]]}
+                for task in _archived(base, _RETIRED_IDS, filters)
+            ]
+        }
+    return {
+        "tasks": [
+            {"task": task["id"], "name": f"{task['id']}.md", "text": render_markdown(task["record"])}
+            for task in _archived(base, _RETIRED_TEXT, filters)
+        ]
+    }
 
 
 def task_cold_done(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -984,19 +1002,44 @@ def doc_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"]}
 
 
+_SEARCH = "query Search($q: String!) { board { roles { done } } tasks(filter: {similarTo: $q}) { items { id title state labels entered } } }"
+_SEARCH_LIMIT = 100
+_KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
+
+
+def _before(task: str, before: str) -> bool:
+    """Whether `task` is of the prefix of the key `before` and was created ahead of it."""
+    found, limit = _KEY.match(task), _KEY.match(before)
+    return bool(found and limit and found["prefix"] == limit["prefix"] and int(found["number"]) < int(limit["number"]))
+
+
 def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
+    """The tasks the search index ranks nearest the words, best first, as `{task, title, lane}`."""
     base = agent_wire.server_url(args.server, environ)
-    given = {
-        "limit": args.limit,
-        "label": args.label,
-        "finished_within_days": args.finished_within_days,
-        "before": args.before,
-    }
-    query = {"q": " ".join(args.query), **{key: value for key, value in given.items() if value is not None}}
-    path = f"/api/search{'/similar' if args.similar else ''}?{urllib.parse.urlencode(query, doseq=True)}"
-    status, reply = agent_wire.get(base, path)
-    found = record_call(base, path, status, reply, noun="search")
-    return {"query": found["query"], "hits": found["hits"]}
+    limit = 10 if args.limit is None else args.limit
+    days = args.finished_within_days
+    if not 0 < limit <= _SEARCH_LIMIT or days is not None and days < 1 or args.before and not _KEY.match(args.before):
+        raise agent_wire.CliError(
+            "usage", f"search takes a --limit from 1 to {_SEARCH_LIMIT}, a positive --finished-within-days and a task key --before"
+        )
+    words = " ".join(args.query)
+    if not words.strip():
+        raise agent_wire.CliError("refused", "search needs at least one word to find")
+    try:
+        data = agent_wire.graphql(base, _SEARCH, {"q": words}, whole=True)
+    except agent_wire.CliError as failed:
+        if isinstance(failed.__cause__, TimeoutError):  # a search waits for the query vector: slow, not unreachable
+            raise agent_wire.CliError("unavailable", f"slow search at {base}: timed out after 10s") from failed
+        raise
+    since = None if days is None else time.time() - days * 86400
+    hits = [
+        {"task": task["id"], "title": task["title"], "lane": task["state"]}
+        for task in data["tasks"]["items"]
+        if all(label in task["labels"] for label in args.label or ())
+        and (not args.before or _before(task["id"], args.before))
+        and (since is None or task["state"] not in (ARCHIVED, data["board"]["roles"]["done"]) or task["entered"] >= since)
+    ]
+    return {"query": words, "hits": hits[:limit]}
 
 
 def _milestone_fields(args: argparse.Namespace) -> dict[str, Any]:

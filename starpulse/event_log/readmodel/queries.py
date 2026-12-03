@@ -416,10 +416,10 @@ def archived(
     since: float | None = None,
 ) -> Select[Any]:
     """The archived Tasks changed before `before` (None: any time), with their meta, newest first: one range of the
-    archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after it."""
-    query = (
-        select(*SUMMARY, tasks.c.meta).where(tasks.c.archived == true()).order_by(tasks.c.updated_at.desc(), tasks.c.id)
-    )
+    archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after it.
+    A page (`limit`) orders by the index alone, so it reads that many rows and sorts none; a read of every one breaks a tie by id."""
+    query = select(*SUMMARY, tasks.c.meta).where(tasks.c.archived == true())
+    query = query.order_by(tasks.c.updated_at.desc()) if limit is not None else query.order_by(tasks.c.updated_at.desc(), tasks.c.id)
     if milestone is not None:
         query = query.where(tasks.c.milestone == milestone)
     if ids is not None:
@@ -427,6 +427,12 @@ def archived(
     if since is not None:
         query = query.where(tasks.c.updated_at >= since)
     return (query if before is None else query.where(tasks.c.updated_at < before)).limit(limit)
+
+
+def archived_count(milestone: str | None = None) -> Select[Any]:
+    """How many Tasks are archived, of `milestone` when given: one range of the archive index."""
+    query = select(func.count()).where(tasks.c.archived == true())
+    return query if milestone is None else query.where(tasks.c.milestone == milestone)
 
 
 def archived_ids() -> Select[Any]:

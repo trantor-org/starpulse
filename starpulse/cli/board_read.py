@@ -1,0 +1,135 @@
+"""The board document a verb reads (flows, roles, settled tasks, pull requests, runs), built from the `/graphql` task query and the jobs list."""
+
+import time
+from typing import Any
+
+from starpulse.cli import agent_wire
+from starpulse.contracts.classification import from_labels
+from starpulse.github.model.pulls import pull_url
+
+_MACHINE = (
+    "name source states { id name initial final role priority } transitions { source target event cite { skill quote } } "
+    "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers"
+)
+_TASK = (
+    "id uuid key aliases title state model impact urgency tier source assignee labels milestone { key } type kind size "
+    "dependencies { kind task { key } criterion } workable created entered "
+    "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha files } "
+    "interactive awaiting { event pr } frozen { by at reason } resumeHeld updatedAt startCriteria ask follows released pauseReason"
+)
+_FLOWS = (
+    "query Flows { board { roles { initial final done working ready waiting review verifying attention startable lanes } taskPrefix "
+    f"machines {{ {_MACHINE} }} }} tasks {{ items {{ {_TASK} }} "
+    "settled { id state at created title model milestone labels } "
+    "machineTasks { machine id title model task state steps active trail { state event at id } } } }"
+)
+_ACTIVE = (
+    "query Active($active: [String!]) { tasks(filter: {status: $active}) { items { id "
+    "moves { to allowed reason skill writers actors { actor allowed reason skill } } criteria { text checked } readable } } }"
+)
+_ACTIVE_ROLES = ("ready", "working", "review", "attention", "verifying")
+
+
+def read_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
+    """The board as the verbs read it: `detail` adds the moves, criteria and verdict of each active task, which cost a second read."""
+    data = agent_wire.graphql(base, _FLOWS, {}, whole=True)
+    runs = agent_wire.get_runs(base)
+    board, tasks = data["board"], data["tasks"]
+    roles = board["roles"]
+    agents = [_agent(task) for task in tasks["items"]]
+    if detail:
+        _add_detail(base, agents, [roles[role] for role in _ACTIVE_ROLES if roles[role]])
+    return {
+        "flows": [_flow(machine, agents, tasks["machineTasks"]) for machine in board["machines"]],
+        "roles": roles,
+        "settled": {entry["id"]: {key: value for key, value in entry.items() if key != "id"} for entry in tasks["settled"]},
+        "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in tasks["items"] if task["prs"]},
+        "interactive": {task["id"]: True for task in tasks["items"] if task["interactive"]},
+        "dags": runs["items"],
+        "error": runs["error"],
+        "cues": runs.get("cues", []),
+        "domains": runs.get("domains", []),
+        "now": time.time(),
+    }
+
+
+def read_moves(listed: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The board's verdict on each column from a task's `moves`, in the shape a snapshot card holds."""
+    return {
+        move["to"]: {
+            **{key: move[key] for key in ("allowed", "reason", "skill", "writers")},
+            "actors": {actor["actor"]: {key: actor[key] for key in ("allowed", "reason", "skill")} for actor in move["actors"]},
+        }
+        for move in listed
+    }
+
+
+def _agent(task: dict[str, Any]) -> dict[str, Any]:
+    labels = task["labels"]
+    agent: dict[str, Any] = {
+        key: task[key]
+        for key in ("id", "uuid", "aliases", "title", "state", "impact", "urgency", "tier", "source", "assignee", "labels", "type",
+                    "ask", "follows", "frozen", "released", "awaiting", "created", "entered", "workable")
+    }
+    agent.update(
+        model=task["model"] or "",
+        profile=task["model"] or "",
+        milestone=(task["milestone"] or {}).get("key", ""),
+        dependencies=[_dependency(dep) for dep in task["dependencies"] if dep["task"]],
+        prs=[pull_url(pull["repo"], pull["number"]) for pull in task["prs"]],
+        updated_at=task["updatedAt"],
+        start_criteria=task["startCriteria"],
+        pause_reason=task["pauseReason"],
+    )
+    agent.update(from_labels(labels))
+    agent.update({key: task[key] for key in ("kind", "size") if task[key] is not None})
+    if task["resumeHeld"]:
+        agent["resume_held"] = True
+    return agent
+
+
+def _dependency(dependency: dict[str, Any]) -> str:
+    key = dependency["task"]["key"]
+    return key if dependency["criterion"] is None else f"{key}#{dependency['criterion']}"
+
+
+def _pull(pull: dict[str, Any]) -> dict[str, Any]:
+    opened = pull["state"] == "OPEN"
+    return {
+        "number": pull["number"],
+        "repo": pull["repo"],
+        "url": pull_url(pull["repo"], pull["number"]),
+        "checks": pull["checks"],
+        "merged": pull["state"] == "MERGED",
+        "closed": pull["state"] == "CLOSED",
+        "conflicting": opened and pull["mergeable"] == "CONFLICTING",
+        "draft": opened and pull["isDraft"],
+        "merge_sha": pull["mergeSha"],
+        "merged_at": pull["mergedAt"],
+        "files": pull["files"],
+        "threads": pull["threads"],
+        "stale": False,
+    }
+
+
+def _flow(machine: dict[str, Any], agents: list[dict[str, Any]], machine_tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    name = machine["name"]
+    rows = agents if name == "board" else [{key: value for key, value in row.items() if key != "machine"} for row in machine_tasks if row["machine"] == name]
+    return {"name": name, "machine": _present(machine), "agents": rows}
+
+
+def _present(value: Any) -> Any:
+    """A GraphQL object without its null fields, as the machine documents the verbs read hold it."""
+    if isinstance(value, dict):
+        return {key: _present(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_present(item) for item in value]
+    return value
+
+
+def _add_detail(base: str, agents: list[dict[str, Any]], active: list[str]) -> None:
+    items = agent_wire.graphql(base, _ACTIVE, {"active": active})["tasks"]["items"]
+    by_id = {agent["id"]: agent for agent in agents}
+    for item in items:
+        if agent := by_id.get(item["id"]):
+            agent.update(moves=read_moves(item["moves"]), criteria=item["criteria"], readable=item["readable"])
