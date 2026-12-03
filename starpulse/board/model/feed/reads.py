@@ -164,7 +164,9 @@ class ReadMethods:
     def finished(self, ids: Collection[str]) -> list[str]:
         """The ids among `ids` a dependency no longer waits on, in their order: each task archived or Done of any age,
         read under the id a rename gave it, in any case, in one read; an id the Board does not hold still waits."""
-        current = {task_id: self._aliases.get(task_id) or self._aliases.get(task_id.upper(), task_id) for task_id in ids}
+        current = {
+            task_id: self._aliases.get(task_id) or self._aliases.get(task_id.upper(), task_id) for task_id in ids
+        }
         named = {name for key in current.values() for name in (key, key.upper(), key.lower())}
         done = {task_id.upper() for task_id in self._read_model.finished(named, self._roles.done)}
         return [task_id for task_id, key in current.items() if key.upper() in done]
@@ -205,12 +207,16 @@ class ReadMethods:
         if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
             return
         if (agent := self.task(task_id)) is not None:
-            self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
+            self._publish(
+                "task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None}
+            )
 
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (agent := self.held(task_id)) is not None and agent["state"] != self._roles.done:
-            self._publish("task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None})
+            self._publish(
+                "task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None}
+            )
         self._open_index.touch(task_id)
         for listener in self._relink_listeners:
             listener(task_id)
@@ -336,4 +342,3 @@ class ReadMethods:
         whether it has; at once for a feed that reads none."""
         # adr-exempt: handshake
         return self.ready.wait(timeout) if self._awaiting else True
-
