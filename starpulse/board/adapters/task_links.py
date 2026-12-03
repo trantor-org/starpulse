@@ -20,6 +20,7 @@ __all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "deliver_by_branch",
 KIND = "task-link"
 WRITER = "task-actor"
 HOLDS = "holds"
+STREAM_TRIES = 3
 logger = logging.getLogger(__name__)
 
 
@@ -56,7 +57,9 @@ class TaskLinks:
             return self._put(task, role, ref, requested_by)
         except IntegrityError:
             with self._engine.connect() as db:
-                other = db.execute(select(task_links.c.task).where(task_links.c.ref == ref, task_links.c.role == role)).scalar()
+                other = db.execute(
+                    select(task_links.c.task).where(task_links.c.ref == ref, task_links.c.role == role)
+                ).scalar()
             if role == "delivers" and other not in (None, task):
                 raise DeliveredElsewhere(other) from None
             raise
@@ -73,10 +76,17 @@ class TaskLinks:
                     raise DeliveredElsewhere(other)
             payload = {"role": role, "ref": ref, "requestedBy": requested_by}
             stored = self._events.append(
-                KIND, task, self._events.head_in(db, KIND, task), [NewEvent("link-written", payload, requested_by, WRITER)],
+                KIND,
+                task,
+                self._events.head_in(db, KIND, task),
+                [NewEvent("link-written", payload, requested_by, WRITER)],
                 connection=db,
             )[0]
-            db.execute(insert(task_links).values(task=task, role=role, ref=ref, requested_by=requested_by, at=stored.at, event_id=stored.event_id))
+            db.execute(
+                insert(task_links).values(
+                    task=task, role=role, ref=ref, requested_by=requested_by, at=stored.at, event_id=stored.event_id
+                )
+            )
             return StoredLink(task, role, ref, requested_by, stored.at, stored.event_id), True
 
     def of(self, task: str, role: str) -> list[StoredLink]:
@@ -94,10 +104,15 @@ class TaskLinks:
                 return None
             payload = {"role": role, "ref": ref, "requestedBy": requested_by}
             self._events.append(
-                KIND, task, self._events.head_in(db, KIND, task), [NewEvent("link-removed", payload, requested_by, WRITER)],
+                KIND,
+                task,
+                self._events.head_in(db, KIND, task),
+                [NewEvent("link-removed", payload, requested_by, WRITER)],
                 connection=db,
             )
-            db.execute(delete(task_links).where(task_links.c.task == task, task_links.c.role == role, task_links.c.ref == ref))
+            db.execute(
+                delete(task_links).where(task_links.c.task == task, task_links.c.role == role, task_links.c.ref == ref)
+            )
             return row
 
 
@@ -105,7 +120,11 @@ def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     found = db.execute(
         select(task_links).where(task_links.c.task == task, task_links.c.role == role, task_links.c.ref == ref)
     ).one_or_none()
-    return None if found is None else StoredLink(found.task, found.role, found.ref, found.requested_by, found.at, found.event_id)
+    return (
+        None
+        if found is None
+        else StoredLink(found.task, found.role, found.ref, found.requested_by, found.at, found.event_id)
+    )
 
 
 def hold_by_link(links: TaskLinks, tasks: ReadModel) -> Callable[[str, str | None], None]:
@@ -134,17 +153,23 @@ def deliver_by_branch(
     links: TaskLinks, tasks: ReadModel, ref_of: Callable[[str], str], relinked: Callable[[str], None]
 ) -> Callable[[str, str], None]:
     """The task actor's `link` seam: store the pull request at `url` as a `delivers` link of the task `name`, which the
-    pull request's branch names, and tell `relinked`. A task with no UUID, a stream that moved or a pull request another
-    task delivers is logged and skipped."""
+    pull request's branch names, and tell `relinked`. A task with no UUID, a stream that kept moving through
+    `STREAM_TRIES` tries or a pull request another task delivers is logged and skipped."""
 
     def link(name: str, url: str) -> None:
         if not (uuid := str(((tasks.task(name) or {}).get("meta") or {}).get("uuid") or "")):
             logger.warning("no delivers link for %s: the task has no uuid", name)
             return
-        try:
-            if links.put(uuid, "delivers", ref_of(url), WRITER)[1]:
-                relinked(name)
-        except (StaleVersion, DeliveredElsewhere, ValueError) as error:
-            logger.warning("no delivers link of %s for %s: %s", url, name, error)
+        for attempt in range(STREAM_TRIES):
+            try:
+                if links.put(uuid, "delivers", ref_of(url), WRITER)[1]:
+                    relinked(name)
+                return
+            except StaleVersion as error:  # a write that moved the stream first: put reads the new head and sends again
+                if attempt == STREAM_TRIES - 1:
+                    logger.warning("no delivers link of %s for %s: %s", url, name, error)
+            except (DeliveredElsewhere, ValueError) as error:
+                logger.warning("no delivers link of %s for %s: %s", url, name, error)
+                return
 
     return link
