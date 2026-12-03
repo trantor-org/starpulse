@@ -5,14 +5,17 @@ straight to NATS, where the stream retains it, and nothing records it on return.
 of the last one it took), so a restart takes what was published while StarPulse was down, then each one as it lands. Each
 is asked of the task actor as an API open is (`incident_requests`): the actor files the owner, or joins the open owner that
 records the source, so an incident the finder also asked of the API while the board was up is recorded once. A first start
-begins at the stream's end.
+begins at the stream's end, and a cursor past the stream's last message (the stream was recreated) restarts at its first.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any
 
 from nats.js.api import ConsumerConfig, DeliverPolicy
+
+from sqlalchemy.exc import OperationalError
 
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import INCIDENT
@@ -27,16 +30,16 @@ SUBJECTS = f"{INCIDENT}{incident_requests.BOARD_DOWN}.>"
 
 
 def _request(log: EventLog, message: Any) -> None:
-    """Ask the actor to record the incident `message` carries, then move the cursor past it; a failure is logged and
-    the message is not asked again, as the next one's cursor passes it."""
+    """Ask the actor to record the incident `message` carries, then move the cursor past it. An unreadable message is
+    logged and passed; a busy store raises, for the caller to ask again before any message after it."""
     try:
         body = json.loads(message.data)
-        incident_requests.request(
-            log, message.subject, {"type": body["type"], "key": body["key"], "finder": body["finder"]}
-        )
-        log.checkpoints.save(CURSOR, message.metadata.sequence.stream)
-    except Exception:  # noqa: BLE001 - one unreadable message must not stop the ones after it
-        logger.exception("bridge: the board-down incident %s was not requested", message.subject)
+        row = {"type": body["type"], "key": body["key"], "finder": body["finder"]}
+    except ValueError, KeyError, TypeError:
+        logger.exception("bridge: the board-down incident %s is unreadable", message.subject)
+    else:
+        incident_requests.request(log, message.subject, row)
+    log.checkpoints.save(CURSOR, message.metadata.sequence.stream)
 
 
 def follow(link: Publisher, stream: str, log: EventLog, stop: StopEvent) -> None:
@@ -44,12 +47,24 @@ def follow(link: Publisher, stream: str, log: EventLog, stop: StopEvent) -> None
     waiting for a server that is down."""
 
     async def receive(message: Any) -> None:
-        _request(log, message)
+        while not stop.is_set():
+            try:
+                _request(log, message)
+            except OperationalError as exc:  # the next message waits behind this one, so the cursor never skips it
+                logger.warning(
+                    "bridge: the board-down incident %s was not requested, retrying: %s", message.subject, exc
+                )
+                await asyncio.sleep(RETRY_DELAY)  # adr-exempt: retry
+            except Exception:  # noqa: BLE001 - one failing message must not stop the ones after it
+                logger.exception("bridge: the board-down incident %s was not requested", message.subject)
+                return
+            else:
+                return
 
     async def subscribe(js: Any) -> Any:
         last = (await js.stream_info(stream)).state.last_seq
         saved, _ = log.checkpoints.load(CURSOR)
-        after = last if saved is None else min(saved, last)  # a recreated store restarts its sequences
+        after = last if saved is None else saved if saved <= last else 0  # a recreated stream restarts its sequences
         if after != saved:
             log.checkpoints.save(CURSOR, after)
         config = ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=after + 1)
@@ -60,7 +75,7 @@ def follow(link: Publisher, stream: str, log: EventLog, stop: StopEvent) -> None
             try:
                 link.run(subscribe)
                 break
-            except Unavailable as exc:  # the server is down; the subscription is made once it answers
+            except (Unavailable, OperationalError) as exc:  # the server or the store is down; try again
                 logger.warning("bridge: cannot follow the board-down incidents, retrying: %s", exc)
                 # adr-exempt: retry
                 stop.wait(RETRY_DELAY)

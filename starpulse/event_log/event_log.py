@@ -41,7 +41,20 @@ from itertools import batched
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, Engine, String, bindparam, create_engine, delete, event, func, literal, select, type_coerce, update
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    String,
+    bindparam,
+    create_engine,
+    delete,
+    event,
+    func,
+    literal,
+    select,
+    type_coerce,
+    update,
+)
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import SQLAlchemyError
@@ -268,7 +281,10 @@ def bound_wal(engine: Engine, stop: threading.Event) -> None:
             if failures % _WAL_FAILURE_LOG_EVERY == 0:
                 logger.warning(
                     "wal-truncate: the %s-byte -wal stays past its bound (try %d: %s); log readers: %s",
-                    _size_or_none(wal), failures + 1, failure, ", ".join(_wal_readers(database)) or "none seen",
+                    _size_or_none(wal),
+                    failures + 1,
+                    failure,
+                    ", ".join(_wal_readers(database)) or "none seen",
                 )
             failures += 1
 
@@ -414,8 +430,14 @@ class EventLog:
             with self.engine.connect() as db:
                 kept = dict(db.execute(select(settings.c.key, settings.c.value).where(settings.c.key.in_(keys))).all())
                 rows = select(worker_state.c.name, worker_state.c.version, worker_state.c.state)
-                found = {row.name: (row.version, row.state) for row in db.execute(rows.where(worker_state.c.name.in_(states)))}
-            self._held.reads = ({key: kept.get(key) for key in keys}, {name: found.get(name, (0, None)) for name in states})
+                found = {
+                    row.name: (row.version, row.state)
+                    for row in db.execute(rows.where(worker_state.c.name.in_(states)))
+                }
+            self._held.reads = (
+                {key: kept.get(key) for key in keys},
+                {name: found.get(name, (0, None)) for name in states},
+            )
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
         try:
@@ -477,6 +499,23 @@ class EventLog:
         statement so workers in separate processes never drop each other's entries. Raises on a database error."""
         merged = func.json_set(worker_state.c.state, f'$."{entry}"', func.json(json.dumps(value)))
         self._upsert_state(name, {entry: value}, merged)
+
+    def clear_state_entry_at(self, name: str, entry: str, at: float) -> None:
+        """Set `entry` of the object kept under `name` to null, in one statement, only while its `at` is still `at`, so an
+        entry written again since stays. Raises on a database error."""
+        path = f'$."{entry}"'
+        with self.engine.begin() as db:
+            cleared = db.execute(
+                update(worker_state)
+                .where(worker_state.c.name == name, func.json_extract(worker_state.c.state, f"{path}.at") == at)
+                .values(
+                    state=func.json_set(worker_state.c.state, path, func.json("null")),
+                    version=worker_state.c.version + 1,
+                    updated_at=time.time(),
+                )
+            ).rowcount
+        if cleared:
+            self._wake()
 
     def drop_state_entries(self, name: str, keep: Collection[str]) -> list[str]:
         """Drop the entries of the object kept under `name` that `keep` does not name, and return the ones dropped. Raises
@@ -688,7 +727,9 @@ class EventLog:
     def _signal_watch(self) -> Signals:
         with self._lock:
             if self._signals is None:
-                self._signals = Signals()  # a log no follower reads a signal from runs none of it, commit watch included
+                self._signals = (
+                    Signals()
+                )  # a log no follower reads a signal from runs none of it, commit watch included
             return self._signals
 
     def _read_signal(self, sql: str) -> Any:

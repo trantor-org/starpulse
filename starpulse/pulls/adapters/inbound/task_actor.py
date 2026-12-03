@@ -584,7 +584,9 @@ class TaskActor:
         self._latest = latest
         self._latest_sha = latest_sha
         self._commits: dict[str, dict[str, str]] = {}  # a task -> the commit each subject it waits on must contain
-        self._accepts: dict[str, frozenset[str]] = {}  # a task -> the subjects whose park accepts an event recorded before it
+        self._accepts: dict[
+            str, frozenset[str]
+        ] = {}  # a task -> the subjects whose park accepts an event recorded before it
         self._unpublished = unpublished
         self._publisher: dict[str, tuple[str | None, float]] = {}
         self._holds = holds
@@ -1325,7 +1327,9 @@ class TaskActor:
                     held = self._memory.of(name).get("sent_back")  # the baseline the actor's feedback move recorded
                     kept |= {
                         "sent_back": None if own else held if isinstance(held, int) else self._baseline(agent),
-                        "sent_back_heads": None if own else self._memory.of(name).get("sent_back_heads") or self._heads(agent),
+                        "sent_back_heads": None
+                        if own
+                        else self._memory.of(name).get("sent_back_heads") or self._heads(agent),
                         "own_send_back": None,
                     }
                 elif before is not None or now[0] != working:
@@ -1335,7 +1339,11 @@ class TaskActor:
                 roles = self._feed.roles
                 sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (
-                    True if before and now[0] == roles.waiting and (sent_back or before[0] in (self._review, roles.attention)) else None
+                    True
+                    if before
+                    and now[0] == roles.waiting
+                    and (sent_back or before[0] in (self._review, roles.attention))
+                    else None
                 )  # a park out of Review or Needs attention, or of a send-back: its release resumes the work, not the pull request
                 kept["reviewed"] = self._heads(agent) if "phase_resumed" in self._waits.get(now[0], {}) else None
                 self._memory.keep(name, **kept)
@@ -1354,7 +1362,9 @@ class TaskActor:
             agent = self._feed.task(other, lean=True)
             if not (agent and cited.search(needs_attention_text(agent["description"]))):
                 continue
-            why = f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
+            why = (
+                f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
+            )
             if not self._wake_holder(other, "FEEDBACK", why):
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
@@ -1619,7 +1629,12 @@ class TaskActor:
 
     def _record(self, url: str) -> dict[str, Any] | None:
         record = pull_record(self._store, url)
-        if record and self._checks and self._unrolled(record) and self._check_due(key := (url, record["headRefOid"]), record):
+        if (
+            record
+            and self._checks
+            and self._unrolled(record)
+            and self._check_due(key := (url, record["headRefOid"]), record)
+        ):
             self._checked[key] = None
             threading.Thread(
                 target=self._settle_checks, args=(url, record, self._checks), name="task-actor-checks", daemon=True
@@ -1645,7 +1660,10 @@ class TaskActor:
                     _later(_JUDGE_WAIT_S, self._hand_in, url, "mergeable unjudged")
                 else:
                     self._read_mergeable(url, version, record["repo"], record["number"])
-                return {**record, "mergeable": "UNKNOWN"}  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
+                return {
+                    **record,
+                    "mergeable": "UNKNOWN",
+                }  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
             if settled[1] is None and self._clock() >= settled[2]:
                 self._read_mergeable(url, version, record["repo"], record["number"])
             if settled[1] in _JUDGED:
@@ -1756,7 +1774,13 @@ class TaskActor:
 
         def settle() -> None:
             if moved is None:  # unread: the conflict stays unconfirmed, and no read starts again until the retry
-                _later(_MERGEABLE_RETRY_S, self._hand_in, url, "head retry", lambda: self._reading_pulls.discard((url, version)))
+                _later(
+                    _MERGEABLE_RETRY_S,
+                    self._hand_in,
+                    url,
+                    "head retry",
+                    lambda: self._reading_pulls.discard((url, version)),
+                )
                 return
             self._reading_pulls.discard((url, version))
             if not moved:  # a moved head's new version is judged on the derive that follows
@@ -1799,7 +1823,9 @@ class TaskActor:
                 return None
             if (current["mergeable"], detail.get("mergeableAt")) == (answer, list(version)):
                 return None
-            judged = {"detail": detail | {"mergeableAt": list(version)}} if detail else {}  # a bare record gains no partial detail
+            judged = (
+                {"detail": detail | {"mergeableAt": list(version)}} if detail else {}
+            )  # a bare record gains no partial detail
             return current | {"mergeable": answer} | judged
 
         try:
@@ -1935,13 +1961,17 @@ class TaskActor:
             if name not in self._catching_up:  # a feed still behind after the catch-up re-derives on its next event
                 self._catching_up.add(name)
                 try:
-                    self._changed({"id": name, "agent": agent})  # its change event, still queued behind the lock's other work
+                    self._changed(
+                        {"id": name, "agent": agent}
+                    )  # its change event, still queued behind the lock's other work
                 finally:
                     self._catching_up.discard(name)
             return False
         digest = self._digest(agent)
         self._hooked = self._unsettled = False
-        if self._memory.of(name).get("sent_back") == derivation.UNREAD:  # a send-back whose baseline the move could not read
+        if (
+            self._memory.of(name).get("sent_back") == derivation.UNREAD
+        ):  # a send-back whose baseline the move could not read
             if (count := self._replies(agent)) is None:
                 self._unsettled = True
             else:
@@ -2056,7 +2086,9 @@ class TaskActor:
                 feedback=feedback,
                 start=start,
             ):
-                if feedback and not self._wake_holder(name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()):
+                if feedback and not self._wake_holder(
+                    name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
+                ):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 if fact == "pr_unfinished_restart":  # these heads had their restart: one ending unfinished again asks
                     self._memory.keep(name, **{derivation.UNFINISHED_RESTART: evidence})
@@ -2665,7 +2697,10 @@ class TaskActor:
                     name,
                     {"dependencies": [*waits, *owners]},
                     "Waiting on "
-                    + ", ".join(f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task" for owner in owners)
+                    + ", ".join(
+                        f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task"
+                        for owner in owners
+                    )
                     + "; released when each is Done.",
                 )
 
@@ -2706,7 +2741,13 @@ class TaskActor:
             return
         event, task, data = self._answer_link(ask)
         answered = machine_events.publish(
-            link_events.MACHINE, event, actor=ACTOR, task=task, event_id=f"{ask.get('source')}/{event}/{ask['request']}", data=data, log=self._log
+            link_events.MACHINE,
+            event,
+            actor=ACTOR,
+            task=task,
+            event_id=f"{ask.get('source')}/{event}/{ask['request']}",
+            data=data,
+            log=self._log,
         )
         if answered is None:
             logger.warning("task actor: the log refused the %s of link ask %s", event, ask["request"])
@@ -2718,8 +2759,8 @@ class TaskActor:
         if self._log is None:
             return
         for source, row in incident_requests.requested(self._log).items():
-            self._open_incident(source, row)
-            incident_requests.withdraw(self._log, source, row["at"])
+            if self._open_incident(source, row):  # a locked board keeps the request, which its own retry makes again
+                incident_requests.withdraw(self._log, source, row["at"])
 
     def covering(self, name: str) -> list[str]:
         """The owner of each open incident whose scope selects `name`, whatever its lane: none covers its own owner or a
@@ -2773,19 +2814,22 @@ class TaskActor:
             return owner
         return None
 
-    def _open_incident(self, source: str, row: Mapping[str, Any]) -> None:
+    def _open_incident(self, source: str, row: Mapping[str, Any]) -> bool:
+        """Make the open `row` asks for; False while a locked board left a task unparked, so the request must stay."""
         failing = bool(row.get("failingPull"))
         # the scope the open passed (a situation's own, or `--kinds`/`--areas`) replaces the type's
         reach = chosen(row.get("kinds"), row.get("areas"), self._incidents.get(row["type"]))
         if reach is None:
             logger.warning("task actor: the incident %s selects no kind or area, so it was not opened", source)
-            return
+            return True
         with self._lock:
             owner = self._incident_owner(source, row)
             if owner is None:
                 logger.warning("task actor: the incident %s has no open owner task and none was filed", source)
-                return
-            agent = self._feed.task(owner, lean=True) or {"labels": [INCIDENT_LABEL]}  # a filed owner is not in the feed yet
+                return True
+            agent = self._feed.task(owner, lean=True) or {
+                "labels": [INCIDENT_LABEL]
+            }  # a filed owner is not in the feed yet
             scope = {
                 "source": source,
                 "finder": row["finder"],
@@ -2794,20 +2838,30 @@ class TaskActor:
                 **({"failingPull": True} if failing else {}),
             }
             recorded = self._memory.of(owner).get(INCIDENT_LABEL)
+            if (
+                recorded and recorded["source"] != source
+            ):  # one owner holds one incident: another's scope must not stand for it
+                logger.warning(
+                    "task actor: the incident %s names %s, which already records %s, so it was not opened",
+                    source,
+                    owner,
+                    recorded["source"],
+                )
+                return True
             kept = recorded or scope
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
                 self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
             finders = {row["finder"], kept["finder"]}
             stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
-            parked = self._park_on_incident(owner, source, stored, finders, failing)
+            parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
         # a join publishes only when it parked a task, unless no publish of the incident has gone out yet
         if (
             self._publish is None
             or row["type"] == incident_requests.BOARD_DOWN
             or (kept.get("published") and not parked)
         ):
-            return
+            return not locked
         body: dict[str, Any] = {
             "type": row["type"],
             "key": row["key"],
@@ -2820,19 +2874,21 @@ class TaskActor:
             self._publish(source, json.dumps(body).encode())
         except Exception:  # the next open of the incident publishes it again
             logger.exception("task actor: the incident %s was not published", source)
-            return
+            return not locked
         if not kept.get("published"):
             self._memory.keep(owner, **{INCIDENT_LABEL: {**kept, "published": True}})
+        return not locked
 
     def _park_on_incident(
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
-    ) -> dict[str, str]:
+    ) -> tuple[dict[str, str], bool]:
         """Park on `owner` each held working task `reach` covers that does not wait on it yet: never the owner, a task it
         depends on directly or transitively, or a task a session that opened the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
-        Answers each parked task's holder."""
+        Answers each parked task's holder, and whether a locked board left one unparked: its retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
         comment = f"Waiting on {owner}: {source} reaches this task; it is released when {owner} is Done."
         parked: dict[str, str] = {}
+        locked = False
         for agent in self._feed.open_tasks():
             name, waits = agent["id"], list(agent.get("dependencies", ()))
             if name in exempt or owner in waits or not reach.covers(agent, self._feed.roles.working):
@@ -2842,9 +2898,11 @@ class TaskActor:
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
-            if self._apply(name, {"dependencies": [*waits, owner]}, comment).ok:
+            written = self._apply(name, {"dependencies": [*waits, owner]}, comment, again=self.incidents_requested)
+            if written.ok:
                 parked[name] = holder
-        return parked
+            locked = locked or written.transient
+        return parked, locked
 
     def start_failed(self, only: str = "") -> None:
         """The scheduler could not start a Ready task, or an In Progress one the operator started: park it in Needs
@@ -3299,7 +3357,9 @@ class TaskActor:
                 self._tried.pop(name, None)  # no baseline, no send-back: judged anew on the next pass
                 return False
             rejected = self._feed.task(name, lean=True) or {"delivered": ()}  # the heads the operator rejected
-            if (memory := self._memory.kept(name, sent_back=replied, sent_back_heads=self._heads(rejected))) is not None:
+            if (
+                memory := self._memory.kept(name, sent_back=replied, sent_back_heads=self._heads(rejected))
+            ) is not None:
                 # in the move's own write: a reply sent after it is a new one, and a refused move keeps no memory
                 changes = {**changes, "actorMemory": memory}
         begun = self._clock()
@@ -3394,7 +3454,11 @@ class TaskActor:
                 return
         if self._log is not None:
             machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
-        self._notice(lambda _task: self._milestone_closed(milestone), name, f"closed milestone {milestone} but the board was not told")
+        self._notice(
+            lambda _task: self._milestone_closed(milestone),
+            name,
+            f"closed milestone {milestone} but the board was not told",
+        )
 
     def _is_closed(self, target: str) -> bool:
         roles = self._feed.roles

@@ -35,8 +35,7 @@ def request(log: EventLog, source: str, row: dict[str, Any]) -> None:
 
 def withdraw(log: EventLog, source: str, at: float) -> None:
     """Take the request back once the actor made it: a request asked again since, at another `at`, stays."""
-    if (kept := requested(log).get(source)) is not None and kept.get("at") == at:
-        log.put_state_entry(REQUESTED, source, None)
+    log.clear_state_entry_at(REQUESTED, source, at)
 
 
 def follow_requested(requested: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
