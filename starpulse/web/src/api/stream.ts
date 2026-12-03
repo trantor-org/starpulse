@@ -378,7 +378,7 @@ export function openStream(handlers: StreamHandlers, post: Post = apiFetch, watc
       const jobsRead = readJobs(post);
       jobsRead.catch(() => {});
       const resp = await (early ? Promise.race([early.read, late]) : post("/graphql", { method: "POST", body: JSON.stringify({ query: READ }), signal: limit }));
-      read = resp.ok ? ((await resp.json()) as { data?: Read }).data : undefined;
+      read = resp.ok ? ((await Promise.race([resp.json(), late])) as { data?: Read }).data : undefined;
       if (!read) throw new Error("the board's read failed");
       jobs = await jobsRead.catch(() => null);
     } catch {

@@ -1293,8 +1293,9 @@ class TaskActor:
             pushable = bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
                 return
-            if pushable and before == now:
-                self._unsettle([name])  # a comment is no digest fact: a settled Waiting task derives again to read it
+            if before == now and (pushable or regated):
+                # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
+                self._unsettle([name])
             self._index(agent)
             lane = before is None or before[0] != now[0]
             if now[0] != self._feed.roles.working:

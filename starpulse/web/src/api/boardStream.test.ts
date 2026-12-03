@@ -136,6 +136,22 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reads again itself when the read index.html's head started answers but never finishes its body", async () => {
+    const s = server();
+    vi.stubGlobal("__earlyRead", { read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return c.signal;
+    });
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + RETRY_CAP_MS);
+
+    expect(s.reads()).toBe(1);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
   it("reads the board once, then fires no request while changes arrive over its subscriptions, whatever the clock", async () => {
     const s = server();
     const skies: Snapshot[] = [];

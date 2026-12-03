@@ -104,13 +104,31 @@ _WAL_READ_MARK_LOCKS = (124, 127)
 #: timeout, while another connection opens or closes the database.
 _PRAGMA_ATTEMPTS = 20
 
-#: How many idle connections a file database's pool keeps. Every append wakes every tail and `follow_state` thread
-#: (~66 in the contexts worker), each checking out a connection at once; a pool smaller than that burst closes the
-#: extra connections as they come back and opens them again on the next append, which cost 8-10 % of the worker's CPU
-#: in the 2026-11-09 profile. An idle connection holds about 250 KB.
+#: How many idle connections a file database's pool keeps, and how many a burst past it may open (closed again as they
+#: come back), for a process with no role: the 2026-11-09 profile found a pool smaller than the burst of tail and
+#: `follow_state` threads costing 8-10 % of the contexts worker's CPU in closes and reopens.
 _POOL_SIZE = 64
-#: How many connections a burst past `_POOL_SIZE` may open beyond it; those are closed again as they come back.
 _POOL_OVERFLOW = 16
+
+#: Pool size and overflow per worker role, from the peak open store connections of each child over two live units
+#: (sampled by fd count; the pool never shrinks below its peak): api 44, contexts 24, pulls 16, conformance
+#: 6, github 8. Each size covers its peak and each size plus overflow stays below the 80 of `_POOL_SIZE` and
+#: `_POOL_OVERFLOW`, so a laptop's idle connections hold what a child uses, not 64 apiece.
+POOL_BY_ROLE: dict[str, tuple[int, int]] = {
+    "api": (48, 16),
+    "contexts": (32, 16),
+    "pulls": (20, 8),
+    "conformance": (8, 8),
+    "github": (10, 8),
+}
+_pool_role: str | None = None
+
+
+def use_pool_role(role: str) -> None:
+    """Size the pools `store_engine` builds from here on for the worker `role`; a role with no entry keeps the default."""
+    global _pool_role
+    _pool_role = role
+
 
 #: How many rows a prune archives and deletes at a time, so a long backlog is never held in memory at once.
 _PRUNE_BATCH = 1000
@@ -1063,7 +1081,8 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     if make_url(url).database in (None, "", ":memory:"):  # one in-memory database per connection: no pool to size
         engine = create_engine(url, connect_args=connect_args)
     else:
-        engine = create_engine(url, connect_args=connect_args, pool_size=_POOL_SIZE, max_overflow=_POOL_OVERFLOW)
+        size, overflow = POOL_BY_ROLE.get(_pool_role or "", (_POOL_SIZE, _POOL_OVERFLOW))
+        engine = create_engine(url, connect_args=connect_args, pool_size=size, max_overflow=overflow)
     event.listen(engine, "connect", _sqlite_pragmas)
     log_holders_on_lock(engine)
     return engine
