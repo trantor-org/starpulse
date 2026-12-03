@@ -134,6 +134,11 @@ def get_task(base: str, task_id: str) -> dict[str, Any]:
     return board_read.read_task(base, task_id)
 
 
+def get_machine(base: str, name: str) -> dict[str, Any] | None:
+    """The flow of the machine `name` alone (`board_read.read_machine`), or None when the server draws no such machine."""
+    return board_read.read_machine(base, name)
+
+
 def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """The status and JSON body of the list `path` answers `body` with, every item on one page: a first page that holds
     fewer than its `total` is asked again for that many."""
@@ -177,7 +182,7 @@ def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = F
         raise AssertionError("unreachable")
     errors = [str(error.get("message")) for error in reply.get("errors") or []]
     if status != 200 or not isinstance(reply.get("data"), dict) or (whole and errors):
-        older = any(error.startswith("Cannot query field") for error in errors)
+        older = any(error.startswith(("Cannot query field", "Unknown argument")) for error in errors)
         hint = " (the server is older than this CLI: update it)" if older else ""
         raise CliError("unavailable", f"{base} /graphql: {'; '.join(errors) or f'answered {status}'}{hint}")
     return reply["data"]

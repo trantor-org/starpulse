@@ -411,7 +411,7 @@ class MachineTask(_Api):
 
 
 class TaskPage(_Api):
-    """A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter."""
+    """A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's."""
 
     position: int
     items: list[GraphTask]
@@ -427,7 +427,7 @@ class TaskPage(_Api):
         description="Each milestone's completed count: its settled tasks plus the completed ones older than the window.",
     )
     archivedToday: int = Field(..., description="The tasks archived since local midnight.")
-    machineTasks: list[MachineTask] = Field(..., description="The tasks of every machine but the board.")
+    machineTasks: list[MachineTask] = Field(..., description="The tasks of every machine but the board; `only` keeps that machine's.")
 
 
 class TaskChange(_Api):
@@ -555,7 +555,7 @@ class GraphBoard(_Api):
     )
     roles: Roles
     taskPrefix: str = Field(..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.")
-    machines: list[GraphMachine] = Field(..., description="Every machine the page draws, the board's first.")
+    machines: list[GraphMachine] = Field(..., description="Every machine the page draws, the board's first; `only` keeps the one of that name.")
     dags: list[DagBody] = Field(..., description="Every runs workflow, as `POST /api/jobs` lists it.")
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
 

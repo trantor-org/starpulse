@@ -3604,7 +3604,7 @@
           "description": "The error a runs instance reported, null when none."
         },
         "machines": {
-          "description": "Every machine the page draws, the board's first.",
+          "description": "Every machine the page draws, the board's first; `only` keeps the one of that name.",
           "items": {
             "$ref": "#/$defs/GraphMachine"
           },
@@ -10422,7 +10422,7 @@
       "type": "object"
     },
     "TaskPage": {
-      "description": "A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.",
+      "description": "A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's.",
       "properties": {
         "archivedToday": {
           "description": "The tasks archived since local midnight.",
@@ -10435,7 +10435,7 @@
           "type": "array"
         },
         "machineTasks": {
-          "description": "The tasks of every machine but the board.",
+          "description": "The tasks of every machine but the board; `only` keeps that machine's.",
           "items": {
             "$ref": "#/$defs/MachineTask"
           },

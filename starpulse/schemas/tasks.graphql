@@ -33,8 +33,10 @@ type Board {
   """
   taskPrefix: String!
 
-  """Every machine the page draws, the board's first."""
-  machines: [Machine!]!
+  """
+  Every machine the page draws, the board's first; `only` keeps the one of that name.
+  """
+  machines(only: String = null): [Machine!]!
 
   """Every runs workflow, as `POST /api/jobs` lists it."""
   dags: [Job!]!
@@ -1488,7 +1490,7 @@ type TaskMachineState {
 }
 
 """
-A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.
+A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's.
 """
 type TaskPage {
   position: Int!
@@ -1512,8 +1514,8 @@ type TaskPage {
   """The tasks archived since local midnight."""
   archivedToday: Int!
 
-  """The tasks of every machine but the board."""
-  machineTasks: [MachineTask!]!
+  """The tasks of every machine but the board; `only` keeps that machine's."""
+  machineTasks(only: String = null): [MachineTask!]!
 }
 
 """One scheduler run a task's id names, linked to the run's own page."""

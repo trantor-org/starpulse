@@ -670,7 +670,7 @@ export interface GraphBoard {
    */
   error?: string | null;
   /**
-   * Every machine the page draws, the board's first.
+   * Every machine the page draws, the board's first; `only` keeps the one of that name.
    */
   machines: GraphMachine[];
   roles: Roles;
@@ -2044,7 +2044,7 @@ export interface Trace {
   [k: string]: unknown;
 }
 /**
- * A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter.
+ * A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's.
  */
 export interface TaskPage {
   /**
@@ -2053,7 +2053,7 @@ export interface TaskPage {
   archivedToday: number;
   items: GraphTask[];
   /**
-   * The tasks of every machine but the board.
+   * The tasks of every machine but the board; `only` keeps that machine's.
    */
   machineTasks: MachineTask[];
   /**

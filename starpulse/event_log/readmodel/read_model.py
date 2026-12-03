@@ -277,16 +277,17 @@ class ReadModel:
             return db.execute(statement).scalar()
 
     def machine_lanes(
-        self, since: float | None = None, keep_open: str | None = None, live_since: float | None = None
+        self, since: float | None = None, keep_open: str | None = None, live_since: float | None = None, machine: str | None = None
     ) -> dict[str, list[dict[str, Any]]]:
-        """Every machine's agents placed at or after `since`, keyed by machine; a machine with none is absent.
+        """Every machine's agents (`machine`: that one's alone) placed at or after `since`, keyed by machine; a machine with none is
+        absent.
 
         `keep_open` is the Board's done lane: an agent placed earlier stays while its Task is live (`queries.live`):
         unarchived and not done, or done at or after `live_since`.
         """
         lanes: dict[str, list[dict[str, Any]]] = {}
-        for machine, agent, _ in self._machine_rows(None, since, keep_open, live_since):
-            lanes.setdefault(machine, []).append(agent)
+        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since):
+            lanes.setdefault(name, []).append(agent)
         return lanes
 
     def machine_changes(self, seq: int, limit: int = 1000) -> list[tuple[str, dict[str, Any], int]]:

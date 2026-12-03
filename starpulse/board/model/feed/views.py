@@ -425,15 +425,15 @@ class ViewMethods:
         counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
-    def _machine_lanes(self, now: float) -> dict[str, list[dict]]:
+    def _machine_lanes(self, now: float, machine: str | None = None) -> dict[str, list[dict]]:
         """The tasks of each drawn machine but the board, as the page draws them."""
         since = self.done_since(now)
-        lanes = self._read_model.machine_lanes(since, self._roles.done, since)
+        lanes = self._read_model.machine_lanes(since, self._roles.done, since, machine)
         return {name: [{**a, "model": a["model"] or ""} for a in agents] for name, agents in lanes.items()}
 
-    def machine_agents(self) -> list[tuple[str, dict]]:
-        """Every task of a machine but the board as the snapshot draws it, with its machine's name."""
-        lanes = self._machine_lanes(self._clock())
+    def machine_agents(self, only: str | None = None) -> list[tuple[str, dict]]:
+        """Every task of a machine but the board (`only`: that machine's alone) as the snapshot draws it, with its machine's name."""
+        lanes = self._machine_lanes(self._clock(), only)
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
     def _flows(self, now: float) -> tuple[list[dict], dict[str, dict]]:
