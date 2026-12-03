@@ -1228,7 +1228,11 @@ def _parser() -> argparse.ArgumentParser:
     doc_update.add_argument("doc", help="the doc's key (`doc-116`), alias or UUID")
     doc_update.add_argument("--title", help="the new title; the file is renamed to match")
     for command in (doc_create, doc_update):
-        command.add_argument("--type", help="specification, guide, readme, postmortem or other (the default on create)")
+        command.add_argument(
+            "--type",
+            help="specification, guide, readme, postmortem or other (the default on create is other, "
+            "or specification under `--folder specs`)",
+        )
         command.add_argument("--body", help="the doc's whole text after its front matter")
     doc_archive = leaf(
         doc_verbs,

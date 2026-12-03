@@ -290,8 +290,10 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
         try:
             if unknown := sorted(details.keys() - _CREATE):
                 raise ValueError(f"{unknown[0]} is not a doc detail")
-            kind, body = _kind(details.get("type", "other")), _body(details.get("body", ""))
             folder, extension = details.get("folder", ""), details.get("extension") or "md"
+            filed_as_spec = isinstance(folder, str) and folder.split("/")[0] == "specs"
+            kind = _kind(details.get("type", "specification" if filed_as_spec else "other"))
+            body = _body(details.get("body", ""))
             if folder and not (isinstance(folder, str) and _FOLDER.fullmatch(folder)):
                 raise ValueError("folder must be a path of plain names under docs/")
             if not (isinstance(extension, str) and _EXTENSION.fullmatch(extension)):
