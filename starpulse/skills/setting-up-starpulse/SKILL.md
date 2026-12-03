@@ -9,8 +9,7 @@ StarPulse needs `uv`. Run it from the project whose work it should draw.
 
 ## Start and verify
 
-1. Run `uvx starpulse serve`. The page is at `http://localhost:8766`; `--port` changes the port and how
-   far back a task's latest move counts.
+1. Run `uvx starpulse serve`. The page is at `http://localhost:8766`; `--port` changes the port.
 2. Run `starpulse doctor`. It reports `ok` and one `{check, status, reason}` per check, runs every check even after a
    failure and exits 1 when any fails.
 3. Fix each failing `reason`, then run `starpulse doctor` again.

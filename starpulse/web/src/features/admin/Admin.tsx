@@ -38,9 +38,7 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
           <div><div className="lb">{name}</div><div className="hint">{hint}</div></div>
           <div>
             <div className="hours keep">
-              <span className="seg" role="radiogroup" aria-label={label}>
-                {KEEPS.map(([mode, text]) => <button key={mode} type="button" role="radio" aria-checked={keeps[view].keep === mode} onClick={() => void store.pick(view, mode)}>{text}</button>)}
-              </span>
+              <Seg label={label} value={keeps[view].keep} options={KEEPS} onPick={(mode) => void store.pick(view, mode)} />
               <span className="for"><input inputMode="decimal" value={drafts[view]} aria-label={`${label} for, in hours`} disabled={keeps[view].keep !== "hours"}
                 onChange={(e) => store.edit(view, e.target.value)} onBlur={() => void store.commit(view)}
                 onKeyDown={(e) => {

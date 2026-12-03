@@ -69,4 +69,38 @@ describe("BoardKeepStore", () => {
     await new BoardKeepStore(fetcher).commit("kanban");
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it("keeps what was typed while a save was in flight, and shows the server's value when nothing was", async () => {
+    let answer: (r: Response) => void = () => {};
+    const slow = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))) as unknown as typeof fetch;
+    const store = new BoardKeepStore(slow);
+    store.edit("kanban", "6");
+    const saving = store.commit("kanban");
+    store.edit("kanban", "12");
+    answer(new Response("{}", { status: 200 }));
+    await saving;
+    expect(store.keeps().kanban.hours).toBe(6);
+    expect(store.get().drafts.kanban).toBe("12");
+
+    store.edit("kanban", " 8 ");
+    const again = store.commit("kanban");
+    answer(new Response("{}", { status: 200 }));
+    await again;
+    expect(store.get().drafts.kanban).toBe("8");
+  });
+
+  it("applies only the latest write of a view when an older one answers last, and leaves the other view's alone", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    const slow = vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))) as unknown as typeof fetch;
+    const store = new BoardKeepStore(slow);
+    const first = store.pick("starmap", "off");
+    const second = store.pick("starmap", "midnight");
+    const other = store.pick("kanban", "off");
+    answers[1](new Response("{}", { status: 200 }));
+    answers[2](new Response("{}", { status: 200 }));
+    answers[0](new Response("{}", { status: 200 }));
+    await Promise.all([first, second, other]);
+    expect(store.keeps().starmap.keep).toBe("midnight");
+    expect(store.keeps().kanban.keep).toBe("off");
+  });
 });
