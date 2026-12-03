@@ -24,6 +24,7 @@ from typing import Any
 from starpulse.event_log.event_log import use_pool_role
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.listen import listen_options
+from starpulse.runtime.memory import watch
 lazy from starpulse.runtime.config import rehearsing
 lazy from starpulse.runtime.contexts import contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = worker_parser()
     args = parser.parse_args(argv)
     use_pool_role(args.context)
+    watch(args.context)
     if args.context == "api":
         from starpulse.cli import doctor
         from starpulse.runtime import listen, sched, wiring
