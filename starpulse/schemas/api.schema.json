@@ -4075,6 +4075,13 @@
           },
           "type": "array"
         },
+        "matches": {
+          "description": "Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.",
+          "items": {
+            "$ref": "#/$defs/SearchMatch"
+          },
+          "type": "array"
+        },
         "milestone": {
           "anyOf": [
             {
@@ -4366,7 +4373,8 @@
         "record",
         "archived",
         "runs",
-        "sessions"
+        "sessions",
+        "matches"
       ],
       "title": "GraphTask",
       "type": "object"
@@ -9136,6 +9144,25 @@
         "configLimit"
       ],
       "title": "SchedulerSessionCap",
+      "type": "object"
+    },
+    "SearchMatch": {
+      "description": "One field of a task holding a searched word.",
+      "properties": {
+        "field": {
+          "description": "`task`, `title`, `description`, `criteria`, `notes` or `comments`.",
+          "type": "string"
+        },
+        "snippet": {
+          "description": "The field's text around the words, cut with `\u2026`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "snippet"
+      ],
+      "title": "SearchMatch",
       "type": "object"
     },
     "SessionActivity": {

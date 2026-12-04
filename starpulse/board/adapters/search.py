@@ -145,6 +145,19 @@ _LOCATE = (
     f"WHERE {_TABLE} MATCH :query AND {_TABLE}.rowid IN (SELECT value FROM json_each(:rows))) "
     "SELECT json_group_array(json_object('row', row, 'located', located)) FROM located"
 )
+#: Each named row holding any of `:words` (an `_any` expression), with one value a column: its snippet with the words
+#: marked char(2)…char(3), or, for a field too long to snippet that holds one, char(2) then the whole field.
+_MATCHED = text(
+    f"WITH matched AS MATERIALIZED (SELECT {_TABLE}.task AS task, json_array("
+    + ", ".join(
+        f"CASE WHEN octet_length({_TABLE}.{name}) > {_SNIPPED_AT} "
+        f"THEN CASE WHEN {_IN_FIELD.format(name=name)} THEN char(2) || {_TABLE}.{name} END "
+        f"ELSE snippet({_TABLE}, {at}, {_MARK}, '…', 16) END"
+        for at, name in enumerate(_FIELDS)
+    )
+    + f") AS found FROM {_TABLE} WHERE {_TABLE} MATCH :words AND {_TABLE}.rowid IN (SELECT value FROM json_each(:rows))) "
+    "SELECT json_group_array(json_object('task', task, 'found', json(found))) FROM matched"
+)
 #: Every embedded task, for a query whose meaning (not its words) is what is wanted; `snippet` is the task's opening.
 _EMBEDDED_SELECT = (
     f"SELECT {_TABLE}.rowid AS row, task, title, lane, substr(description, 1, {_SNIPPET_CHARS}) AS snippet, 'description' AS field, "
@@ -540,6 +553,7 @@ class SearchIndex:
         finished_since: float | None = None,
         before: tuple[str, int] | None = None,
         wait: bool = False,
+        located: bool = True,
     ) -> list[dict]:
         """The tasks holding every word of `query`, best first, as `{task, title, lane, score, snippet}`; `score` is
         higher for a better match and `snippet` is the text around it. With an embeddings endpoint the order blends
@@ -556,7 +570,7 @@ class SearchIndex:
 
         Under a request's trace the query vector's lookup or embedding is an `embed` span, catching the held vectors
         up with the stored ones `vectors`, the ranked words query `lexical`, scoring, filtering and blending the near
-        tasks `near`, and finding the hits' snippets `locate`."""
+        tasks `near`, and finding the hits' snippets `locate`. Without `located` a hit carries no `field` or `snippet`."""
         match = _match(query)
         if not match:
             return []
@@ -571,7 +585,7 @@ class SearchIndex:
                 near = self._near_vectors(len(vector))
             scan = _scan(near.matrix, _unit(np.array(vector, dtype=np.float32)))
         with self._engine.connect() as connection:
-            if vector is None:
+            if vector is None and located:
                 found = connection.exec_driver_sql(
                     _SEARCH.format(filtered=filtered, task=task),
                     {"query": match, "words": _any(query), "limit": limit, **narrowing},
@@ -581,9 +595,11 @@ class SearchIndex:
                 hits = json.loads(
                     connection.exec_driver_sql(
                         _RANKED.format(filtered=filtered, task=task),
-                        {"query": match, "limit": max(limit, _POOL), **narrowing},
+                        {"query": match, "limit": limit if vector is None else max(limit, _POOL), **narrowing},
                     ).scalar_one()
                 )
+            if vector is None:  # and not located
+                return [{k: v for k, v in hit.items() if k != "row"} for hit in hits]
             with tracer.start_as_current_span("near"):
                 similarities = np.concatenate([part.result() for part in scan])
                 # a hit's similarity is read from the held unit vectors, never from its stored blob: reading fifty
@@ -618,9 +634,11 @@ class SearchIndex:
                 for at in near_enough[:limit]:  # no more than `limit` can survive the cut
                     hits.append({**near.hits[at], "score": (1 - _LEXICAL_WEIGHT) * float(similarities[at])})
                 best = sorted(hits, key=lambda hit: -hit["score"])[:limit]
+            if not located:
+                return [{k: v for k, v in hit.items() if k not in ("row", "snippet", "field")} for hit in best]
             with tracer.start_as_current_span("locate"):
                 words = [hit["row"] for hit in best if "row" in hit]  # a near hit's snippet is its opening, held
-                located = (
+                places = (
                     {
                         found["row"]: _named({"located": found["located"]}, query)
                         for found in json.loads(
@@ -632,7 +650,27 @@ class SearchIndex:
                     if words
                     else {}
                 )
-        return [{k: v for k, v in hit.items() if k != "row"} | located.get(hit.get("row"), {}) for hit in best]
+        return [{k: v for k, v in hit.items() if k != "row"} | places.get(hit.get("row"), {}) for hit in best]
+
+    def matches(self, query: str, tasks: Sequence[str]) -> dict[str, list[dict]]:
+        """For each of `tasks` holding any word of `query`, every field holding one, in column order, as `{field,
+        snippet}`: the text around the words, cut as a hit's is. A task holding none, or not indexed, is absent."""
+        words = _any(query)
+        if not words or not tasks:
+            return {}
+        with self._engine.connect() as connection:
+            found = connection.execute(
+                _MATCHED, {"words": words, "rows": json.dumps([_row(task) for task in tasks])}
+            ).scalar_one()
+        return {
+            row["task"]: [
+                {"field": _FIELDS[at], "snippet": _around(text, query) if len(text) > 2 * _SNIPPET_CHARS else text}
+                for at, marked in enumerate(row["found"])
+                if marked and "\x02" in marked
+                for text in [marked.replace("\x02", "").replace("\x03", "")]
+            ]
+            for row in json.loads(found)
+        }
 
     def warm(self) -> None:
         """Read the stored vectors now, so the first search of a new process does not pay for it; a no-op with none."""

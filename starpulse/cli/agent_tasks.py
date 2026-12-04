@@ -1015,7 +1015,7 @@ def doc_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"]}
 
 
-_SEARCH = "query Search($q: String!) { board { roles { done } } tasks(filter: {similarTo: $q}) { items { id title state labels entered } } }"
+_SEARCH = "query Search($q: String!) { board { roles { done } } tasks(filter: {similarTo: $q}) { items { id title state labels entered matches(words: $q) { field snippet } } } }"
 _SEARCH_LIMIT = 100
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
 
@@ -1027,7 +1027,8 @@ def _before(task: str, before: str) -> bool:
 
 
 def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The tasks the search index ranks nearest the words, best first, as `{task, title, lane}`."""
+    """The tasks the search index ranks nearest the words, best first, as `{task, title, lane, matches}`: `matches` is
+    each field holding a word, with the text around it."""
     base = agent_wire.server_url(args.server, environ)
     limit = 10 if args.limit is None else args.limit
     days = args.finished_within_days
@@ -1046,7 +1047,7 @@ def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
         raise
     since = None if days is None else time.time() - days * 86400
     hits = [
-        {"task": task["id"], "title": task["title"], "lane": task["state"]}
+        {"task": task["id"], "title": task["title"], "lane": task["state"], "matches": task["matches"]}
         for task in data["tasks"]["items"]
         if all(label in task["labels"] for label in args.label or ())
         and (not args.before or _before(task["id"], args.before))

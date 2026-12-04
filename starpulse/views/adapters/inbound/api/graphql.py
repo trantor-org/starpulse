@@ -135,7 +135,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("__typename", "id", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
-    **dict.fromkeys(("moves", "spend", "interactive", "runs"), ()),
+    **dict.fromkeys(("moves", "spend", "interactive", "runs", "matches"), ()),
     **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
     "created": ("created_at",),
     "entered": ("entered_at",),
@@ -282,7 +282,7 @@ def _similar(info: strawberry.Info, text: str) -> list[str]:
     index = info.context["api"].services.search
     if index is None:
         raise GraphQLError("similarTo needs the search index, which this server does not run")
-    return [hit["task"] for hit in index.search(text, _SIMILAR, wait=True)]
+    return [hit["task"] for hit in index.search(text, _SIMILAR, wait=True, located=False)]
 
 
 @query("tasks")
@@ -1010,6 +1010,15 @@ async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, m
         raise GraphQLError(f"unknown machine {machine}")
     path, steps = await _worker(info, info.context["api"].history.machine_path, _history_key(agent, info), machine)
     return {"path": path, "steps": steps}
+
+
+@task("matches")
+async def _matches(agent: strawberry.Parent[dict], info: strawberry.Info, words: str) -> list[dict]:
+    index = info.context["api"].services.search
+    if index is None:
+        raise GraphQLError("matches needs the search index, which this server does not run")
+    found = await _listed(agent, info, ("matches", words), lambda cards: index.matches(words, [c["id"] for c in cards]))
+    return found or []
 
 
 @task("planRevisions")

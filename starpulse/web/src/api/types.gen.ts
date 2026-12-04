@@ -1530,6 +1530,10 @@ export interface GraphTask {
    */
   machineTasks: MachineTask[];
   /**
+   * Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.
+   */
+  matches: SearchMatch[];
+  /**
    * The milestone the task is filed under; null for none.
    */
   milestone?: Ref | null;
@@ -1824,6 +1828,20 @@ export interface TrailStep {
   event: string;
   id?: string | null;
   state: string;
+  [k: string]: unknown;
+}
+/**
+ * One field of a task holding a searched word.
+ */
+export interface SearchMatch {
+  /**
+   * `task`, `title`, `description`, `criteria`, `notes` or `comments`.
+   */
+  field: string;
+  /**
+   * The field's text around the words, cut with `…`.
+   */
+  snippet: string;
   [k: string]: unknown;
 }
 /**
