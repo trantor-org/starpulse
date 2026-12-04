@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { emptyFan, fanRows, LINGER_FAILED_S, LINGER_S, queueRow, stepRuns, track } from "./fan";
-import { RunEvents } from "./fanoutModel";
 import type { ActiveRun, Dag, Pool, RunStatus } from "../../api";
 
 const STEPS = ["refuse", "lint", "wait_ci"];
@@ -109,20 +108,16 @@ describe("a run that ends", () => {
     expect(otherEnds).toEqual([["r1", "failed"]]);
   });
 
-  it("gives a run that left the list the outcome the feed's line gives it, a queued run included", () => {
+  it("gives a run that left the list the outcome its DAG gives it, a queued run included", () => {
     const cases: [string, Dag, Dag][] = [
       ["succeeded", dag([run("r1", "lint")]), dag([], { runId: "r1", status: "succeeded" })],
       ["failed", dag([run("r1", "lint", { steps: { refuse: "succeeded", lint: "failed", wait_ci: "not_started" } })]), dag([], { runId: "r2" })],
       ["succeeded", dag([queued("r1")]), dag([])],
     ];
     for (const [state, before, after] of cases) {
-      const events = new RunEvents();
-      events.observe([before], 1000);
-      events.observe([after], 1100);
       const rows = fanRows(track(seen(before, 1000), after, 1100), after, 1100);
 
       expect(rows.map((r) => r.state)).toEqual([state]);
-      expect(events.lines[0].tone).toBe(state === "succeeded" ? "ok" : "failed");
     }
   });
 });

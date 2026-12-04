@@ -131,7 +131,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
   cross?: KanbanTask[]; onCross?: (id: string) => void; now: number; marks: Marks; names: Record<string, string>; roles: Roles; compact?: boolean; onOpen: () => void; onPress?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onPlay?: () => void; onHover?: (on: boolean) => void; onAhead?: () => void; dismiss: () => void; dismissStart?: () => void; style?: CSSProperties;
 }) {
-  const live = task.live, claim = marks.claim, queued = task.runs?.find((r) => r.status === "queued"), fault = actorFault(task.description);
+  const live = task.live, claim = marks.claim, fault = actorFault(task.description);
   const playing = onPlay && !claim && startLane(task, roles);
   const cls = ["card", chain && `chain-${chain}`, under && "under", task.frozen && "frozen", compact && "compact", playing && "startable", marks.saving && "saving", (marks.refusal || marks.failed) && "bad", marks.lifted && "ghost", claim && "claiming"].filter(Boolean).join(" ");
   const session = sessionChip(task, now);
@@ -151,10 +151,6 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
         <div className="mach sess">
           <span className="p" /><b>session</b><span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
           {claim.url && <a className="ago" href={claim.url} target="_blank" rel="noopener" title="Open session" onClick={stop} onPointerDown={stop}>↗</a>}
-        </div>
-      ) : queued ? (
-        <div className="mach queued" title="Its CI pipeline waits for a CI agent">
-          <span className="p" /><a href={queued.url} target="_blank" rel="noopener" title="Open CI pipeline" onClick={stop} onPointerDown={stop}><b>CI queued</b></a>
         </div>
       ) : task.released ? (
         <div className="mach released" title="Left Waiting when its dependencies finished">

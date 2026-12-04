@@ -1,5 +1,4 @@
-import type { Dag, FlowSnapshot } from "../api";
-import type { RunLine } from "../features/fanout/fanoutModel";
+import type { FlowSnapshot } from "../api";
 import type { FeedLine } from "./hud";
 import type { Move } from "./sky";
 
@@ -23,10 +22,9 @@ export function heldTasks(board: FlowSnapshot | undefined, known = new Map<strin
 export const rowName = (a: { task?: string | null; title?: string | null }, machine: string) => [a.task, a.title].find((n) => n && !SESSION_ID.test(n)) ?? machine;
 
 /**
- * The Recent feed's newest 40 lines at `now`: each move that changes its item's state but a session's tool and skill uses, each DAG run's line, and a DAG's own line for a run
- * no run line ended. A session's line is named for the task it holds in `held`, else for its machine, never its id. `moves` comes in time order.
+ * The Recent feed's newest 40 lines at `now`: each move that changes its item's state but a session's tool and skill uses. A session's line is named for the task it holds in `held`, else for its machine, never its id. `moves` comes in time order.
  */
-export function feedOf(moves: Move[], dags: Dag[], runs: RunLine[], now: number, held = new Map<string, string>()): Omit<FeedLine, "time">[] {
+export function feedOf(moves: Move[], now: number, held = new Map<string, string>()): Omit<FeedLine, "time">[] {
   const ev: Omit<FeedLine, "time">[] = [], state = new Map<string, string>();
   for (const e of moves) {
     if (e.at > now) continue;
@@ -38,12 +36,5 @@ export function feedOf(moves: Move[], dags: Dag[], runs: RunLine[], now: number,
     const who = task && SESSION_ID.test(task) ? e.machine : task ?? "";
     ev.push({ key: `m${item}:${e.event}:${e.at}`, at: e.stamp ?? e.at, who, what: e.event.toLowerCase(), where: e.machine, task });
   }
-  // a run line already says how its run ended, so the DAG's own line for that run is left out
-  const told = new Set(runs.filter((l) => l.tone).map((l) => l.runId));
-  for (const d of dags) {
-    const f = finished(d.finishedAt);
-    if (f <= now && !told.has(d.runId)) ev.push({ key: `d${d.name}`, at: f, who: d.name, what: "", where: d.status, dag: d.name });
-  }
-  ev.push(...runs);
   return ev.sort((a, b) => b.at - a.at).slice(0, 40);
 }

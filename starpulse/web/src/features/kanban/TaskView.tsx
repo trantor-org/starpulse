@@ -117,9 +117,6 @@ function SessionRows({ session, assignee, worked, startLane }: { session: Return
   return <div className="none">{worked ?"No session has claimed it: worked by hand" : startLane ? "No session holds this task. ▶ Start session, top right, opens one." : "No session holds this task"}</div>;
 }
 
-/** A run's ISO start in Arizona time, or a dash when the scheduler gave none it can parse. */
-const runStart = (iso: string) => (Number.isNaN(Date.parse(iso)) ? "—" : fmtAt(Date.parse(iso) / 1000));
-
 const checkClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);
 
 /** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below. */
@@ -628,11 +625,6 @@ export function TaskView(p: TaskViewProps) {
             </RailSection>
             <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
             {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
-            {!!p.task.runs?.length && (
-              <RailSection name="Runs" count={p.task.runs.length}>
-                {p.task.runs.map((r) => <div key={`${r.url} ${r.startedAt}`} className="pull"><a href={r.url} target="_blank" rel="noopener">{runStart(r.startedAt)} ↗</a><span className="k">{r.status}</span></div>)}
-              </RailSection>
-            )}
             <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
             <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} /></RailSection>
             {deps.dependsOn.length + deps.holds.length + deps.follows.length > 0 && <RailSection name="Dependencies" count={deps.dependsOn.length + deps.holds.length + deps.follows.length + deps.more}>

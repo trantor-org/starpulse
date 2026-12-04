@@ -644,21 +644,6 @@ describe("the Move to menu under a moving pointer", () => {
   });
 });
 
-describe("the task view's workflow runs", () => {
-  it("links each run the task's id names, and draws no section for a task with none", () => {
-    const runs = [{ url: "http://temporal/dag-runs/w/dag-run-task-7-1", status: "failed", startedAt: "2026-10-17T15:00:00Z" }];
-    expect(draw({ task: { ...task, runs } })).toContain('href="http://temporal/dag-runs/w/dag-run-task-7-1"');
-    expect(draw({ task })).not.toContain(">Runs<");
-  });
-
-  it("writes each run's start in Arizona time, and a dash for a start it cannot read", () => {
-    const runs = [{ url: "#", status: "failed", startedAt: "2026-10-17T15:00:00Z" }, { url: "#", status: "running", startedAt: "" }];
-    const html = draw({ task: { ...task, runs } });
-    expect(html).toContain("Oct 17, 08:00 ↗");
-    expect(html).toContain("— ↗");
-  });
-});
-
 describe("the task view's Pull requests rail", () => {
   const pull = (number: number, over: Partial<Pull> = {}): Pull => ({ number, repo: "o/r", url: `http://pr/${number}`, checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, ...over });
   const section = (html: string) => railOf(html).split('<section class="sec rs">').find((s) => s.includes(">Pull requests<")) ?? "";

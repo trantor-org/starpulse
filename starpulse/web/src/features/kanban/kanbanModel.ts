@@ -43,8 +43,6 @@ export interface KanbanTask {
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
   prs: Pull[];
-  /** The runs a runs adapter tags with the task, each linked to the run's page. */
-  runs?: { url: string; status: string; startedAt: string }[];
   description: string;
   /** The task's acceptance criteria and Definition of Done as the snapshot carries them; absent when the snapshot slims them off. */
   acceptanceCriteria?: { n: number; text: string; checked: boolean }[];
@@ -412,7 +410,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,
-      openDeps: dependencies.filter((d) => open.has(d)).length, prs, runs: a.runs ?? [], description: a.description ?? "",
+      openDeps: dependencies.filter((d) => open.has(d)).length, prs, description: a.description ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, slotHeld: a.slot_held ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],

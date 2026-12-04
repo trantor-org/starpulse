@@ -39,6 +39,8 @@ export interface Sky {
   flows: Record<string, FlowSnapshot>;
   board: FlowSnapshot;
   dags: Dag[];
+  /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
+  jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
   pools: Pool[];
   dagBy: Record<string, Dag>;
@@ -185,6 +187,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     flows,
     board,
     dags: snap.dags,
+    jobsRead: snap.jobsRead !== false,
     pools: snap.pools ?? [],
     dagBy: Object.fromEntries(snap.dags.map((d) => [d.name, d])),
     writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),

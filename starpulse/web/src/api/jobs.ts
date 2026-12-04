@@ -17,7 +17,7 @@ const JOB_FIELDS = [
 const DOMAINS = "domains { name dags { name } processes { name dags { name } } } cues { dag event state on resolves grace } pools { name cap running queued }";
 const SUBSCRIPTION = `subscription ($from: Int!) { jobs(from: $from) { jobs { ${JOB_FIELDS} } error ${DOMAINS} } }`;
 
-/** How long the one read may take, its body included, before it rejects and `useJobs` retries. */
+/** How long the one read may take, its body included, before it rejects and the connection reads again. */
 export const READ_TIMEOUT_MS = 30_000;
 
 /** Every job on one page: a first page holding fewer than its `total` is asked again for that many. */

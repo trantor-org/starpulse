@@ -6,7 +6,6 @@ import { token } from "./palette";
 import { feedOf } from "./feed";
 import { nameLines } from "./dagTies";
 import { PULSE } from "./sky";
-import type { Dag } from "../api";
 
 const FIN = 100;
 const sweep = (fins: number[], from = FIN - 1, to = FIN + 12, step = 0.05) =>
@@ -62,28 +61,18 @@ describe("an agent's colour", () => {
 });
 
 describe("the Recent feed's lines", () => {
-  const dag: Dag = { name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-05T16:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] };
-  const fin = Date.parse(dag.finishedAt) / 1000;
-
   it("points a move's line at the task it moved", () => {
-    const [line] = feedOf([{ machine: "delivery", task: "TASK-7", at: 10, event: "PR_OPENED", to: "pr_opened", from: "claimed" }], [], [], 20);
+    const [line] = feedOf([{ machine: "delivery", task: "TASK-7", at: 10, event: "PR_OPENED", to: "pr_opened", from: "claimed" }], 20);
 
     expect(line).toMatchObject({ who: "TASK-7", what: "pr_opened", where: "delivery", task: "TASK-7" });
-  });
-
-  it("points a DAG's own finished line at the DAG, with no task", () => {
-    const [line] = feedOf([], [dag], [], fin + 1);
-
-    expect(line).toMatchObject({ who: "temporal/deliver", where: "succeeded", dag: "temporal/deliver" });
-    expect(line.task).toBeUndefined();
   });
 
   it("keeps a move line's key when an older move ages out, so the line under the pointer is not remounted", () => {
     const old = { machine: "delivery", task: "TASK-6", at: 5, event: "CLAIMED", to: "claimed", from: "ready" };
     const kept = { machine: "delivery", task: "TASK-7", at: 10, event: "PR_OPENED", to: "pr_opened", from: "claimed" };
 
-    const before = feedOf([old, kept], [], [], 20).find((l) => l.task === "TASK-7");
-    const after = feedOf([kept], [], [], 20).find((l) => l.task === "TASK-7");
+    const before = feedOf([old, kept], 20).find((l) => l.task === "TASK-7");
+    const after = feedOf([kept], 20).find((l) => l.task === "TASK-7");
 
     expect(after?.key).toBe(before?.key);
   });
@@ -93,7 +82,7 @@ describe("the Recent feed's lines", () => {
 
     const merged = { machine: "delivery", task: "TASK-7", at: 7, event: "MERGED", to: "merged", from: "ci_red" };
 
-    const [late, , early] = feedOf([red(5, "ci_green"), merged, red(10, "merged")], [], [], 20);
+    const [late, , early] = feedOf([red(5, "ci_green"), merged, red(10, "merged")], 20);
 
     expect(late.key).not.toBe(early.key);
   });
@@ -102,19 +91,19 @@ describe("the Recent feed's lines", () => {
   const session = (event: string, at = 10) => ({ machine: "harness", task: SID, at, event, to: event === "SESSION_STOPPED" ? "stopped" : "active", from: null });
 
   it("leaves out a session's tool and skill uses, keeping its start and stop", () => {
-    const lines = feedOf([session("SESSION_STARTED", 4), session("TOOL_USED", 5), session("SKILL_USED", 6), session("SESSION_STOPPED", 7)], [], [], 20);
+    const lines = feedOf([session("SESSION_STARTED", 4), session("TOOL_USED", 5), session("SKILL_USED", 6), session("SESSION_STOPPED", 7)], 20);
 
     expect(lines.map((l) => l.what)).toEqual(["session_stopped", "session_started"]);
   });
 
   it("names a session's line by the task it holds, and lights that task", () => {
-    const [line] = feedOf([session("SESSION_STOPPED")], [], [], 20, new Map([[SID, "TASK-6160"]]));
+    const [line] = feedOf([session("SESSION_STOPPED")], 20, new Map([[SID, "TASK-6160"]]));
 
     expect(line).toMatchObject({ who: "TASK-6160", task: "TASK-6160", where: "harness" });
   });
 
   it("names a session that holds no task for its harness, never its id", () => {
-    const [line] = feedOf([session("SESSION_STARTED")], [], [], 20);
+    const [line] = feedOf([session("SESSION_STARTED")], 20);
 
     expect(line.who).toBe("harness");
   });

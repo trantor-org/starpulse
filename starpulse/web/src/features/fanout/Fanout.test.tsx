@@ -51,26 +51,10 @@ describe("the Recent feed's lines", () => {
     expect(html).not.toContain("moved");
     expect(html).not.toContain("deliver");
   });
-
-  it("colours a run's name by its outcome, green or red, and leaves the others as they are", () => {
-    const html = renderToStaticMarkup(
-      <FeedLines lines={[line({ key: "a", who: "temporal/a", tone: "ok" }), line({ key: "b", who: "temporal/b", tone: "failed" }), line({ key: "c", who: "temporal/c" })]} />,
-    );
-
-    expect(html).toContain('<b class="ok">temporal/a</b>');
-    expect(html).toContain('<b class="failed">temporal/b</b>');
-    expect(html).toContain("<b>temporal/c</b>");
-  });
-
-  it("flashes a line born after the page's first read, once", () => {
-    const html = renderToStaticMarkup(<FeedLines lines={[line({ key: "a", fresh: true }), line({ key: "b" })]} />);
-
-    expect(html.match(/class="new"/g)).toHaveLength(1);
-  });
 });
 
-describe("a Recent line that points at a task or DAG", () => {
-  const a = line({ key: "a", who: "TASK-1", task: "TASK-1" }), b = line({ key: "b", who: "temporal/nightly", dag: "temporal/nightly" });
+describe("a Recent line that points at a task", () => {
+  const a = line({ key: "a", who: "TASK-1", task: "TASK-1" }), b = line({ key: "b", who: "92ead411" });
   const rows = (props: Parameters<typeof FeedLines>[0]) => (FeedLines(props) as ReactElement<{ children: ReactElement<Record<string, () => void>>[] }>).props.children;
 
   it("reports hover, leave and click for a line the view can light, and leaves the others inert", () => {

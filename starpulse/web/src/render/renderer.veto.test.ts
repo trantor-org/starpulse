@@ -8,10 +8,11 @@ import type { Renderer } from "./rendererTypes";
 
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
 
-vi.mock("../api/stream", () => ({
+vi.mock("../api/stream", async (original) => ({
+  ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({
