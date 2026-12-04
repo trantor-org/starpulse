@@ -61,15 +61,19 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[[str, 
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
     appended also binds the session, by its Claude Code transcript id (`local_id` of the name the dispatch carries), to the
-    task, so its spend bills there from its first request; a session `local_id` finds no running transcript for is
-    left unbound."""
+    task, so its spend bills there from its first request; a session `local_id` finds no running transcript for, or
+    whose binding fails, is left unbound."""
 
     def dispatch(task: str, session: str, replaces: str, rebind: bool) -> bool:
         data = {"session": session, **({"replaces": replaces} if replaces else {}), **({"rebind": True} if rebind else {})}
         published = events.publish(HARNESS_MACHINE, DISPATCHED, actor="starpulse", task=task, data=data, log=log)
         if published is None:
             return False
-        session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task)
+        try:
+            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task)
+        except Exception:
+            # The dispatch is on the log: raising would have the caller publish it again.
+            logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)
         return True
 
     return dispatch

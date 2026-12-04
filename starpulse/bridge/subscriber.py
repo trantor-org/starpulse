@@ -172,9 +172,10 @@ class Subscriber:
         checked: a refused dispatch leaves a task out of the working lane, and its next move drops the session. One
         another session holds is left to that session, unless the dispatch `replaces` it: that holder was found dead, and
         the read model may still show it, with no entry following a rebind."""
-        holder, rules, _ = self._holder(self._feed().task(task, lean=True))
+        holder, rules, incidents = self._holder(self._feed().task(task, lean=True))
         if session and holder in ("", session, replaces):
-            self._grant(session, task, self._held(task, rules))
+            # A lagging row computes none: only a move drops what the session holds.
+            self._grant(session, task, self._held(task, rules), incidents or None)
 
     def _held(self, task: str, rules: Rules) -> list[str]:
         """The `claim` subjects, with the `pr_opened` subjects of each pull request the task already cites: a session
