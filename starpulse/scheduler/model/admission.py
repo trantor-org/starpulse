@@ -235,9 +235,9 @@ def decide(
 
     The refused follow in that order too, so the first decision is the task that would start first.
 
-    A frozen task is refused `FROZEN` and holds no room. A task of the policy's lane that an open incident holds
+    A frozen task is refused `FROZEN` and holds no room. A task an open incident holds
     (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
-    and holds no room; the owner and the tasks it depends on stay admissible. A task whose profile names no tier in the policy's weights is
+    and holds no room; the owner and the tasks it depends on stay admissible, and a verify-lane pass holds none. A task whose profile names no tier in the policy's weights is
     refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
     blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
@@ -284,7 +284,7 @@ def decide(
             overfit = ()
         elif (
             task["id"] not in starting
-            and task["state"] == policy.lane
+            and lane != policy.verify_lane
             and (owner := _held_by(task, incidents, dependencies))
         ):
             blocked_by = owner

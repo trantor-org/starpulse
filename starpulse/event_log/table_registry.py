@@ -49,6 +49,53 @@ CLASSES: dict[str, str] = {
 }
 
 
+#: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
+#: package names the script.
+READERS: dict[str, str] = {
+    "starpulse_events": "Task History and the log's followers",
+    "starpulse_machine_events": "machine state, conformance and session delivery",
+    "starpulse_latest_events": "the Board's newest holder and machine facts",
+    "starpulse_lane_changes": "lane history, conformance replay and the board import",
+    "starpulse_learned_steps": "run graphs drawn from the steps seen",
+    "starpulse_stream_events": "the event store's optimistic-concurrency writes and projections",
+    "starpulse_checkpoints": "each log reader's resume position",
+    "starpulse_settings": "operator settings and reader cursors",
+    "starpulse_worker_state": "worker status and the series `/metrics` relays",
+    "starpulse_scheduler_runs": "scheduler admission and its run metrics",
+    "starpulse_retired_tasks": "task reads of a retired task",
+    "starpulse_pull_requests": "the task's pull request state",
+    "starpulse_machine_versions": "the machine registry",
+    "starpulse_machine_active": "the machine registry",
+    "starpulse_policy_versions": "the policy store",
+    "starpulse_policy_active": "the policy store",
+    "starpulse_session_tasks": "billing a session's spend to its dispatched task",
+    "starpulse_task_links": "a task's pull request links",
+    "starpulse_daily_report": "the daily report",
+    "starpulse_doc_index": "the board's doc reads",
+    "starpulse_traces": "the task trace",
+    "starpulse_stays": "time and spend per state",
+    "starpulse_signal_folds": "task spend and the skill series on `/metrics`",
+    "starpulse_signal_fold_parts": "the session ledger's next fold and task spend",
+    "starpulse_task_sessions": "task spend",
+    "starpulse_task_phase_spend": "task spend norms",
+    "starpulse_tasks": "the Board and task views",
+    "starpulse_task_criteria": "the task view and the task actor",
+    "starpulse_task_comments": "the task view",
+    "starpulse_board_keys": "task lookup by any of its names",
+    "starpulse_machine_tasks": "the Board's lanes",
+    "starpulse_milestones": "the milestone views",
+    "starpulse_snapshot_deltas": "the Board's change feed",
+    "github_inbox": "the GitHub webhook consumer",
+    "github_inbox_state": "the GitHub inbox's delivery position",
+    "github_reconcile_state": "the GitHub reconcile cursor",
+}
+
+
+def unread(names: Iterable[str]) -> list[str]:
+    """Those of `names` that name no reading feature; a dead table owes none."""
+    return sorted(name for name in set(names) - set(READERS) if CLASSES.get(name) != "dead")
+
+
 def unclassed(names: Iterable[str]) -> list[str]:
     return sorted(set(names) - set(CLASSES))
 
