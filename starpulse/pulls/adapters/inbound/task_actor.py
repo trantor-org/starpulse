@@ -2380,6 +2380,8 @@ class TaskActor:
         """The tail read harness `event` for `name`'s session: it is at work after a wake and until it stops, settles or ends.
         A start answers the task's resume, so the next end is a loss of its own."""
         with self._lock:
+            if event in WOKE and name not in self._awake:
+                self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
             (self._awake.add if event in WOKE else self._awake.discard)(name)
             if event in _PROMPTED:
                 self._settles.pop(name, None)
@@ -3138,7 +3140,8 @@ class TaskActor:
         )  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
         if self._log is not None:
             start_requests.want(self._log, name, verb)
-            self._memory.keep(name, slot_wanted=True)  # the card draws "waiting for a session slot" from its own read
+            # the card draws "waiting for a session slot" from its own read; a working holder waits for none
+            self._memory.keep(name, slot_wanted=None if name in self._awake else True)
 
     def _unwant(self, name: str) -> None:
         if self._log is None:
@@ -3177,11 +3180,15 @@ class TaskActor:
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
         if self._log is None or start_requests.wanted(self._log).get(name) != row:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
+        with self._lock:
+            self._memory.keep(name, slot_wanted=None)  # granted, whatever the start then does
         if (
             self._refused_at.get(name) == row["at"]
             or row["verb"] in ("resume", "revive")
             and self._live_since(name, row["at"])
         ):
+            with self._lock:
+                self._memory.keep(name, resume_held=None)
             self._unwant(name)  # answered already (sent, or a session since): a refused withdrawal kept it
             return
         if row["verb"] == "restart":
