@@ -41,6 +41,7 @@ from starpulse.contracts.api.dto.requests import (
     MilestonePutRequest,
     StartRequest,
     StepsRequest,
+    TaskBatchRequest,
     TaskPutRequest,
 )
 from starpulse.contracts.api.dto.results import (
@@ -49,7 +50,6 @@ from starpulse.contracts.api.dto.results import (
     Completed,
     Created,
     CreatedEach,
-    DuplicatesChecked,
     Dispatched,
     Edited,
     FreezeRequested,
@@ -88,6 +88,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/steps": StepsRequest,
     "/api/incidents": IncidentRequest,
     "/api/tasks": CreateRequest,
+    "/api/tasks/batch": TaskBatchRequest,
     "/api/machines": MachineRecord,
     "/api/machines/{name}": MachineRecord,
     "/api/machines/batch": MachineBatchRequest,
@@ -133,7 +134,8 @@ BODIES: dict[str, Any] = {
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
     "start": Started | ApiError,
-    "create": Created | CreatedEach | DuplicatesChecked | ApiError,
+    "create": Created | ApiError,
+    "task_batch": CreatedEach | ApiError,
     "task_link_put": Link | ApiError,
     "task_link_delete": Link | ApiError,
     "task_put": Edited
@@ -218,7 +220,8 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),
-    ("PUT", "/api/tasks"): _write("Create tasks", "create", CreateRequest, "201"),
+    ("POST", "/api/tasks"): _write("Create a task", "create", CreateRequest, "201"),
+    ("POST", "/api/tasks/batch"): _write("Create tasks", "task_batch", TaskBatchRequest),
     ("PUT", "/api/tasks/{id}"): _write(
         "Write a task over the base named, or reopen, complete, restore, retire, take over, park, ask for a freeze or"
         " unfreeze or dispatch a session to it",

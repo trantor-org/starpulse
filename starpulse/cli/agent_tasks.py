@@ -559,7 +559,11 @@ def record_call(
         raise agent_wire.CliError("not_found" if any(text in message for text in absent) else "unavailable", message)
     if status in (400, 403, 409, 422):
         # A 400 or 422 names the request model and the schema of the field it refused, so the caller sees a valid value.
-        raise agent_wire.CliError("refused", message, **{key: document[key] for key in ("model", "schema") if key in document})
+        raise agent_wire.CliError(
+            "refused",
+            message,
+            **{key: document[key] for key in ("model", "schema", "duplicateSearch") if key in document},
+        )
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
 
@@ -603,7 +607,8 @@ def _created_task(args: argparse.Namespace) -> dict[str, Any]:
         "documentation": args.documentation,
         "definitionOfDone": args.dod,
     }
-    return {"title": args.title, **{k: v for k, v in given.items() if v is not None}}
+    claim = {"claim": True} if args.claim else {}
+    return {"title": args.title, **{k: v for k, v in given.items() if v is not None}, **claim}
 
 
 _BY_SOURCE = "query TasksBySource($source: String) { tasks(filter: {source: $source}) { items { id: key title state } } }"
@@ -637,16 +642,18 @@ def task_create(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     the `unblocked` tasks and why."""
     base, path = agent_wire.server_url(args.server, environ), "/api/tasks"
     if args.batch:
+        if args.claim:
+            raise agent_wire.CliError("usage", "--claim files one task; in a batch give one spec `claim: true`")
         return _create_batch(args, environ, base, path)
     if args.title is None:
         raise agent_wire.CliError("usage", "name the task's title, or --batch FILE for several")
     if args.source and (held := _open_with_source(args, environ, args.source)):
         return {"task": held[0]["id"], "existing": True}
-    status, reply = agent_wire.put_keyed(base, path, {**_created_task(args), **writer(args, environ)}, args.request_key)
+    status, reply = agent_wire.put_keyed(
+        base, path, {**_created_task(args), **writer(args, environ)}, args.request_key, agent_wire.post
+    )
     created = record_call(base, path, status, reply, ok=(201,))
-    if unblocked := created.get("unblocked"):
-        unblocked = {created["task"]: unblocked}
-        raise agent_wire.CliError("refused", _not_blocking(unblocked), task=created["task"], unblocked=unblocked)
+    _refuse_undone({created["task"]: created}, task=created["task"])
     return {"task": created["task"]}
 
 
@@ -658,34 +665,52 @@ def _not_blocking(unblocked: dict[str, dict[str, str]]) -> str:
     )
 
 
+def _undone(created: Mapping[str, Mapping[str, Any]]) -> tuple[str, dict[str, Any]]:
+    """What each task of `created` asked for beside it that could not be done: the sentence, and the error's fields."""
+    unblocked = {task: found["unblocked"] for task, found in created.items() if found.get("unblocked")}
+    unheld = {task: found["unheld"] for task, found in created.items() if found.get("unheld")}
+    said = [_not_blocking(unblocked)] if unblocked else []
+    said += [f"{task} was created but no session holds it: {why}" for task, why in unheld.items()]
+    named = {name: found for name, found in (("unblocked", unblocked), ("unheld", unheld)) if found}
+    return "; ".join(said), named
+
+
+def _refuse_undone(created: Mapping[str, Mapping[str, Any]], **fields: Any) -> None:
+    said, named = _undone(created)
+    if said:
+        raise agent_wire.CliError("refused", said, **fields, **named)
+
+
 def _create_batch(args: argparse.Namespace, environ: Mapping[str, str], base: str, path: str) -> dict[str, Any]:
     """The batch create of the JSON list `args.batch` names (`-` for stdin) for `task_create`."""
     text = _read(args.batch)
     specs = json.loads(text)
-    status, reply = agent_wire.put_keyed(base, path, {"tasks": specs, **writer(args, environ)}, args.request_key)
-    results = record_call(base, path, status, reply, ok=(201,))["results"]
-    created = [result["task"] for result in results if "task" in result]
-    unblocked = {result["task"]: result["unblocked"] for result in results if result.get("unblocked")}
+    who = {**writer(args, environ), "op": "create"}
+    # a spec that is no object goes as it is, for the server to refuse with the schema a spec meets
+    ops = [{**spec, **who} if isinstance(spec, dict) else spec for spec in specs]
+    batch = f"{path}/batch"
+    status, reply = agent_wire.put_keyed(base, batch, {"ops": ops}, args.request_key, agent_wire.post)
+    results = record_call(base, batch, status, reply)["results"]
+    beside = {result["task"]: result for result in results if "task" in result}
+    created = list(beside)
     refused = {str(position): result["error"] for position, result in enumerate(results, 1) if "error" in result}
-    extra = {"unblocked": unblocked} if unblocked else {}
+    said, named = _undone(beside)
     if refused:
         message = f"{len(refused)} of {len(specs)} tasks refused: " + "; ".join(
             f"#{position} {error}" for position, error in refused.items()
         )
-        message += f"; {_not_blocking(unblocked)}" if unblocked else ""
+        message += f"; {said}" if said else ""
         searched = {str(at): found for at, result in enumerate(results, 1) if (found := result.get("duplicateSearch"))}
         raise agent_wire.CliError(
             "refused",
             message,
             created=created,
             refused=refused,
-            **extra,
+            **named,
             **({"duplicateSearch": searched} if searched else {}),
         )
-    if unblocked:
-        raise agent_wire.CliError("refused", _not_blocking(unblocked), task=created, **extra)
-    checked = {str(position): result for position, result in enumerate(results, 1) if "open" in result}
-    return {"task": created, **({"checked": checked} if checked else {})}
+    _refuse_undone(beside, task=created)
+    return {"task": created}
 
 
 def _task_edit_call(

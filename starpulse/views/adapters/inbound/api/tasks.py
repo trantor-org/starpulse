@@ -1,6 +1,6 @@
 """Tasks: every write that changes one.
 
-- `PUT /api/tasks` creates; `PUT /api/tasks/{id}` writes over the `base` it names, or reopens (`reopen`), completes
+- `POST /api/tasks` creates one and `POST /api/tasks/batch` several; `PUT /api/tasks/{id}` writes over the `base` it names, or reopens (`reopen`), completes
   (`completed: true`), restores (`archived: false`), retires (`retired: true`), takes over (`interactive: true`), parks (`park`) or dispatches a
   session (`assignee`); `DELETE /api/tasks/{id}` archives: the task writes.
 - `PUT` and `DELETE /api/tasks/{id}/links` store and remove a pull request link, keyed by the task's UUID, for the
@@ -26,6 +26,7 @@ from starpulse.views.application.commands.moves import (
 )
 from starpulse.views.application.commands.tasks import (
     create_task,
+    create_tasks,
     delete_task,
     put_task,
     task_record,
@@ -77,10 +78,28 @@ def routes(api: Api) -> list[ApiRoute]:
     forges = {"github": GitHubAdapter()}
     return [
         *(WriteRoute(path, ("POST",), written(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),
-        WriteRoute(
-            "/tasks",
-            ("PUT",),
-            written("create", whole_body(lambda client, raw: create_task(client, raw, create, feed, duplicates, board))),
+        *(
+            WriteRoute(
+                path,
+                ("POST",),
+                written(
+                    kind,
+                    whole_body(
+                        lambda client, raw, filed=filed: filed(
+                            client,
+                            raw,
+                            create,
+                            feed,
+                            duplicates,
+                            board,
+                            dispatch=services.dispatch,
+                            entrypoint=services.entrypoint,
+                            live=services.live,
+                        )
+                    ),
+                ),
+            )
+            for path, filed, kind in (("/tasks", create_task, "create"), ("/tasks/batch", create_tasks, "task_batch"))
         ),
         WriteRoute(
             "/tasks/{id:path}/links",

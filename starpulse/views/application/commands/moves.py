@@ -134,6 +134,35 @@ def remote_control_refusal(
     return 409, {"error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims {task}: {way}"}
 
 
+def claimer_refusal(
+    task: str, session: str, started: bool, entrypoint: Entrypoint | None = None, live: Live | None = None
+) -> tuple[int, dict[str, str]] | None:
+    """Why `session` may claim no task, judged from the session alone: a project-thread one, or one its harness cannot
+    confirm live."""
+    if refused := remote_control_refusal(task, session, entrypoint, started):
+        return refused
+    if live is not None and not live(session):
+        return 409, {
+            "error": f"{session} is not a session its harness confirms live: only a running session holds {task}",
+            "not_live": session,
+        }
+    return None
+
+
+def holding_refusal(feed: BoardFeed, task: str, session: str) -> tuple[int, dict[str, str]] | None:
+    """The 409 for a session that already holds a task In Progress other than `task`: a session holds one."""
+    others = [
+        a["id"]
+        for a in feed.open_tasks()
+        if a["state"] == feed.roles.working and same_session(a.get("assignee"), session) and a["id"] != task
+    ]
+    if not others:
+        return None
+    return 409, {
+        "error": f"this session already holds {others[0]} In Progress: park it, defer it or finish it before dispatching to {task}"
+    }
+
+
 def dispatch_task(
     task: str,
     session: str,
@@ -157,13 +186,8 @@ def dispatch_task(
     """
     if dispatch is None:
         return 501, {"error": "this deployment publishes no dispatch events"}
-    if refused := remote_control_refusal(task, session, entrypoint, started):
+    if refused := claimer_refusal(task, session, started, entrypoint, live):
         return refused
-    if live is not None and not live(session):
-        return 409, {
-            "error": f"{session} is not a session its harness confirms live: only a running session holds {task}",
-            "not_live": session,
-        }
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     roles, holder = feed.roles, str(agent.get("assignee") or "")
@@ -177,15 +201,8 @@ def dispatch_task(
         }
     if holder and not same_session(holder, session) and not (replaces and same_session(holder, replaces)):
         return 409, {"error": f"{task} is already In Progress, held by {holder}"}
-    others = [
-        a["id"]
-        for a in feed.open_tasks()
-        if a["state"] == roles.working and same_session(a.get("assignee"), session) and a["id"] != task
-    ]
-    if others:
-        return 409, {
-            "error": f"this session already holds {others[0]} In Progress: park it, defer it or finish it before dispatching to {task}"
-        }
+    if refused := holding_refusal(feed, task, session):
+        return refused
     if not dispatch(task, session, replaces, rebind):
         return 502, {"error": f"the event log refused the dispatch of {session} to {task}: dispatch again"}
     return 200, {"task": task, "session": session}

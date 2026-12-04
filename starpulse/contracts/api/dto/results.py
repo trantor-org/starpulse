@@ -63,29 +63,21 @@ class FreezeRequested(_Api):
 
 
 class Created(_Api):
-    task: str
-
-
-class Candidate(_Api):
-    """An open task a duplicate search found: `status` is its lane as the search index holds it."""
+    """A create's answer: the new `task`, with what the create asked for beside it that could not be done."""
 
     task: str
-    title: str
-    status: str
-
-
-class DuplicatesChecked(_Api):
-    """A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates."""
-
-    duplicateSearch: str
-    open: list[Candidate]
+    unblocked: dict[str, str] | None = Field(
+        None, description="Each task `blocks` named that was not made to wait, and why."
+    )
+    unheld: str | None = Field(
+        None, description="Why a `claim` did not reach the task actor: the task is filed and no session holds it."
+    )
 
 
 class CreatedEach(_Api):
-    """A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs
-    came."""
+    """A batch's answer: each op's new task, or why it was refused, in the order the ops came."""
 
-    results: list[Created | DuplicatesChecked | SkillRefusal | ApiError]
+    results: list[Created | SkillRefusal | ApiError]
 
 
 class MachineAccepted(_Api):

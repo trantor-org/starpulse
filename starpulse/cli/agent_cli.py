@@ -858,6 +858,12 @@ def _parser() -> argparse.ArgumentParser:
         "a dependency `ref:<label>` names the earlier spec with that `ref`",
     )
     agent_flags.create_flags(create)
+    create.add_argument(
+        "--claim",
+        action="store_true",
+        help="file the task as held by `--session`: the task actor pins it and moves it to In Progress; "
+        "refused when that session holds another task",
+    )
     edit = leaf(
         task_verbs,
         "edit",
