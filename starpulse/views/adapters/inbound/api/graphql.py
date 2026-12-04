@@ -789,17 +789,12 @@ async def _runs_by_task(info: strawberry.Info) -> dict[str, list[dict]]:
 @task("sessions")
 async def _sessions(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     api = info.context["api"]
-    return await _listed(
-        agent,
-        info,
-        "sessions",
-        lambda cards: {
-            card["id"]: [
-                {"harness": api.services.harness, **pin} for pin in api.history.sessions(_history_key(card, info))
-            ]
-            for card in cards
-        },
-    )
+
+    def read(keys: set[str]) -> dict[str, list[dict]]:
+        pins = api.history.sessions(keys)
+        return {key: [{"harness": api.services.harness, **pin} for pin in pins[key]] for key in keys}
+
+    return await _listed_by_key(agent, info, "sessions", read)
 
 
 async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[list[dict]], dict[str, Any]]) -> Any:
@@ -813,6 +808,19 @@ async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[
         cards = [agent] if listed is None else list(listed.values())
         reads[key, scope] = asyncio.ensure_future(_worker(info, read, cards))
     return (await reads[key, scope]).get(agent["id"])
+
+
+async def _listed_by_key(
+    agent: dict, info: strawberry.Info, key: Any, read: Callable[[set[str]], dict[str, Any]]
+) -> Any:
+    """`_listed` of a read the History answers for many task keys at once."""
+
+    def listed(cards: list[dict]) -> dict[str, Any]:
+        keys = {card["id"]: _history_key(card, info) for card in cards}
+        found = read(set(keys.values()))
+        return {card: found[held] for card, held in keys.items()}
+
+    return await _listed(agent, info, key, listed)
 
 
 async def _record(agent: dict, info: strawberry.Info, *, lean: bool = False) -> dict | None:
@@ -1039,14 +1047,7 @@ def _history_key(agent: dict, info: strawberry.Info) -> str:
 
 @task("lanePath")
 async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    lane_paths = info.context["api"].history.lane_paths
-
-    def read(cards: list[dict]) -> dict[str, list[dict]]:
-        keys = {card["id"]: _history_key(card, info) for card in cards}
-        paths = lane_paths(set(keys.values()))
-        return {card: paths[key] for card, key in keys.items()}
-
-    return await _listed(agent, info, "lanePath", read)
+    return await _listed_by_key(agent, info, "lanePath", info.context["api"].history.lane_paths)
 
 
 @task("creation")
@@ -1097,7 +1098,8 @@ async def _plan_revisions(agent: strawberry.Parent[dict], info: strawberry.Info)
 async def _stays(agent: strawberry.Parent[dict], info: strawberry.Info, machine: str | None = None) -> list[dict]:
     if machine is not None and machine not in info.context["feed"].machines:
         raise GraphQLError(f"unknown machine {machine}")
-    return await _worker(info, info.context["api"].history.stays, _history_key(agent, info), machine)
+    read = partial(info.context["api"].history.stays, machine=machine)
+    return await _listed_by_key(agent, info, ("stays", machine), read)
 
 
 @task("links")

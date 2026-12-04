@@ -84,9 +84,25 @@
       }
     },
     "/api/tasks": {
-      "put": {
+      "post": {
         "summary": "Handle",
-        "operationId": "handle_api_tasks_put",
+        "operationId": "handle_api_tasks_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/batch": {
+      "post": {
+        "summary": "Handle",
+        "operationId": "handle_api_tasks_batch_post",
         "responses": {
           "200": {
             "description": "Successful Response",

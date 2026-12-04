@@ -142,8 +142,8 @@ def _listed(candidates: list[dict[str, str]]) -> str:
 
 def duplicate_search(
     found: Duplicates, queries: list[str], text: str, *, source: str = ""
-) -> tuple[str, list[dict[str, str]]]:
-    """The `duplicate_search` record for a create of `text` and the candidates it lists, from the creator's `queries`, the
+) -> str:
+    """The `duplicate_search` record for a create of `text`, listing the candidates from the creator's `queries`, the
     open tasks citing what `text` cites and the tasks nearest its meaning.
 
     Each leg considers the open tasks and those finished in the last 30 days; each query also searches the open tasks
@@ -180,4 +180,4 @@ def duplicate_search(
         parts.append(f"Open candidates: {_listed(opened)}")
     if error:
         parts.append(f"Semantic candidates unavailable, so full-text search alone ran: {error}")
-    return "\n\n".join(parts), opened
+    return "\n\n".join(parts)

@@ -51,7 +51,7 @@ from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, summaries  # noqa: F401 - declares the dead step-summaries table until a migration drops it
-from starpulse.flow_metrics.adapters.outbound.stays import of_task as task_stays
+from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
 from starpulse.machine_engine.model.transitions import Table as Transitions
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -539,9 +539,9 @@ class HistoryStore:
             paths[uuids[uuid]].append(tuple(row))
         return {task: lane_changes(found) for task, found in paths.items()}
 
-    def stays(self, task: str, machine: str | None = None) -> list[dict]:
-        """The task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
-        return task_stays(self.engine, task, machine)
+    def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
+        """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
+        return task_stays(self.engine, tasks, machine)
 
     def traces(self, task: str) -> list[dict]:
         """The task's Traces, oldest first, from their stored rows alone."""
@@ -561,13 +561,16 @@ class HistoryStore:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""
         return EventStore(self.engine).count("task", task, "PlanRevised")
 
-    def sessions(self, task: str) -> list[dict]:
-        """`{session, pinned_at}` for each session a `Claimed` Event pinned to the task, once, at its first pin, oldest first."""
-        pins: dict[str, float] = {}
-        for event in EventStore(self.engine).read("task", task):
-            if event.type == "Claimed":
+    def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
+        """Each task's `{session, pinned_at}` for each session a `Claimed` Event pinned to it, once, at its first pin,
+        oldest first."""
+        found: dict[str, list[dict]] = {}
+        for task, claimed in EventStore(self.engine).read_type("task", list(tasks), "Claimed").items():
+            pins: dict[str, float] = {}
+            for event in claimed:
                 pins.setdefault(event.payload["assignee"], event.at)
-        return [{"session": session, "pinned_at": at} for session, at in pins.items()]
+            found[task] = [{"session": session, "pinned_at": at} for session, at in pins.items()]
+        return found
 
     def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
         """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their count."""

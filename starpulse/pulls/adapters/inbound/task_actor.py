@@ -3726,7 +3726,8 @@ class TaskActor:
         self._refused[name] = note
         if note in self._comment_texts(name):
             return
-        if not self._wake_holder(name, "REVIEW_REFUSED", reason):
+        # the head goes in the wake too: without it a new head's line repeats the last one byte for byte
+        if not self._wake_holder(name, "REVIEW_REFUSED", reason, **({"head": heads} if heads else {})):
             return  # the wake and the note are both tried again on the next change
         written = self._apply(name, {}, note)
         if not written.ok:
@@ -3740,13 +3741,15 @@ class TaskActor:
             return set()
         return {str(comment.get("text") or "").strip() for comment in comments}
 
-    def _wake_holder(self, name: str, event: str, reason: str) -> bool:
+    def _wake_holder(self, name: str, event: str, reason: str, **data: str) -> bool:
         """Publish `event` on the task's topic, which the holder's consumer carries (`task.<id>.review_refused`); False
         when the log refused it."""
         if self._log is None:
             return True
         return (
-            machine_events.publish(IN_PROGRESS, event, actor=ACTOR, task=name, data={"reason": reason}, log=self._log)
+            machine_events.publish(
+                IN_PROGRESS, event, actor=ACTOR, task=name, data={"reason": reason, **data}, log=self._log
+            )
             is not None
         )
 

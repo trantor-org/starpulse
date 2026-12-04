@@ -16,7 +16,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import stays
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["added", "enter", "of_task", "spend"]
+__all__ = ["added", "enter", "of_tasks", "spend"]
 
 def enter(db: Connection, task: str, machine: str, state: str, at: float, last: tuple[float, str] | None) -> None:
     """Close the Stay `task` holds on `machine` with its length at `at`, and open one in `state` from `at`.
@@ -57,19 +57,27 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
         )
 
 
-def of_task(engine: Engine, task: str, machine: str | None = None) -> list[dict[str, Any]]:
-    """Each state `task` has left, oldest first, on `machine` or on every machine when None, read by its UUID: when it
-    entered it, for how many `seconds`, whether it is `reconstructed`, and its `spend` per model and effort pair (`[]` for
-    none, None when unknown)."""
+def of_tasks(engine: Engine, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Each state each of `tasks` has left, oldest first, on `machine` or on every machine when None, read by UUID for all
+    of them at once: when it entered it, for how many `seconds`, whether it is `reconstructed`, and its `spend` per model
+    and effort pair (`[]` for none, None when unknown)."""
     c = stays.c
-    held = (c.task_uuid == task_uuid.of(task), c.seconds.is_not(None), *([c.machine == machine] if machine else ()))
+    found: dict[str, list[dict[str, Any]]] = {task: [] for task in tasks}
     with engine.connect() as db:
-        found = db.execute(
-            select(c.machine, c.state, c.entered_at.label("enteredAt"), c.seconds, c.reconstructed, c.spend)
+        keys = task_uuid.tokens(db, list(found))
+        held = (c.task_uuid.in_(list(keys)), c.seconds.is_not(None), *([c.machine == machine] if machine else ()))
+        rows = db.execute(
+            select(c.task_uuid, c.machine, c.state, c.entered_at.label("enteredAt"), c.seconds, c.reconstructed, c.spend)
             .where(*held)
             .order_by(c.entered_at, c.machine)
         ).all()
-    return [{**row._mapping, "spend": None if row.spend is None else [_camel(pair) for pair in row.spend]} for row in found]
+    for row in rows:
+        stay = dict(row._mapping)
+        spent = stay["spend"]
+        stay["spend"] = None if spent is None else [_camel(pair) for pair in spent]
+        for task in keys[stay.pop("task_uuid")]:
+            found[task].append(stay)
+    return found
 
 
 def _camel(pair: dict[str, Any]) -> dict[str, Any]:

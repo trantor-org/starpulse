@@ -31,8 +31,8 @@ class Services:
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     start_session: Callable[..., str] | None = None
     """Starts a task's session in the harness the page picked."""
-    dispatch: Callable[[str, str, str], bool] | None = None
-    """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces)`."""
+    dispatch: Callable[[str, str, str, bool], bool] | None = None
+    """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
     open_incident: Callable[[str, dict[str, Any]], None] | None = None
     """Asks the task actor to open the incident a source names, with its `type`, `key`, `owner`, `finder` and
     `failingPull`; None refuses `PUT /api/incidents`."""

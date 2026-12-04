@@ -4,7 +4,7 @@ import contextlib
 import logging
 import re
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy.exc import OperationalError
 
@@ -40,12 +40,15 @@ from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     CreateSpec,
     EditRequest,
+    TaskBatchRequest,
+    TaskCreateOp,
     TaskDeleteRequest,
     TaskPutRequest,
 )
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import fallback_ask, in_description, paragraph_in
 from starpulse.machine_engine.model.board_lanes import lane_id
+from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     REPLAY_WAIT_S,
@@ -57,15 +60,16 @@ from starpulse.views.application.commands.guard import (
     who_of,
     with_request,
 )
-from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.lifecycle import block_tasks, blocks_refusal, park_task
 from starpulse.views.application.commands.moves import (
     Dispatcher,
     Entrypoint,
     Live,
+    claimer_refusal,
     close_refusal,
     dispatch_task,
     done_hint,
+    holding_refusal,
     is_remote_control,
     move_refusal,
     started_refusal,
@@ -75,12 +79,16 @@ from starpulse.views.application.commands.replays import Replays
 logger = logging.getLogger(__name__)
 
 
-#: The longest title a create accepts; a title is one line on a card, not a description.
-_TITLE_MAX = 300
 _REF = "ref:"  # a dependency naming a sibling in the same batch create by its `ref`
 #: Sections the board writes into a description itself: never a brief field, kept when an edit renders a brief again.
-_BOARD_SECTIONS = ("Needs attention", "Operator decision", "Start Criteria", "Retired Start Criteria", "Gate behind bug")
-_SECTION_HEADING = re.compile(r"^## +(.*?)[ \r]*$", re.M)
+_BOARD_SECTIONS = (
+    "Needs attention",
+    "Operator decision",
+    "Start Criteria",
+    "Retired Start Criteria",
+    "Gate behind bug",
+)
+_SECTION_HEADING = re.compile(r"^## +(.*?)[ \r]*$", re.MULTILINE)
 
 
 def _board_sections(description: str, names: tuple[str, ...] = _BOARD_SECTIONS) -> str:
@@ -117,6 +125,8 @@ def task_record(
 
 
 _REPLAYS = Replays()
+#: A batch's keys apart from its ops' keys: an op run under the key its own batch holds would wait on itself.
+_BATCHES = Replays()
 
 #: The edit change that adds a line to the task's notes rather than setting a record field.
 _APPEND_NOTES = "appendNotes"
@@ -355,9 +365,8 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
     details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
-    if request.brief is not None:
-        details["description"] = request.brief.render(request.follows)
-        details["startCriteria"] = criteria.stop_entries(request.brief.stop_conditions)
+    details["description"] = request.brief.render(request.follows)
+    details["startCriteria"] = criteria.stop_entries(request.brief.stop_conditions)
     if request.members:
         details["members"] = request.members
     if "definitionOfDone" in details:
@@ -366,7 +375,7 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
 
 
 def _searched(
-    spec: CreateSpec, who: Who, title: str, details: dict[str, Any], duplicates: Duplicates | None
+    spec: CreateSpec, who: Who, details: dict[str, Any], duplicates: Duplicates | None
 ) -> tuple[int, dict[str, Any]] | str | None:
     """The duplicate search of the create `spec` names: its record, which `details` then carries as `duplicate_search`,
     or the refusal; None when the create is no search's to judge.
@@ -375,47 +384,67 @@ def _searched(
     one with none is refused, since the guard on its resolution has no candidates to hold it to.
     """
     queries = spec.duplicateQueries or []
-    if not queries and not spec.source and not spec.checkDuplicates:
+    if not queries and not spec.source:
         if duplicates is not None and who.actor == AGENT and not spec.duplicateSearch:
-            return 409, {"error": "a create names `duplicateQueries` (`--duplicate-search-queries` on `backlog-task create`): words to search the board for a task that does this work"}
+            return 409, {"error": "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`): words to search the board for a task that does this work"}
         return None
     if duplicates is None:
-        if queries or spec.checkDuplicates:
+        if queries:
             return 409, {"error": "this server keeps no search index, so it cannot search for a duplicate"}
         return None
-    text = "\n".join([title, details.get("description", ""), *details.get("references", [])])
+    text = "\n".join([spec.title, details["description"], *details.get("references", [])])
     try:
-        record, opened = duplicate_search(duplicates, queries, text, source=spec.source or "")
+        record = duplicate_search(duplicates, queries, text, source=spec.source or "")
     except Linked as linked:
         return 409, {"error": f"LINKED {linked}; not filing a second task for the work an open task carries"}
     except EmbeddingError as exc:
         return 409, {"error": f"the duplicate search failed: {type(exc).__name__}: {exc}"}
-    if spec.checkDuplicates:
-        return 200, {"duplicateSearch": record, "open": opened}
     return record
 
 
+class _Into(NamedTuple):
+    """What a create files into, and what its `claim` is held to and published through."""
+
+    create: TaskCreator
+    feed: BoardFeed | None
+    duplicates: Duplicates | None
+    board: Board | None
+    dispatch: Dispatcher | None
+    entrypoint: Entrypoint | None
+    live: Live | None
+
+
+def _claim_refusal(session: str, status: str | None, into: _Into) -> tuple[int, dict[str, str]] | None:
+    """Why `session` may not file a task as held by it, asked before the create so a refused one leaves no task."""
+    if into.feed is None or into.dispatch is None:
+        return 501, {"error": "this deployment publishes no dispatch events, so a create takes no claim"}
+    roles = into.feed.roles
+    if roles.ready is None or (status and lane_id(status) not in (roles.ready, roles.attention, roles.working)):
+        return 409, {
+            "error": "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
+        }
+    task = "the new task"
+    return claimer_refusal(task, session, False, into.entrypoint, into.live) or holding_refusal(
+        into.feed, task, session
+    )
+
+
 def _create(
-    spec: CreateSpec,
-    who: Who,
-    create: TaskCreator,
-    feed: BoardFeed | None,
-    siblings: Mapping[str, str],
-    board: Board | None,
-    cohort: bool = False,
-    duplicates: Duplicates | None = None,
+    spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohort: bool = False
 ) -> tuple[int, dict[str, Any]]:
-    """Create the task `spec` names through `create`, in the lane its `status` names or else the board's starting
-    lane, with each `ref:<label>` dependency replaced by the id `siblings` holds for the label, then add it to the
-    dependencies of each task its `blocks` names; a blocked task that refuses the write is named under `unblocked`."""
-    title = (spec.title or "").strip()
-    if not title or len(title) > _TITLE_MAX:
-        return 400, {"error": f'a create needs {{"title": "<1 to {_TITLE_MAX} characters>"}}'}
+    """Create the task `spec` names, in the lane its `status` names or else the board's starting lane, with each
+    `ref:<label>` dependency replaced by the id `siblings` holds for the label, then add it to the dependencies of each
+    task its `blocks` names, and publish its `claim`; what could not be done once the task was filed is named under
+    `unblocked` and `unheld`."""
+    who = who_of(spec)
+    feed, board = into.feed, into.board
+    if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
+        return refused
     details = _create_details(spec)
-    searched = _searched(spec, who, title, details, duplicates)
-    if isinstance(searched, tuple) and searched[0] != 200:
+    searched = _searched(spec, who, details, into.duplicates)
+    if isinstance(searched, tuple):
         return searched
-    if isinstance(searched, str):
+    if searched:
         details["duplicateSearch"] = searched
     if "dependencies" in details:
         dependencies = [
@@ -431,72 +460,119 @@ def _create(
             return refused
     # the id is the writer's to choose, so the lane is recorded under the id the write returns
     extra = {"cohort": True} if cohort else {}
-    if isinstance(searched, tuple):  # a check files nothing, but answers the refusal the create would meet
-        judged = create(title, {**details, "created_by": who.created_by}, actor=who.actor, audit=True, **extra)
-        if judged.ok:
-            return searched
-        return 409, {"error": judged.output, "skill": judged.skill, "duplicateSearch": searched[1]["duplicateSearch"]}
     try:
         written = record_written(
-            feed, None, who, lambda: create(title, {**details, "created_by": who.created_by}, actor=who.actor, **extra)
+            feed,
+            None,
+            who,
+            lambda: into.create(spec.title, {**details, "created_by": who.created_by}, actor=who.actor, **extra),
         )
     except OperationalError as error:
         if "database is locked" not in str(error):
             raise
         return 503, {"error": "the database is locked; send the create again"}
     if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill, **({"duplicateSearch": searched} if searched else {})}
-    if not (spec.blocks and feed is not None and board is not None):
-        return 201, {"task": written.output}
-    unblocked = block_tasks(feed, written.output, spec.blocks, who, board.read, board.edit)
-    return 201, {"task": written.output, **({"unblocked": unblocked} if unblocked else {})}
+        return 409, {
+            "error": written.output,
+            "skill": written.skill,
+            **({"duplicateSearch": searched} if searched else {}),
+        }
+    answer: dict[str, Any] = {"task": written.output}
+    blocks = spec.blocks if feed is not None and board is not None else None
+    if blocks and (unblocked := block_tasks(feed, written.output, blocks, who, board.read, board.edit)):
+        answer["unblocked"] = unblocked
+    if spec.claim and feed is not None:
+        status, body = dispatch_task(
+            written.output, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live
+        )
+        if status != 200:
+            answer["unheld"] = body["error"]
+    return 201, answer
 
 
-@with_request(CreateRequest, "Creating a task", context=lambda create, feed=None, duplicates=None, board=None: {"keys": getattr(board, "keys", None)})
+def _batched(ops: list[TaskCreateOp], into: _Into) -> tuple[int, dict[str, Any]]:
+    siblings: dict[str, str] = {}
+    claimed: set[str] = set()
+    results = []
+    for op in ops:
+        if op.claim and op.session in claimed:
+            status, body = (
+                409,
+                {"error": f"a session claims one task: an earlier op of this batch claimed one for {op.session}"},
+            )
+        else:
+            status, body = _REPLAYS.run(op.request_key, lambda op=op: _create(op, into, siblings, cohort=len(ops) > 1))
+        if status == 201:
+            if op.ref:
+                siblings[op.ref] = body["task"]
+            if op.claim and "unheld" not in body:
+                claimed.add(str(op.session))
+        results.append(body)
+    return 200, {"results": results}
+
+
+def _board_keys(
+    create: TaskCreator,
+    feed: BoardFeed | None = None,
+    duplicates: Duplicates | None = None,
+    board: Board | None = None,
+    **_: Any,
+) -> dict[str, Any]:
+    return {"keys": getattr(board, "keys", None)}
+
+
+@with_request(CreateRequest, "Creating a task", context=_board_keys)
 def create_task(
     request: CreateRequest,
     create: TaskCreator,
     feed: BoardFeed | None = None,
     duplicates: Duplicates | None = None,
     board: Board | None = None,
+    *,
+    dispatch: Dispatcher | None = None,
+    entrypoint: Entrypoint | None = None,
+    live: Live | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Create the task `request` names, or each of its `tasks`: the HTTP status and JSON body, which holds the new
-    task's id.
+    """Create the task `request` names: 201 with the new task's id, or the refusal, which files nothing.
 
-    A batch answers 201 with a result per spec, in order: the new `task` id or the `error` that refused it. One
-    refusal leaves the others created; a board set to `cohort_milestone` refuses each spec with no `milestone` in a batch
-    of two or more; a spec naming a `ref:<label>` dependency on an earlier spec's `ref` gets that
-    spec's new id, and is refused when that spec was.
+    `blocks` names tasks that gain the new task as a dependency, a Ready one moving to Waiting; a blocked task Done,
+    archived, absent or closing a cycle refuses the create, and one whose write fails is named in `unblocked` beside the
+    new id.
 
-    A spec's `blocks` names tasks that gain the new task as a dependency, a Ready one moving to Waiting; a blocked
-    task Done, archived, absent or closing a cycle refuses the create, and one whose write fails is named in
-    `unblocked` beside the new id.
+    A `claim` files the task as held by `session`: a session that may take no task or holds another In Progress, and a
+    task no dispatch would take (no Ready lane, or a `status` outside the lanes one takes), refuse the create; otherwise the dispatch is published once the task is filed, for the task actor to pin, and one
+    that then fails is named in `unheld`.
 
     A `request_key` that an earlier send of the create carried answers that send's answer and files nothing, so a
     client that timed out sends the same key again without filing a second task.
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    return _REPLAYS.run(request.request_key, lambda: _created(request, create, feed, duplicates, board))
+    into = _Into(create, feed, duplicates, board, dispatch, entrypoint, live)
+    return _REPLAYS.run(request.request_key, lambda: _create(request, into, {}))
 
 
-def _created(
-    request: CreateRequest, create: TaskCreator, feed: BoardFeed | None, duplicates: Duplicates | None, board: Board | None
+@with_request(TaskBatchRequest, "Creating tasks", context=_board_keys)
+def create_tasks(
+    request: TaskBatchRequest,
+    create: TaskCreator,
+    feed: BoardFeed | None = None,
+    duplicates: Duplicates | None = None,
+    board: Board | None = None,
+    *,
+    dispatch: Dispatcher | None = None,
+    entrypoint: Entrypoint | None = None,
+    live: Live | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    who = who_of(request)
-    if request.tasks is None:
-        status, body = _create(request, who, create, feed, {}, board, duplicates=duplicates)
-        return (201 if status == 200 else status), body  # a duplicate check files nothing, and still answers the create's one success
-    siblings: dict[str, str] = {}
-    results = []
-    for spec in request.tasks:
-        status, body = _create(
-            spec, who, create, feed, siblings, board, cohort=len(request.tasks) > 1, duplicates=duplicates
-        )
-        if status == 201 and spec.ref:
-            siblings[spec.ref] = body["task"]
-        results.append(body)
-    return 201, {"results": results}
+    """Run each create of `request.ops` as `create_task` does: 200 with one result per op, in order, the new `task` id
+    or the `error` that refused it. One refusal leaves the others created.
+
+    A board set to `cohort_milestone` refuses each op with no `milestone` in a batch of two or more; an op naming a
+    `ref:<label>` dependency on an earlier op's `ref` gets that op's new id, and is refused when that op was. A session
+    claims one task of a batch.
+    """
+    into = _Into(create, feed, duplicates, board, dispatch, entrypoint, live)
+    return _BATCHES.run(request.request_key, lambda: _batched(request.ops, into))
 
 
 @with_request(TaskPutRequest, "Writing a task", context=lambda task, feed, board, *_, **__: {"keys": getattr(board, "keys", None)})

@@ -61,7 +61,7 @@ export function refusedField(reason: string | null): keyof NewTaskDraft | null {
   return key.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()) as keyof NewTaskDraft;
 }
 
-/** `PUT /api/tasks`'s body: the trimmed title, the page's actor, the typed brief and every other field the draft filled, lists split and blank criteria dropped. */
+/** `POST /api/tasks`'s body: the trimmed title, the page's actor, the typed brief and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
   const body: Record<string, unknown> = { brief: briefBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
   for (const field of ["priority", "impact", "urgency", "milestone", "assignee"] as const) {
@@ -78,7 +78,7 @@ export function createBody(draft: NewTaskDraft): Record<string, unknown> {
 export async function postCreate(draft: NewTaskDraft, fetcher: typeof apiFetch = apiFetch): Promise<CreateResult> {
   let response: Response;
   try {
-    response = await fetcher("/api/tasks", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(createBody(draft)) });
+    response = await fetcher("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(createBody(draft)) });
   } catch {
     return { ok: false, reason: "The task writer could not be reached; the task was not created.", skill: "" };
   }

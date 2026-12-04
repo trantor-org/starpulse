@@ -209,7 +209,6 @@ class CreateSpec(_Request):
         description="Words to search the board for a task that does this work: the server searches them, the citations "
         "in the text and its meaning, and records what it finds as `duplicateSearch`.",
     )
-    checkDuplicates: bool = Field(False, description="Answer the duplicate search's record and file nothing.")
     follows: str | None = None
     task: str | None = None
     kind: Kind | None = Field(None, description="The kind of work the task is.")
@@ -258,13 +257,14 @@ class CreateSpec(_Request):
 
 
 class CreateRequest(_Writer, CreateSpec):
-    """`PUT /api/tasks`: create a task in the lane `status` names or else the board's starting lane, stamped
-    `created_by: <harness>:<session>`, or each of `tasks` in one call, each with its own title and details.
+    """`POST /api/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped
+    `created_by: <harness>:<session>`.
     """
 
-    title: Title | None = None
-    brief: Brief | None = None  # type: ignore[assignment]
-    tasks: list[CreateSpec] | None = Field(None, min_length=1)
+    claim: bool = Field(
+        False,
+        description="File the task as held by `session`: the task actor pins that session and moves the task to In Progress.",
+    )
     request_key: str | None = Field(
         None,
         min_length=1,
@@ -273,12 +273,28 @@ class CreateRequest(_Writer, CreateSpec):
     )
 
     @model_validator(mode="after")
-    def _one_of_title_and_tasks(self) -> CreateRequest:
-        if (self.title is None) == (self.tasks is None):
-            raise ValueError("name exactly one of title and tasks")
-        if self.tasks is None and self.brief is None:
-            raise ValueError("a task takes a brief")
+    def _claim_names_its_session(self) -> CreateRequest:
+        if self.claim and not self.session:
+            raise ValueError("a claim names the `session` that takes the task")
         return self
+
+
+class TaskCreateOp(CreateRequest):
+    """One create of a batch: what `POST /api/tasks` takes, named by `op`."""
+
+    op: Literal["create"]
+
+
+class TaskBatchRequest(_Request):
+    """`POST /api/tasks/batch`: several writes in one send, each answered on its own."""
+
+    ops: list[TaskCreateOp] = Field(min_length=1)
+    request_key: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a batch sent again with it answers the first send's answer.",
+    )
 
 
 class MilestoneCreateRequest(_Request):

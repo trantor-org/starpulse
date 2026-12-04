@@ -1662,12 +1662,12 @@
       }
     },
     "/api/tasks": {
-      "put": {
-        "summary": "Create tasks",
+      "post": {
+        "summary": "Create a task",
         "tags": [
           "tasks"
         ],
-        "operationId": "put_api_tasks",
+        "operationId": "post_api_tasks",
         "requestBody": {
           "required": true,
           "content": {
@@ -1684,17 +1684,181 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/Created"
+                      "$ref": "#/components/schemas/BadRequest"
                     },
                     {
-                      "$ref": "#/components/schemas/CreatedEach"
+                      "$ref": "#/components/schemas/SkillBadRequest"
                     },
                     {
-                      "$ref": "#/components/schemas/DuplicatesChecked"
+                      "$ref": "#/components/schemas/UnrecognisedUrl"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotHolder"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveredElsewhere"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/batch": {
+      "post": {
+        "summary": "Create tasks",
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "post_api_tasks_batch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedEach"
                 }
               }
             }
@@ -5891,27 +6055,6 @@
         "title": "Brief",
         "type": "object"
       },
-      "Candidate": {
-        "description": "An open task a duplicate search found: `status` is its lane as the search index holds it.",
-        "properties": {
-          "task": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "task",
-          "title",
-          "status"
-        ],
-        "title": "Candidate",
-        "type": "object"
-      },
       "Changes": {
         "additionalProperties": false,
         "description": "An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`\nadds to the notes as they are when the write lands, and `planReason` is why the plan changes: neither has a base.",
@@ -6282,7 +6425,7 @@
       },
       "CreateRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/tasks`: create a task in the lane `status` names or else the board's starting lane, stamped\n`created_by: <harness>:<session>`, or each of `tasks` in one call, each with its own title and details.",
+        "description": "`POST /api/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped\n`created_by: <harness>:<session>`.",
         "properties": {
           "ref": {
             "anyOf": [
@@ -6296,28 +6439,12 @@
             "default": null
           },
           "title": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
           },
           "brief": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Brief"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "$ref": "#/components/schemas/Brief"
           },
           "notes": {
             "anyOf": [
@@ -6487,11 +6614,6 @@
             ],
             "default": null,
             "description": "Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`."
-          },
-          "checkDuplicates": {
-            "default": false,
-            "description": "Answer the duplicate search's record and file nothing.",
-            "type": "boolean"
           },
           "follows": {
             "anyOf": [
@@ -6729,20 +6851,10 @@
             ],
             "default": null
           },
-          "tasks": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/CreateSpec"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+          "claim": {
+            "default": false,
+            "description": "File the task as held by `session`: the task actor pins that session and moves the task to In Progress.",
+            "type": "boolean"
           },
           "request_key": {
             "anyOf": [
@@ -6759,400 +6871,24 @@
             "description": "The client's key for this send: a create sent again with it answers the first send's answer."
           }
         },
+        "required": [
+          "title",
+          "brief"
+        ],
         "title": "CreateRequest",
         "type": "object"
       },
-      "CreateSpec": {
-        "additionalProperties": false,
-        "description": "One task a create files: its `title` and details, and an optional `ref` that a sibling in the same batch names\nas `ref:<label>` in its `dependencies`.\n\nText is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.\n`task` and `skill` are read and left unused by a create.",
+      "Created": {
+        "description": "A create's answer: the new `task`, with what the create asked for beside it that could not be done.",
         "properties": {
-          "ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "title": {
-            "maxLength": 80,
-            "minLength": 1,
+          "task": {
             "type": "string"
           },
-          "brief": {
-            "$ref": "#/components/schemas/Brief"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "priority": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "impact": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "urgency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "tier": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "milestone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "assignee": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "adrNeeded": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "duplicateSearch": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "duplicateResolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "duplicateQueries": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`."
-          },
-          "checkDuplicates": {
-            "default": false,
-            "description": "Answer the duplicate search's record and file nothing.",
-            "type": "boolean"
-          },
-          "follows": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "task": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "mechanical",
-                  "execute",
-                  "diagnose",
-                  "decide",
-                  "spike",
-                  "one-off"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The kind of work the task is."
-          },
-          "size": {
-            "anyOf": [
-              {
-                "enum": [
-                  1,
-                  2,
-                  3,
-                  5,
-                  8
-                ],
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The task's size in points."
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "enum": [
-                  "attended",
-                  "unattended"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Whether a person attends the task's session."
-          },
-          "skill": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "labels": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "dependencies": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "blocks": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Tasks that gain the new task as a dependency."
-          },
-          "acceptanceCriteria": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "references": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "documentation": {
-            "anyOf": [
-              {
-                "items": {
-                  "description": "A doc id (doc-N) or a file path, never a JSON reply",
-                  "pattern": "^\\s*([^\\s\\[{]|$)",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "definitionOfDone": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "members": {
+          "unblocked": {
             "anyOf": [
               {
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/MemberKindSize"
+                  "type": "string"
                 },
                 "type": "object"
               },
@@ -7160,20 +6896,20 @@
                 "type": "null"
               }
             ],
-            "default": null
-          }
-        },
-        "required": [
-          "title",
-          "brief"
-        ],
-        "title": "CreateSpec",
-        "type": "object"
-      },
-      "Created": {
-        "properties": {
-          "task": {
-            "type": "string"
+            "default": null,
+            "description": "Each task `blocks` named that was not made to wait, and why."
+          },
+          "unheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why a `claim` did not reach the task actor: the task is filed and no session holds it."
           }
         },
         "required": [
@@ -7183,16 +6919,13 @@
         "type": "object"
       },
       "CreatedEach": {
-        "description": "A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs\ncame.",
+        "description": "A batch's answer: each op's new task, or why it was refused, in the order the ops came.",
         "properties": {
           "results": {
             "items": {
               "anyOf": [
                 {
                   "$ref": "#/components/schemas/Created"
-                },
-                {
-                  "$ref": "#/components/schemas/DuplicatesChecked"
                 },
                 {
                   "$ref": "#/components/schemas/SkillRefusal"
@@ -8056,26 +7789,6 @@
           "dags"
         ],
         "title": "DomainProcess",
-        "type": "object"
-      },
-      "DuplicatesChecked": {
-        "description": "A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates.",
-        "properties": {
-          "duplicateSearch": {
-            "type": "string"
-          },
-          "open": {
-            "items": {
-              "$ref": "#/components/schemas/Candidate"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "duplicateSearch",
-          "open"
-        ],
-        "title": "DuplicatesChecked",
         "type": "object"
       },
       "EditBase": {
@@ -12809,6 +12522,17 @@
           },
           "skill": {
             "type": "string"
+          },
+          "duplicateSearch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -12849,6 +12573,17 @@
           },
           "skill": {
             "type": "string"
+          },
+          "duplicateSearch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -12859,7 +12594,7 @@
         "type": "object"
       },
       "SkillRefusal": {
-        "description": "A refusal a skill satisfies: the skill that produces what the guard needs.",
+        "description": "A refusal a skill satisfies: the skill that produces what the guard needs. A refused create the server searched\nfor duplicates also carries that search's record, which names the open candidates.",
         "properties": {
           "error": {
             "type": "string"
@@ -12889,6 +12624,17 @@
           },
           "skill": {
             "type": "string"
+          },
+          "duplicateSearch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -13591,6 +13337,498 @@
           "task"
         ],
         "title": "TakenOver",
+        "type": "object"
+      },
+      "TaskBatchRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/tasks/batch`: several writes in one send, each answered on its own.",
+        "properties": {
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCreateOp"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: a batch sent again with it answers the first send's answer."
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "TaskBatchRequest",
+        "type": "object"
+      },
+      "TaskCreateOp": {
+        "additionalProperties": false,
+        "description": "One create of a batch: what `POST /api/tasks` takes, named by `op`.",
+        "properties": {
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/Brief"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "urgency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "adrNeeded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "duplicateSearch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "duplicateResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "duplicateQueries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`."
+          },
+          "follows": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mechanical",
+                  "execute",
+                  "diagnose",
+                  "decide",
+                  "spike",
+                  "one-off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The kind of work the task is."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  5,
+                  8
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's size in points."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attended",
+                  "unattended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether a person attends the task's session."
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "dependencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "blocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Tasks that gain the new task as a dependency."
+          },
+          "acceptanceCriteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "documentation": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "A doc id (doc-N) or a file path, never a JSON reply",
+                  "pattern": "^\\s*([^\\s\\[{]|$)",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "definitionOfDone": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "members": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MemberKindSize"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "claim": {
+            "default": false,
+            "description": "File the task as held by `session`: the task actor pins that session and moves the task to In Progress.",
+            "type": "boolean"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: a create sent again with it answers the first send's answer."
+          },
+          "op": {
+            "const": "create",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "brief",
+          "op"
+        ],
+        "title": "TaskCreateOp",
         "type": "object"
       },
       "TaskCriterion": {

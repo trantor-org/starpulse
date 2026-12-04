@@ -20,7 +20,6 @@ export interface ApiContract {
     | FreezeRequested
     | Created
     | CreatedEach
-    | DuplicatesChecked
     | MachineAccepted
     | MachineRetired
     | MachinesBatched
@@ -68,6 +67,7 @@ export interface ApiContract {
     | StartRequest
     | StepsRequest
     | CreateRequest
+    | TaskBatchRequest
     | TaskPutRequest
     | MilestoneCreateRequest
     | MachineRecord
@@ -295,39 +295,36 @@ export interface FreezeRequested {
   task: string;
   [k: string]: unknown;
 }
+/**
+ * A create's answer: the new `task`, with what the create asked for beside it that could not be done.
+ */
 export interface Created {
   task: string;
+  /**
+   * Each task `blocks` named that was not made to wait, and why.
+   */
+  unblocked?: {
+    [k: string]: string;
+  } | null;
+  /**
+   * Why a `claim` did not reach the task actor: the task is filed and no session holds it.
+   */
+  unheld?: string | null;
   [k: string]: unknown;
 }
 /**
- * A batch create's answer: each spec's new task, its duplicate check, or why it was refused, in the order the specs
- * came.
+ * A batch's answer: each op's new task, or why it was refused, in the order the ops came.
  */
 export interface CreatedEach {
-  results: (Created | DuplicatesChecked | SkillRefusal | ApiError)[];
+  results: (Created | SkillRefusal | ApiError)[];
   [k: string]: unknown;
 }
 /**
- * A `checkDuplicates` create's answer, which files nothing: the search's record and its open candidates.
- */
-export interface DuplicatesChecked {
-  duplicateSearch: string;
-  open: Candidate[];
-  [k: string]: unknown;
-}
-/**
- * An open task a duplicate search found: `status` is its lane as the search index holds it.
- */
-export interface Candidate {
-  status: string;
-  task: string;
-  title: string;
-  [k: string]: unknown;
-}
-/**
- * A refusal a skill satisfies: the skill that produces what the guard needs.
+ * A refusal a skill satisfies: the skill that produces what the guard needs. A refused create the server searched
+ * for duplicates also carries that search's record, which names the open candidates.
  */
 export interface SkillRefusal {
+  duplicateSearch?: string | null;
   error: string;
   model?: string | null;
   schema?: {
@@ -539,6 +536,7 @@ export interface BadRequest {
  * A 400 a skill satisfies.
  */
 export interface SkillBadRequest {
+  duplicateSearch?: string | null;
   error: string;
   model?: string | null;
   schema?: {
@@ -562,6 +560,7 @@ export interface Forbidden {
  * A 409 a skill satisfies.
  */
 export interface SkillConflict {
+  duplicateSearch?: string | null;
   error: string;
   model?: string | null;
   schema?: {
@@ -2594,8 +2593,8 @@ export interface StepsRequest {
   };
 }
 /**
- * `PUT /api/tasks`: create a task in the lane `status` names or else the board's starting lane, stamped
- * `created_by: <harness>:<session>`, or each of `tasks` in one call, each with its own title and details.
+ * `POST /api/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped
+ * `created_by: <harness>:<session>`.
  */
 export interface CreateRequest {
   acceptanceCriteria?: string[] | null;
@@ -2606,11 +2605,11 @@ export interface CreateRequest {
    * Tasks that gain the new task as a dependency.
    */
   blocks?: string[] | null;
-  brief?: Brief | null;
+  brief: Brief;
   /**
-   * Answer the duplicate search's record and file nothing.
+   * File the task as held by `session`: the task actor pins that session and moves the task to In Progress.
    */
-  checkDuplicates?: boolean;
+  claim?: boolean;
   definitionOfDone?: string[] | null;
   dependencies?: string[] | null;
   documentation?: string[] | null;
@@ -2654,9 +2653,8 @@ export interface CreateRequest {
   source?: string | null;
   status?: string | null;
   task?: string | null;
-  tasks?: [CreateSpec, ...CreateSpec[]] | null;
   tier?: string | null;
-  title?: string | null;
+  title: string;
   type?: string | null;
   urgency?: string | null;
 }
@@ -2708,14 +2706,24 @@ export interface MemberKindSize {
   size: string;
 }
 /**
- * One task a create files: its `title` and details, and an optional `ref` that a sibling in the same batch names
- * as `ref:<label>` in its `dependencies`.
- *
- * Text is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.
- * `task` and `skill` are read and left unused by a create.
+ * `POST /api/tasks/batch`: several writes in one send, each answered on its own.
  */
-export interface CreateSpec {
+export interface TaskBatchRequest {
+  /**
+   * @minItems 1
+   */
+  ops: [TaskCreateOp, ...TaskCreateOp[]];
+  /**
+   * The client's key for this send: a batch sent again with it answers the first send's answer.
+   */
+  request_key?: string | null;
+}
+/**
+ * One create of a batch: what `POST /api/tasks` takes, named by `op`.
+ */
+export interface TaskCreateOp {
   acceptanceCriteria?: string[] | null;
+  actor?: string | null;
   adrNeeded?: string | null;
   assignee?: string | null;
   /**
@@ -2724,9 +2732,9 @@ export interface CreateSpec {
   blocks?: string[] | null;
   brief: Brief;
   /**
-   * Answer the duplicate search's record and file nothing.
+   * File the task as held by `session`: the task actor pins that session and moves the task to In Progress.
    */
-  checkDuplicates?: boolean;
+  claim?: boolean;
   definitionOfDone?: string[] | null;
   dependencies?: string[] | null;
   documentation?: string[] | null;
@@ -2737,6 +2745,7 @@ export interface CreateSpec {
   duplicateResolution?: string | null;
   duplicateSearch?: string | null;
   follows?: string | null;
+  harness?: string | null;
   impact?: string | null;
   /**
    * The kind of work the task is.
@@ -2752,10 +2761,16 @@ export interface CreateSpec {
    */
   mode?: ("attended" | "unattended") | null;
   notes?: string | null;
+  op: "create";
   priority?: string | null;
   profile?: string | null;
   ref?: string | null;
   references?: string[] | null;
+  /**
+   * The client's key for this send: a create sent again with it answers the first send's answer.
+   */
+  request_key?: string | null;
+  session?: string | null;
   /**
    * The task's size in points.
    */

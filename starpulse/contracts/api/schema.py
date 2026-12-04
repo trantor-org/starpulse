@@ -59,6 +59,7 @@ from starpulse.contracts.api.dto.requests import (
     MilestonePutRequest,
     StartRequest,
     StepsRequest,
+    TaskBatchRequest,
     TaskPutRequest,
 )
 from starpulse.contracts.api.dto.results import (
@@ -67,7 +68,6 @@ from starpulse.contracts.api.dto.results import (
     Completed,
     Created,
     CreatedEach,
-    DuplicatesChecked,
     Dispatched,
     Edited,
     FreezeRequested,
@@ -113,6 +113,7 @@ class ApiContract(_Api):
         StartRequest
         | StepsRequest
         | CreateRequest
+        | TaskBatchRequest
         | TaskPutRequest
         | MilestoneCreateRequest
         | MachineRecord
@@ -141,7 +142,6 @@ class ApiContract(_Api):
         | FreezeRequested
         | Created
         | CreatedEach
-        | DuplicatesChecked
         | MachineAccepted
         | MachineRetired
         | MachinesBatched

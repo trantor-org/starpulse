@@ -313,6 +313,26 @@ class EventStore:
         found = db.exec_driver_sql(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
         return [self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row))) for row in found]
 
+    def read_type(self, subject_kind: str, subject_ids: Collection[str], type: str) -> dict[str, list[StoredEvent]]:
+        """The Events of `type` each of `subject_ids` holds, in order and as `read` answers them, read for all the streams
+        in one query; a stream holding none answers an empty list."""
+        with self._engine.connect() as db:
+            keyed = streams_keyed(db, subject_ids) if subject_kind == "task" else {}
+            streams = {subject_id: keyed.get(subject_id, subject_id) for subject_id in subject_ids}
+            query = (
+                select(stream_events)
+                .where(
+                    stream_events.c.subject_kind == subject_kind,
+                    stream_events.c.subject_id.in_(list(streams.values())),
+                    stream_events.c.type == type,
+                )
+                .order_by(stream_events.c.version)
+            )
+            held: dict[str, list[StoredEvent]] = {stream: [] for stream in streams.values()}
+            for row in db.execute(query).mappings():
+                held[row["subject_id"]].append(self._upcasters.apply(_stored(row)))
+        return {subject_id: held[stream] for subject_id, stream in streams.items()}
+
     def read_after(self, subject_kind: str, position: int, limit: int = 1000) -> list[StoredEvent]:
         """Up to `limit` Events of every `subject_kind` stream after `position`, in the order they were appended."""
         query = (
