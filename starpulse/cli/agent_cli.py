@@ -681,7 +681,7 @@ def _parser() -> argparse.ArgumentParser:
         help="with `--milestone`, skip the Done tasks past their first day (a request per hundred)",
     )
     board.add_argument(
-        "--limit", type=int, help="ask for one page of at most this many Done tasks past their first day, not every one"
+        "--limit", type=int, help="list at most this many matching Done tasks past their first day, not every one"
     )
     board.add_argument("--type", help="only tasks of this type (`spike`)")
     board.add_argument("--label", help="only tasks with this label")

@@ -15,6 +15,7 @@ import urllib.request
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from starpulse.board.model.view import (
     board_flow,
     cold_agent,
     done_ids,
+    lanes_read_in,
     listed_view,
     roles_of,
     task_view,
@@ -79,24 +81,18 @@ _CHECKLIST_DESTS = ("{}", "reword_{}", "remove_{}", "check_{}", "uncheck_{}")
 
 
 def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    snapshot = agent_wire.get_board(agent_wire.server_url(args.server, environ))
+    legacy = (args.assignee or "").startswith("@")  # `--assignee` named the profile before it named the session
+    profile, session = args.profile or (args.assignee if legacy else None), None if legacy else args.assignee
+    fields = {"milestone": args.milestone, "type": args.type, "label": args.label, "profile": profile}
+    named = {name: value for name, value in fields.items() if value}
+    narrowing = named | ({"status": lanes_read_in(args.state)} if args.state else {})
+    holds = (lambda assignee: same_session(assignee, session)) if session else None
+    snapshot = agent_wire.get_board(agent_wire.server_url(args.server, environ), narrowing, holds)
     states = board_flow(snapshot)["machine"]["states"]
     if args.state and args.state not in (ids := [s["id"] for s in states]):
         raise agent_wire.CliError("usage", f"unknown state {args.state}; the board has {', '.join(ids)}")
 
-    legacy = (args.assignee or "").startswith("@")  # `--assignee` named the profile before it named the session
-    profile, session = args.profile or (args.assignee if legacy else None), None if legacy else args.assignee
-
-    def kept(agent: dict[str, Any]) -> bool:
-        return (
-            (not args.milestone or agent["milestone"] == args.milestone)
-            and (not args.type or agent.get("type", "") == args.type)
-            and (not args.label or args.label in agent["labels"])
-            and (not profile or agent["model"] == profile)
-            and (not session or same_session(agent.get("assignee"), session))
-        )
-
-    board = board_columns(snapshot, kept, args.state)
+    board = board_columns(snapshot, lambda _: True, args.state)  # the server sent only the cards the flags keep
     harness = configured(DEFAULT, os.environ)
     views = [_active(task, snapshot, harness) for column in board["columns"] for task in column["tasks"]]
     settled = iter(_without_done_dependencies(agent_wire.server_url(args.server, environ), views))
@@ -104,12 +100,22 @@ def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
         column["tasks"] = [next(settled) for _ in column["tasks"]]
     finished = roles_of(snapshot).done
     # an unfiltered board skips the cold pages (a request per hundred Done tasks); a milestone or the done state asks for them, unless `--no-cold`
-    if finished and args.state in (None, finished) and (args.state or args.milestone) and not args.no_cold:
+    # a cold card names no session, so a session's board holds none
+    if finished and args.state in (None, finished) and (args.state or args.milestone) and not (args.no_cold or session):
         done = done_ids(snapshot)
         column = next(column for column in board["columns"] if column["state"] == finished)
         bare = {"milestone": "", "labels": [], "dependencies": [], "prs": []}
-        cards = [bare | card for card in _cold_done(agent_wire.server_url(args.server, environ), args.milestone, args.limit)]
-        column["tasks"] += [listed_view(card, snapshot, done) for card in cards if kept(card)]
+        # a milestone's archive is read by milestone alone, so the other flags narrow its cards here
+        cards = (
+            card
+            for card in (bare | cold for cold in _cold_done(agent_wire.server_url(args.server, environ), named))
+            if (not args.milestone or card["milestone"] == args.milestone)
+            and (not args.type or card["type"] == args.type)
+            and (not args.label or args.label in card["labels"])
+            and (not profile or card["model"] == profile)
+        )
+        limit = args.limit if (args.limit or 0) > 0 else None
+        column["tasks"] += [listed_view(card, snapshot, done) for card in islice(cards, limit)]
     return board
 
 
@@ -120,7 +126,7 @@ _COLD_PAGE = 50
 #: A page of texts reads each task's whole record, a few ms apiece, so it asks for fewer.
 _TEXT_PAGE = 5
 _ARCHIVE = (
-    "query Archive($filter: TaskFilter!, $limit: Int!, $offset: Int!) { board { roles { done } } "
+    "query Archive($filter: TaskFilter!, $limit: Int, $offset: Int!) { board { roles { done } } "
     "tasks(filter: $filter, limit: $limit, offset: $offset) { total items { %s } } }"
 )
 
@@ -129,40 +135,49 @@ def _page_size(fields: str) -> int:
     return _TEXT_PAGE if fields == _RETIRED_TEXT else _COLD_PAGE
 
 
-def _archived(base: str, fields: str, filters: dict[str, Any], *, finished: bool | None = None) -> Iterator[dict[str, Any]]:
-    """Every archived task of `filters`, newest first, a page of the task query at a time; only the Done ones past their hot
-    day when `finished`, only the others when it is False."""
+#: How long an unpaged archive read may take: the server scans every archived task for it.
+_UNPAGED_TIMEOUT_S = 60.0
+
+
+def _archived(
+    base: str, fields: str, filters: Mapping[str, Any], *, finished: bool | None = None, paged: bool = True
+) -> Iterator[dict[str, Any]]:
+    """Every archived task of `filters`, newest first, a page of the task query at a time (all in one unless `paged`); only
+    the Done ones past their hot day when `finished`, only the others when it is False."""
     offset = 0
+    waiting = {} if paged else {"timeout": _UNPAGED_TIMEOUT_S}
     while True:
         data = agent_wire.graphql(
             base,
             _ARCHIVE % f"id state {fields}",
-            {"filter": {"archived": True, **filters}, "limit": _page_size(fields), "offset": offset},
+            {"filter": {"archived": True, **filters}, "limit": _page_size(fields) if paged else None, "offset": offset},
             whole=True,
+            **waiting,
         )
-        page = data["tasks"]["items"]
+        items = data["tasks"]["items"]
         done = data["board"]["roles"]["done"]
-        yield from (task for task in page if finished is None or (task["state"] == done) == finished)
-        offset += len(page)
-        if not page or offset >= data["tasks"]["total"]:
+        yield from (task for task in items if finished is None or (task["state"] == done) == finished)
+        offset += len(items)
+        if not items or offset >= data["tasks"]["total"]:
             return
 
 
 _COLD_CARD = "title model milestone { key } labels type follows entered created"
 
 
-def _cold_done(base: str, milestone: str | None, limit: int | None = None) -> Iterator[dict[str, Any]]:
-    """Every done task past its hot day, of `milestone` when given, as a board card, newest first; the snapshot lists
-    them by id only. `limit` stops after that many."""
-    filters = {"milestone": milestone} if milestone else {}
-    for count, task in enumerate(_archived(base, _COLD_CARD, filters, finished=True), 1):
+def _cold_done(base: str, named: Mapping[str, str]) -> Iterator[dict[str, Any]]:
+    """The done tasks past their hot day, as board cards, newest first: those of `named`'s milestone when it has one,
+    else those all its `TaskFilter` fields keep. The snapshot lists them by id only."""
+    # The server reads a page of the whole archive or of one milestone from an index. Any other field makes it scan the
+    # archive for each page, so those matches are asked for in one read.
+    filters = {"milestone": named["milestone"]} if "milestone" in named else named
+    paged = filters.keys() <= {"milestone"}
+    for task in _archived(base, _COLD_CARD, filters, finished=True, paged=paged):
         yield {
             **{key: task[key] for key in ("id", "title", "state", "labels", "type", "follows", "entered", "created")},
             "model": task["model"] or "",
             "milestone": (task["milestone"] or {}).get("key", ""),
         }
-        if count == limit:
-            return
 
 
 # Code, an existing link or a bare URL is kept as written; only a bare id outside them is linked.
@@ -878,7 +893,7 @@ def task_retired(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
 
 
 def task_cold_done(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    return {"tasks": list(_cold_done(agent_wire.server_url(args.server, environ), None))}
+    return {"tasks": list(_cold_done(agent_wire.server_url(args.server, environ), {}))}
 
 
 def task_complete(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

@@ -1477,6 +1477,12 @@ input TaskFilter {
   """The tasks carrying this label."""
   label: String = null
 
+  """The tasks of this type (`spike`)."""
+  type: String = null
+
+  """The tasks routed to this agent profile (`Task.model`)."""
+  profile: String = null
+
   """The tasks of this milestone."""
   milestone: ID = null
 

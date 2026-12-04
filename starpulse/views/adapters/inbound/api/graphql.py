@@ -164,6 +164,8 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
 _FILTER_READS = {
     "q": ("title", "labels"),
     "label": ("labels",),
+    "type": ("type",),
+    "profile": ("profile", "kind", "size"),
     "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
@@ -171,6 +173,8 @@ _FILTER_READS = {
 }
 #: The `TaskFilter` fields a subscription refuses, as no change carries what they narrow on.
 _UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo")
+#: The `TaskFilter` fields that only narrow the board's live tasks, so SQL writes the cards of a read naming these.
+_WRITABLE = frozenset({"status", "q", "label", "type", "profile", "source", "milestone", "assignee"})
 #: The most tasks a `similarTo` filter ranks.
 _SIMILAR = 100
 _DAY = 86400.0
@@ -205,6 +209,10 @@ class TaskFilter:
         default=None, description="The tasks whose id, title or a label holds it, case aside."
     )
     label: str | None = strawberry.field(default=None, description="The tasks carrying this label.")
+    type: str | None = strawberry.field(default=None, description="The tasks of this type (`spike`).")
+    profile: str | None = strawberry.field(
+        default=None, description="The tasks routed to this agent profile (`Task.model`)."
+    )
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
     finishedWithinDays: int | None = strawberry.field(
@@ -245,7 +253,12 @@ def _keeps(
         and ("status" not in narrowing or agent["state"] in {lane_id(status) for status in narrowing["status"]})
         and ("q" not in narrowing or _holds(agent, narrowing["q"]))
         and ("label" not in narrowing or narrowing["label"] in agent["labels"])
-        and all(agent[name] == narrowing[name] for name in ("milestone", "assignee", "source") if name in narrowing)
+        and all(
+            agent.get(name) == narrowing[name]
+            for name in ("milestone", "assignee", "source", "type")
+            if name in narrowing
+        )
+        and ("profile" not in narrowing or agent["model"] == narrowing["profile"])  # a slim Done card has `model` only
         and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
         and ("finishedWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
     )
@@ -286,6 +299,15 @@ def _similar(info: strawberry.Info, text: str) -> list[str]:
     return [hit["task"] for hit in index.search(text, _SIMILAR, wait=True, located=False)]
 
 
+def _written(feed: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str, int]:
+    """The live Tasks `narrowing` keeps as `feed.cards` writes them: a filter reads only what it narrows on."""
+    if not narrowing:
+        return feed.cards(shape)
+    reads = {read for name in narrowing for read in _FILTER_READS.get(name, ())}
+    finished = (lane_id(feed.roles.done), 0.0)
+    return feed.cards(shape, [agent["id"] for agent in feed.listed(reads) if _keeps(agent, narrowing, None, finished)])
+
+
 @query("tasks")
 async def _tasks(
     info: strawberry.Info, filter: TaskFilter | None = None, offset: int = 0, limit: int | None = None
@@ -298,9 +320,9 @@ async def _tasks(
     ].snapshots.position()  # before the read: a change after it is replayed, none is missed
     narrowing = _named(filter)
     spliced = info.context.get("spliced")
-    whole = not narrowing and limit is None and offset == 0
+    whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
-        array, total = await _worker(info, info.context["feed"].cards, shape)
+        array, total = await _worker(info, _written, info.context["feed"], shape, narrowing)
         token = f"spliced-{uuid4().hex}"
         spliced[token] = array
         return {"position": position, "items": _Spliced([token]), "total": total}

@@ -6,7 +6,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -129,9 +129,11 @@ def get_flows(base: str) -> dict[str, Any]:
     return board_read.read_flows(base)
 
 
-def get_board(base: str) -> dict[str, Any]:
+def get_board(
+    base: str, narrowing: dict[str, Any], holds: Callable[[str | None], bool] | None = None
+) -> dict[str, Any]:
     """The server's board as the `board` verb reads it (`board_read.read_board`)."""
-    return board_read.read_board(base)
+    return board_read.read_board(base, narrowing, holds)
 
 
 def get_counts(base: str) -> list[dict[str, Any]]:
@@ -176,13 +178,16 @@ def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
     return get_flows(server_url(args.server, environ))
 
 
-def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = False) -> dict[str, Any]:
+def graphql(
+    base: str, query: str, variables: dict[str, Any], *, whole: bool = False, timeout: float | None = None
+) -> dict[str, Any]:
     """The `data` of `query` run at `/graphql`; a refusal, a GraphQL error that leaves no `data` (any error when
     `whole`) or a 503 still busy after `BUSY_SENDS` sends is a `CliError`, which names a server older than this CLI when
-    it does not know a field the query asks for."""
+    it does not know a field the query asks for. `timeout` is the seconds it waits for each answer."""
+    waiting = {} if timeout is None else {"timeout": timeout}  # else `post`'s own
     for send in range(1, BUSY_SENDS + 1):
         try:
-            status, reply = post(base, "/graphql", {"query": query, "variables": variables})
+            status, reply = post(base, "/graphql", {"query": query, "variables": variables}, **waiting)
             break
         except CliError as busy:
             if "retry_after" not in busy.extra or send == BUSY_SENDS:
@@ -193,7 +198,10 @@ def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = F
         raise AssertionError("unreachable")
     errors = [str(error.get("message")) for error in reply.get("errors") or []]
     if status != 200 or not isinstance(reply.get("data"), dict) or (whole and errors):
-        older = any(error.startswith(("Cannot query field", "Unknown argument")) for error in errors)
+        older = any(
+            error.startswith(("Cannot query field", "Unknown argument")) or "not to include unknown field" in error
+            for error in errors
+        )
         hint = " (the server is older than this CLI: update it)" if older else ""
         raise CliError("unavailable", f"{base} /graphql: {'; '.join(errors) or f'answered {status}'}{hint}")
     return reply["data"]

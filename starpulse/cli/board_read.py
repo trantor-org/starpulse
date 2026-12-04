@@ -2,6 +2,7 @@
 
 import time
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from starpulse.cli import agent_wire
@@ -30,9 +31,11 @@ _FLOWS = (
 )
 #: The `board` verb's cards, every field of them in the one stored body the server writes, with no other machine's rows.
 _CARDS = (
-    f'query Cards {{ board {{ {_ROLES} machines(only: "board") {{ name states {{ id name }} }} }} '
-    f"tasks {{ items {{ {_TASK} {_CRITERIA} {_SKILL} }} settled {{ id state }} }} }}"
+    f'query Cards($filter: TaskFilter) {{ board {{ {_ROLES} machines(only: "board") {{ name states {{ id name }} }} }} '
+    f"tasks(filter: $filter) {{ items {{ {_TASK} {_CRITERIA} {_SKILL} }} settled {{ id state }} }} }}"
 )
+#: The server matches an assignee by one exact id and a session answers to several, so the holders are matched here.
+_HOLDERS = "query Holders($filter: TaskFilter) { tasks(filter: $filter) { items { id assignee } } }"
 #: What `task show` and `snapshot` print of a task that its stored card does not hold, so the server judges each one.
 _VERDICT = f"{_MOVES} readable"
 #: One task as the board holds it: its phase is the board's own answer, so the read asks for no machine and no other task.
@@ -67,10 +70,16 @@ def read_flows(base: str) -> dict[str, Any]:
     }
 
 
-def read_board(base: str) -> dict[str, Any]:
-    """The board as the `board` verb prints it, in one read the server has stored: the board machine's lanes, its cards
-    and the settled tasks a dependency no longer waits on."""
-    data = agent_wire.graphql(base, _CARDS, {}, whole=True)
+def read_board(
+    base: str, narrowing: dict[str, Any], holds: Callable[[str | None], bool] | None = None
+) -> dict[str, Any]:
+    """The board as the `board` verb prints it: the board machine's lanes, the cards the `TaskFilter` `narrowing` keeps
+    and the settled tasks a dependency no longer waits on. Unfiltered, it is one read the server has stored. `holds`
+    keeps the tasks whose assignee it accepts, found by a read of the assignees alone."""
+    if holds is not None:
+        listed = agent_wire.graphql(base, _HOLDERS, {"filter": narrowing or None}, whole=True)["tasks"]["items"]
+        narrowing = {"ids": [task["id"] for task in listed if holds(task["assignee"])]}
+    data = agent_wire.graphql(base, _CARDS, {"filter": narrowing or None}, whole=True)
     board, tasks = data["board"], data["tasks"]
     roles = board["roles"]
     active = {roles[role] for role in _ACTIVE_ROLES}
