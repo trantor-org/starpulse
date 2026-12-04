@@ -30,7 +30,7 @@ import yaml
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, qa_verdicts, stored_milestones
+from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.holder_idle import GRACE_EXIT, UNREACHABLE_EXIT, HolderInGrace, HolderUnreachable
 from starpulse.board.adapters.native_scan import (
@@ -1778,7 +1778,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         warn_actors=_warn_actors(settings),
         dependencies_of=view.dependencies_of,
         matrix=matrix,
-        qa_lenses=qa_verdicts.lenses_of(lambda: retired.engine, base),
     )
 
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
