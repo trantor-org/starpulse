@@ -14,14 +14,8 @@ export interface FeedLine {
   who: string;
   what: string;
   where: string;
-  /** A run's outcome: green when it succeeded, red when it failed. */
-  tone?: "ok" | "failed";
-  /** Born after the page's first read: the feed flashes it once. */
-  fresh?: boolean;
   /** The task the line is about, which hovering it lights and clicking it opens. */
   task?: string;
-  /** The DAG that wrote it, which the line lights on the Star Map when it names no task. */
-  dag?: string;
 }
 export interface BoardState {
   id: string;
@@ -48,6 +42,8 @@ export interface HudState {
   moving: string[];
   /** The snapshot's DAGs with their domains, pools, cues and machines, which the DAGs view draws; null before the first read. */
   dagData: DagData | null;
+  /** Whether `dagData` carries the jobs: false until the page has asked for them and they have come. */
+  jobsRead: boolean;
   /** The DAG domains the navigator's DAGs section flies to. */
   /** The concurrency pools the navigator's Queues section lists; empty when the adapter reports none. */
   pools: Pool[];
@@ -67,7 +63,7 @@ export interface HudState {
 
 export class HudStore {
   private state: HudState = {
-    stats: "reading machine events…", live: "", path: BOARD, tree: null, states: [], counts: {}, hostCounts: {}, dags: [], dagData: null,
+    stats: "reading machine events…", live: "", path: BOARD, tree: null, states: [], counts: {}, hostCounts: {}, dags: [], dagData: null, jobsRead: false,
     moving: [], pools: [], feed: [], cards: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
   };
   private listeners = new Set<() => void>();

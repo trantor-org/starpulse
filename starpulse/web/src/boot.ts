@@ -1,6 +1,7 @@
 // The page's first frame does not wait for React. index.html carries the frames the renderer draws into (the canvas, the two
 // asides, the crumb, the tip and the panel), so this starts the renderer against them from the entry chunk; the React page, a chunk
-// of its own, mounts after that frame and adopts what is held here.
+// of its own, mounts after that frame and adopts what is held here. A page that opens on another view builds no renderer: a feed holds
+// the Board's data for it, and the renderer is built when the Star Map is first selected.
 import { AdminStore } from "./features/admin/adminPrefs";
 import { BoardKeepStore } from "./features/admin/boardKeep";
 import { readSettings } from "./features/admin/adminSettings";
@@ -8,6 +9,7 @@ import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { linkedTask } from "./features/kanban/kanbanPrefs";
 import { RecordCache } from "./features/kanban/taskViewModel";
+import { boardFeed, type BoardFeed } from "./render/boardFeed";
 import { HudStore } from "./render/hud";
 import { loadHudViews } from "./render/hudViews";
 import { loadLateFonts } from "./render/fonts";
@@ -24,7 +26,12 @@ export interface Booted {
   theme: ThemeStore;
   /** The records read ahead, among them the one the address names, which the boot asks for before anything else. */
   records: RecordCache;
-  renderer: Renderer;
+  /** The Star Map's renderer; null until the Star Map is first selected, or on a page that opened on another view. */
+  renderer: Renderer | null;
+  /** The Board's data while there is no renderer: it hands the stream over when the renderer is built. */
+  feed: BoardFeed | null;
+  /** The renderer, built the first time it is asked for. */
+  star(): Renderer;
   canvas: HTMLCanvasElement;
   tip: HTMLDivElement;
   panel: HTMLDivElement;
@@ -59,11 +66,18 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);
   if (renamed !== null) history.replaceState(null, "", `${location.pathname}${renamed}${location.hash}`);
-  // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;
-  // a phone width has no Star Map, so it opens the Kanban whatever the address or the Admin chose
-  const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn);
-  // the drill-in is opaque over the Star Map, so an address that opens it draws no Star Map frame beneath
-  const shown = shownView(wanted, onPhone()), star = shown === "constellation" && !new URLSearchParams(location.search).get("drill");
+  const drill = new URLSearchParams(location.search).get("drill");
+  const mine: Booted = { store, admin, board, theme, records, renderer: null, feed: null, star: () => build(), canvas, tip, panel };
+  held = mine;
+  const build = (onDrawn?: () => void): Renderer => {
+    if (mine.renderer) return mine.renderer;
+    // the renderer reads the stream itself from here on
+    mine.feed?.stop();
+    mine.feed = null;
+    const r = (mine.renderer = renderer(canvas, store, { tip, panel }, admin.get, onDrawn, board.keeps));
+    r.start();
+    return r;
+  };
   let mounted = false;
   const open = () => {
     if (mounted) return;
@@ -76,20 +90,21 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     void loadLateFonts(); // Inter 500 and JetBrains: chrome after the board, not on the critical path
     requestAnimationFrame(open);
   };
-  // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
-  // renderer is built: their fetches run while it builds, not a round trip behind it
-  if (!star) {
+  const run = () => {
+    // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;
+    // a phone width has no Star Map, so it opens the Kanban whatever the address or the Admin chose
+    const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn);
+    // the drill-in is opaque over the Star Map, so an address that opens it draws no Star Map frame beneath
+    const shown = shownView(wanted, onPhone()), star = shown === "constellation" && !drill;
+    if (star) return void build(drawn);
+    // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
+    // feed reads: their fetches run beside it, not a round trip behind it
     open();
     preload?.(shown);
     void loadHudViews();
-  }
-  const r = renderer(canvas, store, { tip, panel }, admin.get, star ? drawn : undefined, board.keeps);
-  held = { store, admin, board, theme, records, renderer: r, canvas, tip, panel };
-  r.follow(boardView(shown));
-  r.start();
-  if (!star) {
+    mine.feed = boardFeed(store, admin.get, board.keeps, shown === "jobs", boardView(shown));
+    mine.feed.start();
     for (const el of [canvas, tip, panel, frameOf("crumb")]) el.classList.add("off");
-    r.show(false);
     // The page stays unseen until the first frame is marked, so its empty counts are never painted ahead of the snapshot
     const root = document.getElementById("root"), reveal = () => root?.style.removeProperty("visibility");
     root?.style.setProperty("visibility", "hidden");
@@ -103,8 +118,12 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
       });
     });
     setTimeout(reveal, NO_BOARD_MS);
-  }
+  };
+  // the view a bare address opens is the Admin's choice, which the server holds: the Star Map is not built, and no read made, until it answers
+  const bare = new URLSearchParams(location.search).get("view") === null && !retired(location.pathname, location.hash) && !onPhone() && !drill;
+  if (bare) void Promise.race([admin.loaded, new Promise((resolve) => setTimeout(resolve, NO_BOARD_MS))]).then(run);
+  else run();
   setTimeout(open, NO_BOARD_MS);
-  return held;
+  return mine;
 }
 

@@ -7,8 +7,7 @@
 // Click drills in, right-click steps out (after clearing any zoom), the wheel
 // zooms about the cursor between the level's fit and eight times it, and a drag
 // pans only while zoomed in. The path and each level's zoom are kept per browser.
-import { RunEvents } from "../features/fanout/fanoutModel";
-import type { FeedLine, HudState, HudStore } from "./hud";
+import type { HudState, HudStore } from "./hud";
 import { MACHINE, MUTED, token } from "./palette";
 import { DAG_COLOR, drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
 import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from "./idle";
@@ -29,14 +28,11 @@ import {
   RAMP, TAU, bez, build, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type GNode, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
-import { Moves, PULSE, TRAVEL, hosted, merge, stateCount, withLedgers, type Move, type Sky } from "./sky";
+import { Moves, PULSE, TRAVEL, hosted, merge, withLedgers, type Move, type Sky } from "./sky";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
-import type { KanbanTask } from "../features/kanban/kanbanModel";
-import { foldRows, openStream, type BoardView, type Link } from "../api/stream";
+import { foldRows, openStream, type BoardView } from "../api/stream";
 import { openLedger, type LedgerMarks } from "../api/ledgerStream";
 import { MERGE_EVENT } from "../features/level/ledger";
-import { UPDATING, linkHud } from "./connection";
-import { keep as reuse } from "../api/same";
 import { createHistory } from "../api/history";
 import { sizes } from "./grow";
 import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type Run, type Subject } from "../features/level/trace";
@@ -48,7 +44,7 @@ import { esc, fanList, queueCell, runner, taskLink, taskPanel } from "./panels";
 import { emptyFan, fanRows, queueRow, stepRuns, track, type Fan } from "../features/fanout/fan";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import { clockHm, stamp } from "../shared/clock";
+import { clockHm } from "../shared/clock";
 import { frozenNote } from "../shared/frozen";
 import { sizes as ledgerSizes } from "../features/level/machineLedger";
 import { firstOpened, rowMeta } from "../features/level/machineRows";
@@ -63,11 +59,11 @@ import { staged } from "./staged";
 import { whenShown } from "./shown";
 import { fitLevel, refitView, toScreen, wheelFactor, zoomAbout, zoomedIn, type View } from "./zoom";
 import { loadFonts } from "./fonts";
-import { feedOf, finished, heldTasks, rowName } from "./feed";
-import { dagData, kanbanTasks, loadHudViews } from "./hudViews";
+import { finished, rowName } from "./feed";
+import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudCompose";
+import { loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
-import { pageBuild } from "../api/pageBuild";
 import { traceDraw } from "./traceDraw";
 
 // the seeded night sky and its twinkle, the same as the current board's backdrop
@@ -88,9 +84,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const fans: Record<string, Fan> = {};
   const moves = new Moves();
   /** The feed's lines for the runs of every DAG that start, queue, change step or end. */
-  const runEvents = new RunEvents();
   // the Board's working state is the page's drill-in of its first task, never a level; a drill asked for before the page registers waits for it
   let drillTo: ((task: string) => void) | null = null, heldDrill: string | null = null;
+  // the page builds this renderer when the Star Map is selected, often with a level to open before the first snapshot has come: that level is the first one
+  let heldGo: Path | null = null;
   /** Whether a path ends on the Board's working state: the page is asked to drill into the lane's first task, and with none the level stays shut. */
   function drilled(p: Path, zoomAt?: Pt): boolean {
     const last = p[p.length - 1], lane = S?.roles.working;
@@ -155,7 +152,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   // The open Ledger's rows and the stream that feeds them: the snapshot carries none, so they are held here and put back into every sky `merge` builds.
   let ledgerRows: Sky["ledgers"] = {}, ledgerOpen: { event: string; stream: { close(): void } } | null = null;
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
-  let link: Link = "live", lastAt: string | null = null, updating = false, cancelReload: (() => void) | null = null;
+  const linked: Linked = { link: "live", lastAt: null, updating: false };
 
   // The frame's drawing: the primitives read the zoom, clock, type scale and hover as they run, and the machine ledger draws from the state below.
   const dc: DrawCtx = {
@@ -469,26 +466,11 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   function onLive(on: boolean) {
     if (!on) resync(); // the reconnect's snapshot places what the drop missed, as a returning tab's frame does
   }
-  /** The dot and its note follow what the stream says it is doing; a note keeps the time of the last data drawn, which the Board still shows. */
-  function onLink(next: Link) {
-    link = next;
-    hud.set(linkHud(link, lastAt, updating));
-  }
-  /** The server runs a page build other than the one loaded: the dot says so and the page reloads once nobody is using it. */
-  function onBuild(id: string) {
-    updating = true;
-    pageBuild.mark();
-    cancelReload?.();
-    void import("../api/reload").then(({ reloadWhenIdle }) => {
-      if (!stopped && updating) cancelReload = reloadWhenIdle(id);
-    });
-    hud.set({ note: UPDATING });
-  }
+  const notes = linkHandlers(hud, linked, () => stopped);
   const connection = {
     snapshot: onSnapshot,
     live: onLive,
-    link: onLink,
-    build: onBuild,
+    ...notes,
     clock: (offset: number) => void (skew = offset),
   };
   function apply(next: Snapshot) {
@@ -500,12 +482,11 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     for (const d of S.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
     moves.observe(S, T, skew);
     if (resynced) [resynced, replace] = [false, true];
-    if (first) runEvents.resync(); // the runs already in flight when the page opens are not announced as new
-    runEvents.observe(S.dags, T);
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
       const at = levelParams(location.search);
-      path = startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
+      path = heldGo ?? startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
+      heldGo = null;
       if (drilled(path)) path = BOARD;
       if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
       keep("fv.path", path);
@@ -564,46 +545,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       };
     });
   }
-  /** A delta rarely changes what the HUD shows, so only changed fields reach React and an unchanged HUD does not re-render; a field that
-   * changed keeps the reference of each part of it that did not (a card by its id), so the views draw what changed and not all they hold. */
-  function write(next: Partial<HudState>) {
-    const now = hud.get() as unknown as Record<string, unknown>;
-    const changed = Object.fromEntries(Object.entries(next).map(([k, v]): [string, unknown] => [k, k === "cards" ? reuse(now.cards as KanbanTask[], v as KanbanTask[], (c) => c.id) : reuse(now[k], v)]).filter(([k, v]) => v !== now[k]));
-    if (Object.keys(changed).length) hud.set(changed);
-  }
+  const write = (next: Partial<HudState>) => writeHud(hud, next);
   function compose(): Partial<HudState> {
-    const sky = S!, board = sky.board;
-    const at = stamp(sky.now, prefs().clock);
-    lastAt = hhmm(sky.now);
-    const next: Partial<HudState> = {
-      path,
-      tree: sky.tree,
-      stats: `live · ${at} MST`,
-      states: board.machine.states.map((s) => ({ id: s.id, name: s.name, count: stateCount(sky, s.id) })),
-      counts: Object.fromEntries(Object.values(sky.flows).map((f) => [f.name, f.agents.length])),
-      hostCounts: Object.fromEntries(Object.entries(sky.tree.subs).flatMap(([state, flows]) => flows.map((f) => [`${state}/${f}`, hosted(sky, f, state).length]))),
-      dags: sky.dags.map((d) => d.name),
-      ...(dagData && kanbanTasks ? { dagData: dagData(sky), cards: kanbanTasks(sky) } : {}),
-      pools: sky.pools,
-      milestoneDone: sky.milestoneDone,
-      doneCount: sky.roles.done ? stateCount(sky, sky.roles.done) : 0,
-      names: Object.fromEntries(board.machine.states.map((s) => [s.id, s.name])),
-      types: Object.fromEntries(board.machine.states.map((s) => [s.id, s.role ?? null])),
-      roles: sky.roles,
-      // the note beside the dot names the time of the Board drawn, so a Board drawn after the link changed (the kept one, drawn after the server was found down) is dated
-      ...(link === "live" ? {} : linkHud(link, lastAt, updating)),
-    };
-    return next;
+    linked.lastAt = hhmm(S!.now);
+    return { path, ...composeHud(S!, prefs().clock, linked) };
   }
-  /** Every session's task the page has seen held, so an exited session's feed lines keep its name. */
-  const held = new Map<string, string>();
   /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
   function heartbeat() {
-    if (!S) return;
-    const feed: FeedLine[] = feedOf(EVENTS(), S.dags, runEvents.lines, T, heldTasks(S.board, held)).map((l) => ({ ...l, time: hhmm(l.at) })), mv = [...new Set(EVENTS().filter((e) => e.from && e.at <= T && T - e.at < TRAVEL).map((e) => e.machine))].sort();
-    const now = hud.get();
-    if (feed.map((f) => f.key + f.at + f.time).join() !== now.feed.map((f) => f.key + f.at + f.time).join()) hud.set({ feed });
-    if (mv.join() !== now.moving.join()) hud.set({ moving: mv });
+    if (S) beatHud(hud, S, EVENTS(), T, prefs().clock);
   }
 
   // ---- motion: every orbiting body is placed from the clock each frame ----
@@ -1338,7 +1287,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       loop.wake();
       // the first layout measures label widths and the first frame draws them: both wait for the page's fonts, which index.html preloads
       void loadFonts().then(() => {
-        if (!stopped) stream = openStream(connection, undefined, undefined, reads);
+        if (stopped) return;
+        stream = openStream(connection, undefined, undefined, reads);
+        // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
+        stream.wantJobs();
       });
       fanTimer = window.setInterval(paintFan, 1000);
     },
@@ -1351,7 +1303,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       stream?.close();
       ledgerOpen?.stream.close();
       ledgerOpen = null;
-      cancelReload?.();
+      notes.cancel();
       clearInterval(fanTimer);
       clearTimeout(saveT);
       for (const [target, type] of wakers) target.removeEventListener(type, wake);
@@ -1376,6 +1328,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     go: (p, fx, fy, then) => {
       relay.settle();
       if (S) go(p, fx, fy, then);
+      else heldGo = p;
     },
     fitView: () => {
       relay.settle();

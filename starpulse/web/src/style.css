@@ -747,9 +747,6 @@ body.dragging, body.dragging * { user-select: none; }
 #kb .card.claiming::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--run); border-top-color: transparent; animation: kb-spin .8s linear infinite; }
 #kb .mach.sess b, #kb .mach.sess .s { color: var(--run); }
 #kb .mach.sess .p { background: var(--run); box-shadow: 0 0 6px var(--run); }
-#kb .mach.queued b, #kb .mach.queued a { color: var(--run); text-decoration: none; }
-#kb .mach.queued a { display: flex; min-width: 0; }
-#kb .mach.queued .p { box-sizing: border-box; background: transparent; border: 1.5px solid var(--run); box-shadow: none; }
 #kb .mach.released b { color: var(--released); }
 #kb .mach.released .p { background: var(--released); box-shadow: 0 0 6px var(--released); }
 #kb .mach.sess a { color: var(--run); text-decoration: none; }
@@ -938,10 +935,6 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #nav .card .m { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--slate) 15%, transparent); margin-top: 2px; overflow: hidden; }
 #nav .card .m i { display: block; height: 100%; transition: width .5s; background: var(--run); } #nav .card .full .m i { background: var(--fail); }
 @media (prefers-reduced-motion: reduce) { #nav .card .m i { transition: none; } }
-/* the Recent feed's run lines: an outcome in its colour, the newest line flashing once as it arrives */
-#feed b.ok { color: var(--ok); } #feed b.failed { color: var(--fail); }
-#feed div.new { animation: flash 1.2s; } @keyframes flash { from { background: color-mix(in srgb, var(--run) 18%, transparent); } to { background: none; } }
-@media (prefers-reduced-motion: reduce) { #feed div.new { animation: none; } }
 /* the toolbar's New task, right of the task count */
 #kb .tbtn { padding: 5px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--slate) 18%, transparent); background: none; font: inherit; font-size: calc(11.5px * var(--fs)); color: var(--slate); white-space: nowrap; }
 #kb .tbtn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--slate) 40%, transparent); color: var(--ink); }
@@ -960,7 +953,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 /* a dependency streams toward the step that waits, as the Star Map's DAG links do, in a Processing row, the row the keyboard or a
    Recent line rests on and in the open DAG's chart only: stroke-dashoffset repaints on the main thread every frame, and a
    whole catalog streaming kept an idle page's main thread busy 40% of the time */
-@media (prefers-reduced-motion: no-preference) { #dg :is(.drow:is([data-pane=processing], .spot, :focus-visible), .dgm) svg.dstrip path.link { animation: dag-stream .42s linear infinite; } }
+@media (prefers-reduced-motion: no-preference) { #dg :is(.drow:is([data-pane=processing], :focus-visible), .dgm) svg.dstrip path.link { animation: dag-stream .42s linear infinite; } }
 @keyframes dag-stream { to { stroke-dashoffset: -6; } }
 /* The stage: one box of absolutely placed slots. A row's place is three custom properties, --c its column, --hs the header slots above it and --s its slot, so a DAG that changes pane is the one element and its transform's transition: nothing is cloned and nothing stays behind.
    A row's top is hs * header + s * pitch in both columns, so a Processing row and the Idle row of its slot share a top at every text size. */
@@ -989,7 +982,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
   border-radius: 7px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid color-mix(in srgb, var(--slate) 13%, transparent); transition: border-color .3s, box-shadow .3s; }
 #dg .drow.p-running .body, #dg .drow.p-queued .body { border-color: color-mix(in srgb, var(--run) 38%, transparent); }
 #dg .drow.p-failed .body { border-color: color-mix(in srgb, var(--fail) 38%, transparent); }
-#dg .drow:is(.spot, :focus-visible) .body { border-color: var(--agent); }
+#dg .drow:focus-visible .body { border-color: var(--agent); }
 #dg .drow .who { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 #dg .drow .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(10.5px * var(--fs)); }
 #dg .drow .nm { font-size: calc(12.5px * var(--fs)); }

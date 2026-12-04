@@ -6,8 +6,9 @@ import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
 
-// the renderer needs a browser's 2D context; this one records how the page started it
+// the renderer needs a browser's 2D context, and the feed opens a stream; these record how the page started them
 const made = vi.hoisted(() => ({ calls: [] as unknown[][], spy: {} as Record<string, ReturnType<typeof vi.fn>> }));
+const feeds = vi.hoisted(() => ({ calls: [] as unknown[][], spy: {} as Record<string, ReturnType<typeof vi.fn>> }));
 const views = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("./render/hudViews", () => ({ loadHudViews: views.load }));
 vi.mock("./render/renderer", () => ({
@@ -15,6 +16,13 @@ vi.mock("./render/renderer", () => ({
     made.calls.push(args);
     made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() };
     return made.spy;
+  },
+}));
+vi.mock("./render/boardFeed", () => ({
+  boardFeed: (...args: unknown[]) => {
+    feeds.calls.push(args);
+    feeds.spy = { start: vi.fn(), stop: vi.fn(), refresh: vi.fn(), wantJobs: vi.fn() };
+    return feeds.spy;
   },
 }));
 
@@ -29,6 +37,7 @@ const hud = async () => (await import("./boot")).booted()!.store;
 beforeEach(() => {
   vi.resetModules();
   made.calls.length = 0;
+  feeds.calls.length = 0;
   views.load.mockReset();
   rafs = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => rafs.push(cb));
@@ -53,6 +62,7 @@ describe("the page's boot", () => {
     expect(els.tip).toBe(document.getElementById("tip"));
     expect(els.panel).toBe(document.getElementById("panel"));
     expect(made.spy.start).toHaveBeenCalledTimes(1);
+    expect(feeds.calls, "the Star Map's renderer reads the stream itself").toEqual([]);
     expect(mount).not.toHaveBeenCalled();
   });
 
@@ -65,16 +75,15 @@ describe("the page's boot", () => {
     expect(location.search).toBe("?demo&view=jobs");
   });
 
-  it("reads the record of a task the address names at boot, before the renderer's snapshot or any React fetch", async () => {
+  it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ data: { task: { record: { id: "TASK-9" } } } })); }));
     const { boot } = await import("./boot");
-    const started = made.calls.length;
 
     const held = boot(vi.fn());
 
-    expect(made.calls.length).toBe(started + 1);
+    expect(feeds.calls).toHaveLength(1);
     expect(asked).toEqual(["/api/admin", "/graphql"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
@@ -130,19 +139,19 @@ describe("the page's boot", () => {
     expect(marked()).toBe(false);
   });
 
-  it("hides the Star Map at once when the page opens on another view, mounts that view without waiting for the board, and marks when the board arrives", async () => {
+  it("builds no Star Map renderer when the page opens on another view: a feed reads the board, the view's chunk loads and the page mounts without waiting for it, and the page marks when the board arrives", async () => {
     history.replaceState(null, "", "/?view=kanban");
     const mount = vi.fn(), preload = vi.fn();
     const { boot } = await import("./boot");
-    boot(mount, preload);
+    const held = boot(mount, preload);
 
     expect(preload, "the view's own chunk is asked for now, not once the page's first render reaches it").toHaveBeenCalledExactlyOnceWith("kanban");
-    expect(made.calls[0][4]).toBeUndefined();
-    expect(document.getElementById("c")!.classList.contains("off")).toBe(true);
-    expect(document.getElementById("crumb")!.classList.contains("off")).toBe(true);
-    expect(made.spy.show).toHaveBeenCalledWith(false);
-    expect(made.spy.follow, "the stream reads the Kanban's lighter view, not the Star Map's").toHaveBeenCalledExactlyOnceWith("kanban");
-    expect(made.spy.follow.mock.invocationCallOrder[0]).toBeLessThan(made.spy.start.mock.invocationCallOrder[0]);
+    expect(made.calls, "no renderer is built, so no layout, canvas draw or frame loop runs").toEqual([]);
+    expect(held.renderer).toBeNull();
+    expect(held.feed).toBe(feeds.spy);
+    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
+    expect(feeds.calls[0].slice(3), "the feed reads the Kanban's lighter view and asks for no jobs").toEqual([false, "kanban"]);
+    for (const id of ["c", "tip", "panel", "crumb"]) expect(document.getElementById(id)!.classList.contains("off")).toBe(true);
     expect(mount, "the view's chunks load beside the snapshot, not behind it").toHaveBeenCalledTimes(1);
     expect(marked()).toBe(false);
     expect(document.getElementById("root")!.style.visibility, "the page's empty counts are not painted ahead of the snapshot").toBe("hidden");
@@ -155,21 +164,48 @@ describe("the page's boot", () => {
     expect(mount).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the Jobs view's feed for the jobs read, and no other view's", async () => {
+    history.replaceState(null, "", "/?view=jobs");
+    const { boot } = await import("./boot");
+    boot(vi.fn(), vi.fn());
+
+    expect(made.calls).toEqual([]);
+    expect(feeds.calls[0].slice(3)).toEqual([true, "kanban"]);
+  });
+
+  it("builds the renderer once, when the Star Map is first selected, and hands the stream over from the feed", async () => {
+    history.replaceState(null, "", "/?view=kanban");
+    const { boot } = await import("./boot");
+    const held = boot(vi.fn(), vi.fn());
+    const feed = feeds.spy;
+
+    const star = held.star();
+
+    expect(made.calls).toHaveLength(1);
+    expect(made.calls[0][4], "the Star Map built after the page mounted marks nothing").toBeUndefined();
+    expect(made.spy.start).toHaveBeenCalledTimes(1);
+    expect(feed.stop).toHaveBeenCalledTimes(1);
+    expect(held.feed).toBeNull();
+    expect(held.renderer).toBe(star);
+    expect(held.star()).toBe(star);
+    expect(made.calls).toHaveLength(1);
+  });
+
   it("draws no Star Map frame when the address opens the drill-in over it, and mounts the page without waiting for one", async () => {
     history.replaceState(null, "", "/?view=constellation&drill=TASK-1");
     const mount = vi.fn();
     const { boot } = await import("./boot");
     boot(mount);
 
-    expect(made.calls[0][4], "no first draw of the Star Map is the page's mark").toBeUndefined();
-    expect(made.spy.show).toHaveBeenCalledWith(false);
-    expect(made.spy.follow, "the drill-in draws the machines' tasks, so the Star Map's view is read beneath it").toHaveBeenCalledExactlyOnceWith("star-map");
+    expect(made.calls, "no Star Map is built beneath the drill-in").toEqual([]);
+    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
+    expect(feeds.calls[0][4], "the drill-in draws the machines' tasks, so the Star Map's view is read beneath it").toBe("star-map");
     expect(mount).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for the page, the view's chunk and the card models before it builds the renderer, so their fetches run while it builds", async () => {
+  it("asks for the page, the view's chunk and the card models before the feed is built, so their fetches run beside it", async () => {
     history.replaceState(null, "", "/?view=kanban");
-    const built: number[] = [], note = () => built.push(made.calls.length);
+    const built: number[] = [], note = () => built.push(feeds.calls.length);
     const mount = vi.fn(note), preload = vi.fn(note);
     views.load.mockImplementation(note);
     const { boot } = await import("./boot");
@@ -193,15 +229,44 @@ describe("the page's boot", () => {
   it.each([
     ["an address naming it", () => history.replaceState(null, "", "/?view=constellation")],
     ["a bare address while Opens on is the Star Map", () => history.replaceState(null, "", "/")],
-  ])("draws no Star Map at phone width for %s, and hides it until the page widens", async (_name, address) => {
+  ])("builds no Star Map at phone width for %s", async (_name, address) => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 900px)" }));
     address();
     const { boot } = await import("./boot");
     boot(vi.fn());
 
-    expect(made.calls[0][4], "no first-frame mark waits on the Star Map").toBeUndefined();
+    expect(made.calls, "no Star Map is built at phone width").toEqual([]);
     expect(document.getElementById("c")!.classList.contains("off")).toBe(true);
-    expect(made.spy.show).toHaveBeenCalledWith(false);
+    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the Admin's choice before a bare address builds the Star Map or reads the board, and falls back to the default when the server is silent", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    history.replaceState(null, "", "/");
+    const { boot } = await import("./boot");
+    boot(vi.fn(), vi.fn());
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(made.calls).toEqual([]);
+    expect(feeds.calls).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(made.calls).toHaveLength(1);
+  });
+
+  it("opens a bare address on the view the Admin chose, with no Star Map built", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prefs: { opensOn: "kanban" } }))));
+    history.replaceState(null, "", "/");
+    const { boot } = await import("./boot");
+    const preload = vi.fn();
+    const held = boot(vi.fn(), preload);
+    await held.admin.loaded;
+    await Promise.resolve();
+
+    expect(made.calls).toEqual([]);
+    expect(preload).toHaveBeenCalledExactlyOnceWith("kanban");
+    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
   });
 
   it("holds what the page adopts: the store, the Admin's preferences and the renderer", async () => {
@@ -211,5 +276,6 @@ describe("the page's boot", () => {
 
     expect(booted()).toBe(held);
     expect(held.renderer).toBe(made.spy);
+    expect(held.feed).toBeNull();
   });
 });

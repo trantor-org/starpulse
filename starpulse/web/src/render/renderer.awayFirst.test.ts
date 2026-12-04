@@ -8,10 +8,11 @@ import { HudStore } from "./hud";
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
 const laid = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("../api/stream", () => ({
+vi.mock("../api/stream", async (original) => ({
+  ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -28,7 +29,6 @@ const machine = (ids: string[]): Machine => ({
   transitions: [],
 });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
-const finished: Dag = { name: "deliver", status: "succeeded", runId: "r", startedAt: "", finishedAt: "2023-11-14T22:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] };
 const snap = (state: string, now = 1_700_000_000, dags: Dag[] = []): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],
@@ -101,7 +101,9 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
   it("tells the page of its first snapshot with the board in it: the Recent feed follows in that write's task, not ahead of it in a render of its own", async () => {
     const hud = new HudStore(), told: ReturnType<HudStore["get"]>[] = [];
     hud.subscribe(() => told.push(hud.get()));
-    const r = await open(true, hud, [finished]);
+    const r = await open(true, hud);
+    push.handlers!.snapshot(snap("in_progress", 1_700_000_001));
+    await vi.advanceTimersByTimeAsync(200);
 
     expect(told[0].tree).not.toBeNull();
     expect(told.at(-1)!.feed).toHaveLength(1);

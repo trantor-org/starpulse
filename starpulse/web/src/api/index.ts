@@ -23,7 +23,8 @@ type With<T, K extends string, V> = { [P in keyof T as string extends P ? never 
 export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean };
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
-export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]>;
+/** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
+export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean };
 
 /** The kind of change a subscription frame folds into the held board: a task, the jobs (`dags`) or the merge ledger. */
 export type Delta = { kind: "task" | "dags" | "ledgers" };

@@ -156,10 +156,10 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("asks for the jobs while the tasks read is still unanswered", async () => {
+  it("asks for the jobs while the tasks read is still unanswered, when the view draws them", async () => {
     const s = server();
     s.control.hold = true;
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post);
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
 
     expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/jobs"]));
@@ -295,14 +295,55 @@ describe("openStream", () => {
     expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanChanges", "StarMap", "StarMapChanges"]);
     stream.close();
   });
-  const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}) => {
+  const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}, view: Parameters<typeof openStream>[3] = "star-map") => {
     const s = server(read);
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {}, ...handlers }, s.post);
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {}, ...handlers }, s.post, undefined, view);
     await settle();
     return { s, skies, stream, last: () => skies.at(-1)! };
   };
   const health = (over: Partial<typeof HEALTH> = {}, ready = true) => ({ ...HEALTH, components: [{ name: "board", ready, detail: "" }], ...over });
+
+  describe("what each view needs", () => {
+    const followed = (s: ReturnType<typeof server>) => ["/api/jobs", "jobs", "ledger"].map((q) => s.seen.includes(q));
+
+    it("reads no jobs and no merge Ledger marks for the Kanban's view", async () => {
+      const { s, last, stream } = await open(READ, {}, "kanban");
+
+      expect([followed(s), last().jobsRead]).toEqual([[false, false, false], false]);
+      stream.close();
+    });
+
+    it("reads the jobs once, and follows them, when the Jobs view is selected after the Kanban's read", async () => {
+      const { s, last, stream } = await open(READ, {}, "kanban");
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantJobs();
+      stream.wantJobs();
+      await settle();
+
+      expect([s.seen.filter((q) => q === "/api/jobs").length, s.seen.includes("jobs"), last().jobsRead]).toEqual([1, true, true]);
+      stream.close();
+    });
+
+    it("keeps the jobs read across a switch from the Star Map's view to the Kanban's once asked, and asks for no marks there", async () => {
+      const { s, stream } = await open(READ, {}, "kanban");
+      stream.wantJobs();
+      await settle();
+      s.seen.length = 0;
+
+      stream.view("kanban");
+      stream.view("star-map");
+      await settle();
+      s.seen.length = 0;
+      stream.view("kanban");
+      await settle();
+
+      expect(followed(s)).toEqual([true, true, false]);
+      stream.close();
+    });
+  });
 
   describe("its link", () => {
     it("is live from the first health event, and any of its streams ending drops the connection, which reads the board again at once", async () => {
@@ -485,7 +526,7 @@ describe("openStream", () => {
       const s = server();
       s.control.hangJobs = true;
       const skies: Snapshot[] = [];
-      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
       await settle();
       s.push("health", HEALTH);
       await settle();
@@ -509,7 +550,7 @@ describe("openStream", () => {
       const s = server();
       s.control.hangJobs = true;
       const links: string[] = [];
-      const stream = openStream({ snapshot: () => {}, live: () => {}, link: (l) => void links.push(l) }, s.post);
+      const stream = openStream({ snapshot: () => {}, live: () => {}, link: (l) => void links.push(l) }, s.post, undefined, "star-map");
       await settle();
       s.push("health", HEALTH);
       await settle();
@@ -623,14 +664,14 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("names each task the scheduler runs that cite it on its card, as the jobs change", async () => {
+    it("carries the jobs, their domains and the scheduler's error as the jobs change, and puts no run on a card", async () => {
       const { s, last, stream } = await shown();
       const run = { runId: "r1", task: "TASK-1", startedAt: "2026-11-25T01:00:00Z", status: "running", url: "http://t/r1" };
 
       s.push("jobs", { jobs: [{ name: "deliver", active: [run], failed: [], closed: [] }], error: "temporal down", domains: [{ name: "Ops", dags: [{ name: "deliver" }] }], cues: [], pools: [] });
       await settle();
 
-      expect(last().flows[0].agents[0].runs).toEqual([{ startedAt: run.startedAt, status: "running", url: "http://t/r1" }]);
+      expect(last().flows[0].agents[0].runs).toBeUndefined();
       expect([last().dags?.map((d) => d.name), last().domains?.map((d) => d.name), last().error]).toEqual([["deliver"], ["Ops"], "temporal down"]);
       stream.close();
     });

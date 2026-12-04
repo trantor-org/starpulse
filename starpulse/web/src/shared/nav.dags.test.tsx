@@ -40,8 +40,7 @@ const open = async (node: HTMLElement) => { await act(async () => node.click());
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  // the Jobs page reads its jobs once and holds the subscription open
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/jobs" ? Response.json({ position: 1, items: dagData.dags, error: null }) : url === "/graphql" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/graphql" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
   localStorage.clear();
   stores.length = 0;
   history.replaceState(null, "", "/?view=constellation");
@@ -52,7 +51,7 @@ beforeEach(async () => {
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));
-  act(() => stores[0].set({ dags: dagData.dags.map((d) => d.name), dagData, pools: dagData.pools }));
+  act(() => stores[0].set({ dags: dagData.dags.map((d) => d.name), dagData, jobsRead: true, pools: dagData.pools }));
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -136,34 +135,5 @@ describe("the Star Map's navigator", () => {
 
   it("names no DAG in its search, and finds none", () => {
     expect(q("#q")!.getAttribute("aria-label")).not.toContain("DAG");
-  });
-});
-
-describe("a DAG's line in the Recent rail", () => {
-  const feed = [
-    { key: "t", at: 2, time: "12:01", who: "TASK-1", what: "claimed", where: "Ready → In progress", task: "TASK-1" },
-    { key: "d", at: 1, time: "12:00", who: "runs/pr-watch", what: "finished", where: "ok", tone: "ok" as const, dag: "runs/pr-watch" },
-  ];
-  const lines = () => [...host.querySelectorAll<HTMLElement>("#feed > div")];
-  const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
-  beforeEach(() => act(() => stores[0].set({ feed })));
-
-  it("is inert on the Star Map, which draws no DAG", () => {
-    expect(lines().map((l) => l.classList.contains("go"))).toEqual([true, false]);
-  });
-
-  it("lights the DAG's row in the DAGs view while hovered, and its click opens the DAG's modal", async () => {
-    await open(dagsNode());
-    const [task, dag] = lines();
-
-    expect([task.classList.contains("go"), dag.classList.contains("go")]).toEqual([false, true]);
-    hover(dag);
-    expect([...host.querySelectorAll<HTMLElement>("#dg .drow.spot")].map((r) => r.dataset.dag)).toEqual(["runs/pr-watch"]);
-    act(() => void dag.dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
-    expect(q("#dg .drow.spot")).toBeNull();
-
-    expect(q("#dg .dgm")).toBeNull();
-    act(() => dag.click());
-    expect(q('.dgm[role="dialog"]')!.getAttribute("aria-label")).toBe("runs/pr-watch");
   });
 });

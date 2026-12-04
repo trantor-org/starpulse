@@ -6,11 +6,12 @@ import { HudStore } from "./hud";
 
 const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void), build: null as null | ((id: string) => void) }));
 
-vi.mock("../api/stream", () => ({
+vi.mock("../api/stream", async (original) => ({
+  ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; build: (id: string) => void }) => {
     push.snapshot = handlers.snapshot;
     push.build = handlers.build;
-    return { close: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({

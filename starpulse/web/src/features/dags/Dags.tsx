@@ -65,17 +65,17 @@ function RunIn({ r }: { r: Row }) {
 /** The rows a pane draws before the stage reports what is on screen; a row's body mounts when it nears the viewport, so the first open builds a screenful rather than every job. */
 const ROWS_AT_OPEN = 14;
 
-interface RowProps { r: Row; now: number; spot: boolean; f: DagFacts | undefined; open: (r: Row) => void; pane: Pane; col: number; hs: number; slot: number; k: number; band: boolean; caption: string | null; glide: Glide | undefined }
+interface RowProps { r: Row; now: number; f: DagFacts | undefined; open: (r: Row) => void; pane: Pane; col: number; hs: number; slot: number; k: number; band: boolean; caption: string | null; glide: Glide | undefined }
 
 /** One DAG's row, a slot on the stage: where it sits is three custom properties, so a move between panes is its transform's transition and the one element is the whole animation. It draws again only when what it shows changed: its row's reference holds while its DAG does, and its facts are compared by what they say. */
-const DagRow = memo(function DagRow({ r, now, spot, f, open, pane, col, hs, slot, k, band, caption, glide }: RowProps) {
+const DagRow = memo(function DagRow({ r, now, f, open, pane, col, hs, slot, k, band, caption, glide }: RowProps) {
   const note = runNote(r.d);
   const at = { "--c": col, "--hs": hs, "--s": slot, "--k": k, "--b": Number(band) } as CSSProperties;
   return (
-    <div className={`drow p-${r.phase}${spot ? " spot" : ""}`} data-dag={r.d.name} data-pane={pane} data-glide={glide} style={at} tabIndex={0} onClick={() => open(r)}
+    <div className={`drow p-${r.phase}`} data-dag={r.d.name} data-pane={pane} data-glide={glide} style={at} tabIndex={0} onClick={() => open(r)}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open(r)}>
       {caption && <span className="cap">{caption}</span>}
-      <ViewportRow initial={slot < ROWS_AT_OPEN} estimate={0} force={spot}>
+      <ViewportRow initial={slot < ROWS_AT_OPEN} estimate={0}>
       <div className="body">
         <Orb phase={r.phase} />
         <span className="who"><span className="nm" title={r.d.name}>{short(r.d.name)}</span>
@@ -121,8 +121,8 @@ function useGlides(pane: Map<string, Pane>) {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** The DAGs view. `spot` is the DAG a Recent line is hovered for: its row lights and scrolls into view. A new `opening` opens that DAG's modal. `filterSlot` is the navigator's filter slot, where the DAG filter draws; with none the view has no filter field. */
-export function Dags({ data, openPath, spot = null, opening = null, filterSlot = null }: { data: DagData | null; openPath?: (p: Path) => void; spot?: string | null; opening?: { name: string } | null; filterSlot?: HTMLElement | null }) {
+/** The DAGs view. `filterSlot` is the navigator's filter slot, where the DAG filter draws; with none the view has no filter field. */
+export function Dags({ data, openPath, filterSlot = null }: { data: DagData | null; openPath?: (p: Path) => void; filterSlot?: HTMLElement | null }) {
   // the filters survive a reload, so the view opens as it was left
   const [kept, keep] = useFilters(DAG_PREFS_KEY, NO_DAG_FILTERS);
   const { q, dom } = kept;
@@ -130,14 +130,6 @@ export function Dags({ data, openPath, spot = null, opening = null, filterSlot =
   const [menu, setMenu] = useState(false);
   const filterBox = useRef<HTMLInputElement>(null);
   const [opened, setOpened] = useState<string | null>(null);
-  const [seenOpening, setSeenOpening] = useState(opening);
-  if (opening !== seenOpening) {
-    setSeenOpening(opening);
-    if (opening) setOpened(opening.name);
-  }
-  useEffect(() => {
-    if (spot) [...document.querySelectorAll<HTMLElement>("#stage .drow")].find((el) => el.dataset.dag === spot)?.scrollIntoView?.({ block: "nearest" });
-  }, [spot]);
   // the server's clock, read at each snapshot and counted on between them, so a browser clock that is off does not skew "5m ago"
   const [now, setNow] = useState(data?.now ?? 0), [seen, setSeen] = useState(data?.now ?? 0);
   if (data && data.now !== seen) { setSeen(data.now); setNow(data.now); }
@@ -230,7 +222,7 @@ export function Dags({ data, openPath, spot = null, opening = null, filterSlot =
             {!split.processing.length && <div className="phint" style={{ "--c": 0, "--hs": 1, "--s": 0, "--k": at.get("processing-hint")!.k } as CSSProperties}>Nothing is running</div>}
             {rs.map((r) => {
               const w = at.get(r.d.name)!;
-              return <DagRow key={r.d.name} r={r} now={now} spot={r.d.name === spot} f={data.facts[r.d.name]} open={openRow}
+              return <DagRow key={r.d.name} r={r} now={now} f={data.facts[r.d.name]} open={openRow}
                 pane={pane.get(r.d.name)!} col={w.col} hs={w.hs} slot={w.slot} k={w.k} band={w.band} caption={caps.get(r.d.name) ?? null} glide={gliding.get(r.d.name)} />;
             })}
           </div>

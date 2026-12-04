@@ -12,8 +12,15 @@ const made = vi.hoisted(() => ({ renderers: 0, spy: {} as Record<string, ReturnT
 vi.mock("./render/renderer", () => ({
   renderer: () => {
     made.renderers++;
-    made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn(), onDrill: vi.fn() };
+    made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn(), onDrill: vi.fn(), fitView: vi.fn(), go: vi.fn() };
     return made.spy;
+  },
+}));
+const feeds = vi.hoisted(() => ({ spy: {} as Record<string, ReturnType<typeof vi.fn>> }));
+vi.mock("./render/boardFeed", () => ({
+  boardFeed: () => {
+    feeds.spy = { start: vi.fn(), stop: vi.fn(), refresh: vi.fn(), follow: vi.fn(), wantJobs: vi.fn() };
+    return feeds.spy;
   },
 }));
 vi.mock("./lazyViews", () => ({
@@ -68,5 +75,47 @@ describe("the page mounted over a booted renderer", () => {
     act(() => root.unmount());
     expect(made.spy.stop).not.toHaveBeenCalled();
     root = createRoot(document.getElementById("root")!);
+  });
+});
+
+describe("the page mounted over a feed, on a view other than the Star Map", () => {
+  const node = (title: string) => [...document.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")].find((n) => n.title === title)!;
+  const select = async (title: string) => {
+    await act(async () => node(title).click());
+    await act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+  };
+  const mountOn = async (address: string) => {
+    history.replaceState(null, "", address);
+    const { boot } = await import("./boot");
+    const { App } = await import("./App");
+    const held = boot(vi.fn());
+    root = createRoot(document.getElementById("root")!);
+    await act(async () => root.render(<App />));
+    return held;
+  };
+
+  it("builds no Star Map renderer and asks for no jobs while the Kanban is selected", async () => {
+    await mountOn("/?view=kanban");
+
+    expect(made.renderers).toBe(0);
+    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
+    expect(feeds.spy.wantJobs).not.toHaveBeenCalled();
+  });
+
+  it("asks the feed for the jobs when the Jobs view is selected, and builds the Star Map only when it is selected", async () => {
+    const held = await mountOn("/?view=kanban");
+    const feed = feeds.spy;
+
+    await select("Jobs");
+    expect(feed.wantJobs).toHaveBeenCalledTimes(1);
+    expect(feed.follow).toHaveBeenLastCalledWith("kanban");
+    expect(made.renderers).toBe(0);
+
+    await select("Star Map");
+    expect(made.renderers).toBe(1);
+    expect(feed.stop).toHaveBeenCalledTimes(1);
+    expect(held.feed).toBeNull();
+    expect(made.spy.show).toHaveBeenLastCalledWith(true);
+    expect(made.spy.follow).toHaveBeenLastCalledWith("star-map");
   });
 });

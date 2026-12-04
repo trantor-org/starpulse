@@ -2,7 +2,7 @@
 // the right rail (recent moves), and the
 // tooltip and panel the renderer fills. The canvas is the renderer's; this reads
 // what it publishes and asks it to move.
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NO_STARMAP_FILTERS, STARMAP_PREFS_KEY, useFilters } from "./shared/viewPrefs";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { applyTheme } from "./features/admin/theme/apply";
@@ -14,8 +14,6 @@ import { Crumb } from "./features/level/Crumb";
 import { FeedLines, linesThatFit, Queues } from "./features/fanout/Fanout";
 import { DagPressure } from "./features/dags/DagPressure";
 import type { DagData } from "./features/dags/dagsModel";
-import { useJobs } from "./features/dags/useJobs";
-import { withJobs } from "./render/hudViews";
 import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
@@ -60,8 +58,6 @@ export function App() {
   // a hovered Recent line lights its task on the view showing: the Kanban hears it as a task to spot and says why it has no card
   const [line, setLine] = useState<string | null>(null), [spotted, setSpotted] = useState<string | null>(null);
   const [why, setWhy] = useState<string | null>(null), [opening, setOpening] = useState<{ id: string } | null>(null);
-  // and a DAG-finished line lights its row in the Jobs view and opens its modal
-  const [spottedDag, setSpottedDag] = useState<string | null>(null), [openingDag, setOpeningDag] = useState<{ name: string } | null>(null);
   // the Kanban's text search draws in the navigator's search slot
   const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   // and the Jobs view's filter draws in the same section, above the run-pressure cards
@@ -76,11 +72,33 @@ export function App() {
   // the Star Map is desktop-only: a phone width shows the Kanban in its place, and widening the page returns to what was chosen
   const phone = usePhone();
   const view = shownView(chosen, phone);
-  // the Jobs page reads its jobs once the first time it opens, then follows them while the page stays open
-  const [jobsSeen, setJobsSeen] = useState(view === "jobs");
-  if (view === "jobs" && !jobsSeen) setJobsSeen(true);
-  const { jobs } = useJobs(jobsSeen);
-  const jobsData = useMemo(() => (jobs && hud.dagData && withJobs ? withJobs(hud.dagData, jobs) : null), [jobs, hud.dagData]);
+  // the Jobs page draws the jobs the board's stream holds once the page has asked for them
+  const jobsData = hud.jobsRead ? hud.dagData : null;
+  const [drill, setDrill] = useState(() => new URLSearchParams(location.search).get("drill"));
+  const openDrill = useCallback((id: string) => {
+    const q = new URLSearchParams(location.search);
+    q.set("drill", id);
+    history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
+    setDrill(id);
+  }, []);
+  const closeDrill = () => {
+    const q = new URLSearchParams(location.search);
+    q.delete("drill");
+    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    setDrill(null);
+  };
+  // the Star Map's renderer is built the first time it is wanted: a page that opened on another view holds none, and a page without a boot builds it on mounting
+  const star = useCallback((): Renderer => {
+    let r = renderer.current;
+    if (!r) {
+      r = renderer.current = held ? held.star() : makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, undefined, board.keeps);
+      if (!held) r.start();
+    }
+    // the In Progress sun is the Suns lenses drill-in of its first task, never the machine ledger: the renderer refuses that level and asks here
+    r.onDrill(openDrill);
+    return r;
+  }, [held, store, admin, board, openDrill]);
+  const showStar = useCallback((on: boolean) => void (on ? star().show(true) : renderer.current?.show(false)), [star]);
   const pendingView = useRef(0), moved = useRef(false);
   const reveal = useCallback((next: ViewName, settled = false) => {
     const mounted = revealKept(next === "constellation" ? null : next);
@@ -108,11 +126,11 @@ export function App() {
       history.replaceState(null, "", q.size ? `${path}?${q}` : path);
       // a view opened and left inside the window leaves the page's view as it was, so its effects do not run: restore the settled chrome and the Star Map's frames here
       reveal(next, true);
-      renderer.current?.show(next === "constellation" && !drill);
+      showStar(next === "constellation" && !drill);
       setView(next);
     };
     pendingView.current = requestAnimationFrame(frame);
-  }, [reveal]);
+  }, [reveal, showStar]);
   // the view lives in the address, so a reload or a shared link opens the same one
   const choose = useCallback((target: ViewName) => {
     moved.current = true;
@@ -136,54 +154,45 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, against the view the page opened on
   }, []);
-  const [drill, setDrill] = useState(() => new URLSearchParams(location.search).get("drill"));
-  const openDrill = useCallback((id: string) => {
-    const q = new URLSearchParams(location.search);
-    q.set("drill", id);
-    history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
-    setDrill(id);
-  }, []);
-  const closeDrill = () => {
-    const q = new URLSearchParams(location.search);
-    q.delete("drill");
-    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
-    setDrill(null);
-  };
   // stable, so a stream event that changes nothing the Kanban shows does not draw it again
-  const flyToLane = useCallback((lane: string) => { choose("constellation"); renderer.current?.go([...BOARD, { kind: "state", id: lane }]); }, [choose]);
+  const flyToLane = useCallback((lane: string) => { choose("constellation"); star().go([...BOARD, { kind: "state", id: lane }]); }, [choose, star]);
 
   useEffect(() => {
     // a booted renderer outlives the page's tree: it was started before this mounted and is never stopped by it
-    const r = held?.renderer ?? makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, undefined, board.keeps);
-    renderer.current = r;
-    // the In Progress sun is the Suns lenses drill-in of its first task, never the machine ledger: the renderer refuses that level and asks here
-    r.onDrill(openDrill);
-    if (!held) r.start();
+    if (!held || held.renderer) star();
     // times are written at the source, so a new clock is a new subtitle and feed
-    const unsubscribe = [admin.subscribe(() => r.refresh()), board.subscribe(() => r.refresh())];
+    const refresh = () => (renderer.current ?? held?.feed)?.refresh();
+    const unsubscribe = [admin.subscribe(refresh), board.subscribe(refresh)];
     return () => {
       unsubscribe.forEach((off) => off());
-      r.onDrill(null);
-      if (!held) r.stop();
+      renderer.current?.onDrill(null);
+      if (!held) {
+        renderer.current?.stop();
+        renderer.current = null;
+      }
     };
-  }, [held, store, admin, board, openDrill]);
+  }, [held, star, admin, board]);
   // declared after the renderer's effect, so the first run already reaches it
   useEffect(() => {
     reveal(view, true);
   }, [view, reveal]);
   // the drill-in is opaque over the canvas, so the Star Map draws no frame behind it
   useEffect(() => {
-    renderer.current?.show(view === "constellation" && !drill);
-  }, [view, drill]);
+    showStar(view === "constellation" && !drill);
+  }, [view, drill, showStar]);
   // the drill-in draws the machines' tasks too, so the Star Map's view stays read beneath it
-  useEffect(() => renderer.current?.follow(boardView(view)), [view]);
+  useEffect(() => (renderer.current ?? held?.feed)?.follow(boardView(view)), [view, held]);
+  // the Jobs view's jobs are read when it is first selected, by the stream a page without the Star Map runs; the renderer's stream reads them from the start
+  useEffect(() => {
+    if (view === "jobs" && !renderer.current) held?.feed?.wantJobs();
+  }, [view, held]);
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, out of the drill-in, refitted when it is already the one shown
   const open = (p: Path) => {
     if (drill) closeDrill();
     choose("constellation");
-    if (pathKey(p) === pathKey(hud.path)) renderer.current?.fitView();
-    else renderer.current?.go(p);
+    if (pathKey(p) === pathKey(hud.path)) star().fitView();
+    else star().go(p);
   };
 
   return (
@@ -205,20 +214,18 @@ export function App() {
             spot={spotted} note={setWhy} opening={opening} records={held?.records} />
         </Suspense>
       </Kept>
-      <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} openPath={open} spot={spottedDag} opening={openingDag} filterSlot={dgSlot} /></Suspense></Kept>
+      <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} openPath={open} filterSlot={dgSlot} /></Suspense></Kept>
       <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
       <Rail shown={shell} hud={hud} note={view === "kanban" && line && why ? { key: line, text: why } : null}
-        can={(l) => (view === "kanban" ? !!l.task : view === "jobs" ? !!l.dag : view === "constellation" && !!l.task)}
+        can={(l) => (view === "kanban" ? !!l.task : view === "constellation" && !!l.task)}
         spot={(l) => {
           setLine(l?.key ?? null);
           if (view === "kanban") return setSpotted(l?.task ?? null);
-          if (view === "jobs") return setSpottedDag(l?.dag ?? null);
           const lane = (id: string) => hud.cards.find((c) => c.id === id)?.lane ?? "";
           renderer.current?.spot(l?.task ? { kind: "task", id: l.task, lane: lane(l.task) } : null, true);
         }}
         pick={(l) => {
           if (view === "kanban") setOpening({ id: l.task! });
-          else if (view === "jobs") setOpeningDag({ name: l.dag! });
           else renderer.current?.openTask(l.task!);
         }} />
       {!held && <div ref={tip} id="tip" />}
