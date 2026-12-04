@@ -212,10 +212,14 @@ def since(seq: int, limit: int) -> Select[Any]:
 
 
 def archived_count(milestone: str | None = None, label: str | None = None) -> Select[Any]:
-    """How many Tasks are archived, of `milestone` and carrying `label` when given: one range of the archive index,
-    whose every row a `label` reads, as no index holds labels."""
+    """How many Tasks are archived, of `milestone` and carrying `label` when given: one range of the archive index, which
+    holds the labels, so a `label` alone reads no row of the table."""
     query = select(func.count()).where(tasks.c.archived == true())
     if label is not None:
+        # `instr` picks the lists worth parsing far faster than `json_each` reads every one: a list carrying `label` holds
+        # it quoted as it is, or holds a backslash, however its JSON writer escaped it
+        quoted, escape = func.instr(tasks.c.labels, f'"{label}"'), func.instr(tasks.c.labels, "\\")
+        query = query.where(or_(quoted > 0, escape > 0))
         each = func.json_each(tasks.c.labels).table_valued("value")
         query = query.where(select(each.c.value).where(each.c.value == label).exists())
     return query if milestone is None else query.where(tasks.c.milestone == milestone)

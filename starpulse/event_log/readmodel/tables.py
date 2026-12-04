@@ -91,7 +91,14 @@ tasks = Table(
     Index("ix_starpulse_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
-Index("ix_starpulse_tasks_archived_updated", tasks.c.updated_at.desc(), tasks.c.id, sqlite_where=text("archived = 1"))
+#: It holds the labels too, so a labelled page or count of the whole archive rejects a Task without reading its row.
+Index(
+    "ix_starpulse_tasks_archived_updated",
+    tasks.c.updated_at.desc(),
+    tasks.c.id,
+    tasks.c.labels,
+    sqlite_where=text("archived = 1"),
+)
 #: The same order within each milestone, for one milestone's pages and count.
 Index(
     "ix_starpulse_tasks_archived_milestone",
