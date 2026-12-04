@@ -120,7 +120,7 @@ pull_request = _on(_RESOLVERS[PullRequest])
 board = _on(_RESOLVERS[GraphBoard])
 
 
-#: The `Task` fields whose resolver reads the task's record, one read a card of a list, which a list query must not select.
+#: The `Task` fields whose resolver costs a store read a card of a list, which a stored view query must not select.
 RECORD_FIELDS: set[str] = set()
 
 
@@ -737,7 +737,7 @@ async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[
 
 async def _record(agent: dict, info: strawberry.Info, *, lean: bool = False) -> dict | None:
     """The task's record: a list's cards leave out what it holds. A `lean` read leaves out the verdicts of the board's
-    rules, which only `moves` and `readable` need."""
+    rules, which only `readable` needs of one."""
     feed = info.context["feed"]
 
     def read(cards: list[dict]) -> dict[str, dict | None]:
@@ -868,11 +868,15 @@ def _description(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
 
 @_reads_record("moves")
 async def _moves(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    """A list's cards leave their moves unjudged: the record judges them, as judging every card's costs seconds."""
-    record = await _record(agent, info)
-    judged = {} if record is None else record["moves"]
+    """A list's cards leave their moves unjudged, so each is judged here, one read a card."""
+    feed = info.context["feed"]
+
+    def read(cards: list[dict]) -> dict[str, dict]:
+        with feed.pinned_rows():
+            return {card["id"]: feed.moves_of(card["id"]) for card in cards}
+
     out = []
-    for to, raw in judged.items():
+    for to, raw in (await _listed(agent, info, "moves", read)).items():
         move = Move.read(raw)
         actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
         out.append({"to": to, **move.model_dump(exclude={"actors"}), "actors": actors})

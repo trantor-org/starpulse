@@ -17,11 +17,15 @@ def owner_creator(board: Board, actor: str) -> Callable[[str, str], str | None]:
     def create(title: str, source: str) -> str | None:
         brief = Brief.model_validate(
             {
-                "outcome": f"The shared fault `{source}` is fixed or its owner is named.",
+                "outcome": f"What `{source}` broke is back to a working state.",
                 "why": "A session found a fault that blocks others; sessions it blocks wait on this task.",
                 "current_state": f"The fault is open under `{source}`.",
-                "scope": ["Find the cause and fix it, or file the task that does."],
-                "out_of_scope": ["Work the fault does not block."],
+                "scope": [
+                    "Restore service, or file the task that does.",
+                    "File leftover work as a task with `--follows` naming this one and a `demand-failure` or "
+                    "`demand-emergent` label, never as its dependency or criterion.",
+                ],
+                "out_of_scope": ["Fully resolving the fault.", "Work the fault does not block."],
                 "blast_radius": {
                     "reach": 1,
                     "data": 0,
@@ -38,6 +42,10 @@ def owner_creator(board: Board, actor: str) -> Callable[[str, str], str | None]:
             "labels": ["incident"],
             "type": "bug",
             "source": source,
+            "acceptanceCriteria": [
+                f"What `{source}` broke answers again: a comment quotes the failed operation, run after the fix, "
+                "and its successful result"
+            ],
         }
         try:
             written = board.create(title, details, actor=actor)

@@ -142,12 +142,20 @@ class ReadMethods:
         key, row = self._found(task_id)
         return None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
 
+    def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
+        key, row = self._found(task_id, self._read_model.stub)
+        lacked = row is None or (row["archived"] and lane_id(row["state"]) != self._roles.done)
+        return key, None if lacked else row
+
+    def moves_of(self, task_id: str) -> dict[str, dict]:
+        """The moves `held`'s answer carries, judged without building the rest of the card."""
+        key, row = self._held_stub(task_id)
+        return {} if row is None else self._guarded(key, self._read_model_moves(row))
+
     def named(self, task_id: str) -> dict | None:
         """`held`'s answer for a read that draws nothing of the card: the task's id alone, none for a task `held` lacks."""
-        row = self._found(task_id, self._read_model.stub)[1]
-        if row is None or (row["archived"] and lane_id(row["state"]) != self._roles.done):
-            return None
-        return {"id": str(row["id"])}
+        row = self._held_stub(task_id)[1]
+        return None if row is None else {"id": str(row["id"])}
 
     def current_id(self, task_id: str) -> str:
         """The id the task answers to now: `task_id` itself unless a rename gave the task another or it is the task's UUID."""

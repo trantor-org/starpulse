@@ -1,6 +1,7 @@
-"""The board document a verb reads (flows, roles, settled tasks, pull requests, runs), built from the `/graphql` task query and the jobs list."""
+"""The board document each read verb takes, built from the `/graphql` task query and the jobs list, each selecting only what its verb uses."""
 
 import time
+from collections import Counter
 from typing import Any
 
 from starpulse.cli import agent_wire
@@ -18,20 +19,26 @@ _TASK = (
     "interactive awaiting { event pr } frozen { by at reason } resumeHeld updatedAt startCriteria ask follows released pauseReason"
 )
 _ROLES = "roles { initial final done working ready waiting review verifying attention startable lanes }"
-_DETAIL = (
-    "moves { to allowed reason skill writers actors { actor allowed reason skill } } criteria { text checked } readable"
-)
+_MOVES = "moves { to allowed reason skill writers actors { actor allowed reason skill } }"
+_CRITERIA = "criteria { text checked }"
+_SKILL = "phase substate skill { name states current next { kind name } }"
 _FLOWS = (
     f"query Flows {{ board {{ {_ROLES} taskPrefix "
     f"machines {{ {_MACHINE} }} }} tasks {{ items {{ {_TASK} }} "
     "settled { id state at created title model milestone labels } "
     "machineTasks { machine id title model task state steps active trail { state event at id } } } }"
 )
-_ACTIVE = f"query Active($active: [String!]) {{ tasks(filter: {{status: $active}}) {{ items {{ id {_DETAIL} }} }} }}"
+#: The `board` verb's cards, every field of them in the one stored body the server writes, with no other machine's rows.
+_CARDS = (
+    f'query Cards {{ board {{ {_ROLES} machines(only: "board") {{ name states {{ id name }} }} }} '
+    f"tasks {{ items {{ {_TASK} {_CRITERIA} {_SKILL} }} settled {{ id state }} }} }}"
+)
+#: What `task show` and `snapshot` print of a task that its stored card does not hold, so the server judges each one.
+_VERDICT = f"{_MOVES} readable"
 #: One task as the board holds it: its phase is the board's own answer, so the read asks for no machine and no other task.
 _ONE = (
-    f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} {_DETAIL} "
-    "phase substate skill { name states current next { kind name } } } } }"
+    f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} "
+    f"{_VERDICT} {_CRITERIA} {_SKILL} }} }} }}"
 )
 #: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
 _ONE_MACHINE = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} "
@@ -40,28 +47,81 @@ _MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state
 _ACTIVE_ROLES = ("ready", "working", "review", "attention", "verifying")
 
 
-def read_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
-    """The board as the verbs read it: `detail` adds the moves, criteria and verdict of each active task, which cost a second read."""
+def read_flows(base: str) -> dict[str, Any]:
+    """The whole board, as the `snapshot` verb prints it: every machine and its rows, each active task judged, and the runs."""
     data = agent_wire.graphql(base, _FLOWS, {}, whole=True)
     runs = agent_wire.get_runs(base)
     board, tasks = data["board"], data["tasks"]
-    roles = board["roles"]
     agents = [_agent(task) for task in tasks["items"]]
-    if detail:
-        _add_detail(base, agents, [roles[role] for role in _ACTIVE_ROLES if roles[role]])
+    _add_detail(base, agents, board["roles"], f"{_VERDICT} {_CRITERIA}")
     return {
         "flows": [_flow(machine, agents, tasks["machineTasks"]) for machine in board["machines"]],
-        "roles": roles,
+        "roles": board["roles"],
         "settled": {
             entry["id"]: {key: value for key, value in entry.items() if key != "id"} for entry in tasks["settled"]
         },
-        "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in tasks["items"] if task["prs"]},
-        "interactive": {task["id"]: True for task in tasks["items"] if task["interactive"]},
-        "dags": runs["items"],
-        "error": runs["error"],
-        "cues": runs.get("cues", []),
+        **_beside(tasks["items"]),
+        **_run_entries(runs),
         "domains": runs.get("domains", []),
         "now": time.time(),
+    }
+
+
+def read_board(base: str) -> dict[str, Any]:
+    """The board as the `board` verb prints it, in one read the server has stored: the board machine's lanes, its cards
+    and the settled tasks a dependency no longer waits on."""
+    data = agent_wire.graphql(base, _CARDS, {}, whole=True)
+    board, tasks = data["board"], data["tasks"]
+    roles = board["roles"]
+    active = {roles[role] for role in _ACTIVE_ROLES}
+    agents = [
+        {
+            **_agent(task),
+            **{key: task[key] for key in ("phase", "substate")},
+            "skill": _present(task["skill"]),
+            "criteria": task["criteria"] if task["state"] in active else [],
+        }
+        for task in tasks["items"]
+    ]
+    return {
+        "flows": [_flow(board["machines"][0], agents, [])],
+        "roles": roles,
+        "settled": {entry["id"]: {"state": entry["state"]} for entry in tasks["settled"]},
+        **_beside(tasks["items"]),
+    }
+
+
+def read_counts(base: str) -> list[dict[str, Any]]:
+    """Each machine's name, state ids and how many tasks it holds, as `machine list` prints them."""
+    data = agent_wire.graphql(
+        base,
+        "query Counts { board { machines { name states { id } } } tasks { items { id } machineTasks { machine } } }",
+        {},
+        whole=True,
+    )
+    held = Counter(row["machine"] for row in data["tasks"]["machineTasks"])
+    held["board"] = len(data["tasks"]["items"])
+    return [
+        {"name": m["name"], "states": [state["id"] for state in m["states"]], "tasks": held[m["name"]]}
+        for m in data["board"]["machines"]
+    ]
+
+
+def read_checked(base: str) -> dict[str, Any]:
+    """What `doctor` checks of a server: that it holds tasks, and what its runs adapter lists and reports."""
+    items = agent_wire.graphql(base, "query Checked { tasks { items { id } } }", {}, whole=True)["tasks"]["items"]
+    return {"flows": [{"name": "board", "agents": items}], **_run_entries(agent_wire.get_runs(base))}
+
+
+def _run_entries(runs: dict[str, Any]) -> dict[str, Any]:
+    return {"dags": runs["items"], "error": runs["error"], "cues": runs.get("cues", [])}
+
+
+def _beside(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a view reads beside a task's own card: its pull requests and whether a session holds it now."""
+    return {
+        "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in items if task["prs"]},
+        "interactive": {task["id"]: True for task in items if task["interactive"]},
     }
 
 
@@ -96,8 +156,7 @@ def read_task(base: str, task_id: str) -> dict[str, Any]:
         "flows": [{"name": "board", "machine": {}, "agents": agents}],
         "roles": data["board"]["roles"],
         "settled": {},
-        "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in items if task["prs"]},
-        "interactive": {task["id"]: True for task in items if task["interactive"]},
+        **_beside(items),
     }
 
 
@@ -205,9 +264,12 @@ def _present(value: Any) -> Any:
     return value
 
 
-def _add_detail(base: str, agents: list[dict[str, Any]], active: list[str]) -> None:
-    items = agent_wire.graphql(base, _ACTIVE, {"active": active})["tasks"]["items"]
+def _add_detail(base: str, agents: list[dict[str, Any]], roles: dict[str, Any], fields: str) -> None:
+    """`fields` of each active task, moves among them, onto its agent: a second read of the active lanes alone."""
+    query = f"query Active($active: [String!]) {{ tasks(filter: {{status: $active}}) {{ items {{ id {fields} }} }} }}"
+    active = [roles[role] for role in _ACTIVE_ROLES if roles[role]]
+    items = agent_wire.graphql(base, query, {"active": active})["tasks"]["items"]
     by_id = {agent["id"]: agent for agent in agents}
     for item in items:
         if agent := by_id.get(item["id"]):
-            agent.update(moves=read_moves(item["moves"]), criteria=item["criteria"], readable=item["readable"])
+            agent.update(item, moves=read_moves(item["moves"]))
