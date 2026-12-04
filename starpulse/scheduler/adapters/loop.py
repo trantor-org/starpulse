@@ -177,7 +177,7 @@ class Loop:
         self._starts: dict[str, float] = {}
         self._kept: dict[str, Any] = {}
         self._parked: dict[str, _Run] = {}
-        self._granted: dict[str, tuple[float, Mapping[str, float]]] = {}
+        self._granted: dict[str, tuple[float, str, Mapping[str, float]]] = {}
         self._held: set[str] = self._load_held()
         self._paused: dict[str, dict[str, Any]] = self._load_pauses()
         self._skip_logged: str | None = None  # the last reason a tick logged for skipping admission
@@ -219,7 +219,7 @@ class Loop:
         # A granted entry holds its slot until the task moves In Progress, where `_held_outside` counts it.
         entering = {
             task
-            for task, (_, demand) in list(self._granted.items())
+            for task, (*_, demand) in list(self._granted.items())
             if demand.get("sessions") and task in agents and agents[task]["state"] != working
         }
         for task in self._held_outside() | entering:
@@ -408,7 +408,7 @@ class Loop:
         self._granted = {
             task: grant
             for task, grant in self._granted.items()
-            if task in asked.keys() | working.keys() | attention
+            if (task in asked.keys() | working.keys() or (task in attention and grant[1] == "resume"))
             and not self._counted(task)
             and asked.get(task, {}).get("at") in (None, grant[0])
         }
@@ -434,7 +434,7 @@ class Loop:
                     continue
                 urls[picked.task] = session
             else:
-                self._granted[picked.task] = (asked[picked.task]["at"], picked.demand)
+                self._granted[picked.task] = (asked[picked.task]["at"], asked[picked.task]["verb"], picked.demand)
             grants[picked.task] = asked[picked.task]["at"]
             readings = [replace(r, use=r.use + picked.demand[r.name]) for r in readings]
         start_requests.admit(self._log, grants, urls)
@@ -728,7 +728,7 @@ class Loop:
         taken: dict[str, float] = {}
         # A grant stays reserved after the task actor dispatches it, until the sampler counts the session or the task leaves work.
         held = {
-            **{task: demand for task, (_, demand) in self._granted.items()},
+            **{task: demand for task, (*_, demand) in self._granted.items()},
             **{task: run.demand for task, run in list(self._running.items())},
         }  # the loop thread changes both
         for task, needs in held.items():
