@@ -24,7 +24,7 @@ from starpulse.github.model.checks import Report, dict_of, report_of, rollup
 from starpulse.github.model.events import SOURCE
 from starpulse.github.ports.events import Head, Links, Published, Reader
 
-__all__ = ["HeadChecks", "Plan"]
+__all__ = ["HeadChecks", "Plan", "UnreadChecks"]
 
 MACHINE = "pr-checks"
 #: The `pull_request` actions that move a head or make it ready, and so call for a fresh rollup.
@@ -43,6 +43,14 @@ class Plan:
     events: list[dict[str, Any]]
     settle: Callable[[], None]
     unlinked: bool = False
+
+
+class UnreadChecks:
+    """`HeadChecks` for a consumer with no GitHub token: it reads nothing, so it posts no check and no rollup, and a
+    suite's success still counts for nothing."""
+
+    def plan(self, event: str, body: bytes, links: Links) -> Plan:
+        return Plan([], lambda: None)
 
 
 def _put(cache: dict[Any, Any], key: Any, value: Any) -> None:

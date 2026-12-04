@@ -204,8 +204,11 @@ def _github_mergeable(repo: str, number: int) -> str | None:
 
 
 def _github_files(repo: str, number: int) -> list[str] | None:
-    """The paths pull request `number` changes, None when GitHub is unreadable or its listing is cut at its cap."""
+    """The paths pull request `number` changes, None when GitHub is unreadable, its listing is cut at its cap or no
+    token is set."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        return None
     transport = connect(token, HOOK_TIMEOUT, caller="native")
     paths: list[str] = []
     try:
@@ -957,10 +960,11 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
 
 
 def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of `record` the lane rules judge beyond its front matter: its plan, notes, ask text, criteria (all, checked and
-    unchecked) and comments as the record holds them, never as a file renders them."""
+    """The fields of `record` the lane rules judge beyond its front matter: its description, plan, notes, ask text, criteria (all,
+    checked and unchecked) and comments as the record holds them, never as a file renders them."""
     items = record.get("acceptanceCriteria") or []
     return {
+        "description": record.get("description") or "",
         "plan": record.get("plan") or "",
         "notes": record.get("notes") or "",
         "needs_attention": record.get("needsAttention") or "",

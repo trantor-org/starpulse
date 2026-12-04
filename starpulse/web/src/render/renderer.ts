@@ -29,6 +29,7 @@ import {
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, hosted, merge, withLedgers, type Move, type Sky } from "./sky";
+import { stillLayer } from "./stillLayer";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
 import { foldRows, openStream, type BoardView } from "../api/stream";
 import { openLedger, type LedgerMarks } from "../api/ledgerStream";
@@ -1044,10 +1045,18 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (!t || t.u !== u || t.ts !== ts) tieCache.set(sc, (t = boardTies(sc, S, u, ts)));
     return t;
   }
-  const boardDrawing = boardDraw(dc, pen, {
+  const boardIO = {
     get S() { return S; }, get scene() { return scene; }, get T() { return T; }, moves, get liveTasks() { return liveTasks; }, get hotEdge() { return hotEdge; },
     events: () => EVENTS(), moving, sized, sourceOf, ties, heldRows, focused,
-  });
+  };
+  const boardDrawing = boardDraw(dc, pen, boardIO);
+  // the saved picture of what holds is drawn by a second Board drawing bound to its own context, reading the same frame
+  const still = stillLayer(cx);
+  const paintStill = (into: CanvasRenderingContext2D) => {
+    if (into === cx) return boardDrawing.drawStill();
+    const copyDc: DrawCtx = Object.create(dc, { cx: { value: into } });
+    boardDraw(copyDc, drawing(copyDc), boardIO).drawStill();
+  };
   const foldIO = {
     get S() { return S; }, get scene() { return scene; }, get T() { return T; }, get onFold() { return !trans && level().kind === "fold"; }, moves, get hotEdge() { return hotEdge; },
     contract, hhmm, prefs, heldRows, focused, openRow, wake: () => loop.wake(), get doctor() { return doctor; }, set doctor(v) { doctor = v; },
@@ -1110,9 +1119,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     ZS = Math.max(1, k / fit.k);
     if (scene!.top) return void ensureMled()?.drawTop();
     if (scene!.fold) ensureFold()?.drawFold();
-    boardDrawing.drawGalaxies();
-    boardDrawing.drawMoons();
-    boardDrawing.drawBoardEdges();
+    if (level().kind === "board") still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
+    else boardDrawing.drawStill();
     drawBranches(dc, pen, scene!, mouse ? { x: (mouse.ox - view.x) / view.k, y: (mouse.oy - view.y) / view.k } : null);
     boardDrawing.drawTies();
     boardDrawing.drawStateLinks();
@@ -1281,6 +1289,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       (window as unknown as { flowProbe: () => Probe }).flowProbe = probe;
       for (const [target, type] of wakers) target.addEventListener(type, wake);
       addEventListener("sp:theme", wake);
+      addEventListener("sp:theme", still.forget);
+      document.fonts?.addEventListener("loadingdone", still.forget); // text drawn in a fallback face is drawn again
       resize();
       loop.wake();
       // the first layout measures label widths and the first frame draws them: both wait for the page's fonts, which index.html preloads
@@ -1306,6 +1316,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       clearTimeout(saveT);
       for (const [target, type] of wakers) target.removeEventListener(type, wake);
       removeEventListener("sp:theme", wake);
+      removeEventListener("sp:theme", still.forget);
+      document.fonts?.removeEventListener("loadingdone", still.forget);
       removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("mousemove", onMove);
