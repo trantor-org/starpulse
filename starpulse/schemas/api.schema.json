@@ -3614,6 +3614,13 @@
           },
           "type": "array"
         },
+        "finishedDependencies": {
+          "description": "The `dependencies` of `record` a dependency no longer waits on: each task archived or Done of any age, as `finished` answers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "follows": {
           "description": "The key of the finished task this one follows up; empty when none.",
           "type": "string"
@@ -3790,7 +3797,7 @@
         },
         "record": {
           "additionalProperties": true,
-          "description": "Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.",
+          "description": "Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches an archived task too.",
           "type": "object"
         },
         "released": {
@@ -4005,6 +4012,7 @@
         "readable",
         "record",
         "archived",
+        "finishedDependencies",
         "runs",
         "sessions",
         "matches"

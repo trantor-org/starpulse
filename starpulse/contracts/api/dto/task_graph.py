@@ -406,10 +406,14 @@ class GraphTask(_Api):
     )
     record: dict[str, Any] = Field(
         ...,
-        description="Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.",
+        description="Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches an archived task too.",
     )
     archived: bool = Field(
         ..., description="The task was archived: its record is read from the archive, off the board's lanes."
+    )
+    finishedDependencies: list[ID] = Field(
+        ...,
+        description="The `dependencies` of `record` a dependency no longer waits on: each task archived or Done of any age, as `finished` answers.",
     )
     runs: list[TaskRun] = Field(..., description="The scheduler runs that name the task, each once, newest first.")
     sessions: list[TaskSession] = Field(

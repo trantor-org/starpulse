@@ -35,14 +35,19 @@ class ReadMethods:
         row = self._row(task_id)
         return row["uuid"] or None if row else None
 
-    def _row(self, key: str) -> Mapping[str, Any] | None:
-        """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included."""
-        if (held := getattr(self._rows, "held", None)) is None:
-            return self._read_model.task(key)
-        rows = held[1]
-        if key not in rows:
-            rows[key] = self._read_model.task(key)
+    def _row(self, key: str, *, lean: bool = False) -> Mapping[str, Any] | None:
+        """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included.
+        `lean`, for a caller that reads only the stub's fields, reads the stub where no row is held, and holds nothing."""
+        rows = {} if (held := getattr(self._rows, "held", None)) is None else held[1]
+        if key in rows:
+            return rows[key]
+        if lean:
+            return self._read_model.stub(key)
+        rows[key] = self._read_model.task(key)
         return rows[key]
+
+    def _lean(self, key: str) -> Mapping[str, Any] | None:
+        return self._row(key, lean=True)
 
     @contextmanager
     def pinned_rows(self, ids: Collection[str] = ()) -> Iterator[None]:
@@ -78,7 +83,7 @@ class ReadMethods:
         held = [key for key, row in rows.items() if row is not None]
         live = [key for key in held if not rows[key]["archived"]]
         key = next(iter(live or held), task_id)
-        if (row := rows.get(key)) is not None and str(row["id"]).lower() != key.lower():
+        if (row := rows.get(key)) is not None and str(row["id"]) != key:
             key = str(row["id"])  # a UUID or alias the read model resolved: draw it under the task's own key
         return key, row
 
@@ -210,14 +215,14 @@ class ReadMethods:
 
     def links(self, task_id: str) -> list[dict[str, Any]]:
         """Every link the task holds, of any role, with who asked for it and when; none for a task the Board does not hold."""
-        row = self._found(task_id)[1]
+        row = self._found(task_id, self._lean)[1]
         return [] if row is None else self._read_model.links(row["uuid"])
 
     def _links(self, task_id: str) -> list[tuple[str, str]]:
         return self._links_of([task_id])[task_id]
 
     def _links_of(self, ids: Collection[str]) -> dict[str, list[tuple[str, str]]]:
-        found = {task_id: row for task_id in ids if (row := self._found(task_id)[1]) is not None}
+        found = {task_id: row for task_id in ids if (row := self._found(task_id, self._lean)[1]) is not None}
         links = self._pull_links(list(found.values())) if found else {}
         return {task_id: links.get(str(found[task_id]["id"]), []) if task_id in found else [] for task_id in ids}
 
@@ -299,7 +304,7 @@ class ReadMethods:
 
     def locate(self, token: str) -> tuple[str, bool, bool, float | None]:
         """The key the task a key, UUID or alias names answers to now, then what `placement` gives, from one lookup of its row."""
-        key, row = self._found(token)
+        key, row = self._found(token, self._lean)
         if row is None:
             return key, False, False, None
         return key, not row["archived"], bool(row["archived"]), row["updated_at"]

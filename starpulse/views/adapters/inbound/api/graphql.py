@@ -574,10 +574,10 @@ _HISTORY_ONLY = frozenset(
         "__typename",
     }
 )
-#: The fields the task's id alone answers: its spend reads the fold rows by that id.
-_ID_ONLY = frozenset({"id", "spend", "__typename"})
+#: The fields the task's id alone answers: its spend reads the fold rows by that id, its creation the History's event.
+_ID_ONLY = frozenset({"id", "spend", "creation", "__typename"})
 #: The fields the task's stored file answers alone, an archived task's too.
-_FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "__typename"})
+_FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "finishedDependencies", "__typename"})
 
 
 def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
@@ -651,6 +651,21 @@ async def _stored(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict
 @_reads_record("archived")
 async def _archived(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return (await _held_file(agent, info))["archived"]
+
+
+@_reads_record("finishedDependencies")
+async def _finished_dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[str]:
+    named = (await _held_file(agent, info))["record"].get("dependencies") or []
+    if (listed := info.context.get("lists", {}).get(id(agent))) is None:
+        return await _worker(info, info.context["feed"].finished, named)
+    files = await info.context["reads"]["files", id(listed)]  # the whole list's, which `_held_file` just read
+
+    def read(cards: list[dict]) -> dict[str, set[str]]:
+        every = {dep for _, body in files.values() for dep in body.get("record", {}).get("dependencies") or []}
+        return dict.fromkeys((card["id"] for card in cards), set(info.context["feed"].finished(every)))
+
+    done = await _listed(agent, info, "finishedDependencies", read)
+    return [dep for dep in named if dep in done]
 
 
 @query("finished")
@@ -1164,7 +1179,8 @@ _Query = _types.object(
         "task": (
             GraphTask | None,
             "One open or settled Done task, or null when the board holds neither by that id (another archived task included). A\n"
-            "selection of only `id`, `record`, `archived` and `entered` reaches any task the board stores, archived ones too.",
+            "selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches any task the board stores,\n"
+            "archived ones too.",
         ),
         "occurrences": (
             OccurrencePage | None,

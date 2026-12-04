@@ -111,7 +111,7 @@ class TaskView:
     def reading(self, tasks: Collection[str]) -> Generator[None]:
         """Within the block this thread's `row` answers each of `tasks` stored under that name from one read of them all,
         made on entry; any other name is read as `row` reads it."""
-        self._block.rows = self._rows_of(tasks)
+        self._block.rows = self._rows_of(tasks) if tasks else {}
         try:
             yield
         finally:

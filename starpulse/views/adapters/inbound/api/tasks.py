@@ -41,18 +41,22 @@ if TYPE_CHECKING:  # annotation only
 def stored_records(api: Api, names: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
     """Each of the tasks `names` as the board stores it, with the pull requests its links name attached: the task
     query's `record`. Their rows, links and pull requests are each read once for them all."""
-    with api.feed.pinned_rows(names), api.board.reading(names):
+    return _stored(api, names, together=names)
+
+
+def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
+    """`stored_records` of the one task `name`."""
+    return _stored(api, [name], together=())[name]  # one task read as a batch costs more than read on its own
+
+
+def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
+    with api.feed.pinned_rows(together), api.board.reading(together):
         found = {name: task_record(api.feed, api.board.read, name, api.board.read_archived) for name in names}
         links = api.feed.cited_each([name for name, (status, _) in found.items() if status == 200])
     for name, pulls in cited_pulls(api.services.pulls, links).items():
         if pulls:
             found[name][1]["record"]["pulls"] = pulls
     return found
-
-
-def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """`stored_records` of the one task `name`."""
-    return stored_records(api, [name])[name]
 
 
 def routes(api: Api) -> list[ApiRoute]:

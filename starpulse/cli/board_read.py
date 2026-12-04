@@ -1,9 +1,10 @@
 """The board document each read verb takes, built from the `/graphql` task query and the jobs list, each selecting only what its verb uses."""
 
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.view import ran_deliver
@@ -40,10 +41,16 @@ _CARDS = (
 _HOLDERS = "query Holders($filter: TaskFilter) { tasks(filter: $filter) { items { id assignee } } }"
 #: What `task show` and `snapshot` print of a task that its stored card does not hold, so the server judges each one.
 _VERDICT = f"{_MOVES} readable"
-#: One task as the board holds it: its phase is the board's own answer, so the read asks for no machine and no other task.
-_ONE = (
-    f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} "
-    f"{_VERDICT} {_CRITERIA} {_SKILL} links {{ role ref }} }} }} }}"
+_MADE = " made: task(id: $id) { creation { at by } }"
+_CREATION = "query($id: ID!) { task(id: $id) { creation { at by } } }"
+#: What `task show` reads, as one request since a show is the commonest read: the task as the board holds it, its phase
+#: the board's own answer so no machine and no other task is asked for, its stored file, which of its dependencies are
+#: finished and its creation.
+_SHOWN = (
+    f"query Shown($ids: [ID!], $id: ID!) {{ board {{ {_ROLES} taskPrefix }} "
+    f"tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} {_VERDICT} {_CRITERIA} {_SKILL} "
+    "links { role ref } } } "
+    "file: task(id: $id) { record archived entered finishedDependencies }" + _MADE + " }"
 )
 #: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
 _ONE_MACHINE = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} "
@@ -147,15 +154,53 @@ def read_machine(base: str, name: str) -> dict[str, Any] | None:
     if not (machines := data["board"]["machines"]):
         return None
     tasks = data["tasks"]
-    return _flow(machines[0], tasks.get("items", []), [{"machine": name, **row} for row in tasks.get("machineTasks", [])])
+    return _flow(
+        machines[0], tasks.get("items", []), [{"machine": name, **row} for row in tasks.get("machineTasks", [])]
+    )
 
 
-def read_task(base: str, task_id: str) -> dict[str, Any]:
-    """The board narrowed to `task_id`, for a verb that reads one task: its roles and that task alone, in whichever case the id is
-    asked, and none when the board does not hold it. The task carries its moves, criteria, verdict, phase and skill, and the
-    document no machine, settled task or run: a whole-board read costs the server seconds, this one a fraction."""
-    # the board matches an id exactly and holds every key in capitals, so an id typed in another case is asked for in both
-    data = agent_wire.graphql(base, _ONE, {"ids": sorted({task_id, task_id.upper()})}, whole=True)
+class Shown(NamedTuple):
+    """What `task show` reads: the board narrowed to the task as `snapshot`, its roles and that task alone, in whichever
+    case the id is asked and none when the board does not hold it; the board's task `prefix`; the task's stored file as
+    `document` (its UUID as `id`; None when the board holds no record of it); and its `creation`."""
+
+    snapshot: dict[str, Any]
+    prefix: str
+    document: dict[str, Any] | None
+    creation: dict[str, Any] | None
+
+
+def read_shown(base: str, task_id: str) -> Shown:
+    # The board matches an id exactly and holds every key in capitals, so an id typed in another case is asked for in both.
+    variables = {"ids": sorted({task_id, task_id.upper()}), "id": task_id}
+    try:
+        data = agent_wire.graphql(base, _SHOWN, variables, whole=True)
+        creation = (data["made"] or {}).get("creation")
+    except agent_wire.CliError as refused:
+        if "retry_after" in refused.extra:
+            raise
+        # A server one release behind lacks a field, or its creation read failed: ask again for what the show needs, which
+        # settles the dependencies itself, and read the creation alone. Any other refusal is raised again here.
+        needed = _SHOWN.replace(_MADE, "").replace(" finishedDependencies", "")
+        data = agent_wire.graphql(base, needed, variables, whole=True)
+        creation = creation_of(base, task_id)
+    if (file := data["file"]) is not None:
+        file = {**file, "id": file["record"].get("uuid") or ""}
+    return Shown(_one(data), data["board"]["taskPrefix"], file, creation)
+
+
+def creation_of(base: str, task_id: str) -> dict[str, Any] | None:
+    """`{at, by}` of the task's creation; None when its History records none, or when the server refuses the field, as
+    one a release behind does, which is named on stderr."""
+    try:
+        found = agent_wire.graphql(base, _CREATION, {"id": task_id}).get("task")
+    except agent_wire.CliError as refused:
+        print(f"starpulse: creation left unread: {refused}", file=sys.stderr)
+        return None
+    return (found or {}).get("creation")
+
+
+def _one(data: dict[str, Any]) -> dict[str, Any]:
     items = data["tasks"]["items"][:1]
     agents = [
         {

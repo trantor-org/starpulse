@@ -42,6 +42,10 @@ _STREAMS = (
     f"SELECT {fixed_sql.columns(stream_events)} FROM (SELECT key AS stream, value AS held FROM json_each(:after)) "
     f'CROSS JOIN {_EVENTS} ON "subject_kind" = :kind AND "subject_id" = stream AND "version" > held ORDER BY "version"'
 )
+_FIRST_OF_TYPE = (
+    f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
+    'WHERE "subject_kind" = :kind AND "subject_id" = :subject AND "type" = :type ORDER BY "version" LIMIT 1'
+)
 _HEAD = f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = :subject'
 _OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -334,6 +338,13 @@ class EventStore:
                 event = self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row)))
                 held[event.subject_id].append(event)
         return {name: [event for event in held[streams[name]] if event.version > after[name]] for name in streams}
+
+    def first(self, subject_kind: str, subject_id: str, type: str) -> StoredEvent | None:
+        """The stream's first Event of `type`, as `read` answers it, without reading the rest; None when it holds none."""
+        with self._engine.connect() as db:
+            named = {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id), "type": type}
+            row = db.exec_driver_sql(_FIRST_OF_TYPE, named).mappings().first()
+        return None if row is None else self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row)))
 
     def read_type(self, subject_kind: str, subject_ids: Collection[str], type: str) -> dict[str, list[StoredEvent]]:
         """The Events of `type` each of `subject_ids` holds, in order and as `read` answers them, read for all the streams
