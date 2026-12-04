@@ -70,7 +70,7 @@ describe("spend", () => {
       expect(document.body.textContent).toContain("Spend unavailable");
       vi.stubGlobal("fetch", answer([phase({})]));
       await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-      expect(document.body.textContent).toContain("Implement");
+      expect(document.body.textContent).toContain("WTE");
       expect(document.body.textContent).not.toContain("Spend unavailable");
     } finally {
       vi.useRealTimers();
@@ -108,7 +108,7 @@ describe("spend", () => {
     expect(near).not.toContain("× norm");
     expect(near).toContain("norm 2.0K");
     vi.stubGlobal("fetch", answer([phase({ task: "TASK-9" })]));
-    expect(await draw(<SpendRail task="TASK-1" />)).toContain("No spend recorded in the last 7 days");
+    expect(await draw(<SpendRail task="TASK-1" />)).toContain("No spend in the last 7 days");
     forgetSpend();
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false }) as Response));
     expect(await draw(<SpendRail task="TASK-1" />)).toContain("Spend unavailable");

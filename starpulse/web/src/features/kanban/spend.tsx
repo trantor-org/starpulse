@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { apiFetch } from "../../api/apiFetch";
 import { taskQuery } from "../../api/taskQuery";
 import type { SpendPhase } from "../../api";
@@ -14,7 +14,7 @@ const SPEND_FIELDS =
 
 const cached = new Map<string, { at: number; ttl: number; answer: Promise<SpendPhase[] | null> }>();
 
-/** A read the server has not answered by then is abandoned: a stalled server would otherwise leave the rail on "Reading spend…" for good. */
+/** A read the server has not answered by then is abandoned: a stalled server would otherwise leave the rail on its skeleton for good. */
 const READ_TIMEOUT_MS = 15_000;
 
 /** One task's phases over the last week; `null` when the read is refused, unanswered after `READ_TIMEOUT_MS` (the request is aborted) or answers something else, kept for a few seconds only. */
@@ -60,29 +60,39 @@ export const phasesOf = (rows: SpendPhase[], task: string): SpendPhase[] =>
 /** `sonnet-5-5` from `claude-sonnet-5-5`: the vendor prefix says nothing in a narrow rail. */
 const shortModel = (model: string): string => model.replace(/^claude-/, "");
 
-/** The task drawer's Spend section body: the task's weighted tokens by phase, flagged when far above its kind and size norm. */
-export function SpendRows({ rows }: { rows: SpendPhase[] }) {
-  if (rows.length === 0) return <span className="none">No spend recorded in the last 7 days</span>;
-  const total = rows[0].task_wte;
-  const norm = rows[0].norm_wte;
+/** The Spend section's lines, the same in every state so the rail holds one height from its first frame: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
+function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: SpendPhase[]; pending?: boolean }) {
   const top = Math.max(...rows.map((r) => r.wte), 1);
-  return <div className="spend">
-    <div className="spend-total">
-      <span className="big" title="Weighted token equivalents: an uncached input token is 1, a cache write 1.25, a cache read 0.1, an output token 5">{compactWte(total)} WTE</span>
-      {rows[0].above_norm && norm != null && <span className="spend-flag" title={`Median for ${rows[0].kind ?? "?"} size ${rows[0].size ?? "?"} on ${rows[0].norm_profile ?? "?"}: ${compactWte(norm)} WTE`}>{(total / norm).toFixed(1)}× norm ({compactWte(norm)})</span>}
-      {!rows[0].above_norm && norm != null && <span className="k">norm {compactWte(norm)}</span>}
-      {norm == null && <span className="k">no norm: {rows.find((r) => r.no_norm_reason)?.no_norm_reason}</span>}
-    </div>
-    {rows.map((r) => <div className="spend-row" key={r.phase} data-phase={r.phase}>
-      <span className="ph">{PHASE_NAME[r.phase] ?? r.phase}</span>
-      <span className="bar"><i style={{ width: `${Math.max((r.wte / top) * 100, 2)}%` }} /></span>
-      <span className="v">{compactWte(r.wte)}</span>
-      <span className="sub">{r.steps} step{r.steps === 1 ? "" : "s"}{r.compactions > 0 && ` · ${r.compactions} compaction${r.compactions === 1 ? "" : "s"}`}{r.models.length > 0 && ` · ${r.models.map(shortModel).join(", ")}`}</span>
-    </div>)}
+  return <div className={pending ? "spend skel" : "spend"} aria-busy={pending}>
+    <div className="spend-total">{head}</div>
+    {PHASES.map((phase) => {
+      const r = rows.find((row) => row.phase === phase);
+      const sub = r && `${r.steps} step${r.steps === 1 ? "" : "s"}${r.compactions > 0 ? ` · ${r.compactions} compaction${r.compactions === 1 ? "" : "s"}` : ""}${r.models.length > 0 ? ` · ${r.models.map(shortModel).join(", ")}` : ""}`;
+      return <div className="spend-row" key={phase} data-phase={phase}>
+        <span className="ph">{PHASE_NAME[phase]}</span>
+        <span className="bar">{r && <i style={{ width: `${Math.max((r.wte / top) * 100, 2)}%` }} />}</span>
+        <span className="v">{r ? compactWte(r.wte) : !pending && "—"}</span>
+        <span className="sub" title={sub}>{pending ? <i className="ghost" /> : sub}</span>
+      </div>;
+    })}
   </div>;
 }
 
-/** The task's spend, read once per minute per task; "Reading spend…" until the read answers, "Spend unavailable" when it fails, read again after `FAILED_TTL_MS` until it answers. */
+/** The task drawer's Spend section body: the task's weighted tokens by phase, flagged when far above its kind and size norm. */
+export function SpendRows({ rows }: { rows: SpendPhase[] }) {
+  if (rows.length === 0) return <SpendFrame head={<span className="none">No spend in the last 7 days</span>} />;
+  const total = rows[0].task_wte;
+  const norm = rows[0].norm_wte;
+  const noNorm = norm == null ? `no norm: ${rows.find((r) => r.no_norm_reason)?.no_norm_reason}` : undefined;
+  return <SpendFrame rows={rows} head={<>
+    <span className="big" title="Weighted token equivalents: an uncached input token is 1, a cache write 1.25, a cache read 0.1, an output token 5">{compactWte(total)} WTE</span>
+    {rows[0].above_norm && norm != null && <span className="spend-flag" title={`Median for ${rows[0].kind ?? "?"} size ${rows[0].size ?? "?"} on ${rows[0].norm_profile ?? "?"}: ${compactWte(norm)} WTE`}>{(total / norm).toFixed(1)}× norm ({compactWte(norm)})</span>}
+    {!rows[0].above_norm && norm != null && <span className="k">norm {compactWte(norm)}</span>}
+    {noNorm && <span className="k" title={noNorm}>{noNorm}</span>}
+  </>} />;
+}
+
+/** The task's spend, read once per minute per task; a skeleton of the loaded height until the read answers, "Spend unavailable" when it fails, read again after `FAILED_TTL_MS` until it answers. */
 export function SpendRail({ task }: { task: string }) {
   const [rows, setRows] = useState<SpendPhase[] | null | "unavailable">(null);
   const [attempt, setAttempt] = useState(0);
@@ -96,6 +106,6 @@ export function SpendRail({ task }: { task: string }) {
     });
     return () => { live = false; clearTimeout(retry); };
   }, [task, attempt]);
-  if (rows === null) return <span className="none" role="status">Reading spend…</span>;
-  return rows === "unavailable" ? <span className="none" role="status">Spend unavailable</span> : <SpendRows rows={rows} />;
+  if (rows === null) return <SpendFrame pending head={<span className="none" role="status">Reading spend…</span>} />;
+  return rows === "unavailable" ? <SpendFrame head={<span className="none" role="status">Spend unavailable</span>} /> : <SpendRows rows={rows} />;
 }

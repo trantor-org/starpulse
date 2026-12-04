@@ -471,17 +471,19 @@ body.drilling #crumb { visibility: hidden; }
 #kbm .tvrail .props td { padding: 3px 10px 3px 0; vertical-align: top; }
 #kbm .tvrail .props td:first-child { width: calc(74px * var(--fs)); color: var(--muted); white-space: nowrap; }
 #kbm .tvrail .none { color: var(--faint); }
-/* Spend (rail): the task's weighted tokens by phase; a bar per phase, scaled to the largest, with steps, compactions and models under it. */
+/* Spend (rail): the task's weighted tokens by phase; a bar per phase, scaled to the largest, with steps, compactions and models under it. Every line has a fixed height, so the pending and loaded section are one height. */
 #kbm .tvrail .spend { display: flex; flex-direction: column; gap: 8px; }
-#kbm .tvrail .spend-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#kbm .tvrail .spend-total { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; height: calc(20px * var(--fs)); overflow: hidden; white-space: nowrap; }
+#kbm .tvrail .spend-total > * { flex: none; }
+#kbm .tvrail .spend-total > :last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #kbm .tvrail .spend-total .big { font-size: calc(12.5px * var(--fs)); color: var(--ink-hi); }
 #kbm .tvrail .spend-flag { font-size: calc(11px * var(--fs)); color: var(--run-text); border: 1px solid color-mix(in srgb, var(--run) 45%, transparent); border-radius: 4px; padding: 0 5px; }
-#kbm .tvrail .spend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ph v" "bar bar" "sub sub"; gap: 2px 8px; }
+#kbm .tvrail .spend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ph v" "bar bar" "sub sub"; grid-template-rows: calc(16px * var(--fs)) 4px calc(15px * var(--fs)); gap: 2px 8px; }
 #kbm .tvrail .spend-row .ph { grid-area: ph; font-size: calc(11.5px * var(--fs)); color: var(--ink-3); }
 #kbm .tvrail .spend-row .v { grid-area: v; font-size: calc(11.5px * var(--fs)); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 #kbm .tvrail .spend-row .bar { grid-area: bar; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 #kbm .tvrail .spend-row .bar i { display: block; height: 100%; background: var(--slate); }
-#kbm .tvrail .spend-row .sub { grid-area: sub; font-size: calc(11px * var(--fs)); color: var(--ink-3); overflow-wrap: anywhere; }
+#kbm .tvrail .spend-row .sub { grid-area: sub; font-size: calc(11px * var(--fs)); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #kbm .tvrail .rs .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #kbm .tvlane.sm { padding: 0 8px; }
 #kbm .tvrail .rs .row .tvlane { font-size: calc(12px * var(--fs)); padding: 2px 10px; }
@@ -526,10 +528,11 @@ body.drilling #crumb { visibility: hidden; }
 #kbm .tv tr.ro td:last-child { color: var(--ink-3); }
 #kbm .tv .sec { display: flex; flex-direction: column; gap: 6px; }
 /* A section the task's record has yet to fill: placeholder bars that pulse while it loads. */
-#kbm .tv .sec.skel .bar { height: calc(10px * var(--fs)); width: 72%; border-radius: 4px; background: color-mix(in srgb, var(--slate) 14%, transparent); animation: skel 1.4s ease-in-out infinite; }
+#kbm .tv .spend.skel .ghost, #kbm .tv .sec.skel .bar { height: calc(10px * var(--fs)); width: 72%; border-radius: 4px; background: color-mix(in srgb, var(--slate) 14%, transparent); animation: skel 1.4s ease-in-out infinite; }
 #kbm .tv .sec.skel .bar.short { width: 44%; }
+#kbm .tv .spend.skel .ghost { display: block; margin-top: calc(2px * var(--fs)); }
 @keyframes skel { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { #kbm .tv .sec.skel .bar { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #kbm .tv .spend.skel .ghost, #kbm .tv .sec.skel .bar { animation: none; } }
 #kbm .ask .sh, #kbm .tv .sh { display: flex; align-items: center; gap: 8px; font-size: calc(10px * var(--fs)); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 #kbm .tv .sh .n { letter-spacing: 0; text-transform: none; color: var(--slate-4); }
 /* Per-section editing (approved mockup, starpulse#90): a faint ✎ beside each heading, and the open section outlined with its bar. */
