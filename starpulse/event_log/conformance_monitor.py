@@ -551,14 +551,19 @@ class Conformance:
     ) -> list[threading.Thread]:
         """Read `log` from the saved checkpoint, or what it retains when none applies, then follow it, on a thread per
         stream until `stop`, saving the checkpoint `CHECKPOINT_DEBOUNCE_S` after a cursor moves and once at stop, and
-        calling `after` once each entry is handled;
+        calling `after` once per batch read that held an entry, never per entry, so a slow `after` leaves one call for
+        what queued behind it;
         the threads read the log, so the caller does not wait on a long one."""
         cursors = self._resumed(log)
         threads = []
         for stream, handle in ((lane_events.STREAM, self.handle_lane), (events.STREAM, self.handle_event)):
             tail = log.tail(stream, after=cursors.get(stream))
             thread = threading.Thread(
-                target=tail.run, args=(lane_events.then(handle, after), stop), name=f"conformance-{stream}", daemon=True
+                target=tail.run,
+                args=(handle, stop),
+                kwargs={"after_batch": after},
+                name=f"conformance-{stream}",
+                daemon=True,
             )
             thread.start()
             threads.append(thread)
