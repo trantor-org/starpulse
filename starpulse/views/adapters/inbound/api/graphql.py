@@ -403,15 +403,21 @@ def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
     return _plain(SCHEMA.type_map["Task"], _spread(info, items[0].selection_set.selections), CARD_FIELDS)
 
 
-def _spread(info: GraphQLResolveInfo, selections: Iterable[SelectionNode]) -> list[SelectionNode]:
+def _spread(
+    info: GraphQLResolveInfo, selections: Iterable[SelectionNode], seen: set[str] | None = None
+) -> list[SelectionNode]:
     """`selections` with each undirected fragment spread and untyped inline fragment replaced by its own, so a view's
-    card fragment reads as the fields it names; a directive or a type condition stays, for `_plain` to refuse."""
+    card fragment reads as the fields it names; a directive or a type condition stays, for `_plain` to refuse. As in
+    `_fields`, a fragment spread twice is read once."""
+    seen = set() if seen is None else seen
     spread: list[SelectionNode] = []
     for node in selections:
         if isinstance(node, FragmentSpreadNode) and not node.directives and node.name.value in info.fragments:
-            spread += _spread(info, info.fragments[node.name.value].selection_set.selections)
+            if node.name.value not in seen:
+                seen.add(node.name.value)
+                spread += _spread(info, info.fragments[node.name.value].selection_set.selections, seen)
         elif isinstance(node, InlineFragmentNode) and not node.directives and node.type_condition is None:
-            spread += _spread(info, node.selection_set.selections)
+            spread += _spread(info, node.selection_set.selections, seen)
         else:
             spread.append(node)
     return spread

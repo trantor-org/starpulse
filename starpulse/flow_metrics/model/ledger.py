@@ -40,11 +40,12 @@ _CALLS = {"tool", "skill", "decision"}
 
 class Folded(NamedTuple):
     """`state`, what to store for the session; `rows`, every step row of it, settled then open; `carry`, the carry at
-    the end of the open rows."""
+    the end of the open rows; `late`, the keys of the settled rows a binding has just named."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
     carry: dict[str, Any]
+    late: frozenset[str] = frozenset()
 
 
 def _carry() -> dict[str, Any]:
@@ -167,9 +168,13 @@ def apply(
         added, carry = _fold(raw[:p], carry, keys, analytics, bound)
         settled, cut = [*settled, *added], raw[p - 1].time
     open_rows, end = _fold(raw[p:], carry, keys, analytics, bound)
+    late = []
     if bound:  # a binding that landed after rows settled bills them too
         for row in settled:
             row["step"]["task"] = bound
+            if not row["named"]:
+                row["named"] = True
+                late.append(row["step"]["key"])
     stored = {
         "rows": settled,
         "tail": [asdict(s) for s in raw[p:]],
@@ -177,7 +182,7 @@ def apply(
         "carry": carry,
         "last_claim": latest,
     }
-    return Folded(stored, [*settled, *open_rows], end)
+    return Folded(stored, [*settled, *open_rows], end, frozenset(late))
 
 
 def last_claim(state: dict[str, Any] | None) -> tuple[str, float] | None:
@@ -243,8 +248,8 @@ def given(
     """The captured, non-auxiliary steps of `folded` that the session's stored `state` (None for its first export) has
     not given out yet: those a task's Stays take, which name a task at or after the session's first naming signal, and
     those none does; then the request keys to store under `given`, of the steps past the settle cut a later export may
-    meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending step
-    is taken, once, by the export that names it."""
+    meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending step,
+    or a settled one in `folded.late`, is taken, once, by the export that names it."""
     cut = state["cut"] if state else None
     held = set(state.get("given", ())) if state else set()
     waiting = set(state.get("pending", ())) if state else set()
@@ -258,7 +263,7 @@ def given(
             continue
         step = row["step"]
         named = bool(step["task"] and row["named"])
-        if step["key"] in waiting:
+        if step["key"] in waiting or step["key"] in folded.late:
             if named:
                 taken.append(step)
         elif (cut is None or step["at"] > cut) and step["key"] not in held:
