@@ -31,11 +31,11 @@ from sqlalchemy import (
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.policy import Policy, guards_of
-from starpulse.board.model.policy_diff import policy_of, rows
+from starpulse.board.model.policy_diff import Rows, policy_of, rows
 from starpulse.board.model.rules import load as load_rules
 from starpulse.event_log.tables import metadata
 
-__all__ = ["active", "held", "load", "stored", "versions", "write"]
+__all__ = ["active", "held", "load", "stored", "stored_rows", "versions", "write"]
 
 #: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
 versions = Table(
@@ -61,8 +61,14 @@ _STORED = f'SELECT {_V}."document" FROM {_V} JOIN {_A} ON {_A}."hash" = {_V}."ha
 
 def stored(db: Connection) -> Policy:
     """The policy the active version holds; empty when none is active."""
+    document = stored_rows(db)
+    return policy_of(document) if document else Policy()
+
+
+def stored_rows(db: Connection) -> Rows:
+    """The table rows of the active version, as `write` stored them; empty when none is active."""
     document = db.exec_driver_sql(_STORED).scalar()  # fixed SQL: a cold worker compiles no statement (`fixed_sql`)
-    return policy_of(json.loads(document)) if document is not None else Policy()
+    return json.loads(document) if document is not None else {}
 
 
 def write(db: Connection, policy: Policy) -> str:
