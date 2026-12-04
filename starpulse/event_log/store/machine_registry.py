@@ -105,10 +105,13 @@ class MachineRegistry:
         *,
         base: str | None | object = _ANY,
         within: Callable[[Connection], None] | None = None,
+        revision: Callable[[Connection, str | None], str | None] | None = None,
     ) -> str:
         """Make `document` the active version of its machine and return its hash; a document that is already active
         changes nothing. `base` is the hash the caller read as active (None for no active version): another one raises
-        `StaleBase`. `within` runs in the activating transaction, so what it writes lands with the version or not at all.
+        `StaleBase`. `revision` makes of that hash what `base` is compared with, read under the write lock the transaction
+        then keeps; the return is then what it makes of the new hash after `within`. `within` runs in the activating
+        transaction, so what it writes lands with the version or not at all.
         Raises `StrandedTasks` naming the States and Tasks a missing mapping strands, and `StaleVersion` when a live
         Task moved since it was read; each leaves the active version as it was."""
         validate(document)
@@ -118,13 +121,18 @@ class MachineRegistry:
         mapping = document.get("migrations", {})
         live = [task for task in live if not task.archived]
         with self._engine.begin() as db:
+            if revision is not None:  # a write that changes nothing: SQLite locks out every writer from here to commit
+                own = machine_active.c.machine == name
+                db.execute(update(machine_active).where(own).values(hash=machine_active.c.hash))
             held = self._active(db, name)
-            if base is not _ANY and held != base:
-                raise StaleBase(f"{name}: the active version is {held}, not the base {base}")
+            if base is not _ANY:
+                found = held if revision is None else revision(db, held)
+                if found != base:
+                    raise StaleBase(f"{name}: the active version is {found}, not the base {base}")
             if held == digest:
                 if within is not None:
                     within(db)
-                return digest
+                return digest if revision is None else str(revision(db, digest))
             _check_mapping(name, mapping, document["states"], live)
             _check_parents(name, document, self._documents(db))
             self._record(db, name, digest, document, held)
@@ -143,7 +151,7 @@ class MachineRegistry:
                     raise StaleVersion(f"{task.id}: its stream moved after it was read at version {task.version}")
             if within is not None:
                 within(db)
-        return digest
+            return digest if revision is None else str(revision(db, digest))
 
     def active_hash(self, machine: str) -> str | None:
         """The hash of the version `machine`'s commands validate against, None before its first activation."""
@@ -219,7 +227,7 @@ class MachineRegistry:
     @staticmethod
     def _record(db: Connection, machine: str, digest: str, document: Mapping[str, Any], held: str | None) -> None:
         """Make `digest` active in place of `held`, the version the caller read: a write that finds another active raises
-        `StaleBase`. It is the transaction's first write, so a SQLite store holds its write lock for what the caller checks next."""
+        `StaleBase`. It writes before the caller's checks, so a SQLite store holds its write lock for what they read."""
         now = time.time()
         if db.execute(select(machine_versions.c.hash).where(machine_versions.c.hash == digest)).scalar() is None:
             db.execute(

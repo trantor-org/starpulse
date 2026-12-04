@@ -193,16 +193,29 @@ def _why(blocked_by: str | None) -> str:
     return f"{blocked_by} full" if blocked_by in DIMENSIONS else f"held by incident {blocked_by}"
 
 
-def _held_by(task: Mapping[str, Any], incidents: Collection[Mapping[str, Any]], dependencies: Mapping[str, Any]) -> str | None:
+def _held_by(
+    task: Mapping[str, Any], incidents: Collection[Mapping[str, Any]], dependencies: Mapping[str, Any]
+) -> str | None:
     """The owner of the first open incident that holds `task`, else None."""
     return next(
         (
             owner["id"]
             for owner in incidents
-            if holds(owner, owner["incident"], task, dependency_closure(owner["id"], lambda name: dependencies.get(name, ())))
+            if holds(
+                owner, owner["incident"], task, dependency_closure(owner["id"], lambda name: dependencies.get(name, ()))
+            )
         ),
         None,
     )
+
+
+def holding(
+    tasks: Collection[Mapping[str, Any]], lane: str, incidents: Collection[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The owners of `incidents` that hold at least one workable, unfrozen task of `lane`."""
+    ready = [task for task in tasks if task["state"] == lane and task["workable"] and not task.get("frozen")]
+    dependencies = {task["id"]: task["dependencies"] for task in tasks}
+    return [owner for owner in incidents if any(_held_by(task, [owner], dependencies) for task in ready)]
 
 
 def decide(
@@ -269,7 +282,11 @@ def decide(
         if task.get("frozen"):
             blocked_by: str | None = FROZEN
             overfit = ()
-        elif task["id"] not in starting and task["state"] == policy.lane and (owner := _held_by(task, incidents, dependencies)):
+        elif (
+            task["id"] not in starting
+            and task["state"] == policy.lane
+            and (owner := _held_by(task, incidents, dependencies))
+        ):
             blocked_by = owner
             overfit = ()
         elif tier_of(task) not in policy.tier_weights:
@@ -277,7 +294,11 @@ def decide(
             overfit = ()
         else:
             blocked_by = overfit[0] if overfit else None
-        if first and (blocked_by is None or blocked_by in DIMENSIONS) and all(need[name] <= limits[name] for name in DIMENSIONS):
+        if (
+            first
+            and (blocked_by is None or blocked_by in DIMENSIONS)
+            and all(need[name] <= limits[name] for name in DIMENSIONS)
+        ):
             held = {name: held[name] + need[name] for name in DIMENSIONS}
         elif blocked_by is None and not _leftover(task):
             reserved = {name: reserved[name] + need[name] for name in DIMENSIONS}

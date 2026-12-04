@@ -48,6 +48,15 @@ describe("the task view's Docs", () => {
     expect(urls.filter((u) => u.startsWith("/api/docs") || u.startsWith("/api/milestones"))).toEqual([]);
   });
 
+  it("drops the old milestone's rows when the milestone is cleared on a task that links no docs", async () => {
+    const host = await mount({ record: { ...record, documentation: [] } });
+    expect(rows(host).map((r) => r.querySelector(".kd")?.textContent)).toEqual(["Milestone", "Spec"]);
+
+    await act(async () => mounted[0].root.render(<TaskView {...props({ record: { ...record, milestone: "", documentation: [] } })} />));
+
+    expect(rows(host)).toEqual([]);
+  });
+
   it("lists the milestone, its spec and the linked doc in the rail, asking only for those docs", async () => {
     const host = await mount();
     const posts = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => init?.method === "POST");

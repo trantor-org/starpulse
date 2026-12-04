@@ -2,7 +2,7 @@
 
 - `POST /api/machines`: a page of the declared machines by name (`offset`, `limit`, `filter.name`): `items`, `total`.
 - `GET /api/machines/{name}`: one machine's definition and the `hash` of its stored version; the Board's also holds
-  the governing policy rows.
+  the governing policy rows, and its `hash` covers the stored ones, so a change to either makes a `base` stale.
 - `PUT /api/machines`: add a machine to the store, with its policy rows (201; 409 taken; 422 bad definition).
 - `PUT /api/machines/{name}`: write a new version over a `base` hash, with its policy rows (409 stale base or stranded
   task; 404 unknown; 422 bad).

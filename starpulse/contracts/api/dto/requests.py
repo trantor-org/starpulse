@@ -3,7 +3,6 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic.json_schema import SkipJsonSchema
 from pydantic import (
     AfterValidator,
     Field,
@@ -12,6 +11,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.brief import Brief
@@ -54,6 +54,7 @@ def _nonblank(value: str) -> str:
 
 #: Text a write names that must hold something: a blank name is an error, not an absent one.
 NonBlank = Annotated[str, AfterValidator(_nonblank)]
+
 
 class _Writer(_Request):
     """The writer a board write names: `actor` is `operator` from the page and `agent` from a session; a write naming
@@ -167,8 +168,6 @@ class TaskDeleteRequest(_Writer):
     """`DELETE /api/tasks/{id}`: archive the task, recording `reason` when it is not blank; the body is optional."""
 
     reason: str | None = None
-
-
 
 
 class CreateSpec(_Request):
@@ -358,6 +357,12 @@ class DocCreateRequest(_Request):
     folder: str | None = None
     body: str | None = None
     extension: str | None = None
+    request_key: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a create sent again with it answers the first send's doc.",
+    )
 
 
 class DocFilter(_Request):
@@ -388,8 +393,6 @@ class DocPutRequest(_Request):
     body: str | None = None
     archived: Literal[False] | None = None
     folder: str | None = None
-
-
 
 
 class HarnessesRequest(_Request):

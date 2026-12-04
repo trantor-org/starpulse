@@ -6,7 +6,10 @@ from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.requests import DocCreateRequest, DocListRequest, DocPutRequest
 from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
 from starpulse.views.application.commands.identity import accepted, served
+from starpulse.views.application.commands.replays import Replays
 from starpulse.views.application.commands.revisions import lock, revised
+
+_REPLAYS = Replays()
 
 
 @with_request(DocListRequest, "Listing docs")
@@ -40,11 +43,16 @@ def doc_record(board: Board, doc: str) -> tuple[int, dict[str, Any]]:
 @with_request(DocCreateRequest, "Adding a doc")
 def create_doc(request: DocCreateRequest, board: Board) -> tuple[int, dict[str, Any]]:
     """File the doc `request` names through the board's `create_doc`: the HTTP status and JSON body, which holds the new
-    doc's id. Only the title is required."""
+    doc's id. Only the title is required. A `request_key` an earlier send carried answers that send's answer and files
+    nothing."""
+    return _REPLAYS.run(request.request_key, lambda: _filed(request, board))
+
+
+def _filed(request: DocCreateRequest, board: Board) -> tuple[int, dict[str, Any]]:
     title = request.title
     if not title.strip():
         return 400, {"error": 'an add needs {"title": "<text>"}'}
-    written = board.create_doc(title, request.model_dump(exclude_unset=True, exclude={"title"}))
+    written = board.create_doc(title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         return 400, {"error": written.output, "skill": written.skill}
     return 201, accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""})

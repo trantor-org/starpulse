@@ -41,10 +41,21 @@ class MachineStore:
     def active_definitions(self) -> dict[str, Mapping[str, Any]]:
         return self.registry.active_definitions()
 
-    def create(self, document: Mapping[str, Any], within: Callable[[Connection], None] | None = None) -> str:
+    def read[T](self, query: Callable[[Connection], T]) -> T:
+        """What `query` reads from the store's database."""
+        with self._engine.connect() as db:
+            return query(db)
+
+    def create(
+        self,
+        document: Mapping[str, Any],
+        within: Callable[[Connection], None] | None = None,
+        revision: Callable[[Connection, str | None], str | None] | None = None,
+    ) -> str:
         """Activate `document` as a machine the store has no active version of, with `within` run in the same
-        transaction; `StaleBase` when the name is taken."""
-        return self.registry.activate(document, self._live(document.get("name")), base=None, within=within)
+        transaction and `revision` as in `activate`; `StaleBase` when the name is taken."""
+        live = self._live(document.get("name"))
+        return self.registry.activate(document, live, base=None, within=within, revision=revision)
 
     def put(
         self,
@@ -52,14 +63,15 @@ class MachineStore:
         document: Mapping[str, Any],
         base: str,
         within: Callable[[Connection], None] | None = None,
+        revision: Callable[[Connection, str | None], str | None] | None = None,
     ) -> str:
-        """Activate `document` over the version `base` names, with `within` run in the same transaction. Raises
-        `MissingMachine` for a name with no active version, `StaleBase` and `StrandedTasks` as `activate` does."""
+        """Activate `document` over the version `base` names, with `within` run in the same transaction and `revision` as in
+        `activate`. Raises `MissingMachine` for a name with no active version, `StaleBase` and `StrandedTasks` as `activate` does."""
         if document.get("name") != name:
             raise MachineDefinitionError(f"{name}: the definition is named {document.get('name')}")
         if self.active_hash(name) is None:
             raise MissingMachine(name)
-        return self.registry.activate(document, self._live(name), base=base, within=within)
+        return self.registry.activate(document, self._live(name), base=base, within=within, revision=revision)
 
     def retire(self, name: str) -> None:
         self.registry.retire(name)

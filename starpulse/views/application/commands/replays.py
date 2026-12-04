@@ -1,7 +1,7 @@
 """The answers of writes a client may send again, kept by the key the client chose for the send.
 
-A client that times out on a create cannot tell whether the task was filed. It sends the create again with the same
-key, and the server answers the first create's answer rather than filing a second task.
+A client that times out on a create cannot tell whether it was filed. It sends the create again with the same
+key, and the server answers the first create's answer rather than filing a second task or doc.
 """
 
 import threading
