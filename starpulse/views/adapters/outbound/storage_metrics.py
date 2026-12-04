@@ -85,8 +85,8 @@ class Held[T]:
         with self._lock:
             if not self._span or self._held is None or self._refreshing or time.monotonic() - self._held[0] < self._span:
                 return
-            self._refreshing = True
-        threading.Thread(target=self._refresh, name="storage-metrics", daemon=True).start()
+            threading.Thread(target=self._refresh, name="storage-metrics", daemon=True).start()
+            self._refreshing = True  # only a started thread holds it, and it clears it under this lock
 
     def _refresh(self) -> None:
         try:

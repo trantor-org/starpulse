@@ -71,8 +71,11 @@ It only reads: it opens task modals and closes them, and switches views, but nev
 Chrome (`--channel chrome`), so Playwright's own browser download is not needed. It prints one row per surface with
 its sample count, p50, p95 and budget, marks a row over budget `OVER`, and lists every `/api` request the page made
 that no row times. It exits 1 on either, so a new page request is measured before it can pass. A row that needs a
-record reads the first one the task query (`POST /graphql`) lists; the task list, the task detail
-and its record are timed as `/graphql tasks`, `/graphql task` and `/graphql task record` rows; a route the server does not
+record reads the first one the task query (`POST /graphql`) lists. Each named query of each shipped view, as
+`GET /api/views/<name>` stores it, is timed as a `/graphql view <operation>` row; the task detail and its record as
+`/graphql task` and `/graphql task record` rows. `--print-views` prints the view rows without judging them: the pull
+request staging run passes it while view queries exceed the budget, and the nightly gate judges them.
+`ci/view_fields.py` (a static check) fails a shipped view selecting a field whose name no page source reads. A route the server does not
 serve reports its status in the row's note. Wall-clock times on a busy host carry its load: run it more than once
 before reading one slow row as a regression.
 

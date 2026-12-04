@@ -218,6 +218,8 @@ export interface Arrive extends Pt {
   /** How far its rings spread, in screen px: a step's arrival stays small. */
   grow?: number;
 }
+/** How wide a task's dot is drawn. */
+export const dotR = (k: { big: boolean; s?: number }) => (k.big ? 4.2 : 2.6) * (k.s ?? 1);
 /** A task orbiting its host; update() places it each frame. */
 export interface Body extends RawTask {
   host: Host;

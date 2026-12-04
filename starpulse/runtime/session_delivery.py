@@ -18,7 +18,9 @@ resume wake heard again would start a turn with nothing to do.
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
 task's red check rather than waiting on the task actor's Review move, which only passing checks fire. One that `owned`
 says an open task already owns is acked with no line: the board's `owned` hook parked the task on that owner, and its
-merge re-runs the checks. A failing match sends the line, so the holder is woken as without the hook.
+merge re-runs the checks. A failing match sends the line, so the holder is woken as without the hook. A failing-checks
+event reporting the head and failed check (`data.sha`, `data.check`) the holder last heard on that subject is acked with
+no line: each check-run update re-emits it with only its unfinished list changed.
 
 An `incident.<type>.<key>` event, which the task actor publishes when it opens one (the board-down type, `starpulse
 incident open` itself), is one line naming its owner task and finder; one older than `INCIDENT_FRESH_S`, one whose owner
@@ -204,6 +206,34 @@ def _seen_key(event: Event) -> tuple[str, str] | None:
         return None
 
 
+def _failing_mark(event: Event) -> tuple[str, str] | None:
+    """The `(head, failed check)` a failing-checks event reports, None for any other event."""
+    if not event.subject.endswith(".checks.failing"):
+        return None
+    try:
+        data = json.loads(event.body)["fields"]["data"]
+        return str(data["sha"]), str(data.get("check") or "")
+    except ValueError, KeyError, TypeError, AttributeError:
+        return None
+
+
+def _unrepeated(
+    events: list[Event], last: Mapping[str, tuple[str, str]]
+) -> tuple[list[Event], dict[str, tuple[str, str]]]:
+    """`events` less each failing-checks event reporting the head and failed check the holder last heard on its subject,
+    and the marks of the ones kept: each check-run update re-emits the event with only its unfinished list changed."""
+    marks: dict[str, tuple[str, str]] = {}
+    kept = []
+    for event in events:
+        mark = _failing_mark(event)
+        if mark is not None:
+            if mark == marks.get(event.subject, last.get(event.subject)):
+                continue
+            marks[event.subject] = mark
+        kept.append(event)
+    return kept, marks
+
+
 def running(harness: SessionHarness) -> Callable[[str], bool]:
     """Whether the consumer `name` names, a local session id or a holder URL, has a running process."""
     return lambda name: harness.process(harness.consumer_id(name) or name) is not None
@@ -243,8 +273,10 @@ def route(
     same socket, else logged once. `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. `owned` is whether an open task owns a task's red required check, having parked the
-    task on it: its failing-checks event is acked with no line."""
+    task on it: its failing-checks event is acked with no line. A failing-checks event reporting the head and failed
+    check the session last heard on that subject is acked with no line too."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
+    failed: dict[str, dict[str, tuple[str, str]]] = {}
     kept = registry.routed()
 
     def registered(store: Registry, name: str) -> tuple[str, Registration | None]:
@@ -284,10 +316,14 @@ def route(
                 and not _owned(event, owned)
             ]
             held = [event for event in sent if _held(event, frozen)]
-            sent = [event for event in sent if event not in held]
+            last = failed.setdefault(key, {})
+            sent, marks = _unrepeated([event for event in sent if event not in held], last)
             lines = [line_for(event) for event in sent]
             notified = notifier.notify(registration, lines) if lines else True
             if notified:
+                last.update(marks)
+                for subject in list(last)[:-_SEEN_MAX]:
+                    del last[subject]
                 received.update(dict.fromkeys(seen_key for event in sent if (seen_key := _seen_key(event))))
                 for seen_key in list(received)[:-_SEEN_MAX]:
                     del received[seen_key]

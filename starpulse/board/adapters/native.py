@@ -750,13 +750,16 @@ def _set_items(task: str, body: str, field: str, value: Any) -> str:
 
 def _comment(body: str, text: str, actor: str = OPERATOR) -> str:
     """`body` with `text` appended to its comments by `actor`, as the Backlog this workspace runs writes one."""
-    return _appended_comments(body, [(text, actor)])
+    return _appended_comments(body, [(text, actor, "")])
 
 
-def _appended_comments(body: str, written: Sequence[tuple[str, str]]) -> str:
-    """`body` with each `(text, actor)` appended to its comments in order, the body searched once for all of them."""
-    stamp = f"{datetime.now():%Y-%m-%d %H:%M}"
-    entry = "".join(f"created: {stamp}\nauthor: {actor}\n---\n{text.strip()}\n---\n\n" for text, actor in written)
+def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> str:
+    """`body` with each `(text, actor, created)` appended to its comments in order, the body searched once for all of
+    them; a comment with no `created` stamp gets now."""
+    now = f"{datetime.now():%Y-%m-%d %H:%M}"
+    entry = "".join(
+        f"created: {created or now}\nauthor: {actor}\n---\n{text.strip()}\n---\n\n" for text, actor, created in written
+    )
     if _COMMENTS.search(body):
         return _COMMENTS.sub(lambda end: f"{entry}{end.group()}", body, count=1)
     return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
@@ -997,7 +1000,10 @@ def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
             )
             body = _marked(body, marker, heading, "\n" + lines)
     if record["comments"]:
-        body = _appended_comments(body, [(item["text"], item.get("author") or OPERATOR) for item in record["comments"]])
+        body = _appended_comments(
+            body,
+            [(item["text"], item.get("author") or OPERATOR, item.get("created") or "") for item in record["comments"]],
+        )
     return frontmatter, body
 
 

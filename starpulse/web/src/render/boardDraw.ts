@@ -9,7 +9,7 @@ import { CORE, MACHINE_RING, NAME_INK, STEM } from "./boardPalette";
 import { ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import {
-  BOARD_COLOR, SUN_R, TAU, bez, clip, curveOf, stateR, taskSlot, terminal, textW,
+  BOARD_COLOR, SUN_R, TAU, bez, clip, curveOf, dotR, stateR, taskSlot, terminal, textW,
   type BEdge, type Curve, type GNode, type MEdge, type MState, type Planet, type Scene,
 } from "./scene";
 import { FLARE, PULSE, RING, TRAVEL, hosted, type Move, type Moves, type Sky } from "./sky";
@@ -275,7 +275,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   function drawTasks() {
     for (const t of io.scene!.tasks) {
       if (t.gone || t.alpha === 0) continue;
-      const hot = isHot("task", t), r = (t.big ? 4.2 : 2.6) * (t.s ?? 1), lit = io.liveTasks.has(t.id);
+      const hot = isHot("task", t), r = dotR(t), lit = io.liveTasks.has(t.id);
       if (t.arrive) pulse(t.arrive.x, t.arrive.y, t.arrive.r || 10, t.arrive.age, t.arrive.col, t.arrive.grow);
       if (t.moving && t.hop) {
         const c = t.hop.c;

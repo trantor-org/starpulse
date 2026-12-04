@@ -389,16 +389,8 @@ def archiver(root: Path, index: DocIndex) -> DocArchiver:
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
         target = root / "archive" / "docs" / found.path.name
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(found.path, target)
-            try:
-                index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
-            except _UNSTORED:
-                os.replace(target, found.path)
-                raise
-        except _UNSTORED as error:
-            return Written(False, f"{found.path}: {error}")
+        if refusal := _relink(root, index, found, target):
+            return refusal
         return Written(True, f"Archived doc {doc}")
 
     return archive
