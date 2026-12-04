@@ -20,7 +20,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from functools import lru_cache, partial
 from inspect import isawaitable
@@ -184,6 +184,35 @@ _PAGE_LIMIT = 100
 
 async def _worker(info: strawberry.Info, call: Any, *args: Any) -> Any:
     return await to_thread.run_sync(call, *args, limiter=info.context["workers"])
+
+
+def _together(info: strawberry.Info, call: Any, *args: Any) -> asyncio.Future[Any]:
+    """`call` on a worker thread, sharing one hop with every other call asked for before the loop starts that hop: a hop
+    a read costs more CPU than a one-task read's own work."""
+    if (queued := info.context.get("queued")) is None:
+        queued = info.context["queued"] = []
+        info.context["hop"] = asyncio.ensure_future(_hop(info))
+    queued.append(partial(call, *args))
+    return asyncio.ensure_future(_shared(info.context["hop"], len(queued) - 1))
+
+
+async def _hop(info: strawberry.Info) -> list[tuple[Any, Exception | None]]:
+    calls = info.context.pop("queued")
+    return await _worker(info, lambda: [_outcome(call) for call in calls])
+
+
+def _outcome(call: Callable[[], Any]) -> tuple[Any, Exception | None]:
+    try:
+        return call(), None
+    except Exception as error:  # raised to its own caller alone, so the others sharing the hop still answer
+        return None, error
+
+
+async def _shared(hop: asyncio.Future[list[tuple[Any, Exception | None]]], at: int) -> Any:
+    value, error = (await hop)[at]
+    if error is not None:
+        raise error
+    return value
 
 
 def _holds(agent: dict, text: str) -> bool:
@@ -354,7 +383,7 @@ async def _tasks(
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
         return {"position": position, "items": items, "total": total}
     agents = await _worker(info, _candidates, feed, _card_reads(info._raw_info, narrowing), narrowing, since)
-    placed = await _worker(info, _placed, feed, narrowing, agents)
+    placed = await _worker(info, _placed, feed, narrowing, agents) if "machine" in narrowing else None
     finished = (lane_id(feed.roles.done), since or 0.0)
     found = [agent for agent in agents if _keeps(agent, narrowing, placed, finished)]
     if ranked is not None:
@@ -818,7 +847,13 @@ async def _sessions(agent: strawberry.Parent[dict], info: strawberry.Info) -> li
     return await _listed_by_key(agent, info, "sessions", read)
 
 
-async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[list[dict]], dict[str, Any]]) -> Any:
+async def _listed(
+    agent: dict,
+    info: strawberry.Info,
+    key: Any,
+    read: Callable[[list[dict]], dict[str, Any]],
+    hop: Callable[..., Awaitable[Any]] = _together,
+) -> Any:
     """`read` of the cards, once per query however many fields ask. A card of the tasks list is read with every other
     card on one worker thread, never a thread hop a card, which a list of hundreds would hold the request pool with."""
     context = info.context
@@ -827,7 +862,7 @@ async def _listed(agent: dict, info: strawberry.Info, key: Any, read: Callable[[
     reads = context.setdefault("reads", {})
     if (key, scope) not in reads:
         cards = [agent] if listed is None else list(listed.values())
-        reads[key, scope] = asyncio.ensure_future(_worker(info, read, cards))
+        reads[key, scope] = asyncio.ensure_future(hop(info, read, cards))
     return (await reads[key, scope]).get(agent["id"])
 
 
@@ -841,7 +876,7 @@ async def _listed_by_key(
         found = read(set(keys.values()))
         return {card: found[held] for card, held in keys.items()}
 
-    return await _listed(agent, info, key, listed)
+    return await _listed(agent, info, key, listed, _worker)  # its own thread: History reads are long and run beside
 
 
 async def _record(agent: dict, info: strawberry.Info, *, lean: bool = False) -> dict | None:
@@ -865,7 +900,7 @@ async def _placing(info: strawberry.Info) -> dict:
     """`_read_placing`, read once per query however many tasks ask."""
     context = info.context
     if "placing" not in context:
-        context["placing"] = asyncio.ensure_future(_worker(info, _read_placing, context["feed"]))
+        context["placing"] = _together(info, _read_placing, context["feed"])
     return await context["placing"]
 
 
