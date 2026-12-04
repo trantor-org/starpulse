@@ -677,10 +677,10 @@ describe("the task view's Pull requests rail", () => {
     const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
     try {
       await act(async () => root.render(<TaskView {...props()} />));
-      expect(host.querySelector(".tvrail")!.textContent).toContain("Implement");
+      expect(host.querySelector(".tvrail")!.textContent).toContain("1.0K WTE");
       await act(async () => root.render(<TaskView {...props({ task: { ...task, id: "TASK-404" } })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("Reading spend…");
-      expect(host.querySelector(".tvrail")!.textContent).not.toContain("Implement");
+      expect(host.querySelector(".tvrail")!.textContent).not.toContain("1.0K");
     } finally {
       act(() => root.unmount());
       host.remove();
