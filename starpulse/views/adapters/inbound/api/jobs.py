@@ -1,23 +1,24 @@
 """Jobs.
 
-- `POST /api/jobs`: a page of the workflows the runs adapters report, each with its runner's start page, how many
-  they report, and the stream position a `jobs` subscription follows from.
+- `GET /api/jobs?offset=&limit=`: a page of the workflows the runs adapters report, each with its runner's start page,
+  how many they report, and the stream position a `jobs` subscription follows from.
 - `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
 """
 
-from typing import TYPE_CHECKING
 
 from starlette.requests import Request
 from starlette.responses import Response
 
-from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
-from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole_body
+from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
+from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.jobs import job_record, jobs_list
 from starpulse.views.model.encoding import encode
 
-if TYPE_CHECKING:  # annotation only
-    from starpulse.views.adapters.inbound.api.routing import Api
+
+@reading
+def listed(request: Request) -> Response:
+    api = seams(request)
+    return answer(request, encode("jobs", jobs_list(query(request), api.feed.run_list, api.snapshots.position)), 200)
 
 
 @reading
@@ -26,15 +27,4 @@ def job(request: Request) -> Response:
     return answer(request, encode("job", body), status)
 
 
-def routes(api: Api) -> list[ApiRoute]:
-    return [
-        ReadRoute("/jobs/{name:path}", job),
-        WriteRoute(
-            "/jobs",
-            ("POST",),
-            written(
-                "jobs",
-                whole_body(lambda client, raw: jobs_list(client, raw, api.feed.run_list, api.snapshots.position)),
-            ),
-        ),
-    ]
+routes: list[ApiRoute] = [ReadRoute("/jobs/{name:path}", job), ReadRoute("/jobs", listed, frozenset({"offset", "limit"}))]

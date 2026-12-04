@@ -259,13 +259,6 @@ missing a lens, round or outcome answers 400 and writes nothing. Every verdict i
 history store, and the feed publishes each as a `verdict` event (`task`, `lens`, `round`, `outcome`, `reason`, `at`).
 A lens that has sent no verdict has no row, so a reader never counts it as `PASS`.
 
-A CI producer opens an incident through the ingest too: `type` `IncidentOpen`, no `machine` or `subject`, and `data`
-holding the `situation` to open. Only a situation the `[bridge.situations.<name>]` table names opens one, as the
-incident of that table's `type` keyed by the situation's name, reaching what the type reaches unless the table names
-its own `kinds` or `areas`. A situation the table does not name, or a missing one, answers 400 naming the situations it
-does and opens nothing. A 201 means the task actor has the request; it files or joins the incident's owner task, as it
-does for `starpulse incident open`. A situation is added by naming it in the table, never by a producer's choice.
-
 A commit that broke the default branch is a `postmortem` doc, linked from the task that broke it through the task's
 `documentation` list. StarPulse keeps no breaking-change event, table or route: `BreakingChangeRecorded` and
 `BreakingChangePostmortemed` answer 400 like any unknown type, and `/metrics` counts the postmortems with the other docs

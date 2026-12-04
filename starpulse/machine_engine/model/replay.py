@@ -77,14 +77,20 @@ class EventJudge:
     def __init__(self, table: Table) -> None:
         self._table = table
         self._where: dict[str, frozenset[str]] = {}
+        #: Each set of states once: every key in it holds that object, since a set per key costs 200 bytes.
+        self._sets: dict[frozenset[str], frozenset[str]] = {}
+        self._start = self._shared(frozenset({table.initial}))
+
+    def _shared(self, states: frozenset[str]) -> frozenset[str]:
+        return self._sets.setdefault(states, states)
 
     def judge(self, key: str, event: str) -> str | None:
         """Apply `event` to `key`: None when a state it may be in declares the event, else those states joined with `|`.
 
         The event a state does not declare leaves the key where it was."""
-        here = self._where.setdefault(key, frozenset({self._table.initial}))
+        here = self._where.setdefault(key, self._start)
         if leads := self._table.place(here, event, lenient=False):
-            self._where[key] = leads
+            self._where[key] = self._sets.setdefault(leads, leads)
             return None
         return " | ".join(sorted(here))
 
@@ -98,7 +104,7 @@ class EventJudge:
 
     def restore(self, held: Mapping[str, Iterable[str]]) -> None:
         """Judge on from the states `held` gave each key, forgetting every other."""
-        self._where = {key: frozenset(states) for key, states in held.items()}
+        self._where = {key: self._shared(frozenset(states)) for key, states in held.items()}
 
 
 def check_events(name: str, machine: dict, rows: Iterable[tuple[str, float, str]]) -> Report:

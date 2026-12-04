@@ -36,7 +36,6 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
-from starpulse.event_log.incident_scope import Reach, Situation
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode, ClaudeCodeError, parse_claude_code
@@ -532,10 +531,6 @@ def load(path: Path | None) -> Config:
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),
-            {
-                name: Situation(each.type, Reach(tuple(each.kinds), tuple(each.areas)) if each.kinds or each.areas else None)
-                for name, each in file.bridge.situations.items()
-            },
         ),
         github_token_env=file.github_token_env,
         take_over_command=tuple(file.take_over_command) if file.take_over_command is not None else None,

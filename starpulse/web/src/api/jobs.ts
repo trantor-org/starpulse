@@ -1,4 +1,4 @@
-// The jobs the Jobs page lists: one POST /api/jobs read, then the jobs subscription on POST /graphql from the position it returned.
+// The jobs the Jobs page lists: one GET /api/jobs read, then the jobs subscription on POST /graphql from the position it returned.
 
 import { apiFetch } from "./apiFetch";
 import { follow, type Ended, type Post } from "./subscribe";
@@ -21,13 +21,13 @@ const SUBSCRIPTION = `subscription ($from: Int!) { jobs(from: $from) { jobs { ${
 export const READ_TIMEOUT_MS = 30_000;
 
 /** Every job on one page: a first page holding fewer than its `total` is asked again for that many. */
-export async function readJobs(post: Post = apiFetch): Promise<Jobs | null> {
-  const read = async (query: object) => {
-    const resp = await post("/api/jobs", { method: "POST", body: JSON.stringify(query), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+export async function readJobs(get: Post = apiFetch): Promise<Jobs | null> {
+  const read = async (query: string) => {
+    const resp = await get(`/api/jobs${query}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
     return resp.ok ? ((await resp.json()) as Jobs) : null;
   };
-  const first = await read({});
-  return first && first.total > first.items.length ? read({ limit: first.total }) : first;
+  const first = await read("");
+  return first && first.total > first.items.length ? read(`?limit=${first.total}`) : first;
 }
 
 /** What a change hands over beside the job list: the domains, the cues and the pools, whole. */

@@ -14,8 +14,6 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
     from starpulse.event_log.wake import StopEvent
 
 REQUESTED = "incidents.requested"
-#: The CloudEvents `type` of a producer's incident open, which names a configured situation in `data.situation`.
-EVENT = "IncidentOpen"
 BOARD_DOWN = "starpulse"
 """The incident type its finder's CLI publishes itself, since it must reach the sessions while the board is down; the task
 actor publishes every other type, and records and parks for this one without publishing it."""

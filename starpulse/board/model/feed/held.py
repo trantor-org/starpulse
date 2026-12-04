@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 #: The most seconds the writer lets pass before it ages the time-bound fields.
 TICK = 30.0
 _TAKE_OVER = "take-over"
+#: The delta a writer stores first: it advances the position and holds no board body.
+_STARTED: tuple[str, dict] = ("snapshot", {})
 
 #: The kinds of change the fold takes; `tick` is the writer's clock.
 FOLDS = frozenset({"task", "move", "pulls", "dags", "ledgers", "snapshot", "tick"})
@@ -92,12 +94,11 @@ class HeldSnapshot:
         self._stale = False
 
     def run(self, stop: StopEvent) -> None:
-        """Build the snapshot and store it as a `snapshot` delta (a stream attached before the start missed what changed while
-        the writer was down, in no stored delta), then fold the changes published since each publish as one, and a tick
-        every `TICK`, until `stop`."""
+        """Build the snapshot and store an empty `snapshot` delta, which moves the position past the last writer's, then fold
+        the changes published since each publish as one, and a tick every `TICK`, until `stop`."""
         stop.listen(lambda: self._changes.put(None))  # type: ignore[arg-type]
         try:
-            self._rebuilt([], restarted=True)
+            self._rebuilt([_STARTED])
             self.started.set()
             self._folding = True
             due = time.monotonic() + TICK  # a deadline, so a steady run of changes cannot keep the tick off
@@ -126,16 +127,16 @@ class HeldSnapshot:
 
     def take_over(self, store: SnapshotStore) -> None:
         """Become the writer of `store` from here on: a standby snapshot (built with no store) folds every change the feed
-        publishes and stores none, and this stores the snapshot it holds as a `snapshot` delta, the first one a started
-        writer stores, then each change after it. Safe from any thread: the writer thread does it in order with the folds."""
+        publishes and stores none, and this stores an empty `snapshot` delta, the first one a started writer stores, then
+        each change after it. Safe from any thread: the writer thread does it in order with the folds."""
         self._changes.put((_TAKE_OVER, {"store": store}))  # type: ignore[arg-type]
 
     def _attach(self, store: SnapshotStore) -> None:
         self._store = store
         if self._stale:
-            self._rebuilt([], restarted=True)
+            self._rebuilt([_STARTED])
         else:
-            self._save([("snapshot", self.snapshot)])
+            self._save([_STARTED])
 
     def caught_up(self, timeout: float) -> bool:
         """Whether every change the feed published is folded into the snapshot and, with a store, stored, waiting up to
@@ -146,7 +147,7 @@ class HeldSnapshot:
         with self._changes.all_tasks_done:
             return self._changes.all_tasks_done.wait_for(lambda: not self._changes.unfinished_tasks, timeout)
 
-    def _rebuilt(self, changes: list[tuple[str, dict]], restarted: bool = False) -> None:
+    def _rebuilt(self, changes: list[tuple[str, dict]]) -> None:
         try:
             self.build()
         except Exception:
@@ -155,7 +156,7 @@ class HeldSnapshot:
             if self._store is not None:
                 self._unsaved += changes
             return
-        self._save([("snapshot", self.snapshot)] if restarted else changes)
+        self._save(changes)
 
     def _folded(self, changes: list[tuple[str, dict]]) -> None:
         try:

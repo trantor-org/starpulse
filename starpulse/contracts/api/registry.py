@@ -30,9 +30,7 @@ from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     DocBatchRequest,
     DocCreateRequest,
-    DailyReportListRequest,
     DocPatchRequest,
-    JobListRequest,
     LinkDeleteRequest,
     LinkPutRequest,
     MachineBatchRequest,
@@ -72,6 +70,8 @@ from starpulse.contracts.api.dto.transitions import (
 #: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
 RESPONSES: dict[str, Any] = {
     "/api/machines": MachinePage,
+    "/api/jobs": Jobs,
+    "/api/daily-reports": DailyReports,
     "/api/machines/": MachineRecord,
     "/api/harnesses": Harnesses,
     "/api/doctor": ContractReport,
@@ -107,9 +107,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
 
 #: Each list route's request body: a POST to a path a PUT also writes, which `REQUESTS` names.
 LISTS: dict[str, type[BaseModel]] = {
-    "/api/jobs": JobListRequest,
     "/api/milestones": MilestoneListRequest,
-    "/api/daily-reports": DailyReportListRequest,
 }
 
 def writes(method: str, path: str) -> bool:
@@ -256,15 +254,18 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Write or restore the fields of a doc over their base", "doc_patch", DocPatchRequest
     ),
     ("DELETE", "/api/docs/{id}"): _write("Archive a doc", "doc_archive"),
-    ("POST", "/api/daily-reports"): _write(
-        "One machine's daily report of counts and durations", "daily_reports", DailyReportListRequest
+    ("GET", "/api/daily-reports"): Op(
+        "One machine's daily report of counts and durations",
+        BODIES["daily_reports"],
+        query=("offset", "limit", "machine", "since", "until", "state", "bucket"),
+        required=("machine", "since", "until"),
     ),
     ("GET", "/api/docs"): _read(
         "A page of the docs named or of a type, without bodies", "docs", "ids", "type", "offset", "limit"
     ),
     ("POST", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
     ("POST", "/api/docs/batch"): _write("Apply many doc writes in order", "doc_batch", DocBatchRequest),
-    ("POST", "/api/jobs"): _write("A page of the jobs, at a stream position", "jobs", JobListRequest),
+    ("GET", "/api/jobs"): _read("A page of the jobs, at a stream position", "jobs", "offset", "limit"),
     ("GET", "/api/admin"): _read("Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"),
     ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those; it answers them all", "admin", Admin),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),

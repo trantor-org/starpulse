@@ -72,12 +72,10 @@ export interface ApiContract {
     | TaskPutRequest
     | MilestoneCreateRequest
     | MachineRecord
-    | JobListRequest
     | MachineBatchRequest
     | MilestoneListRequest
     | MilestonePutRequest
     | DocCreateRequest
-    | DailyReportListRequest
     | DocPatchRequest
     | DocBatchRequest
     | GraphqlRequest
@@ -677,7 +675,7 @@ export interface GraphBoard {
    */
   columns: MachineState[];
   /**
-   * Every runs workflow, as `POST /api/jobs` lists it.
+   * Every runs workflow, as `GET /api/jobs` lists it.
    */
   dags: DagBody[];
   /**
@@ -1557,6 +1555,10 @@ export interface GraphTask {
    */
   milestone?: Ref | null;
   /**
+   * The task's mode field, `attended` or `unattended`; null when it has none.
+   */
+  mode?: string | null;
+  /**
    * The profile the task's sessions run on; null when it names none.
    */
   model?: string | null;
@@ -2231,7 +2233,7 @@ export interface ContractCheck {
   [k: string]: unknown;
 }
 /**
- * `POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.
+ * `GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.
  */
 export interface DailyReports {
   items: DailyReportItem[];
@@ -2350,7 +2352,7 @@ export interface HarnessTier {
   [k: string]: unknown;
 }
 /**
- * `POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
+ * `GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
  * domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
  * `jobs` subscription from it carries every change after.
  */
@@ -2998,18 +3000,6 @@ export interface MilestoneCreateRequest {
   title: string;
 }
 /**
- * `POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.
- */
-export interface JobListRequest {
-  filter?: NoFilter;
-  limit?: number;
-  offset?: number;
-}
-/**
- * The `filter` of a list that keeps every record: it takes no field.
- */
-export interface NoFilter {}
-/**
  * `POST /api/machines/batch`: the machine writes to apply, in order.
  */
 export interface MachineBatchRequest {
@@ -3046,6 +3036,10 @@ export interface MilestoneListRequest {
   offset?: number;
 }
 /**
+ * The `filter` of a list that keeps every record: it takes no field.
+ */
+export interface NoFilter {}
+/**
  * `PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
  * still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
  * milestone to the open milestones, unchanged.
@@ -3072,27 +3066,6 @@ export interface DocCreateRequest {
   request_key?: string | null;
   title: string;
   type?: string | null;
-}
-/**
- * `POST /api/daily-reports`: one machine's counts and summed durations over a range of days, read from the daily
- * report rows, `limit` buckets from `offset`.
- */
-export interface DailyReportListRequest {
-  filter: DailyReportFilter;
-  limit?: number;
-  offset?: number;
-}
-/**
- * The `filter` of `POST /api/daily-reports`: `machine`, `since` and `until` (inclusive local dates in
- * America/Phoenix) are required, `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
- * `month`, `year` or the whole `range`.
- */
-export interface DailyReportFilter {
-  bucket?: "day" | "month" | "year" | "range";
-  machine?: string | null;
-  since?: string | null;
-  state?: string | null;
-  until?: string | null;
 }
 /**
  * `PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different

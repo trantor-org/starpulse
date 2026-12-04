@@ -217,7 +217,7 @@ latest_events = Table(
 #: The daily report: one row per machine, local day (America/Phoenix, `YYYY-MM-DD`), state left and state entered, with
 #: the moves counted and the seconds each had spent since the move before it. Written as a move is recorded and never
 #: rebuilt; a first state on a machine has `from_state` '' and an unplaced one has `to_state` ''. Read by
-#: `HistoryStore.daily_report`, which serves `POST /api/daily-reports`.
+#: `HistoryStore.daily_report`, which serves `GET /api/daily-reports`.
 daily_report = Table(
     "starpulse_daily_report",
     metadata,

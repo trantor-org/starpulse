@@ -54,7 +54,8 @@ class Services:
     analytics: Analytics | None = None
     #: Sends the take-over Update to a task's workflow: False when the task has none.
     take_over: Callable[[str], bool] | None = None
-    #: The board policy's table rows, which the Board machine's detail serves as its `policies`.
+    #: The board policy's table rows, which the Board machine's detail serves as its `policies`. They follow from the
+    #: stored policy's version, else from `documents`: the detail is held until one of those changes.
     policies: Callable[[], dict[str, Any]] | None = None
     #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's
     #: active definitions overlay.

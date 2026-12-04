@@ -265,7 +265,7 @@ class ViewMethods:
         return self._read_model.archived_count(milestone, label)
 
     def run_list(self) -> dict[str, Any]:
-        """`POST /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""
+        """`GET /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""
         with self._lock:
             return {
                 "dags": self._workflow_rows,

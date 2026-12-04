@@ -8,7 +8,6 @@ from typing import Any
 from pydantic_core import from_json, to_json
 from sqlalchemy import Connection, Engine, Select, Text, func, or_, select, type_coerce, union_all
 
-from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
@@ -124,11 +123,11 @@ class ReadModel:
         """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
         `milestone`, of `ids`, changed at or after `since` and carrying `label` when given; a limited read skips the
         newest `offset`."""
+        if ids is not None and not ids:
+            return []  # a board read asks this of its done Tasks, and with none done a query is only a wait for the GIL
         with self._reading() as db:
-            found = db.exec_driver_sql(
-                *hot_sql.archived(before, limit, milestone, ids, since, offset, label)
-            ).mappings()
-            return [fixed_sql.decode(tasks, item) for item in found]
+            found = db.exec_driver_sql(*hot_sql.archived(before, limit, milestone, ids, since, offset, label))
+            return from_json(found.scalar_one())
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""

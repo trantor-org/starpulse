@@ -38,7 +38,7 @@ type Board {
   """
   machines(only: String = null): [Machine!]!
 
-  """Every runs workflow, as `POST /api/jobs` lists it."""
+  """Every runs workflow, as `GET /api/jobs` lists it."""
   dags: [Job!]!
 
   """The error a runs instance reported, null when none."""
@@ -248,7 +248,7 @@ type JobActiveRun {
 }
 
 """
-The jobs after one change: every job now, each as `POST /api/jobs` lists it, and the error a runs instance reported.
+The jobs after one change: every job now, each as `GET /api/jobs` lists it, and the error a runs instance reported.
 """
 type JobChange {
   jobs: [Job!]!
@@ -1199,7 +1199,7 @@ type Subscription {
   occurrences(event: String!): OccurrenceChange!
 
   """
-  Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`
+  Each jobs change after stream position `from`, one `next` event each: the position `GET /api/jobs` answered. A `from`
   the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.
   """
   jobs(from: Int!): JobChange!
@@ -1260,6 +1260,11 @@ type Task {
 
   """The task's size field in points, null when it has none."""
   size: Int
+
+  """
+  The task's mode field, `attended` or `unattended`; null when it has none.
+  """
+  mode: String
 
   """What the task waits on, in the order its record names them."""
   dependencies: [Dependency!]!

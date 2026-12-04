@@ -8,19 +8,19 @@ const sse = (...frames: [string, unknown][]) =>
   new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 
 describe("the jobs read", () => {
-  it("is one POST /api/jobs: the position, then each job with its runner's start page", async () => {
-    const post = vi.fn(async () => Response.json({ position: 7, items: [job("temporal/nightly", "http://runner.test/")], total: 1, error: null }));
-    const jobs = await readJobs(post);
-    expect(post).toHaveBeenCalledOnce();
-    expect(post.mock.calls[0]).toEqual(["/api/jobs", { method: "POST", body: "{}", signal: expect.any(AbortSignal) }]);
+  it("is one GET /api/jobs: the position, then each job with its runner's start page", async () => {
+    const get = vi.fn(async () => Response.json({ position: 7, items: [job("temporal/nightly", "http://runner.test/")], total: 1, error: null }));
+    const jobs = await readJobs(get);
+    expect(get).toHaveBeenCalledOnce();
+    expect(get.mock.calls[0]).toEqual(["/api/jobs", { signal: expect.any(AbortSignal) }]);
     expect(jobs).toMatchObject({ position: 7, error: null, items: [{ name: "temporal/nightly", startUrl: "http://runner.test/" }] });
   });
 
   it("asks again for every job when the first page holds fewer than the total", async () => {
     const all = [job("a"), job("b"), job("c")];
-    const post = vi.fn(async (_: string, init?: RequestInit) => Response.json({ position: 7, items: all.slice(0, JSON.parse(String(init?.body)).limit ?? 2), total: 3, error: null }));
-    const jobs = await readJobs(post);
-    expect(post.mock.calls.map(([, init]) => init?.body)).toEqual(["{}", '{"limit":3}']);
+    const get = vi.fn(async (url: string) => Response.json({ position: 7, items: all.slice(0, Number(new URL(url, "http://board.test").searchParams.get("limit") ?? 2)), total: 3, error: null }));
+    const jobs = await readJobs(get);
+    expect(get.mock.calls.map(([url]) => url)).toEqual(["/api/jobs", "/api/jobs?limit=3"]);
     expect(jobs?.items.map((j) => j.name)).toEqual(["a", "b", "c"]);
   });
 

@@ -11,16 +11,16 @@
 """
 
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs
 
 from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.requests import MachineBatchRequest
-from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
+from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
+from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.machines import (
     batch_machines,
     create_machine,
@@ -28,6 +28,7 @@ from starpulse.views.application.commands.machines import (
     machine_record,
     machines_list,
     put_machine,
+    record_inputs,
 )
 from starpulse.views.model.encoding import encode
 
@@ -38,16 +39,21 @@ if TYPE_CHECKING:  # annotation only
 @reading
 def listed(request: Request) -> Response:
     services = seams(request).services
-    asked = parse_qs(request.url.query, keep_blank_values=True)  # a blank or valueless parameter is still refused
-    page = machines_list(asked, services.documents, services.machines)
+    page = machines_list(query(request), services.documents, services.machines)
     return answer(request, encode("machines", page), 200)
 
 
 @reading
 def record(request: Request) -> Response:
-    services = seams(request).services
-    found = machine_record(request.path_params["name"], services.documents, services.policies, services.machines)
-    return answer(request, encode("machine", found), 200)
+    api, name = seams(request), request.path_params["name"]
+    services = api.services
+    # Read before the record: a write between the two leaves older inputs held, so the next read builds it again.
+    inputs = record_inputs(services.documents, services.machines)
+    held = api.machine_records.get(name)
+    if held is None or held[0] != inputs:
+        found = machine_record(name, services.documents, services.policies, services.machines)
+        held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
+    return answer(request, held[1], 200)
 
 
 def routes(api: Api) -> list[ApiRoute]:

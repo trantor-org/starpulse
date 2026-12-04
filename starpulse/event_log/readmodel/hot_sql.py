@@ -155,6 +155,7 @@ _PLAIN: dict[str, str] = {
     "type": _column("type"),
     "kind": _column("kind"),
     "size": _column("size"),
+    "mode": _column("mode"),
     "workable": f"json(CASE WHEN ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "created": _float(_column("created_at")),
     "entered": _float(_column("entered_at")),
@@ -228,7 +229,7 @@ def _in_ids(ids: Collection[str], params: dict[str, Any]) -> str:
 
 
 def _json_value(column: Column[Any]) -> str:
-    """The column of `listed`'s rows as a JSON value, by its type."""
+    """The column of a one-row statement's `anon_2` rows as a JSON value, by its type."""
     cell = f'anon_2."{column.name}"'
     if isinstance(column.type, JSON):
         return f"json({cell})"
@@ -273,7 +274,8 @@ def archived(
     """The archived Tasks changed before `before` (None: any time), newest first: one range of the
     archive index; `milestone` keeps those of that milestone, `ids` those it names, `since` those changed at or after
     it and `label` those carrying it. A page (`limit` after `offset`) orders by the index alone, so it sorts none and
-    reads on only until that many match past the earlier ones; a read of every one breaks a tie by id."""
+    reads on only until that many match past the earlier ones; a read of every one breaks a tie by id. They come as
+    one JSON array in one row: `sqlite3` gives up the GIL at every step, and a server's busy threads hand it back late."""
     params: dict[str, Any] = {}
     where = [f"{_column('archived')} = 1"]
     if milestone is not None:
@@ -299,5 +301,8 @@ def archived(
     else:
         params["limit"], params["offset"] = limit, offset
     selected = ", ".join(_column(column.name) for column in SUMMARY)
-    sql = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}"
-    return sql if limit is None else f"{sql} LIMIT :limit OFFSET :offset", params
+    page = "" if limit is None else " LIMIT :limit OFFSET :offset"
+    rows = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}{page}"
+    members = ", ".join(f"'{column.name}', {_json_value(column)}" for column in SUMMARY)
+    # an outer aggregate keeps an ordered subquery's order: SQLite never flattens the two together
+    return f"SELECT json_group_array(json_object({members})) FROM ({rows}) AS anon_2", params

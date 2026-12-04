@@ -339,7 +339,6 @@ def default_starters(
                 log,
                 {**machines, **GITHUB_MACHINES},
                 placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=machines, keys=board.keys).place_through,
-                situations=config.bridge.situations,
             )
         return worker.start(
             config.bridge.port,
