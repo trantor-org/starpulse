@@ -43,7 +43,7 @@ from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, EventLog, insert_event
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.readmodel import fold, task_uuid
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.tables import LATEST_ONLY_MACHINES, latest_events as _latest_events
@@ -552,8 +552,7 @@ class HistoryStore:
         actor; None for a task whose History holds none, as an imported one."""
         for event in EventStore(self.engine).read("task", task):
             if event.type == "TaskCreated":  # after the TaskKeyed Event that names the stream
-                meta = event.payload.get("meta")
-                session = meta.get("createdBy") if isinstance(meta, dict) else None
+                session = fold.apply(None, event, strict=False)["created_by"]
                 return {"at": event.at, "by": session or event.actor}
         return None
 

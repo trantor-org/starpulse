@@ -347,6 +347,11 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
     )
 
 
+# The sessions an incident's record names as working its fault; an older record names its first finder only.
+def _finders(incident: Mapping[str, Any]) -> Sequence[str]:
+    return incident.get("finders") or [incident["finder"]]
+
+
 def _view(
     agent: Mapping[str, Any],
 ) -> tuple[
@@ -2275,9 +2280,17 @@ class TaskActor:
         if reasons is None:
             self._unready_logged.pop(agent["id"], None)
             return
-        if self._unready_logged.get(agent["id"]) == reasons:
+        name = agent["id"]
+        # nothing told an answered task's holder of the hold, unlike a send-back's feedback wake; before the log's own
+        # once-per-change return, so a refused wake goes out at the next derivation
+        if self._memory.has(name, "answer_held") and derivation.hold_only(self._port, agent):
+            if self._wake_holder(name, HOLDER_RESUME, _RELEASE_REPLY):
+                self._memory.keep(name, answer_held=None)  # told once, a restart included
+            else:
+                logger.warning("task actor: the log refused the release wake of %s: its holder was not told", name)
+        if self._unready_logged.get(name) == reasons:
             return
-        self._unready_logged[agent["id"]] = reasons
+        self._unready_logged[name] = reasons
         logger.info("task actor: %s has a pull request that is not ready: %s", agent["id"], reasons)
         if derivation.hold_only(self._port, agent):  # the holder cannot know the repair alone does not release it
             self._note_hold(
@@ -2286,13 +2299,6 @@ class TaskActor:
                     f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",
                 ),
             )
-            # nothing told an answered task's holder of the hold, unlike a send-back's feedback wake
-            name = agent["id"]
-            if self._memory.has(name, "answer_held"):
-                if self._wake_holder(name, HOLDER_RESUME, _RELEASE_REPLY):
-                    self._memory.keep(name, answer_held=None)  # told once, a restart included
-                else:
-                    logger.warning("task actor: the log refused the release wake of %s: its holder was not told", name)
 
     def working(self) -> list[str]:
         """The open tasks in the working or attention lane, whose holders `follow_holder_idle` checks for a settle or an end
@@ -2839,7 +2845,8 @@ class TaskActor:
             owners = [
                 owner
                 for owner in self.covering(name)
-                if owner not in waits and not same_session(holder, self._memory.of(owner)[INCIDENT_LABEL]["finder"])
+                if owner not in waits
+                and not any(same_session(holder, each) for each in _finders(self._memory.of(owner)[INCIDENT_LABEL]))
             ]
             if not owners:
                 return False
@@ -2998,10 +3005,12 @@ class TaskActor:
                 )
                 return True
             kept = recorded or scope
+            if row["finder"] not in _finders(kept):  # a session that joins works the fault too
+                kept = {**kept, "finders": [*_finders(kept), row["finder"]]}
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
                 self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
-            finders = {row["finder"], kept["finder"]}
+            finders = set(_finders(kept))
             stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
             parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
         # a join publishes only when it parked a task, unless no publish of the incident has gone out yet
