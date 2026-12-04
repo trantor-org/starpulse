@@ -264,6 +264,13 @@ class MachineTask(_Api):
     trail: list[TrailStep]
 
 
+class SearchMatch(_Api):
+    """One field of a task holding a searched word."""
+
+    field: str = Field(..., description="`task`, `title`, `description`, `criteria`, `notes` or `comments`.")
+    snippet: str = Field(..., description="The field's text around the words, cut with `…`.")
+
+
 class GraphTask(_Api):
     """One open task as a card draws it."""
 
@@ -394,6 +401,10 @@ class GraphTask(_Api):
     runs: list[TaskRun] = Field(..., description="The scheduler runs that name the task, each once, newest first.")
     sessions: list[TaskSession] = Field(
         ..., description="The sessions pinned to the task, each once, in the order they were first pinned."
+    )
+    matches: list[SearchMatch] = Field(
+        ...,
+        description="Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.",
     )
 
 

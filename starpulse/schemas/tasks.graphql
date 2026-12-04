@@ -963,6 +963,15 @@ type SchedulerSessionCap {
   configLimit: Float!
 }
 
+"""One field of a task holding a searched word."""
+type SearchMatch {
+  """`task`, `title`, `description`, `criteria`, `notes` or `comments`."""
+  field: String!
+
+  """The field's text around the words, cut with `…`."""
+  snippet: String!
+}
+
 """What a task's holder session is doing now."""
 type SessionActivity {
   state: String!
@@ -1412,6 +1421,11 @@ type Task {
   The sessions pinned to the task, each once, in the order they were first pinned.
   """
   sessions: [TaskSession!]!
+
+  """
+  Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.
+  """
+  matches(words: String!): [SearchMatch!]!
 }
 
 """
