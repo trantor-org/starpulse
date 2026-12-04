@@ -68,6 +68,7 @@ class ActorFacts:
             return tuple(self._actor._unfinished(name)) if answered is None else answered
         except Exception as error:
             logger.warning("task actor: cannot read the unfinished work of %s: %s", name, error)
+            self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
             return (f"the board's unfinished work cannot be read: {error}",)
 
     def _merged_unfinished(self, name: str) -> tuple[str, ...] | None:
