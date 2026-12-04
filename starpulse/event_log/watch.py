@@ -53,9 +53,11 @@ class _Inotify:
                 return touched
             offset = 0
             while offset < len(data):
-                _, _, _, length = _INOTIFY_HEADER.unpack_from(data, offset)
+                _, mask, _, length = _INOTIFY_HEADER.unpack_from(data, offset)
                 start = offset + _INOTIFY_HEADER.size
-                touched = touched or data[start : start + length].rstrip(b"\0") in self._names
+                # an overflow names no file: a commit may be among the events it dropped
+                named = data[start : start + length].rstrip(b"\0") in self._names
+                touched = touched or named or bool(mask & _IN_Q_OVERFLOW)
                 offset = start + length
 
     def close(self) -> None:
@@ -77,6 +79,10 @@ def _inotify(database: str) -> FileWatch | None:
     except (OSError, AttributeError):
         return None
     return _Inotify(fd, frozenset({os.fsencode(path.name), os.fsencode(path.name + "-wal")}))
+
+
+def _gone(changes: list) -> set[int]:
+    return {change.ident for change in changes if change.fflags & (select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME)}
 
 
 class _Kqueue:
@@ -108,7 +114,7 @@ class _Kqueue:
 
     def drain(self) -> bool:
         changes = self._queue.control(None, _KQUEUE_EVENTS_PER_READ, 0)
-        gone = {change.ident for change in changes if change.fflags & (select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME)}
+        gone = _gone(changes)
         for path, fd in list(self._open.items()):
             if fd in gone:
                 os.close(fd)
@@ -240,6 +246,12 @@ class _KqueueDirectories:
 
     def drain(self) -> set[str] | None:
         changes = self._queue.control(None, _KQUEUE_EVENTS_PER_READ, 0)
+        gone = _gone(changes) & self._open.keys()
+        for fd in gone:  # `sync` watches whatever replaced the directory
+            os.close(fd)
+            del self._open[fd]
+        if gone:
+            return None
         return {os.fspath(self._open[change.ident]) for change in changes if change.ident in self._open}
 
     def close(self) -> None:

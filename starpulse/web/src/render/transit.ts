@@ -1,6 +1,6 @@
 // The Star Map's phase machines (Round 22, concept H): a machine is drawn only while a task uses it, as a branch that grows out of its sun's hub ring,
 // takes the first free arc and retracts once no task needs it. A task rides the lines: hub, branch, station, and the Board's curves between suns.
-import { bez, textW, type BEdge, type Body, type Galaxy, type Pt, type Scene } from "./scene";
+import { bez, dotR, textW, type BEdge, type Body, type Galaxy, type Pt, type Scene } from "./scene";
 import { LABEL, MACHINE, MOON, MUTED, PHASE, SUBM, rgba, tierColor, type DrawCtx, type Drawing } from "./draw";
 import { glideTime } from "./sky";
 import { fitLevel } from "./zoom";
@@ -472,7 +472,7 @@ export function placeBranches(sc: Scene, now: number): boolean {
     // a task in parallel states has a dot on each station of its configuration: the first is the task's own, the rest are copies of its body
     js.forEach((j, n) => {
       want.set(n ? `${k.id}~${n}` : k.id, { b, j });
-      if (n) dots.push(Object.assign(Object.create(k) as Body, { id: `${k.id}~${n}` }));
+      if (n) dots.push(Object.assign(Object.create(k) as Body, { id: `${k.id}~${n}`, big: false }));
     });
   }
   for (const m of mems.values()) for (const key of m.hold) wake(key);
@@ -662,6 +662,8 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
   for (const m of mems.values()) if (m.node.includes("#")) occ.set(m.node, (occ.get(m.node) ?? 0) + 1);
   const hover = dc.hover?.kind === "task" ? mems.get(dc.hover.o.id)?.bks : undefined, reach = 10 / dc.K;
   const labs: { s: string; ts: Spot[]; px: number; rank: number; n: number; a: number; e: number; pin?: Pt }[] = [], pins: Pt[] = [];
+  // the task dots standing on a station: a step's name prints clear of them, its own station's included, while a dot orbiting or gliding past moves none
+  const heads = [...sc.tasks, ...twins].filter((k) => mems.get(k.id)?.node.includes("#") && !k.moving && !k.gone && k.alpha !== 0);
   for (const b of branches.values()) {
     const g = sc.galaxies[b.sun], own = b.route.slice(b.own), cum = lengths(own), tip = b.ext * cum.at(-1)!;
     if (!g || own.length < 2) continue;
@@ -685,7 +687,7 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
       // a step's name prints square off its line: outward from an arc, to the branch's side of a ray, else on the line's far side
       const i = b.st[s], u = b.route[Math.min(i + 1, b.route.length - 1)], v = b.route[Math.max(i - 1, b.own)], r = angle(g, p);
       const a = Math.abs(Math.sin(Math.atan2(u.y - v.y, u.x - v.x) - r)) > 0.7 ? r : r + (b.dir * Math.PI) / 2;
-      labs.push({ s: name.replace(/_/g, " "), ts: [stepSpot(p, a, d.labPx(5)), stepSpot(p, a + Math.PI, d.labPx(5))], pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
+      labs.push({ s: name.replace(/_/g, " "), ts: [0, OFF, 2 * OFF, 3 * OFF].flatMap((out) => [stepSpot(p, a, d.labPx(5) + out), stepSpot(p, a + Math.PI, d.labPx(5) + out)]), pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
     });
     if (!out) continue;
     // a name centred above or below the sun would sit on its own arc, so it moves a line further out;
@@ -704,7 +706,7 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
       const x0 = t.align === "left" ? t.x : t.align === "right" ? t.x - w : t.x - w / 2;
       return { x0, y0: t.y - h / 2, x1: x0 + w, y1: t.y + h / 2 };
     };
-    const hits = (box: Box) => taken.filter((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1).length + pins.filter((p) => p !== l.pin && inBox(p, box, h / 4)).length;
+    const hits = (box: Box) => taken.filter((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1).length + pins.filter((p) => p !== l.pin && inBox(p, box, h / 4)).length + (l.pin ? heads.filter((k) => inBox(k, box, dotR(k))).length : 0);
     const scored = l.ts.map((o) => ({ o, n: hits(boxOf(o)) })), best = scored.reduce((x, y) => (y.n < x.n ? y : x));
     const t = best.n === 0 || l.rank < 2 ? best.o : undefined;
     if (!t) continue;
@@ -712,7 +714,7 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
     d.text(l.s, t.x, t.y, h, rgba(LABEL, 0.85 * l.e), t.align, 300);
     if (l.n > STACK) d.text(`+${l.n - STACK}`, t.x + Math.cos(l.a) * h * 4, t.y + Math.sin(l.a) * h * 4, d.labPx(8), rgba(LABEL, 0.6 * l.e));
   }
-  for (const k of twins) if (k.alpha !== 0) d.dot(k.x, k.y, 2.6 * (k.s ?? 1), rgba(tierColor(k.model), 0.8 * (k.alpha ?? 1)));
+  for (const k of twins) if (k.alpha !== 0) d.dot(k.x, k.y, dotR(k), rgba(tierColor(k.model), 0.8 * (k.alpha ?? 1)));
   for (const k of [...sc.tasks, ...twins]) {
     const m = mems.get(k.id);
     if (!k.moving || !m || m.path.length < 2) continue;

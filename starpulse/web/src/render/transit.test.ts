@@ -87,6 +87,32 @@ describe("placeBranches", () => {
       }
   });
 
+  it.each([[1920, 1080], [1366, 768]])("keeps every step name clear of the dots on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k, lines = T.branchLines();
+    const skills = new Set(lines.map(nameOf));
+    const dots = [
+      ...lines.flatMap((l) => stationsOf(l).map((p) => ({ x: p.x, y: p.y, r: 2.2 }))),
+      ...scene.tasks.filter((k) => !k.gone && k.alpha !== 0).flatMap((k) => T.dotsOf(k.id).map((p, i) => ({ ...p, r: (k.big && !i ? 4.2 : 2.6) * (k.s ?? 1) }))),
+    ];
+    const names = printedBy(scene, null, null, K).filter(([s]) => !skills.has(s) && !s.startsWith("+"));
+    expect(names.length).toBeGreaterThan(0);
+    const covered = names.flatMap(([name, x, y, h, , align]) => {
+      const px = h * K, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+      return dots.filter((p) => Math.hypot(p.x - Math.max(x0, Math.min(p.x, x0 + w)), p.y - Math.max(y - h / 2, Math.min(p.y, y + h / 2))) < p.r).map(() => name);
+    });
+    expect(covered).toEqual([]);
+  });
+
+  it("keeps a step name where it is while an orbiting dot passes under it", () => {
+    const scene = mock(), K = fitLevel(scene, 1920, 1080).k, before = printedBy(scene, null, null, K);
+    const orbiting = scene.tasks.find((k) => !k.h && !k.gone && k.alpha !== 0)!;
+    const moved = before.filter(([, x, y]) => {
+      Object.assign(orbiting, { x, y, moving: false });
+      return JSON.stringify(printedBy(scene, null, null, K)) !== JSON.stringify(before);
+    });
+    expect(moved.map(([name]) => name)).toEqual([]);
+  });
+
   // layouts where a skill name printed first leaves a step's name no clear side
   it.each([[1160, 653, 100], [1400, 788, 125]])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
     const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;

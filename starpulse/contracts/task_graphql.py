@@ -45,7 +45,7 @@ def outline(*names: str) -> str:
     return "\n\n".join(print_type(kind) for kind in kinds)
 
 
-def _named(parsed: DocumentNode) -> list[OperationDefinitionNode]:
+def named_operations(parsed: DocumentNode) -> list[OperationDefinitionNode]:
     return [node for node in parsed.definitions if isinstance(node, OperationDefinitionNode) and node.name]
 
 
@@ -53,7 +53,7 @@ def _named(parsed: DocumentNode) -> list[OperationDefinitionNode]:
 def operations(document: str) -> frozenset[str]:
     """The names the document's operations declare; a document that does not parse declares none."""
     try:
-        return frozenset(node.name.value for node in _named(parse(document)) if node.name)
+        return frozenset(node.name.value for node in named_operations(parse(document)) if node.name)
     except GraphQLError:
         return frozenset()
 
@@ -71,7 +71,7 @@ def refusal(document: str) -> str | None:
     except GraphQLError as error:
         return error.message
     for kind in (OperationType.QUERY, OperationType.SUBSCRIPTION):
-        if not any(node.operation is kind for node in _named(parsed)):
+        if not any(node.operation is kind for node in named_operations(parsed)):
             return f"holds no named {kind.value}"
     errors = validate(schema(), parsed)
     return "; ".join(error.message for error in errors) or None

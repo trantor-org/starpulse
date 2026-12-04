@@ -265,8 +265,8 @@ class ReadMethods:
             yield
             return
         self._pinned.tasks = self._open_index.tasks()
-        self._machine_index.sync()
         try:
+            self._machine_index.sync()
             yield
         finally:
             self._pinned.tasks = None

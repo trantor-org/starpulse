@@ -139,7 +139,8 @@ class _Child:
     due: float = 0.0
     sampled: float = float("-inf")
     launches: int = 0
-    crashed: bool = False
+    crashed: bool = False  # a crash record may stand: a stable run clears it
+    retry: float = 0.0  # no clear before this, after the record's store refused one
 
 
 @dataclass
@@ -220,6 +221,12 @@ class Supervisor:
             if self._halt.is_set() or self._refused:
                 return
             for name, child in self._children.items():
+                # Before the exit is noted, so a child that ran stable clears the record though it has since exited.
+                if child.crashed and child.proc is not None and now >= self._clears_at(child):
+                    if self._report(name, None):
+                        child.crashed = False
+                    else:
+                        child.retry = now + self._stable_after
                 if child.proc is not None and child.proc.poll() is not None:
                     code = child.proc.poll()
                     if code == os.EX_CONFIG and child.launches == 1 and self._refuse is not None:
@@ -236,22 +243,25 @@ class Supervisor:
                     if code != 0 and ran < self._stable_after:
                         child.crashed = True
                         self._report(name, code)
-                elif child.crashed and child.proc is not None and now - child.started >= self._stable_after:
-                    child.crashed = False
-                    self._report(name, None)
                 if child.proc is None and now >= child.due:
                     self._launch(name, child, now)
                 elif child.proc is not None and name in self._limits and now - child.sampled >= self._sample_every:
                     child.sampled = now
                     self._check_memory(name, child, now)
 
-    def _report(self, name: str, code: int | None) -> None:
+    def _clears_at(self, child: _Child) -> float:
+        return max(child.started + self._stable_after, child.retry)
+
+    def _report(self, name: str, code: int | None) -> bool:
+        """Record the exit, or the clear when `code` is None; False when the record was refused."""
         if self._on_exit is None:
-            return
+            return True
         try:
             self._on_exit(name, code)
         except Exception:  # the record is for readiness; a store that refuses it must not stop the supervising
             logger.exception("could not record the exit of worker %s", name)
+            return False
+        return True
 
     def _launch(self, name: str, child: _Child, now: float, ready: int | None = None, go: int | None = None) -> None:
         listening = self._sockets.get(name)
@@ -309,6 +319,9 @@ class Supervisor:
                 proc.terminate()
             else:
                 child.proc, child.started, child.sampled = proc, now, now
+        if self._adopted:  # a re-exec: the previous image may have recorded a crash of any child and never cleared it
+            for child in self._children.values():
+                child.crashed = True
         self.tick(now)
         self._thread = threading.Thread(target=self._run, name="worker-supervisor", daemon=True)
         self._thread.start()
@@ -316,7 +329,7 @@ class Supervisor:
             self._control.start()
 
     def _run(self) -> None:
-        """Sleep on each child's exit and on `_nudge`, and wake only for one, or for a restart or memory sample due."""
+        """Sleep on each child's exit and on `_nudge`, and wake only for one, or for what `_next_deadline` names."""
         while not self._halt.is_set():
             watches: list[ExitWatch] = []
             with self._lock:
@@ -341,8 +354,10 @@ class Supervisor:
             self.tick(time.monotonic())
 
     def _next_deadline(self, now: float) -> float | None:
-        """Seconds until the next restart or memory sample is due, or None while nothing is: the caller holds the lock."""
+        """Seconds until the next restart, crash clear or memory sample is due, or None while nothing is: the caller holds
+        the lock."""
         due = [c.due for c in self._children.values() if c.proc is None]
+        due += [self._clears_at(c) for c in self._children.values() if c.proc is not None and c.crashed]
         due += [c.sampled + self._sample_every for n, c in self._children.items() if c.proc is not None and n in self._limits]
         return max(0.0, min(due) - now) if due else None
 

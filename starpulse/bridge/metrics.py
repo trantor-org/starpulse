@@ -31,8 +31,9 @@ class Published:
 
     def count(self, subject: str) -> None:
         """Count one message on `starpulse.<board>.<entity>.<id>.<event>`; `keep` writes the exposition."""
-        *_, entity, _, event = subject.split(".")
-        self._counter.labels(entity, event).inc()
+        # a pull request's check subject has a sixth token, so the labels are not read from the end
+        parts = subject.split(".")
+        self._counter.labels(parts[2], parts[4]).inc()
         self._counted = True
 
     def keep(self) -> None:

@@ -231,8 +231,7 @@ class Poller:
         closed = [p for p in pipes if _status(p["status"]) not in _OPEN]
         recent = sorted((self._recent(p) for p in closed), key=lambda r: r["finishedAt"], reverse=True)
         latest = max(active, key=lambda run: run["startedAt"]) if active else recent[0] if recent else None
-        shown = (active or recent)[:1]
-        drawn = next((p for p in pipes if str(p["number"]) == shown[0]["runId"]), None) if shown else None
+        drawn = next((p for p in pipes if latest and str(p["number"]) == latest["runId"]), None)
         return {
             "name": name,
             "status": "running" if active else latest["status"] if latest else "not_started",
