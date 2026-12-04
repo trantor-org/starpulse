@@ -24,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log import fixed_sql
-from starpulse.event_log.store.tables import stream_events
+from starpulse.event_log.store.tables import NEWEST_EVENT, stream_events
 
 _EVENTS = f'"{stream_events.name}"'
 _OF_STREAM = (
@@ -66,10 +66,24 @@ _KEYED = (
     "ORDER BY id DESC LIMIT 1"
 )
 _NAMED = "SELECT subject_id AS name FROM starpulse_stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
-_HIGHEST = text(
-    f"SELECT max(CAST(substr(name, :cut) AS INTEGER)) FROM ({' UNION ALL '.join(_NAMED.format(n=n) for n in range(3))} "
-    "UNION ALL SELECT json_extract(payload, '$.key') FROM starpulse_stream_events WHERE type = 'TaskKeyed') "
+#: The highest N among the `name`s selected, and the newest Event id, in one row of one snapshot.
+_MAX_NUMBER = (
+    f"SELECT max(CAST(substr(name, :cut) AS INTEGER)), ({NEWEST_EVENT}) FROM ({{names}}) "
     "WHERE lower(name) GLOB :glob AND substr(name, :cut) NOT GLOB '*[^0-9]*'"
+)
+_KEY_NAMES = "SELECT json_extract(payload, '$.key') FROM starpulse_stream_events WHERE "
+_HIGHEST = text(
+    _MAX_NUMBER.format(
+        names=f"{' UNION ALL '.join(_NAMED.format(n=n) for n in range(3))} UNION ALL {_KEY_NAMES}type = 'TaskKeyed'"
+    )
+)
+#: The same over the Events past `:after` alone, a rowid range read: the unary `+` keeps the planner off the indexes.
+_HIGHEST_SINCE = text(
+    _MAX_NUMBER.format(
+        names="SELECT subject_id AS name FROM starpulse_stream_events WHERE id > :after AND +subject_kind = :kind "
+        "AND substr(subject_id, 1, :cut - 1) IN (:lo0, :lo1, :lo2) "
+        f"UNION ALL {_KEY_NAMES}id > :after AND +type = 'TaskKeyed'"
+    )
 )
 _KEYS = text(
     "SELECT subject_id, json_extract(payload, '$.key') FROM starpulse_stream_events WHERE subject_kind = 'task' AND type = 'TaskKeyed' AND subject_id IN :subjects"
@@ -351,18 +365,20 @@ class EventStore:
         with self._engine.connect() as db:
             return {subject: version for subject, version in db.execute(query)}
 
-    def highest_numbered(self, subject_kind: str, prefix: str) -> int:
+    def highest_numbered(self, subject_kind: str, prefix: str, after: int = 0) -> tuple[int, int]:
         """The highest N of a `<prefix>-N` any stream of `subject_kind` is stored under, in its lower, upper or capitalized
-        case, or any `TaskKeyed` Event names, in any case, 0 when none; one aggregate row, never a row per stream, which
-        sqlite3 hands over one GIL retake at a time. A stream name is read by index range, never every Event."""
+        case, or any `TaskKeyed` Event names, in any case, 0 when none, and the newest Event id read; one aggregate row,
+        never a row per stream, which sqlite3 hands over one GIL retake at a time. With `after`, only the Events past
+        that id are read; without it, a stream name is read by index range, never every Event."""
         glob = "".join(f"[{char}]" if char in "*?[" else char for char in prefix.lower())
         cased = [f"{case}-" for case in (prefix.lower(), prefix.upper(), prefix.capitalize())]
         ranges = {
             f"{edge}{n}": name for n, low in enumerate(cased) for edge, name in (("lo", low), ("hi", f"{low[:-1]}."))
         }
-        found = _HIGHEST.bindparams(kind=subject_kind, glob=f"{glob}-[0-9]*", cut=len(prefix) + 2, **ranges)
+        bound = {"kind": subject_kind, "glob": f"{glob}-[0-9]*", "cut": len(prefix) + 2, "after": after, **ranges}
         with self._engine.connect() as db:
-            return db.execute(found).scalar_one() or 0
+            highest, last = db.execute(_HIGHEST_SINCE if after else _HIGHEST, bound).one()
+        return highest or 0, last or 0
 
     @staticmethod
     def keys_of(db: Connection, subjects: Collection[str]) -> dict[str, str]:

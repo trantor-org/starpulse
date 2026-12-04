@@ -1315,11 +1315,11 @@ class _Retired:
             return [(row.task, row.text) for row in db.execute(query)]
 
     def ids(self) -> list[str]:
-        """Every retired task's id."""
+        """Every retired task's id, handed over as one row: sqlite3 retakes the GIL for each row."""
         if self.engine is None:
             return []
         with self.engine.connect() as db:
-            return list(db.execute(select(retired_tasks.c.task)).scalars())
+            return str(db.execute(select(func.group_concat(retired_tasks.c.task, "\n"))).scalar() or "").splitlines()
 
     def keep(self, task: str, name: str, text: str) -> str | None:
         """Keep `task`'s file `name` with `text`: why it is refused (the board has not started, or `task` is retired
@@ -1817,6 +1817,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "writer": _writer(shelf, roles, gate),
             "assign": assign,
             "create": _creator(shelf, config, retired, gate, link, bool(settings.get("cohort_milestone"))),
+            "prime": lambda: _next_id(view, config.prefix, retired),
             "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
@@ -1859,6 +1860,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     )
 
     history = TaskHistory()
+    prime = vars(made).pop("prime")  # no part of the Board
 
     def attach(log: EventLog, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None) -> None:
         retired.engine = log.engine  # the retired tasks live in the view's history store
@@ -1866,6 +1868,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         native_doc_import.import_files(root, docs_index)  # a doc file added on disk since the last start gets its row
         history.attach(log.engine, drawn=drawn, search=search)
         view.attach(log.engine)
+        prime()  # the first id read searches every retired text: no create waits on it
         if settings.get("complete_done"):
             for done_task in view.finished(made.roles.done):
                 complete(done_task)  # a Done task left on the board before a move completed it on landing
