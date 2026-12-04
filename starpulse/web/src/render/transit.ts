@@ -683,17 +683,18 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
       // a step's name prints square off its line: outward from an arc, to the branch's side of a ray, else on the line's far side
       const i = b.st[s], u = b.route[Math.min(i + 1, b.route.length - 1)], v = b.route[Math.max(i - 1, b.own)], r = angle(g, p);
       const a = Math.abs(Math.sin(Math.atan2(u.y - v.y, u.x - v.x) - r)) > 0.7 ? r : r + (b.dir * Math.PI) / 2;
-      labs.push({ s: name.replace(/_/g, " "), ts: [stepSpot(p, a, d.labPx(5)), stepSpot(p, a + Math.PI, d.labPx(5))], pin: p, px: 9, rank: n ? 1 : 2, n, a, e: full(b) });
+      labs.push({ s: name.replace(/_/g, " "), ts: [stepSpot(p, a, d.labPx(5)), stepSpot(p, a + Math.PI, d.labPx(5))], pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
     });
     if (!out) continue;
     // a name centred above or below the sun would sit on its own arc, so it moves a line further out;
     // a sub-machine running beside the tip takes its place there, so the name then steps out past it a line at a time
     const end = line.at(-1)!, a = angle(g, end) + b.dir * 0.12, R = Math.hypot(end.x - g.x, end.y - g.y) + (Math.abs(Math.cos(a)) <= 0.2 ? d.labPx(9.5) : 0);
     const ts = [0, 1.5, 3, 4.5].map((n) => stepSpot(g, a, R + n * d.labPx(9.5)));
-    labs.push({ s: (b.skill ?? b.machine).replace(/_/g, " "), ts, px: 9.5, rank: 0, n: 0, a, e: full(b) });
+    labs.push({ s: (b.skill ?? b.machine).replace(/_/g, " "), ts, px: 9.5, rank: 1, n: 0, a, e: full(b) });
   }
-  // names print skill first, then occupied steps, then hovered empty ones, each where it clears every name and every station but its own;
-  // a skill or occupied step with no clear spot takes the one it covers least, so a running branch is never unnamed
+  // names print occupied steps first, so each stays by its station, then skill names, which step out past them, then hovered empty steps, each
+  // where it clears every name and every station but its own; a skill or occupied step with no clear spot takes the one it covers least, so a
+  // running branch is never unnamed
   const taken: Box[] = [];
   for (const l of labs.sort((x, y) => x.rank - y.rank)) {
     const h = d.labPx(l.px), w = (textW(l.s, l.px) * h) / l.px;
