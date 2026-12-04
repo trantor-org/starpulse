@@ -34,6 +34,10 @@ _BODY = "body"
 _TIMEOUT_S = 10.0
 
 
+#: The writer's body field and the variable naming it.
+_WRITER = (("session", "STARPULSE_SESSION"), ("harness", "STARPULSE_HARNESS"))
+
+
 @dataclass(frozen=True)
 class ApiTool:
     name: str
@@ -99,6 +103,11 @@ def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()
     return {key: _resolved(document, value, seen) for key, value in node.items()}
 
 
+def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[str, str]) -> dict[str, Any]:
+    """`body` with each writer field `schema` declares and the call left out; the server reads the writer from the body."""
+    return {**{field: value for field, value in writer.items() if field in schema.get("properties", {})}, **body}
+
+
 def api_request(
     base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]
 ) -> urllib.request.Request:
@@ -113,13 +122,13 @@ def api_request(
         else:
             query.append((key, arguments[key]))
     rest = {key: value for key, value in arguments.items() if key not in tool.params}
-    body = rest.get(_BODY) if tool.whole else rest
+    writer = {field: value for field, variable in _WRITER if (value := environ.get(variable))}
+    if "ops" in rest:  # a batch names its writer on each op
+        item = tool.schema["properties"]["ops"].get("items", {})
+        rest["ops"] = [_signed(item, op, writer) for op in rest["ops"]]
+    body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, writer)
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
-    identity = {
-        header: environ[variable]
-        for header, variable in (("X-StarPulse-Session", "STARPULSE_SESSION"), ("X-StarPulse-Harness", "STARPULSE_HARNESS"))
-        if environ.get(variable)
-    }
+    identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
     return urllib.request.Request(
         url,
         data=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
