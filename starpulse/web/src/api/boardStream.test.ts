@@ -15,7 +15,7 @@ const state = (id: string, initial = false, final = false) => ({ id, name: id, i
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
 const task = (id: string, state: string) => ({
   id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: null as { key: string } | null, type: "task",
-  dependencies: [] as { task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, description: "", prs: [], previousLane: null, criteria: [],
+  dependencies: [] as { task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, pauseReason: "", prs: [], previousLane: null, criteria: [],
   sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {
@@ -221,7 +221,7 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("asks neither its first read nor its task changes for pauseReason or readable, which no card draws", async () => {
+  it("asks neither the Star Map's first read nor its task changes for pauseReason or readable, which no card draws", async () => {
     const queries: string[] = [];
     const s = server();
     const stream = openStream({ snapshot: () => {}, live: () => {} }, (url, init) => {
@@ -233,6 +233,34 @@ describe("openStream", () => {
     expect(asked.some((q) => q.includes("tasks(from:"))).toBe(true);
     expect(asked.some((q) => /^\s*query\b/m.test(q))).toBe(true);
     for (const q of asked) expect(q.replace(/#.*$/gm, "")).not.toMatch(/\b(pauseReason|readable)\b/);
+    stream.close();
+  });
+
+  it("asks neither the Kanban's first read nor its task changes for description, which its drawer reads", async () => {
+    const queries: { query: string; operationName?: string }[] = [];
+    const s = server();
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, (url, init) => {
+      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)));
+      return s.post(url, init);
+    }, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(queries.map((q) => q.operationName)).toEqual(expect.arrayContaining(["Kanban", "KanbanChanges"]));
+    for (const q of queries) expect(q.query.replace(/#.*$/gm, "")).not.toMatch(/\bdescription\b/);
+    stream.close();
+  });
+
+  it("holds each task's pause reason as its changes carry it", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("tasks", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), pauseReason: "Task actor fault: x" }, settled: null, machineTask: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(skies.at(-1)!.flows.find((f) => f.name === "board")!.agents[0]).toMatchObject({ pause_reason: "Task actor fault: x" });
     stream.close();
   });
 

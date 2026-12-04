@@ -13,5 +13,5 @@ export const RENAMED_ROLES: Roles = {
 
 export const card = (id: string, lane: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
   id, title: `title ${id}`, lane, milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], description: "", live: null, released: false, moves: {}, entered: 100, created: null, workableSince: null, machines: [], ...extra,
+  prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 100, created: null, workableSince: null, machines: [], ...extra,
 });

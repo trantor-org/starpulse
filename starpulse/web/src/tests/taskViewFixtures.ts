@@ -8,7 +8,7 @@ import type { TaskRecord } from "../features/kanban/taskViewModel";
 export const task: KanbanTask = {
   id: "TASK-9", title: "Redraw the view", lane: "ready", milestone: "m-89", labels: ["needs-review"], assignee: "@agent-standard-high",
   dependencies: ["TASK-1"], openDeps: 0, prs: [{ number: 12, repo: "o/r", url: "http://pr/12", checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, behind_main: null, stale: false }],
-  description: "from the snapshot", live: null, released: false, entered: 700, created: 100, workableSince: null,
+  pauseReason: "", live: null, released: false, entered: 700, created: 100, workableSince: null,
   machines: [{ machine: "in-progress", state: "pr_opened", at: 900, trail: [] }],
   moves: { in_progress: { allowed: true, reason: "", skill: "" }, review: { allowed: false, reason: "no review yet", skill: "completing-tasks" } },
 };

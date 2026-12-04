@@ -19,21 +19,13 @@ describe("the task view while its record is read", () => {
     expect(html).toContain("A snapshot criterion");
     expect(html).not.toContain("A snapshot DoD item");
     expect(html).toContain("1/1");
-    expect(skeletons(html)).toEqual(["Implementation plan", "Notes"]);
+    expect(skeletons(html)).toEqual(["Description", "Implementation plan", "Notes"]);
   });
 
-  it("draws every section of the snapshot's description before the record arrives, not only the lead-in", () => {
-    const html = draw({ record: undefined, task: { ...task, description: "The lead-in.\n\n## Why\n\nThe reason it matters.\n\n## Scope\n\nThe scope line." } });
-
-    expect(html).toContain("The lead-in.");
-    expect(html).toContain("The reason it matters.");
-    expect(html).toContain("The scope line.");
-  });
-
-  it("draws a skeleton in AC, DoD, plan and notes while the record read is pending, never a dash", () => {
+  it("draws a skeleton in description, AC, DoD, plan and notes while the record read is pending, never a dash", () => {
     const html = draw({ record: undefined });
 
-    expect(skeletons(html)).toEqual(["Acceptance criteria", "Implementation plan", "Notes"]);
+    expect(skeletons(html)).toEqual(["Description", "Acceptance criteria", "Implementation plan", "Notes"]);
     expect(html).toContain('aria-busy="true"');
   });
 

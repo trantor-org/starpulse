@@ -295,7 +295,7 @@ function MoveMenu({ items, disabled, move }: { items: { to: string; text: string
 
 const fromSnapshot = (task: KanbanTask): TaskRecord => ({
   title: task.title, profile: task.profile ?? "", priority: "", tier: "", labels: task.labels, milestone: task.milestone,
-  dependencies: task.dependencies, description: task.description, plan: "", notes: "",
+  dependencies: task.dependencies, description: "", plan: "", notes: "",
   acceptanceCriteria: task.acceptanceCriteria ?? [], definitionOfDone: task.definitionOfDone ?? [],
 });
 
@@ -584,10 +584,10 @@ export function TaskView(p: TaskViewProps) {
           <div className="tvcol tvleft">
             {readDoc ? <DocReader link={readDoc} milestone={docs.milestone} back={() => setReading(null)} open={p.open} /> : <>
             {writeRefusal && <div className="editrefusal"><b>Save refused.</b> {writeRefusal.reason}{writeRefusal.skill && <div>Required skill: <code>{writeRefusal.skill}</code></div>}</div>}
-            {sec("description", "Description", editing === "description" ? <>
+            {p.record ? sec("description", "Description", editing === "description" ? <>
               <div className="tabs" role="tablist">{tab(false, "Write")}{tab(true, "Preview")}<span className="k">Markdown</span></div>
               {preview ? <Md text={draft.description} className="md prev" drawn={criteria.length > 0} open={p.open} /> : <Txt {...fp("description")} value={draft.description} label="Description" long focus onChange={(value) => change("description", value)} />}
-            </> : <Md text={taskBody(draft).description} drawn={criteria.length > 0} folds open={p.open} />)}
+            </> : <Md text={taskBody(draft).description} drawn={criteria.length > 0} folds open={p.open} />) : loading("Description")}
             {p.record || p.task.acceptanceCriteria ? checks("acceptanceCriteria", "Acceptance criteria") : loading("Acceptance criteria")}
             {p.record ? prose("plan", "Implementation plan") : loading("Implementation plan")}
             {p.record ? prose("notes", "Notes") : loading("Notes")}

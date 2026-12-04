@@ -5,7 +5,7 @@ import type { KanbanTask } from "./kanbanModel";
 
 const task: KanbanTask = {
   id: "TASK-9", title: "Redraw the view", lane: "in_progress", milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [],
-  description: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
 };
 const ONE = [{ reason: "Review needs every Acceptance Criterion checked: verify each gate", skill: "" }];
 const TWO = [{ reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" }, ...ONE];

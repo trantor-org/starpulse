@@ -14,7 +14,7 @@ const NOW = Date.now() / 1000;
 const st = (id: string, final = false) => ({ id, name: id, initial: false, final });
 const BUILD: PhaseAt = { chain: ["build"], state: "red_proven", at: NOW - 30, track: [st("worktree_ready"), st("red_proven"), st("green"), st("done", true)] };
 const card = (id: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
-  id, title: id, lane: "in_progress", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id, title: id, lane: "in_progress", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
   live: { machine: "build", state: "red_proven", at: NOW - 30 }, phase: BUILD, ...extra,
 });
 

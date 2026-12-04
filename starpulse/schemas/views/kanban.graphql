@@ -1,10 +1,10 @@
 # The Kanban view: the fields its card draws, the first load and the changes after it. A card's status line and the
 # Recent rail's session and CI moves come from the harness and ci rows alone, each with its newest trail steps, which
-# KanbanRows reads once the cards are drawn. The drawer reads the rest (criteria, readable, pauseReason, moves, spend,
+# KanbanRows reads once the cards are drawn. The drawer reads the rest (description, criteria, readable, moves, spend,
 # every machine row) for one task when it opens.
 
 fragment KanbanCard on Task {
-  id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description
+  id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered pauseReason
   prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
   previousLane
   sessionActivity { state last_turn_at }

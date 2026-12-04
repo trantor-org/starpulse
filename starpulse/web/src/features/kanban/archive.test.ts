@@ -4,7 +4,7 @@ import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { NO_PREFS, layout, type KanbanTask } from "./kanbanModel";
 
 const task = (id: string, lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({
-  id, title: id, lane, milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: null,
+  id, title: id, lane, milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null,
   released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [], ...over,
 });
 const pull = (over = {}) => ({ number: 7, repo: "o/r", url: "http://pr/7", checks: "pass" as const, merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, ...over });

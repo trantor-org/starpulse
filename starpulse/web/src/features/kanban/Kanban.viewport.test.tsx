@@ -11,7 +11,7 @@ import { StartStore } from "./start";
 
 const card = (i: number): KanbanTask => ({
   id: `TASK-${i}`, title: `title ${i}`, lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], description: "", live: null, released: false, moves: {}, entered: 100 - i, created: null, workableSince: null, machines: [],
+  prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 100 - i, created: null, workableSince: null, machines: [],
 });
 const cards = Array.from({ length: 40 }, (_, i) => card(i));
 const hud = { cards, names: {}, roles: LIFECYCLE_ROLES, settled: [] } as unknown as HudState;
