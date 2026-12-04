@@ -1,23 +1,21 @@
 """The daily report of a machine: counts and summed durations by day, month, year or range."""
 
-from typing import Any
+from collections.abc import Mapping
 
+from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.pages import DailyReports
 from starpulse.contracts.api.dto.requests import DailyReportListRequest
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-from starpulse.views.application.commands.guard import with_request
+from starpulse.views.application.commands.guard import checked_query
 
 
-@with_request(DailyReportListRequest, "Reading a daily report")
-def daily_reports_list(request: DailyReportListRequest, history: HistoryStore) -> tuple[int, dict[str, Any]]:
-    """The buckets of the `machine`'s daily rows from `since` to `until`, `limit` from `offset`: the HTTP status and
-    JSON body. A range with no move is an empty list; a missing `machine`, `since` or `until` and a `since` after
-    `until` are 422."""
-    filters = request.filter
-    if not (filters.machine and filters.since and filters.until):
-        return 422, {"error": "name the machine and the range: filter.machine, filter.since and filter.until"}
-    if filters.since > filters.until:
-        return 422, {"error": f"filter.since {filters.since} is after filter.until {filters.until}"}
+def daily_reports_list(query: Mapping[str, list[str]], history: HistoryStore) -> DailyReports:
+    """The buckets the `query` asks for, empty for a range with no move; 422 for a missing `machine`, `since` or
+    `until`, a `since` after `until` or any other query the list does not take."""
+    asked = checked_query(DailyReportListRequest, query)
+    if asked.since > asked.until:
+        raise refusal(422, {"error": f"since {asked.since} is after until {asked.until}"})
     items = history.daily_report(
-        filters.machine, filters.since.isoformat(), filters.until.isoformat(), state=filters.state, bucket=filters.bucket
+        asked.machine, asked.since.isoformat(), asked.until.isoformat(), state=asked.state, bucket=asked.bucket
     )
-    return 200, {"items": items[request.offset : request.offset + request.limit]}
+    return DailyReports.model_validate({"items": items[asked.offset : asked.offset + asked.limit]})

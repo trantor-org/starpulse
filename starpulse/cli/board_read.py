@@ -16,7 +16,7 @@ _MACHINE = (
     "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers"
 )
 _TASK = (
-    "id uuid key aliases title state model impact urgency tier source assignee labels milestone { key } type kind size "
+    "id uuid key aliases title state model impact urgency tier source assignee labels milestone { key } type kind size mode "
     "dependencies { kind task { key } criterion } workable created entered "
     "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha files } "
     "interactive awaiting { event pr } frozen { by at reason } resumeHeld replyOwed updatedAt startCriteria ask follows released pauseReason"
@@ -31,7 +31,7 @@ _FLOWS = (
     "settled { id state at created title model milestone labels } "
     "machineTasks { machine id title model task state steps active trail { state event at id } } } }"
 )
-#: The `board` verb's cards, every field of them in the one stored body the server writes, with no other machine's rows.
+#: The `board` verb's cards, with no other machine's rows.
 _CARDS = (
     f'query Cards($filter: TaskFilter) {{ board {{ {_ROLES} machines(only: "board") {{ name states {{ id name }} }} }} '
     f"tasks(filter: $filter) {{ items {{ {_TASK} {_CRITERIA} {_SKILL} }} settled {{ id state }} }} }}"
@@ -239,7 +239,7 @@ def _agent(task: dict[str, Any]) -> dict[str, Any]:
         pause_reason=task["pauseReason"],
     )
     agent.update(from_labels(labels))
-    agent.update({key: task[key] for key in ("kind", "size") if task[key] is not None})
+    agent.update({key: task[key] for key in ("kind", "size", "mode") if task[key] is not None})
     if task["resumeHeld"]:
         agent["resume_held"] = True
     if task["replyOwed"]:

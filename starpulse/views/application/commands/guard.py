@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Concatenate, NamedTuple
 from urllib.parse import urlsplit
 
@@ -86,6 +86,11 @@ def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[A
         except Refusal as refused:
             results.append(refused.model)
     return results
+
+
+def checked_query[M: BaseModel](model: type[M], query: Mapping[str, list[str]]) -> M:
+    """The `model` a list's query string makes, the last value of a repeated parameter winning; raises its 422 `Refusal`."""
+    return checked(model, lambda: model.model_validate({name: given[-1] for name, given in query.items()}))
 
 
 def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:

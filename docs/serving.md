@@ -203,8 +203,6 @@ holds the incident. `--failing-pull` narrows the tasks that wait to those with a
 failing, and the incident's body names their holders as `parked`, so only their sessions are woken by it, never the rest
 of the reach.
 
-A CI producer opens one through the CloudEvents ingest (`IncidentOpen`) for a situation `[bridge.situations.<name>]` names, with that table's `type` and optional `kinds`/`areas` in place of the type's reach (Sources).
-
 The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
 `kinds` (`kind-*` label) and any listed `areas` (`area-*` label).
 A table must name at least one selector. The open's own `--kinds` and `--areas` (comma-separated) replace the table as
@@ -286,7 +284,7 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `POST /api/jobs`, then
+The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `GET /api/jobs`, then
 follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered, the merge Ledger's
 `occurrences` marks and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
@@ -339,7 +337,8 @@ GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
 POST /graphql      the CLI's reads: `starpulse snapshot` and `starpulse board|task|search|machines|machine|doctor|incident` ask its
                    `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
-POST /api/jobs     {position, items, total, domains, cues, pools, error}, taking {offset, limit} (0 and 50 by default): a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
+GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
+                   any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
@@ -370,15 +369,14 @@ GET /api/machines  {items, total}: a page of the declared machines by name, each
                    `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
-POST /api/daily-reports
+GET /api/daily-reports
                    {items}: one machine's counts and summed durations of its moves, read from the stored daily rows
                    (`starpulse_daily_report`, one per machine, local day and transition, days cut at America/Phoenix
-                   midnight) and never from an event table. The body is `{offset, limit, filter}`: `filter.machine`,
-                   `filter.since` and `filter.until` (inclusive local dates) are required, `filter.state` keeps the
-                   transitions out of that state, and `filter.bucket` sums the rows per `day`, `month`, `year` or the whole
-                   `range` (the default); each item is `{bucket, count, seconds}`, `limit` (default 1000, at most 10000)
-                   buckets from `offset`. A range with no move is an empty `items`; a missing field or `since` after `until`
-                   is 422
+                   midnight) and never from an event table. The query requires `machine`, `since` and `until` (inclusive
+                   local dates); `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
+                   `month`, `year` or the whole `range` (the default); each item is `{bucket, count, seconds}`, `limit`
+                   (default 1000, at most 10000) buckets from `offset`. A range with no move is an empty `items`; a missing
+                   required parameter, another parameter or `since` after `until` is 422
 GET /api/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, policies, parents, children, layout, next, hash}`, each state, event
@@ -416,7 +414,7 @@ POST /graphql      a Task's history is six fields of the Task detail: `lanePath`
 POST /graphql      the views a board shows come from the task query: each Task carries `phase`, `substate`, `skill` {name, states, current, next},
                    `interactive`, `criteria` [{text, checked}], `pauseReason`, `readable` and `released` {at, session, last_renewal, ttl, idle},
                    and `board` answers `columns`, `roles` (the state roles), `machines` (each machine's states, transitions, submachines and next edge),
-                   `dags` and the runs `error`, as the stored body holds them
+                   `dags` and the runs `error`
 GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file
 PUT /api/harnesses  {tiers} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in the history
                    store, which `POST /api/start` checks too; 400 for a body that leaves a harness without every tier,
@@ -841,12 +839,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `kinds` (list of text): Reach a held task whose `kind` field is any of these (`execute`).
 - `areas` (list of text): Reach a held task with any of these `area-*` labels (`starpulse`).
 
-#### IncidentSituationFile
-
-- `type` (text, required): The incident type a producer's open of this situation makes (`ci`).
-- `kinds` (list of text): Reach a held task whose `kind` field is any of these, instead of the type's.
-- `areas` (list of text): Reach a held task with any of these `area-*` labels, instead of the type's.
-
 #### SubscriptionRulesFile
 
 - `claim` (list of text): Subjects a session subscribes to when it claims a task of this kind, relative to the board and with the task as `{task}`: `task.{task}.>`.
@@ -861,7 +853,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `board` (text, default `"trantor"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
 - `incidents` (table of `IncidentReachFile` table): The sessions `starpulse incident open <type> <key>` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
-- `situations` (table of `IncidentSituationFile` table): The incidents a producer may open through the CloudEvents ingest (an `IncidentOpen` event naming one in `data.situation`), by situation name, `[bridge.situations.<name>]`: its incident `type`, which is also its key's source, and optionally `kinds` and `areas` that replace the type's reach. The name is the incident's key. An event naming any other situation is refused.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.

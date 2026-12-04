@@ -356,33 +356,26 @@ class MachineBatchRequest(_Request):
     ops: list[Annotated[CreateMachineOp | PutMachineOp | ArchiveMachineOp, Field(discriminator="op")]]
 
 
-class DailyReportFilter(_Request):
-    """The `filter` of `POST /api/daily-reports`: `machine`, `since` and `until` (inclusive local dates in
-    America/Phoenix) are required, `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
-    `month`, `year` or the whole `range`."""
-
-    machine: str | None = None
-    since: date | None = None
-    until: date | None = None
-    state: str | None = None
-    bucket: Literal["day", "month", "year", "range"] = "range"
-
-
 class DailyReportListRequest(_Request):
-    """`POST /api/daily-reports`: one machine's counts and summed durations over a range of days, read from the daily
-    report rows, `limit` buckets from `offset`."""
+    """The query of `GET /api/daily-reports`: the buckets of the `machine`'s daily rows from `since` to `until`
+    (inclusive local dates in America/Phoenix), at most `limit` of them from `offset`; `state` keeps the transitions out
+    of that state, and `bucket` sums the rows per `day`, `month`, `year` or the whole `range`."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=10_000)] = 1_000
-    filter: DailyReportFilter
+    machine: NonBlank
+    since: date
+    until: date
+    state: str | SkipJsonSchema[None] = None
+    bucket: Literal["day", "month", "year", "range"] = "range"
 
 
 class JobListRequest(_Request):
-    """`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them."""
+    """The query of `GET /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit`
+    of them."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1)] = 50
-    filter: Annotated[NoFilter, Field(default_factory=NoFilter)]
 
 
 class MilestonePutRequest(_Request):

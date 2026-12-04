@@ -178,7 +178,9 @@ def get_whole(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
 
 def get_runs(base: str) -> dict[str, Any]:
     """The jobs the server at `base` answers: every runs workflow with its latest run, and what the adapter reported."""
-    status, document = post_whole(base, "/api/jobs", {})
+    status, document = get(base, "/api/jobs")
+    if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
+        status, document = get(base, f"/api/jobs?limit={document['total']}")  # every job on one page
     if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "error"}:
         raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
     return document

@@ -28,6 +28,6 @@ class DailyReportItem(_Api):
 
 
 class DailyReports(_Api):
-    """`POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it."""
+    """`GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it."""
 
     items: list[DailyReportItem]

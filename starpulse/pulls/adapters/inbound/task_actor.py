@@ -2998,7 +2998,7 @@ class TaskActor:
     def _open_incident(self, source: str, row: Mapping[str, Any]) -> bool:
         """Make the open `row` asks for; False while a locked board left a task unparked, so the request must stay."""
         failing = bool(row.get("failingPull"))
-        # the scope the open passed (a situation's own, or `--kinds`/`--areas`) replaces the type's
+        # the scope the open passed (`--kinds`/`--areas`) replaces the type's
         reach = chosen(row.get("kinds"), row.get("areas"), self._incidents.get(row["type"]))
         if reach is None:
             logger.warning("task actor: the incident %s selects no kind or area, so it was not opened", source)

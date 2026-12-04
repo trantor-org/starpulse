@@ -33,6 +33,12 @@ _A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
 _ACTIVE_DEFINITIONS = (
     f'SELECT {_A}."machine", {_V}."document" FROM {_A} JOIN {_V} ON {_V}."hash" = {_A}."hash" ORDER BY {_A}."machine"'
 )
+_ACTIVE_VERSIONS = f'SELECT "machine", "hash" FROM "{machine_active.name}"'
+
+
+def active_versions(db: Connection) -> dict[str, str]:
+    """The hash of the version each machine with an active version runs under, read on `db`."""
+    return {machine: digest for machine, digest in db.exec_driver_sql(_ACTIVE_VERSIONS)}
 
 
 def active_version(db: Connection, machine: str) -> str | None:

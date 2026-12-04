@@ -1,27 +1,29 @@
 """The jobs the runs adapters report: the list at a stream position, and one job."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from starpulse.contracts.api.dto.dag import Jobs
 from starpulse.contracts.api.dto.requests import JobListRequest
-from starpulse.views.application.commands.guard import with_request
+from starpulse.views.application.commands.guard import checked_query
 
 
-@with_request(JobListRequest, "Listing jobs")
-def jobs_list(
-    request: JobListRequest, read: Callable[[], dict[str, Any]], position: Callable[[], int]
-) -> tuple[int, dict[str, Any]]:
-    """The page of the jobs `request` asks for, how many there are and the error a runs instance reported, with the
-    stream position read before them, so a subscription from it misses no change: the HTTP status and JSON body."""
+def jobs_list(query: Mapping[str, list[str]], read: Callable[[], dict[str, Any]], position: Callable[[], int]) -> Jobs:
+    """The page of the jobs the `query` asks for, how many there are and the error a runs instance reported, with the
+    stream position read before them, so a subscription from it misses no change; 422 for a query the list does not
+    take."""
+    asked = checked_query(JobListRequest, query)
     at = position()
     listed = read()
-    return 200, {
-        "position": at,
-        "items": listed["dags"][request.offset : request.offset + request.limit],
-        "total": len(listed["dags"]),
-        "error": listed["error"],
-        **{key: listed[key] for key in ("domains", "cues", "pools")},
-    }
+    return Jobs.model_validate(
+        {
+            "position": at,
+            "items": listed["dags"][asked.offset : asked.offset + asked.limit],
+            "total": len(listed["dags"]),
+            "error": listed["error"],
+            **{key: listed[key] for key in ("domains", "cues", "pools")},
+        }
+    )
 
 
 def job_record(read: Callable[[], dict[str, Any]], name: str) -> tuple[int, dict[str, Any]]:

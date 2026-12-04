@@ -46,13 +46,11 @@ from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
-    DailyReportListRequest,
     DocBatchRequest,
     DocCreateRequest,
     DocPatchRequest,
     HarnessesRequest,
     IncidentRequest,
-    JobListRequest,
     MachineBatchRequest,
     MilestoneCreateRequest,
     MilestoneListRequest,
@@ -118,12 +116,10 @@ class ApiContract(_Api):
         | TaskPutRequest
         | MilestoneCreateRequest
         | MachineRecord
-        | JobListRequest
         | MachineBatchRequest
         | MilestoneListRequest
         | MilestonePutRequest
         | DocCreateRequest
-        | DailyReportListRequest
         | DocPatchRequest
         | DocBatchRequest
         | GraphqlRequest

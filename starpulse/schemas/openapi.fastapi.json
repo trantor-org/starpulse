@@ -430,9 +430,9 @@
       }
     },
     "/api/daily-reports": {
-      "post": {
-        "summary": "Handle",
-        "operationId": "handle_api_daily_reports_post",
+      "get": {
+        "summary": "Listed",
+        "operationId": "listed_api_daily_reports_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -462,9 +462,9 @@
       }
     },
     "/api/jobs": {
-      "post": {
-        "summary": "Handle",
-        "operationId": "handle_api_jobs_post",
+      "get": {
+        "summary": "Listed",
+        "operationId": "listed_api_jobs_get",
         "responses": {
           "200": {
             "description": "Successful Response",

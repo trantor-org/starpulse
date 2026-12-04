@@ -1912,70 +1912,6 @@
       "title": "DagBody",
       "type": "object"
     },
-    "DailyReportFilter": {
-      "additionalProperties": false,
-      "description": "The `filter` of `POST /api/daily-reports`: `machine`, `since` and `until` (inclusive local dates in\nAmerica/Phoenix) are required, `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,\n`month`, `year` or the whole `range`.",
-      "properties": {
-        "bucket": {
-          "default": "range",
-          "enum": [
-            "day",
-            "month",
-            "year",
-            "range"
-          ],
-          "type": "string"
-        },
-        "machine": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "since": {
-          "anyOf": [
-            {
-              "format": "date",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "until": {
-          "anyOf": [
-            {
-              "format": "date",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "title": "DailyReportFilter",
-      "type": "object"
-    },
     "DailyReportItem": {
       "description": "One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.",
       "properties": {
@@ -1997,33 +1933,8 @@
       "title": "DailyReportItem",
       "type": "object"
     },
-    "DailyReportListRequest": {
-      "additionalProperties": false,
-      "description": "`POST /api/daily-reports`: one machine's counts and summed durations over a range of days, read from the daily\nreport rows, `limit` buckets from `offset`.",
-      "properties": {
-        "filter": {
-          "$ref": "#/$defs/DailyReportFilter"
-        },
-        "limit": {
-          "default": 1000,
-          "maximum": 10000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "filter"
-      ],
-      "title": "DailyReportListRequest",
-      "type": "object"
-    },
     "DailyReports": {
-      "description": "`POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.",
+      "description": "`GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.",
       "properties": {
         "items": {
           "items": {
@@ -3297,7 +3208,7 @@
           "type": "array"
         },
         "dags": {
-          "description": "Every runs workflow, as `POST /api/jobs` lists it.",
+          "description": "Every runs workflow, as `GET /api/jobs` lists it.",
           "items": {
             "$ref": "#/$defs/DagBody"
           },
@@ -3802,6 +3713,18 @@
           ],
           "default": null,
           "description": "The milestone the task is filed under; null for none."
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The task's mode field, `attended` or `unattended`; null when it has none."
         },
         "model": {
           "anyOf": [
@@ -4770,29 +4693,8 @@
       "title": "IncidentRequest",
       "type": "object"
     },
-    "JobListRequest": {
-      "additionalProperties": false,
-      "description": "`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.",
-      "properties": {
-        "filter": {
-          "$ref": "#/$defs/NoFilter"
-        },
-        "limit": {
-          "default": 50,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "title": "JobListRequest",
-      "type": "object"
-    },
     "Jobs": {
-      "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
+      "description": "`GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
       "properties": {
         "cues": {
           "description": "The DAGs cued by a Board event.",
@@ -12204,9 +12106,6 @@
             "$ref": "#/$defs/MachineRecord"
           },
           {
-            "$ref": "#/$defs/JobListRequest"
-          },
-          {
             "$ref": "#/$defs/MachineBatchRequest"
           },
           {
@@ -12217,9 +12116,6 @@
           },
           {
             "$ref": "#/$defs/DocCreateRequest"
-          },
-          {
-            "$ref": "#/$defs/DailyReportListRequest"
           },
           {
             "$ref": "#/$defs/DocPatchRequest"

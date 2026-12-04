@@ -755,7 +755,7 @@ async def _pull(info: strawberry.Info, repo: str, number: int) -> dict | None:
 
 
 @task("model")
-def _model(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
+def _model(agent: strawberry.Parent[dict]) -> str | None:
     return agent.get("profile")
 
 
@@ -878,7 +878,7 @@ def _ref(agent: dict, key: str) -> dict:
 
 
 @task("milestone")
-def _milestone(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
+def _milestone(agent: strawberry.Parent[dict]) -> dict | None:
     return _ref(agent, agent["milestone"]) if agent["milestone"] else None
 
 
@@ -1212,7 +1212,7 @@ _Subscription = _types.object(
         ),
         "jobs": (
             JobChange,
-            "Each jobs change after stream position `from`, one `next` event each: the position `POST /api/jobs` answered. A `from`\n"
+            "Each jobs change after stream position `from`, one `next` event each: the position `GET /api/jobs` answered. A `from`\n"
             "the server no longer holds is answered with HTTP 410 and the error code `REREAD`: read the list again.",
         ),
         "scheduler": (
@@ -1260,12 +1260,20 @@ LIMIT = 65536
 _LABEL_FIELDS = 4
 
 
+#: The fields of a card whose resolver reads that card alone, so `_project` runs it itself.
+_PROJECTED: dict[tuple[str, str], Callable[[dict], Any]] = {
+    ("Task", "model"): _model,
+    ("Task", "milestone"): _milestone,
+    ("Task", "follows"): _follows,
+}
+
+
 class _Unplain(Exception):
     """A value `_project` leaves to the executor, which answers it or reports its error."""
 
 
 def _project(kind: Any, value: Any, shape: Shape | None) -> Any:
-    """`value` answered as `kind` with `shape`'s fields, as the executor's default resolvers answer a plain dict."""
+    """`value` answered as `kind` with `shape`'s fields, as the executor answers a plain dict, `_PROJECTED` included."""
     if isinstance(kind, GraphQLNonNull):
         if value is None:
             raise _Unplain
@@ -1285,12 +1293,16 @@ def _project(kind: Any, value: Any, shape: Shape | None) -> Any:
         return serialized
     if type(value) is not dict:
         raise _Unplain
-    fields = kind.fields
-    return {key: _project(fields[name].type, value.get(name), sub) for key, name, sub in shape}
+    fields, answered = kind.fields, {}
+    for key, name, sub in shape:
+        resolve = _PROJECTED.get((kind.name, name))
+        answered[key] = _project(fields[name].type, value.get(name) if resolve is None else resolve(value), sub)
+    return answered
 
 
 def _list_shape(item_type: GraphQLOutputType, field_details_list: Any, info: GraphQLResolveInfo) -> Shape | None:
-    """The shape of a list of objects whose every field, however deep, is a plain undirected one of no resolver."""
+    """The shape of a list of objects whose every field, however deep, is a plain undirected one, of no resolver but
+    `_PROJECTED`'s."""
     kind = get_named_type(item_type)
     if not isinstance(kind, GraphQLObjectType) or kind.is_type_of is not None:
         return None
@@ -1300,7 +1312,7 @@ def _list_shape(item_type: GraphQLOutputType, field_details_list: Any, info: Gra
     ):
         return None
     selections = _spread(info, [selection for node in nodes for selection in node.selection_set.selections])
-    return _plain(kind, selections, written=frozenset())
+    return _plain(kind, selections, written=frozenset(_PROJECTED))
 
 
 class _Leaves(IncrementalExecutor):

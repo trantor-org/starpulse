@@ -12,7 +12,7 @@ from starpulse.views.adapters.inbound.snapshots import Snapshots
 
 def stored_snapshots(feed: BoardFeed, log: EventLog, stop: StopEvent) -> Snapshots:
     """Keep `feed`'s deltas stored in `log`'s database as the Board writer does, and the `Snapshots` the API streams them
-    from; returns once the first snapshot is stored."""
+    from; returns once the first delta is stored."""
     store = SnapshotStore(log.engine)
     held = HeldSnapshot(feed, store=store)
     writer = threading.Thread(target=held.run, args=(stop,), name="held-snapshot", daemon=True)
@@ -20,7 +20,7 @@ def stored_snapshots(feed: BoardFeed, log: EventLog, stop: StopEvent) -> Snapsho
     try:
         # adr-exempt: handshake
         if not held.started.wait(30):
-            raise TimeoutError("the Board writer stored no snapshot in 30 s")
+            raise TimeoutError("the Board writer stored no delta in 30 s")
         snapshots = Snapshots(store, log, stop)
     except BaseException:
         stop.set()

@@ -260,7 +260,7 @@ function takeEarlyRead(): { view: Promise<{ query: string }>; read: Promise<Resp
 }
 
 /**
- * One read of the board (`view`'s stored document, then its query over POST /graphql and its rows query when it has one), the jobs over POST /api/jobs for the Star Map's view or once `wantJobs` asked,
+ * One read of the board (`view`'s stored document, then its query over POST /graphql and its rows query when it has one), the jobs over GET /api/jobs for the Star Map's view or once `wantJobs` asked,
  * then the subscriptions that follow them (the document's `tasks` subscription and `jobs` from the positions the reads answered, the merge Ledger's marks for the Star Map's view) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and

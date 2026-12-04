@@ -85,11 +85,11 @@ def start(
     """Start the Board writer's threads over `log`, each ending when `stop` is set, and return its reload. Its feed hears
     every change the snapshot draws: the read model's folds, the machine rows, the dates, the claim refusals, the verdicts,
     and what `followers` start. The read model's fold starts last; `ready` is then told the board and feed it folds, which another context in the process
-    may share. With `snapshots`, the held snapshot stores its bodies and deltas there each fold. Raises `ValueError` as `assemble` does.
+    may share. With `snapshots`, the held snapshot stores its deltas there each fold. Raises `ValueError` as `assemble` does.
 
     With `go`, the writer starts as a standby beside the writer it replaces: it builds the feed and the held snapshot from
     the read model and follows what the old writer folds, folding and storing nothing itself. When `go` is set, which is
-    once the old writer ended, it stores its snapshot as the first delta and folds the log from there, so there is one
+    once the old writer ended, it stores an empty `snapshot` delta first and folds the log from there, so there is one
     writer at any instant and no rebuild between the two."""
     model = ReadModel(log.engine)
     board, feed = assemble(config, base, board_keeps(DisplaySettings(log)), model)

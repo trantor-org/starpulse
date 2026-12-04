@@ -32,15 +32,6 @@ class Reach:
         )
 
 
-@dataclass(frozen=True)
-class Situation:
-    """A situation a CI producer may open an incident for (`[bridge.situations.<name>]`): the incident `type`, and a
-    `reach` of its own when it is not the type's."""
-
-    type: str
-    reach: Reach | None = None
-
-
 def chosen(kinds: list[str] | None, areas: list[str] | None, default: Reach | None) -> Reach | None:
     """The scope an open selects: the `kinds` and `areas` it passed, else the type's `default`; `None` when it selects
     nothing, since an empty scope would hold every task."""

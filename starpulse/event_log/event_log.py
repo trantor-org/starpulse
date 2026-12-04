@@ -486,11 +486,14 @@ class EventLog:
                 self._unpooled = unpooled_engine(engine)  # a checkpoint is megabytes, so no pooled connection keeps one
             writer = self._unpooled
         now = time.time() if updated_at is None else updated_at
-        upsert = sqlite.insert(settings).values(key=key, value=value, updated_at=now)
+        # The values go in at execution: SQLAlchemy keeps the statement it compiled, with any value written into it.
+        upsert = sqlite.insert(settings)
+        upsert = upsert.on_conflict_do_update(
+            index_elements=[settings.c.key],
+            set_={"value": upsert.excluded.value, "updated_at": upsert.excluded.updated_at},
+        )
         with writer.begin() as db:
-            db.execute(
-                upsert.on_conflict_do_update(index_elements=[settings.c.key], set_={"value": value, "updated_at": now})
-            )
+            db.execute(upsert, {"key": key, "value": value, "updated_at": now})
 
     def setting_updated_at(self, key: str) -> float | None:
         """The epoch second `key` was last written, or None when no row holds it. Raises on a database error."""

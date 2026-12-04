@@ -1,6 +1,7 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's. Each answers its
 model and raises the `Refusal` of what it will not do."""
 
+import pickle
 from collections.abc import Callable, Mapping
 from hashlib import sha256
 from typing import Any
@@ -22,9 +23,9 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks
+from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks, active_versions
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
-from starpulse.views.application.commands.guard import batched, checked
+from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.machine_shape import Documents, document, parents_of, record
 
 
@@ -60,8 +61,7 @@ def machines_list(
 ) -> MachinePage:
     """The page of the machines the `query` asks for, by name, each with its `type` and parent links, and how many its
     `name` keeps; 422 for a query the list does not take."""
-    values = {name: given[-1] for name, given in query.items()}
-    asked = checked(MachineListRequest, lambda: MachineListRequest.model_validate(values))
+    asked = checked_query(MachineListRequest, query)
     known = _known(documents, store)
     kept = sorted(name for name in known if asked.name in (None, name))
     return MachinePage(
@@ -71,6 +71,14 @@ def machines_list(
         ],
         total=len(kept),
     )
+
+
+def record_inputs(documents: Callable[[], Documents] | None, store: MachineStore | None) -> object:
+    """What `machine_record` reads, as a value that stays equal while its answer does, read without loading a definition
+    of the store's. The `policies` rows follow from it: the stored policy's version, else the declared documents."""
+    # bytes, not the dicts: a record answers in declared order, which dict equality ignores
+    files = pickle.dumps(documents() if documents else {})
+    return files, (store.read(lambda db: (active_versions(db), policy_store.version(db))) if store else None)
 
 
 def machine_record(

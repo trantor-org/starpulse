@@ -306,6 +306,9 @@ class GraphTask(_Api):
     type: str
     kind: str | None = Field(None, description="The task's kind field (`execute`, `decide`), null when it has none.")
     size: int | None = Field(None, description="The task's size field in points, null when it has none.")
+    mode: str | None = Field(
+        None, description="The task's mode field, `attended` or `unattended`; null when it has none."
+    )
     dependencies: list[Dependency] = Field(..., description="What the task waits on, in the order its record names them.")
     workable: bool
     created: float = Field(..., description="Seconds since the epoch the task was made.")
@@ -525,7 +528,7 @@ class OccurrenceChange(_Api):
 
 
 class JobChange(_Api):
-    """The jobs after one change: every job now, each as `POST /api/jobs` lists it, and the error a runs instance reported."""
+    """The jobs after one change: every job now, each as `GET /api/jobs` lists it, and the error a runs instance reported."""
 
     jobs: list[DagBody]
     error: str | None = None
@@ -584,7 +587,7 @@ class GraphBoard(_Api):
     roles: Roles
     taskPrefix: str = Field(..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.")
     machines: list[GraphMachine] = Field(..., description="Every machine the page draws, the board's first; `only` keeps the one of that name.")
-    dags: list[DagBody] = Field(..., description="Every runs workflow, as `POST /api/jobs` lists it.")
+    dags: list[DagBody] = Field(..., description="Every runs workflow, as `GET /api/jobs` lists it.")
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
 
 

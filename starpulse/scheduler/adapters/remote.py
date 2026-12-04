@@ -5,7 +5,8 @@ The scheduler worker (`starpulse worker scheduler`) runs the sampler and the dis
 `serve` writes them directly and only has to wake the worker:
 
 - the worker keeps the status it computes in the `STATUS` worker state; `serve` republishes it to its feed
-  (`follow_status`) when the state's version moves, so the page strip keeps drawing it;
+  (`follow_status`) when the state's version moves, so the page strip keeps drawing it. A status whose only news is a
+  new sample (`sampledAt`, cpu and memory use) is kept at most every `SAMPLE_KEPT_S`;
 - a setting `serve` writes through `Remote` is announced by writing the `WAKE` worker state, which the worker turns into
   a loop wake and a fresh status (`follow_wakes`);
 - `Remote.served_status` is the worker's last status with the three settings read from the store now, so a `PUT` answers
@@ -13,6 +14,7 @@ The scheduler worker (`starpulse worker scheduler`) runs the sampler and the dis
 """
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -21,7 +23,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
+from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
@@ -33,17 +35,69 @@ logger = logging.getLogger(__name__)
 
 STATUS = "scheduler.status"
 WAKE = "scheduler.wake"
+#: Seconds a new sample alone waits before it is kept: each kept status rewrites two large rows of the store.
+SAMPLE_KEPT_S = 60.0
 
 
-def publisher(log: EventLog, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
+def _unsampled(status: dict[str, Any]) -> dict[str, Any]:
+    """`status` without what every sample moves."""
+
+    def still(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{**row, "use": None} if row["name"] in NAMES else row for row in rows]
+
+    moved = {key: still(status[key]) for key in ("dimensions", "blockedBy") if key in status}
+    return {**status, **moved, "sampledAt": None}
+
+
+def _after(delay: float, run: Callable[[], None]) -> Callable[[], None]:
+    """Run `run` in `delay` seconds; returns its cancel."""
+    timer = threading.Timer(delay, run)
+    timer.daemon = True
+    timer.start()
+    return timer.cancel
+
+
+def publisher(
+    log: EventLog,
+    feed: BoardFeed,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    after: Callable[[float, Callable[[], None]], Callable[[], None]] = _after,
+) -> Callable[[str, dict[str, Any]], None]:
     """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the log."""
+    lock = threading.Lock()  # the sampler, the loop and the trailing timer all write
+    latest: dict[str, Any] = {}
+    kept: dict[str, Any] | None = None
+    kept_at = 0.0
+    cancel: Callable[[], None] | None = None
 
-    def publish(kind: str, status: dict[str, Any]) -> None:
-        feed.publish(kind, status)
+    def keep() -> None:
+        nonlocal kept, kept_at, cancel
+        if cancel is not None:
+            cancel()
+            cancel = None
         try:
-            log.put_state(STATUS, status)
+            log.put_state(STATUS, latest)
         except Exception:
             logger.warning("scheduler: the status was not kept", exc_info=True)
+        else:
+            kept, kept_at = _unsampled(latest), clock()
+
+    def keep_trailing() -> None:
+        with lock:
+            if cancel is not None:  # a write since has already kept the latest
+                keep()
+
+    def publish(kind: str, status: dict[str, Any]) -> None:
+        nonlocal latest, cancel
+        feed.publish(kind, status)
+        with lock:
+            latest = status
+            wait = kept_at + SAMPLE_KEPT_S - clock()
+            if _unsampled(status) != kept or wait <= 0:
+                keep()
+            elif cancel is None:  # the host may go quiet, with no later publish to keep this one
+                cancel = after(wait, keep_trailing)
 
     return publish
 
@@ -110,7 +164,10 @@ class Remote:
         self._wake()
 
     def settings(self) -> dict[str, Any]:
-        return admin_settings(self._toggle, self._harness, self._quiet_hours, self._session_caps, self._capacity_limits)
+        with self._log.holding(SETTINGS):
+            return admin_settings(
+                self._toggle, self._harness, self._quiet_hours, self._session_caps, self._capacity_limits
+            )
 
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read

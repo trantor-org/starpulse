@@ -3900,22 +3900,70 @@
       }
     },
     "/api/daily-reports": {
-      "post": {
+      "get": {
         "summary": "One machine's daily report of counts and durations",
         "tags": [
           "board"
         ],
-        "operationId": "post_api_daily_reports",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DailyReportListRequest"
-              }
+        "operationId": "get_api_daily_reports",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "machine",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "The answer",
@@ -3927,145 +3975,12 @@
               }
             }
           },
-          "400": {
+          "4XX": {
             "description": "A refusal",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UnrecognisedUrl"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Forbidden"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotHolder"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFound"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DeliveredElsewhere"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -4485,22 +4400,30 @@
       }
     },
     "/api/jobs": {
-      "post": {
+      "get": {
         "summary": "A page of the jobs, at a stream position",
         "tags": [
           "jobs"
         ],
-        "operationId": "post_api_jobs",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/JobListRequest"
-              }
+        "operationId": "get_api_jobs",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "The answer",
@@ -4512,145 +4435,12 @@
               }
             }
           },
-          "400": {
+          "4XX": {
             "description": "A refusal",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UnrecognisedUrl"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Forbidden"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotHolder"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFound"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DeliveredElsewhere"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -4909,7 +4699,7 @@
           "graphql"
         ],
         "operationId": "post_graphql",
-        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
+        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -7263,70 +7053,6 @@
         "title": "DagBody",
         "type": "object"
       },
-      "DailyReportFilter": {
-        "additionalProperties": false,
-        "description": "The `filter` of `POST /api/daily-reports`: `machine`, `since` and `until` (inclusive local dates in\nAmerica/Phoenix) are required, `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,\n`month`, `year` or the whole `range`.",
-        "properties": {
-          "machine": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "until": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "bucket": {
-            "default": "range",
-            "enum": [
-              "day",
-              "month",
-              "year",
-              "range"
-            ],
-            "type": "string"
-          }
-        },
-        "title": "DailyReportFilter",
-        "type": "object"
-      },
       "DailyReportItem": {
         "description": "One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.",
         "properties": {
@@ -7348,33 +7074,8 @@
         "title": "DailyReportItem",
         "type": "object"
       },
-      "DailyReportListRequest": {
-        "additionalProperties": false,
-        "description": "`POST /api/daily-reports`: one machine's counts and summed durations over a range of days, read from the daily\nreport rows, `limit` buckets from `offset`.",
-        "properties": {
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "limit": {
-            "default": 1000,
-            "maximum": 10000,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "filter": {
-            "$ref": "#/components/schemas/DailyReportFilter"
-          }
-        },
-        "required": [
-          "filter"
-        ],
-        "title": "DailyReportListRequest",
-        "type": "object"
-      },
       "DailyReports": {
-        "description": "`POST /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.",
+        "description": "`GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.",
         "properties": {
           "items": {
             "items": {
@@ -8356,7 +8057,7 @@
             "type": "array"
           },
           "dags": {
-            "description": "Every runs workflow, as `POST /api/jobs` lists it.",
+            "description": "Every runs workflow, as `GET /api/jobs` lists it.",
             "items": {
               "$ref": "#/components/schemas/DagBody"
             },
@@ -8764,6 +8465,18 @@
             ],
             "default": null,
             "description": "The task's size field in points, null when it has none."
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's mode field, `attended` or `unattended`; null when it has none."
           },
           "dependencies": {
             "description": "What the task waits on, in the order its record names them.",
@@ -9770,29 +9483,8 @@
         "title": "IncidentRequest",
         "type": "object"
       },
-      "JobListRequest": {
-        "additionalProperties": false,
-        "description": "`POST /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit` of them.",
-        "properties": {
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "limit": {
-            "default": 50,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "filter": {
-            "$ref": "#/components/schemas/NoFilter"
-          }
-        },
-        "title": "JobListRequest",
-        "type": "object"
-      },
       "Jobs": {
-        "description": "`POST /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
+        "description": "`GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
         "properties": {
           "position": {
             "type": "integer"

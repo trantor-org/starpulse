@@ -44,8 +44,8 @@ def target(request: Request) -> str:
 
 
 def query(request: Request) -> dict[str, list[str]]:
-    """The values the request's query string names, by name."""
-    return parse_qs(request.url.query)
+    """The values the request's query string names, by name; a blank or valueless parameter is kept, to be refused."""
+    return parse_qs(request.url.query, keep_blank_values=True)
 
 
 def client(request: Request) -> str:

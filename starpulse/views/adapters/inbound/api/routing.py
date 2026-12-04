@@ -5,7 +5,7 @@
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -49,6 +49,8 @@ class Api:
     clock: Callable[[], float] = time.time
     build: Callable[[], str | None] = lambda: None
     page_gauge: Callable[[], str] | None = None
+    #: Each machine's last answered record by name, with the `record_inputs` it was built from.
+    machine_records: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)
 
     @cached_property
     def exposition(self) -> Held[Encoded]:
@@ -71,8 +73,8 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *machines.routes(api),
         *milestones.routes(api),
         *docs.routes(api),
-        *daily_reports.routes(api),
-        *jobs.routes(api),
+        *daily_reports.routes,
+        *jobs.routes,
         *admin.routes(api),
         *steps.routes,
         *incidents.routes(api),

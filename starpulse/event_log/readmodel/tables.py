@@ -1,7 +1,7 @@
 """The Task read model's tables. Only this package imports them (the `readmodel-table-private` import contract), so
 every row is written by the projector and read through `ReadModel`."""
 
-from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer, LargeBinary, MetaData, String, Table, Text, text
+from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, Text, text
 
 metadata = MetaData()
 
@@ -162,21 +162,8 @@ comments = Table(
     Column("created", String),
 )
 
-#: Dead: the Board writer's encoded snapshot, which the routes that served it no longer do; nothing writes or reads it,
-#: and the next release drops it.
-snapshots = Table(
-    "starpulse_snapshots",
-    metadata,
-    Column("view", String, primary_key=True),
-    Column("seq", Integer, nullable=False),
-    Column("body", LargeBinary, nullable=False),
-    #: The body's gzip, None for a body too small to be worth compressing.
-    Column("gzipped", LargeBinary),
-    Column("stored_at", Float, nullable=False),
-)
-
 #: Each change the Board writer's feed published, numbered in the order it was folded; the rows behind the retained
-#: window are pruned, so a cursor older than the first row reads a fresh snapshot.
+#: window are pruned, so a cursor older than the first row reads the board again.
 snapshot_deltas = Table(
     "starpulse_snapshot_deltas",
     metadata,

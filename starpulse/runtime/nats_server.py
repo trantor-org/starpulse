@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from starpulse.bridge.reach import Reach
-    from starpulse.event_log.incident_scope import Situation
     from starpulse.bridge.subscriptions import Rules
 lazy from starpulse.runtime import launch
 
@@ -83,8 +82,6 @@ class Bridge:
     """The command run with a task's id when it moves to a lane that ends its session; empty runs none."""
     end_lanes: frozenset[str] = frozenset()
     """The lanes a task's move into runs `end`: `[bridge] end_lanes`."""
-    situations: Mapping[str, Situation] = field(default_factory=dict)
-    """The incidents a CI producer may open, by situation name: `[bridge.situations.<name>]`."""
 
 
 def asset_name(system: str, machine: str) -> str:

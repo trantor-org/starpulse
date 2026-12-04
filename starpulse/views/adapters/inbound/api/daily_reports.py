@@ -1,25 +1,29 @@
 """Daily reports.
 
-- `POST /api/daily-reports`: one machine's counts and summed durations of its moves over a range of local days, summed
-  per day, month, year or the range from the stored daily rows (422 for a missing machine or range, or a range backwards).
+- `GET /api/daily-reports?machine=&since=&until=`: one machine's counts and summed durations of its moves over a range
+  of local days, summed per `bucket` (day, month, year or the range) from the stored daily rows, keeping the moves out of
+  `state` when named, paged by `offset` and `limit` (422 for a missing machine or range, or a range backwards).
 """
 
-from typing import TYPE_CHECKING
 
-from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole_body
+from starlette.requests import Request
+from starlette.responses import Response
+
+from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
+from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.daily_reports import daily_reports_list
-
-if TYPE_CHECKING:  # annotation only
-    from starpulse.views.adapters.inbound.api.routing import Api
+from starpulse.views.model.encoding import encode
 
 
-def routes(api: Api) -> list[ApiRoute]:
-    history = api.history
-    return [
-        WriteRoute(
-            "/daily-reports",
-            ("POST",),
-            written("daily_reports", whole_body(lambda client, raw: daily_reports_list(client, raw, history))),
-        ),
-    ]
+@reading
+def listed(request: Request) -> Response:
+    return answer(request, encode("daily_reports", daily_reports_list(query(request), seams(request).history)), 200)
+
+
+routes: list[ApiRoute] = [
+    ReadRoute(
+        "/daily-reports",
+        listed,
+        frozenset({"offset", "limit", "machine", "since", "until", "state", "bucket"}),
+    )
+]
