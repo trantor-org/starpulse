@@ -250,9 +250,9 @@ def decide(
     ones still refused, so a task that is admitted and refused again, or refused for another cause, logs again.
 
     A task of `starting` (a resume or a nudge the task actor wants sent, with the time it asked) is decided whatever its
-    lane: it holds its session slot already, so it draws no session, and the room it needs is the rest of its demand. A
-    dimension a task draws none of never refuses it, so held sessions over the cap never keep an idle holder from being
-    woken to free its slot. It ranks ahead of Ready work, first come first served by that time. A task of `entering` is
+    lane: it draws no session (it holds its slot already, or is in Needs attention, which holds none), and the room it
+    needs is the rest of its demand. A dimension a task draws none of never refuses it, so held sessions over the cap
+    never keep an idle holder from being woken to free its slot. It ranks ahead of Ready work, first come first served by that time. A task of `entering` is
     a `starting` one outside In Progress that an automatic move would put there: it holds no slot yet, so it draws its
     session.
     """

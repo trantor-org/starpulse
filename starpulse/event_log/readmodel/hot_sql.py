@@ -68,8 +68,8 @@ def _at(cell: str, path: str, text: bool = False) -> str:
     return f"{cell} {'->>' if text else '->'} {_q(path)}"
 
 
-def _meta_text(name: str) -> str:
-    return f"coalesce({_at(_column('meta'), '$.' + name, text=True)}, '')"
+def _text(name: str) -> str:
+    return f"coalesce({_column(name)}, '')"
 
 
 def _float(column: str) -> str:
@@ -107,15 +107,14 @@ def _card_prs(shape: Shape) -> str:
 
 
 def _card_frozen(shape: Shape) -> str:
-    frozen = _at(_column("meta"), "$.frozen")
-    held = f"(json_type({_T}.\"meta\", '$.frozen') = 'object' AND ({frozen}) != '{{}}')"
-    return f"CASE WHEN {held} THEN {_keyed(shape, lambda name: _at(f'({frozen})', f'$.{name}'))} END"
+    frozen = _column("frozen")
+    held = f"(json_type({frozen}) = 'object' AND {frozen} != '{{}}')"
+    return f"CASE WHEN {held} THEN {_keyed(shape, lambda name: _at(frozen, f'$.{name}'))} END"
 
 
 def _card_ref(key: str, shape: Shape) -> str:
-    """The item `key` names as a `Ref`: its UUID the task's meta stamped, else its key."""
-    uuid = f'{_T}."meta" ->> printf(\'$.uuids."%s"\', {key})'
-    return _keyed(shape, {"id": f"coalesce(nullif({uuid}, ''), {key})", "key": key}.__getitem__)
+    """The item `key` names as a `Ref`."""
+    return _keyed(shape, {"id": key, "key": key}.__getitem__)
 
 
 def _card_milestone(shape: Shape) -> str:
@@ -147,10 +146,10 @@ _PLAIN: dict[str, str] = {
     "key": _column("id"),
     "title": _column("title"),
     "state": _LANE.format(_column("state")),
-    "impact": _meta_text("impact"),
-    "urgency": _meta_text("urgency"),
-    "source": _meta_text("source"),
-    "tier": f"coalesce(nullif({_at(_column('meta'), '$.tier', text=True)}, ''), {_q(DEFAULT_TIER)})",
+    "impact": _text("impact"),
+    "urgency": _text("urgency"),
+    "source": _text("source"),
+    "tier": f"coalesce(nullif({_column('tier')}, ''), {_q(DEFAULT_TIER)})",
     "assignee": _column("assignee"),
     "labels": f"json({_column('labels')})",
     "type": _column("type"),
@@ -169,7 +168,7 @@ _PLAIN: dict[str, str] = {
     "startCriteria": f"json({_column('start_criteria')})",
     "ask": f"json(nullif({_column('ask')}, '{{}}'))",
     "released": f"json({_column('released')})",
-    "follows": _meta_text("follows"),
+    "follows": _text("follows"),
     "resumeHeld": (
         f"json(CASE WHEN ({_at(_column('actor_memory'), '$.resume_held', text=True)}) THEN 'true' ELSE 'false' END)"
     ),
@@ -192,8 +191,8 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 def cards(shape: Shape, parts: bool = False) -> str:
     """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`), in id order, each as its card's JSON
     text `card`, an object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of
-    its row the fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `labels` as JSON text, the meta's
-    `profile` and `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the bound
+    its row the fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `kind`, `size`, its `profile` and
+    `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the bound
     `attention` lane as `waiting`."""
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ") AS card"
@@ -204,8 +203,9 @@ def cards(shape: Shape, parts: bool = False) -> str:
             f"{_LANE.format(_column('state'))} AS lane",
             f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END AS waiting",
             _column("assignee"),
-            f"{_column('labels')} AS labels",  # JSON text: decoded only for a card with no profile
-            f"{_at(_column('meta'), '$.profile', text=True)} AS profile",
+            _column("kind"),
+            _column("size"),
+            _column("profile"),
             f"{_at(_column('actor_memory'), '$.awaited')} AS awaited",
             f"{_at(_column('actor_memory'), '$.resume_held')} AS resume_held",
             f"{_at(_column('actor_memory'), '$.slot_wanted')} AS slot_wanted",
@@ -268,7 +268,7 @@ def archived(
     since: float | None = None,
     offset: int = 0,
 ) -> tuple[str, dict[str, Any]]:
-    """The archived Tasks changed before `before` (None: any time), with their meta, newest first: one range of the
+    """The archived Tasks changed before `before` (None: any time), newest first: one range of the
     archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after
     it. A page (`limit` after `offset`) orders by the index alone, so it steps over the earlier index entries, reads that
     many rows and sorts none; a read of every one breaks a tie by id."""
@@ -290,6 +290,6 @@ def archived(
         order += f", {_column('id')}"
     else:
         params["limit"], params["offset"] = limit, offset
-    selected = ", ".join(_column(column.name) for column in (*SUMMARY, tasks.c.meta))
+    selected = ", ".join(_column(column.name) for column in SUMMARY)
     sql = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}"
     return sql if limit is None else f"{sql} LIMIT :limit OFFSET :offset", params

@@ -375,18 +375,27 @@ class Loop:
     def _grant(self) -> None:
         """Admit the resumes and nudges the task actor wants, each while the room left fits what it draws. A start
         admitted stays admitted until its want changes; a refused one waits for the next capacity event. The switch and
-        quiet hours gate dispatch, not a session the task already holds, so they do not apply."""
+        quiet hours gate dispatch, not a session the task already holds, so they do not apply. A Needs attention task's
+        resume draws no session, as that lane holds no slot. A want of a Done or archived task is withdrawn."""
         if self._log is None:
             return
         open_tasks = self._feed.scheduled_tasks()
         working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._working}
         wants = start_requests.wanted(self._log)
+        roles = self._feed.roles
+        unfinished = {agent["id"] for agent in open_tasks if agent["state"] != roles.done}
+        for task in wants.keys() - unfinished:  # an archived task is in no open lane
+            if self._finished(task):
+                start_requests.withdraw(self._log, task)
+                del wants[task]
+        attention = {agent["id"] for agent in open_tasks if agent["state"] == roles.attention}
         entering = {
             agent["id"]
             for agent in open_tasks
             if agent["id"] not in working and wants.get(agent["id"], {}).get("verb") == "enter"
         }
-        asked = {task: row for task, row in wants.items() if task in working or task in entering}
+        parked = {task for task in attention if wants.get(task, {}).get("verb") == "resume"}
+        asked = {task: row for task, row in wants.items() if task in working.keys() | entering | parked}
         grants = {
             task: at for task, at in start_requests.admitted(self._log).items() if asked.get(task, {}).get("at") == at
         }
@@ -399,7 +408,7 @@ class Loop:
         self._granted = {
             task: grant
             for task, grant in self._granted.items()
-            if task in asked | working.keys()
+            if task in asked.keys() | working.keys() | attention
             and not self._counted(task)
             and asked.get(task, {}).get("at") in (None, grant[0])
         }
@@ -430,6 +439,11 @@ class Loop:
             readings = [replace(r, use=r.use + picked.demand[r.name]) for r in readings]
         start_requests.admit(self._log, grants, urls)
         self._refused = bool(pending)
+
+    def _finished(self, task: str) -> bool:
+        """Whether a read taken now says `task` is Done or archived: the tick's list may predate a reopening."""
+        agent = self._feed.task(task, lean=True)
+        return self._feed.is_archived(task) if agent is None else agent["state"] == self._feed.roles.done
 
     def _launch(self, picked: Decision, agent: Mapping[str, Any]) -> str | None:
         """Start the session of an admitted `start` the operator asked for, past the switch: its url, or None when the

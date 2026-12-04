@@ -437,11 +437,8 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None
     return None if successors else closed
 
 
-def closed_answer(facts: TaskFacts, agent: Agent, texts: Sequence[str], ask: str) -> str | None:
-    """The operator's newest answer after the last `ask` comment once the task's session has settled, else None: a
-    session that ended its turn on the answer redelivered nothing."""
-    if not facts.settling(agent["id"]):
-        return None
+def closed_answer(texts: Sequence[str], ask: str) -> str | None:
+    """The operator's newest answer after the last `ask` comment, else None."""
     asked = [index for index, text in enumerate(texts) if text.strip() == ask.strip()]
     after = texts[asked[-1] + 1 :] if asked else ()
     return next((text.strip() for text in reversed(after) if ANSWER_COMMENT.match(text)), None)
@@ -449,10 +446,10 @@ def closed_answer(facts: TaskFacts, agent: Agent, texts: Sequence[str], ask: str
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The closed pull requests and the statement when `closed_unmerged` holds and a merged pull request superseded each
-    closed one, or every criterion is checked and a comment opens `NO_MERGE`: the work landed elsewhere or needed no
-    merge, so nothing is left to ask. At the task's session settle the operator's answer after the last ask is the
-    statement too: a session that ended its turn on it redelivered nothing. A checked task with neither is a rejected
-    change: `pr_closed_unmerged` asks about it."""
+    closed one, or every criterion is checked or struck and a comment opens `NO_MERGE` or a final summary is recorded:
+    the work landed elsewhere or needed no merge, so nothing is left to ask. An operator's answer after the last ask
+    outranks the summary, and is the statement once the task's session settles: a session that ended its turn on it
+    redelivered nothing. A checked task with none of these is a rejected change: `pr_closed_unmerged` asks about it."""
     if (closed := closed_unmerged(facts, agent)) is None:
         return None
     if successors := superseding(facts, agent):
@@ -468,7 +465,7 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
         )
         proof = f"{closed[0]}; superseded by {merged}"
         return proof, f"{MERGE_EVIDENCE} {proof}"
-    ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
+    ticks = tuple(resolved(criterion) for criterion in agent.get("criteria", ()))
     if not ticks or not all(ticks):
         return None
     if (texts := facts.comments(agent)) is None:
@@ -476,10 +473,13 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
         return None
     statement = next((text.strip() for text in texts if text.strip().startswith(NO_MERGE)), None)
     if statement is None:
-        answer = closed_answer(facts, agent, texts, closed[1])
+        if (answer := closed_answer(texts, closed[1])) is None:
+            statement = (agent.get("final_summary") or "").strip() or None
         # an archive answer archives; a redeliver or wait answer keeps the task open
-        keeps = answer and (ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer) or WAIT_ANSWER.match(answer))
-        statement = None if keeps else answer
+        elif facts.settling(agent["id"]) and not (
+            ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer) or WAIT_ANSWER.match(answer)
+        ):
+            statement = answer
     if statement is None:
         return None
     return closed[
@@ -787,7 +787,7 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
         return None
     if (texts := facts.comments(agent)) is None:
         return None
-    answer = closed_answer(facts, agent, texts, closed[1])
+    answer = closed_answer(texts, closed[1])
     return (f"{ARCHIVE_REQUEST} {answer}", answer) if answer and ARCHIVE_ANSWER.match(answer) else None
 
 
@@ -890,16 +890,23 @@ def moving(facts: TaskFacts, agent: Agent) -> bool:
 
 
 def overdue(facts: TaskFacts, agent: Agent) -> Held:
-    """The deadline and the Needs attention question when the task is past its service level expectation."""
+    """The deadline and the Needs attention question naming what gates the task, when it is past its service level
+    expectation; None when nothing gates it, as `deps_done` releases it."""
     due = deadline(facts, agent)
     now = facts.now()
     if not due or due[0] > now:
         return None
     gate = [*unmet(facts, agent), *(each["id"] for each in criteria.waits(agent["start_criteria"]))]
+    if not gate:
+        pinned = facts.waiting_on(agent)
+        holds = (pinned,) if pinned else held_by(facts, agent["id"])
+        if not holds:  # none, or the board's hook still runs and its result derives the task again
+            return None
+        gate = list(holds)
     days = int((now - entered(agent)) // DAY_S)
     return due[0], attention_reason(
         f"Waiting {days} days, past its service level expectation ({due[1]})",
-        f"it is still gated on {', '.join(gate) or 'its wait'}",
+        f"it is still gated on {', '.join(gate)}",
         ("release it", "re-park it on a new wait", "close it"),
         "Release it, re-park it on a new wait, or close it?",
     )

@@ -33,7 +33,7 @@ class RowWriter:
             index_row(self._search, db, full)
 
     @staticmethod
-    def write_meta(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:
-        """Fold `appended`, the `meta` edits of many Tasks, onto their rows in `held` (each folded to its `seq`) and save them
-        all at once: a meta edit moves no card field and changes no search entry, so neither is restated."""
+    def write_memories(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:
+        """Fold `appended`, the `actor_memory` edits of many Tasks, onto their rows in `held` (each folded to its `seq`) and save them
+        all at once: such an edit moves no card field and changes no search entry, so neither is restated."""
         rows.save_all(db, held, replaced=fold_into(appended, held, lambda _: (None, 0)))

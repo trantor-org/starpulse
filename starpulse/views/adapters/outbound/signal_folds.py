@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import and_, bindparam, func, select, text
+from sqlalchemy import Connection, and_, bindparam, func, select, text
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.event_log import EventLog
@@ -23,6 +23,7 @@ from starpulse.event_log.signals import setting
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS, folded_past, whole_spend
 from starpulse.flow_metrics.model import cells, spend
+from starpulse.flow_metrics.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost, task_spend
 
 __all__ = ["CURSOR", "VIEWS", "SignalFolds", "changed"]
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 #: The settings key holding the revision every fold at or below it has been counted into the skill-cost series.
 CURSOR = "skill_cost_cursor"
 _COUNTED = "counted"
+_COUNTED_STEPS = "counted_steps"
 _LINKED = task_sessions.join(
     signal_folds,
     and_(
@@ -64,12 +66,20 @@ _PEERS = (
     "SELECT task, phase, profile, wte FROM starpulse_task_phase_spend"
     " WHERE last_at >= :floor AND task IN (SELECT value FROM json_each(:members))"
 )
-_WINDOW = text(
-    "SELECT view, harness, session, first_at, result FROM starpulse_signal_folds"
-    " INDEXED BY ix_starpulse_signal_folds_last_at"  # SQLAlchemy's SQLite dialect renders no table hint
-    " WHERE view IN :views AND last_at >= :floor ORDER BY first_at, harness, session"
-).bindparams(bindparam("views", expanding=True)).columns(
-    signal_folds.c.view, signal_folds.c.harness, signal_folds.c.session, signal_folds.c.first_at, signal_folds.c.result
+_WINDOW = (
+    text(
+        "SELECT view, harness, session, first_at, result FROM starpulse_signal_folds"
+        " INDEXED BY ix_starpulse_signal_folds_last_at"  # SQLAlchemy's SQLite dialect renders no table hint
+        " WHERE view IN :views AND last_at >= :floor ORDER BY first_at, harness, session"
+    )
+    .bindparams(bindparam("views", expanding=True))
+    .columns(
+        signal_folds.c.view,
+        signal_folds.c.harness,
+        signal_folds.c.session,
+        signal_folds.c.first_at,
+        signal_folds.c.result,
+    )
 )
 
 
@@ -149,7 +159,11 @@ class SignalFolds:
     def task_spend(
         self, task: str, since: float
     ) -> (
-        tuple[dict[tuple[str, str], dict[str, Any]], dict[tuple[str, str], tuple[str, float]], Mapping[str, Mapping[str, Any]]]
+        tuple[
+            dict[tuple[str, str], dict[str, Any]],
+            dict[tuple[str, str], tuple[str, float]],
+            Mapping[str, Mapping[str, Any]],
+        ]
         | None
     ):
         """`task`'s phase rows (`spend.phase_rows`) over its sessions' spend folds with a signal at or after `since`, cut
@@ -198,52 +212,67 @@ class SignalFolds:
         return found
 
     def catch_up(self) -> int:
-        """Count the cost of each session an export advanced past the cursor, and return how many sessions that was.
+        """Count the cost and steps of each session an export advanced past the cursor, and return how many folds that was.
 
-        Each adds the growth of its `cost` fold over the one counted before it to the skill series, and keeps the fold
-        it counted. The cursor moves to the revision read before the sessions, so a session an export advanced during
-        the pass is the next pass's. Raises when the database does."""
+        Each adds the growth of its `cost` fold to the skill series and of its `steps` fold to the session series over
+        the one counted before it, and keeps the fold it counted. The cursor moves to the revision read before the
+        sessions, so a session an export advanced during the pass is the next pass's. Raises when the database does."""
         if self._titled is None:
             return 0
         cursor = self._events.setting(CURSOR) or 0
         through = self._events.setting(REVISION) or 0
         if through <= cursor:
             return 0
+        columns = ("harness", "session", "first_at", "last_at", "folded_through", "result")
         with self._engine.connect() as db:
-            rows = db.execute(
-                folded_past("cost", cursor, through, "harness", "session", "first_at", "last_at", "folded_through", "result")
-            ).all()
-        if not rows:  # no cost fold moved: the cursor stays, and the rescan reads nothing
+            rows = db.execute(folded_past("cost", cursor, through, *columns)).all()
+            steps = db.execute(folded_past("steps", cursor, through, *columns)).all()
+        if not rows and not steps:  # no fold moved: the cursor stays, and the rescan reads nothing
             return 0
-        tasks = self._titled({cost["task"] for row in rows for cost in row.result})
-        for row in rows:
-            with self._engine.begin() as db:
-                before = db.execute(
-                    select(signal_folds.c.result).where(
-                        signal_folds.c.view == _COUNTED,
-                        signal_folds.c.harness == row.harness,
-                        signal_folds.c.session == row.session,
-                    )
-                ).scalar()
-                skill_cost.add(cells.cost_increase(before or [], row.result, tasks))
-                kept = sqlite.insert(signal_folds).values(
-                    view=_COUNTED,
-                    harness=row.harness,
-                    session=row.session,
-                    first_at=row.first_at,
-                    last_at=row.last_at,
-                    folded_through=row.folded_through,
-                    result=row.result,
-                )
-                db.execute(
-                    kept.on_conflict_do_update(
-                        index_elements=["view", "harness", "session"],
-                        set_={"folded_through": kept.excluded.folded_through, "result": kept.excluded.result},
-                    )
-                )
+        tasks = self._titled({cost["task"] for row in rows for cost in row.result}) if rows else {}
+        for view, moved in ((_COUNTED, rows), (_COUNTED_STEPS, steps)):
+            for row in moved:
+                with self._engine.begin() as db:
+                    before = self._counted(db, view, row)
+                    if view == _COUNTED:
+                        skill_cost.add(cells.cost_increase(before, row.result, tasks))
+                    else:
+                        skill_cost.add_session(*session_increase(before, row.result))
+                    self._keep(db, view, row)
         self._events.set_setting(CURSOR, through)
         self._events.put_state(skill_cost.STATE, skill_cost.exposition())
-        return len(rows)
+        return len(rows) + len(steps)
+
+    @staticmethod
+    def _counted(db: Connection, view: str, row: Any) -> list[dict[str, Any]]:
+        return (
+            db.execute(
+                select(signal_folds.c.result).where(
+                    signal_folds.c.view == view,
+                    signal_folds.c.harness == row.harness,
+                    signal_folds.c.session == row.session,
+                )
+            ).scalar()
+            or []
+        )
+
+    @staticmethod
+    def _keep(db: Connection, view: str, row: Any) -> None:
+        kept = sqlite.insert(signal_folds).values(
+            view=view,
+            harness=row.harness,
+            session=row.session,
+            first_at=row.first_at,
+            last_at=row.last_at,
+            folded_through=row.folded_through,
+            result=row.result,
+        )
+        db.execute(
+            kept.on_conflict_do_update(
+                index_elements=["view", "harness", "session"],
+                set_={"folded_through": kept.excluded.folded_through, "result": kept.excluded.result},
+            )
+        )
 
     def follow(self, stop: StopEvent) -> None:
         """Run `catch_up` each time another process moves the signal revision, until `stop` is set."""

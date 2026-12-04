@@ -2,7 +2,7 @@
 replay to a rendering that differs from their file's.
 
 A task's file and its replayed row are compared through `markdown.render`, plus the columns the rendering omits: the
-meta, the assignee, the comments' text and whether the task is archived."""
+routing and identity fields, the assignee, the comments' text and whether the task is archived."""
 
 import difflib
 import time
@@ -17,7 +17,8 @@ from starpulse.board.adapters.native import _Retired, _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import KIND, TaskHistory, _replayed, seed
 from starpulse.board.model.markdown import render
-from starpulse.event_log.readmodel.fold import replay
+from starpulse.contracts import routing
+from starpulse.event_log.readmodel.fold import IDENTITY_FIELDS, replay
 from starpulse.event_log.store import EventStore
 
 __all__ = ["Filed", "Parity", "backfill_answers", "check", "filed", "import_missing", "scanned", "unfile"]
@@ -87,9 +88,9 @@ def filed(root: Path, engine: Engine) -> Iterator[Filed]:
 
 def _shown(record: Record, archived: bool) -> tuple[str, dict[str, Any], str, list[str], bool]:
     columns = seed(record, 0.0)
-    meta = {key: value for key, value in columns["meta"].items() if value}
+    held = {name: value for name in (*routing.FIELDS, *IDENTITY_FIELDS) if (value := columns[name])}
     texts = [item["text"] for item in record.get("comments") or []]
-    return render(record), meta, columns["assignee"], texts, archived
+    return render(record), held, columns["assignee"], texts, archived
 
 
 def _differences(item: Filed, row: Record) -> list[str]:
@@ -99,7 +100,7 @@ def _differences(item: Filed, row: Record) -> list[str]:
         return []
     lines = difflib.unified_diff(ours[0].splitlines(), theirs[0].splitlines(), "file", "replay", lineterm="", n=0)
     found = [line for line in lines if line[:1] in "+-" and line[:3] not in ("+++", "---")]
-    names = ("meta", "assignee", "comments", "archived")
+    names = ("fields", "assignee", "comments", "archived")
     found += [
         f"{name}: file {a!r}, replay {b!r}" for name, a, b in zip(names, ours[1:], theirs[1:], strict=True) if a != b
     ]

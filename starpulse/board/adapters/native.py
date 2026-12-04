@@ -30,7 +30,7 @@ import yaml
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, qa_verdicts, ref_uuids, stored_milestones
+from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, qa_verdicts, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.holder_idle import GRACE_EXIT, UNREACHABLE_EXIT, HolderInGrace, HolderUnreachable
 from starpulse.board.adapters.native_scan import (
@@ -80,7 +80,7 @@ from starpulse.board.model.seam import (
     TaskRetirer,
     Written,
 )
-from starpulse.contracts.classification import ALLOWED, from_labels
+from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import TIERS, implied_tier
@@ -344,7 +344,6 @@ class _Shelf(NamedTuple):
     view: TaskView
     spelled: Mapping[str, str]
     done: str | None
-    milestone_uuid: Callable[[str], str]
     retired: Callable[[str], bool]
 
     def row(self, task: str) -> Row | None:
@@ -364,9 +363,6 @@ class _Shelf(NamedTuple):
     def text(self, row: Row) -> str:
         front, body = _file_of(_record_from(row, self.spelled))
         return f"---\n{yaml.safe_dump(front, sort_keys=False, allow_unicode=True)}---{body}"
-
-    def uuid_of(self, key: str) -> str:
-        return "" if (row := self.view.row(key)) is None else _said(row["meta"], "uuid")
 
     def names(self, task: str) -> set[str]:
         """`task` and, when it is on the board, its `id` and `aliases`, casefolded: every spelling a dependency may use."""
@@ -399,9 +395,7 @@ class _Shelf(NamedTuple):
 
 
 def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
-    """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the profile or status,
-    and the UUID of each item it names in `uuids`."""
-    ref_uuids.stamp(shelf.root, frontmatter, shelf.uuid_of, shelf.milestone_uuid)
+    """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the profile or status."""
     now = f"{datetime.now(timezone.utc):{_STAMP}}"
     stamps = {key: now for key in ("created_date", "updated_date") if created or key == "updated_date"}
     anchor = next((key for key in ("profile", "assignee") if key in frontmatter), "status")
@@ -607,7 +601,6 @@ def _record_of(text: str) -> dict[str, Any]:
     return {
         "id": str(frontmatter.get("id") or ""),
         "uuid": str(frontmatter.get("uuid") or ""),
-        "uuids": dict(frontmatter.get("uuids") or {}),
         "title": str(frontmatter.get("title") or ""),
         "type": str(frontmatter.get("type") or ""),
         "status": str(frontmatter.get("status") or ""),
@@ -779,13 +772,6 @@ def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapp
     return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), question)}
 
 
-# A writer still filing the shape as labels sets the field each label it adds names, which the readers take; a label the
-# task already holds never resets one, and a field the create or edit names wins.
-def _shaped(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    held = set(_strings(frontmatter.get("labels")))
-    return from_labels([label for label in changes.get("labels") or () if label not in held]) | changes
-
-
 def _append_notes(body: str, text: str) -> str:
     """`body` with `text` on a new line at the end of its notes, which a body without notes gets as its first."""
     if _NOTES_END.search(body):
@@ -900,20 +886,15 @@ def _asked(ask: Any) -> str:
     return render(ask) if ask else ""
 
 
-def _parsed(reason: str) -> Mapping[str, Any] | None:
-    from starpulse.contracts.operator_ask import parse  # noqa: PLC0415 -- loading a native board loads no pydantic
+def _parsed(reason: str) -> Mapping[str, Any]:
+    from starpulse.contracts.operator_ask import fallback_ask, parse  # noqa: PLC0415 -- loading a native board loads no pydantic
 
-    return parse(reason)
-
-
-def _said(meta: Mapping[str, Any], key: str) -> str:
-    return str(meta.get(key) or "")
+    return parse(reason) or fallback_ask(reason)
 
 
 def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
     """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
     board spells it, and a comment as the Backlog this workspace runs stamps it."""
-    meta = row["meta"]
     comments = [
         {
             "created": item.get("created")
@@ -932,16 +913,16 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "title": row["title"],
         "type": row["type"],
         "status": spelled.get(lane_id(row["state"]), row["state"]),
-        "profile": _said(meta, "profile"),
+        "profile": row["profile"] or "",
         "priority": row["priority"],
-        "impact": _said(meta, "impact"),
-        "urgency": _said(meta, "urgency"),
-        "tier": _said(meta, "tier"),
+        "impact": row["impact"] or "",
+        "urgency": row["urgency"] or "",
+        "tier": row["tier"] or "",
         **{field: row.get(field) for field in ALLOWED},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
-        "source": _said(meta, "source"),
-        "follows": _said(meta, "follows"),
+        "source": row["source"] or "",
+        "follows": row["follows"] or "",
         "adrNeeded": row["adr_needed"],
         "duplicateSearch": row["duplicate_search"],
         "duplicateResolution": row["duplicate_resolution"],
@@ -949,7 +930,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "dependencyNeeds": list(row["dependency_needs"]),
         "actorMemory": dict(row["actor_memory"]),
         "members": dict(row["members"]),
-        "frozen": dict(meta.get("frozen") or {}),
+        "frozen": dict(row["frozen"] or {}),
         "references": list(row["references"]),
         "documentation": upcast(row["documentation"]),
         "modifiedFiles": list(row["modified_files"]),
@@ -959,15 +940,14 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "plan": row["plan"],
         "notes": row["notes"],
         "finalSummary": row["final_summary"],
-        "needsAttention": _asked(row["ask"]) or _said(meta, "needsAttention"),
+        "needsAttention": _asked(row["ask"]),
         "ask": row["ask"],
         "comments": comments,
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
-        "createdBy": _said(meta, "createdBy"),
+        "createdBy": row["created_by"] or "",
         "aliases": list(row["aliases"]),
         "uuid": row["uuid"],
-        "uuids": dict(meta.get("uuids") or {}),
         "acceptanceCriteria": items["ac"],
         "definitionOfDone": items["dod"],
     }
@@ -993,8 +973,6 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     frontmatter: dict[str, Any] = {"id": record["id"]}
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
-    if record.get("uuids"):
-        frontmatter["uuids"] = record["uuids"]
     spelled = {lane_id(record["status"]): record["status"]}
     for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", "ask", *_LISTS):
         if record.get(field):
@@ -1098,7 +1076,7 @@ def _editor(
                 lane_id(attention or ""),
             }
             held_question = criteria.questions(frontmatter.get("start_criteria") or [])
-            body = _apply(task, frontmatter, body, link(_shaped(frontmatter, _storing(frontmatter, changes))), spelled)
+            body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
             if leaving and "ask" not in changes:  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
@@ -1601,7 +1579,6 @@ def _creator(
             return Written(
                 False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec"
             )
-        details = {**from_labels(_strings(details.get("labels"))), **details}  # see `_shaped`
         with lock, _allocating(shelf.root):
             write_steps.step("lock")
             task = _next_id(shelf.view, config.prefix, retired)
@@ -1800,7 +1777,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
         ready = next((status for status in config.statuses if lane_id(status) == roles.ready), "")
         spelled = {lane_id(status): status for status in config.statuses}
-        shelf = _Shelf(root, view, spelled, roles.done, stored_milestones.uuid_of(lambda: retired.engine), retired.holds)
+        shelf = _Shelf(root, view, spelled, roles.done, retired.holds)
         gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders)
 
         def assign(task: str, profile: str, /, actor: str = OPERATOR) -> Written:

@@ -12,18 +12,14 @@ from sqlalchemy import (
     BindParameter,
     ColumnElement,
     Select,
-    String,
     and_,
     bindparam,
     exists,
     false,
     func,
-    literal,
-    literal_column,
     or_,
     select,
     true,
-    type_coerce,
 )
 
 from starpulse.event_log.readmodel.tables import criteria, tasks
@@ -55,17 +51,23 @@ SUMMARY = (
     tasks.c.uuid,
     tasks.c.aliases,
     tasks.c.actor_memory,
+    tasks.c.profile,
+    tasks.c.impact,
+    tasks.c.urgency,
+    tasks.c.tier,
+    tasks.c.source,
+    tasks.c.follows,
+    tasks.c.frozen,
 )
 
 
-#: What a card on the page draws that a delta summary leaves out; `meta` carries the Task's profile.
+#: What a card on the page draws that a delta summary leaves out.
 CARD = (
     *SUMMARY,
     tasks.c.description,
     tasks.c.final_summary,
     tasks.c.dependencies,
     tasks.c.references,
-    tasks.c.meta,
     tasks.c.phase,
     tasks.c.substate,
     tasks.c.skill,
@@ -109,15 +111,10 @@ def finished(ids: Collection[str], done: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.id.in_(ids), or_(tasks.c.archived == true(), lane.in_(done_lanes(done))))
 
 
-#: The `source` a Task was filed under, as `ix_starpulse_tasks_source` indexes it: the path is a literal, which a bound
-#: parameter would not match.
-SOURCE = func.json_extract(tasks.c.meta, literal_column("'$.source'"))
-
-
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return select(tasks.c.id).where(SOURCE == source, lane.in_(done_lanes(done))).order_by(tasks.c.id)
+    return select(tasks.c.id).where(tasks.c.source == source, lane.in_(done_lanes(done))).order_by(tasks.c.id)
 
 
 #: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'
@@ -210,8 +207,8 @@ def unblocked(done: str) -> ColumnElement[bool]:
 
 
 def since(seq: int, limit: int) -> Select[Any]:
-    """The Tasks changed after stream position `seq`, archived ones included, with their meta, oldest change first."""
-    return select(*SUMMARY, tasks.c.meta).where(tasks.c.seq > seq).order_by(tasks.c.seq).limit(limit)
+    """The Tasks changed after stream position `seq`, archived ones included, oldest change first."""
+    return select(*SUMMARY).where(tasks.c.seq > seq).order_by(tasks.c.seq).limit(limit)
 
 
 def archived_count(milestone: str | None = None) -> Select[Any]:
@@ -230,16 +227,11 @@ def archived_since(since: float) -> Select[Any]:
     return select(func.count()).where(tasks.c.archived == true(), tasks.c.archived_at >= since)
 
 
-def _meta_text(name: str) -> ColumnElement[Any]:
-    return func.coalesce(type_coerce(tasks.c.meta, String).op("->>")(literal(f"$.{name}")), "")
-
-
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
-    """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws (`profile`: the
-    meta's): one range of the archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only`
-    limits them to one."""
+    """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
+    archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
     entry = (tasks.c.id, tasks.c.state, tasks.c.updated_at, tasks.c.title, tasks.c.milestone, tasks.c.labels)
-    return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, _meta_text("profile").label("profile"))
+    return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.profile)
 
 
 def settled_ids(done: str, since: float) -> Select[Any]:
@@ -254,9 +246,9 @@ def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select
 
 
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
-    """Each Task's id, title, milestone, labels, kind, size and meta, archived ones included, without the bodies a card
+    """Each Task's id, title, milestone, labels, kind, size and profile, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
-    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.meta)
+    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.profile)
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 

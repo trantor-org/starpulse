@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setDetailField, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
   title: "T", profile: "@agent-standard-high", priority: "High", tier: "leverage", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -182,13 +182,13 @@ describe("saving one section", () => {
     expect(result).toMatchObject({ ok: true, changed: ["description"] });
   });
 
-  it("writes Details' profile, tier, labels and milestone and nothing else", async () => {
+  it("writes Details' fields and labels and nothing else", async () => {
     const draft = { ...base, profile: "@agent-light-low", tier: "bug", milestone: "m-90", labels: ["x"], notes: "z" };
     const fetcher = ok();
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);
 
-    expect(SECTION_FIELDS.details).toEqual(["profile", "tier", "labels", "milestone"]);
+    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "mode", "profile", "tier", "labels", "milestone"]);
     expect(Object.keys(sent(fetcher).changes)).toEqual(["profile", "tier", "labels", "milestone"]);
   });
 
@@ -367,21 +367,21 @@ describe("labelRuleError", () => {
 });
 
 describe("detailFields", () => {
-  it("reads kind, size, area and mode from their prefixed labels and leaves the free-form ones as chips", () => {
-    const labels = ["kind-execute", "size-5", "needs-review", "area-starpulse", "mode-attended", "follow-up"];
-    expect(detailFields(labels)).toEqual({ kind: "execute", size: "5", area: "starpulse", mode: "attended", chips: ["needs-review", "follow-up"] });
+  it("reads the area from its label and leaves the free-form ones as chips", () => {
+    expect(detailFields(["needs-review", "area-starpulse", "follow-up"])).toEqual({ area: "starpulse", chips: ["needs-review", "follow-up"] });
   });
 
-  it("draws the first of two labels sharing a prefix and an empty value for a prefix with none", () => {
-    expect(detailFields(["size-3", "size-8"])).toMatchObject({ kind: "", size: "3", chips: [] });
+  it("draws the first of two area labels and an empty area for none", () => {
+    expect(detailFields(["area-docs", "area-ci"])).toEqual({ area: "docs", chips: [] });
+    expect(detailFields([])).toEqual({ area: "", chips: [] });
   });
 });
 
-describe("setDetailField", () => {
-  it("replaces a field's label in place, drops a second one, and removes it for an empty value", () => {
-    expect(setDetailField(["kind-execute", "x", "size-3", "size-8"], "size", "5")).toEqual(["kind-execute", "x", "size-5"]);
-    expect(setDetailField(["x", "mode-attended"], "mode", "")).toEqual(["x"]);
-    expect(setDetailField(["x"], "area", "docs")).toEqual(["x", "area-docs"]);
+describe("setArea", () => {
+  it("replaces the area label in place, drops a second one, and removes it for an empty value", () => {
+    expect(setArea(["area-ci", "x", "area-docs"], "web")).toEqual(["area-web", "x"]);
+    expect(setArea(["x", "area-ci"], "")).toEqual(["x"]);
+    expect(setArea(["x"], "docs")).toEqual(["x", "area-docs"]);
   });
 });
 

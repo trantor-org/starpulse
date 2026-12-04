@@ -543,6 +543,24 @@ describe("placeBranches", () => {
     riders.forEach((k, i) => expect(placed.some((st) => dist(st, prev[i]) < 8), k.id).toBe(true));
   });
 
+  // a window resize reshapes every line, so a dot's station can end up past the tip its line is held at while it is placed afresh
+  it("names a rider's step again after its line is placed afresh with its station past the held tip", () => {
+    const scene = mock();
+    const rides = (l: ReturnType<typeof T.branchLines>[number]) => scene.tasks.filter((k) => k.h?.ring1 && `${(k.host as Galaxy).id}|${k.h.machine}` === l.key);
+    const line = T.branchLines().find((l) => l.ring === 1 && rides(l).length && rides(l).every((k) => k.h!.j < k.h!.steps.length - 1))!;
+    const g = scene.galaxies[line.sun], rider = rides(line)[0], name = rider.h!.steps[rider.h!.j].replace(/_/g, " ");
+    const names = () => printedBy(scene).map(([s]) => s);
+    expect(names()).toContain(name);
+    // a smaller sun shortens the arc but not the spoke, and a name over the first station leaves the old place unfit
+    const r = Math.hypot(stationsOf(line)[0].x - g.x, stationsOf(line)[0].y - g.y) - g.edge;
+    g.edge *= 0.6;
+    const x = g.x + Math.cos(line.th) * (g.edge + r), y = g.y + Math.sin(line.th) * (g.edge + r);
+    (scene.hangars ??= []).push({ x0: x - 4, y0: y - 4, x1: x + 4, y1: y + 4, of: `${line.sun}/name` });
+    run(scene, 9.1, 20);
+    expect(T.branchLines().find((l) => l.key === line.key)!.th, "re-placed").not.toBe(line.th);
+    expect(names()).toContain(name);
+  });
+
   it("draws, for each phase agent of the live snapshot, a dot on the station of every state of its machine's configuration", () => {
     const scene = mock(), lines = new Map(T.branchLines().map((l) => [l.key, l]));
     const phased = scene.tasks.filter((k) => k.h && k.alpha !== 0);

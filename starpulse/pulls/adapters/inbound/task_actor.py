@@ -145,6 +145,11 @@ IDLE_HOLDERS_METRIC = "starpulse_task_actor_idle_holders"
 IDLE_SECONDS_METRIC = "starpulse_task_actor_idle_holder_seconds"
 READY_METRIC = "starpulse_task_actor_ready_tasks"
 HOLDER_RESUME = "HOLDER_RESUME"
+#: The wake of a holder whose answered task has a ready pull request the answer's hold keeps out of Review: the replies
+#: that release it, short enough that the wake is not cut.
+_RELEASE_REPLY = (
+    f"Out of Review until you comment `{derivation.ADDRESSED} <what changed>` after a push, or `{derivation.UNCHANGED}`"
+)
 #: The deliver states after its pull request opened.
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention.
@@ -1335,6 +1340,7 @@ class TaskActor:
                 self._unsettle(self._held - {name})
             if before is None or before[0] != now[0]:
                 self._tried.pop(name, None)
+                self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
                 if not (
                     now[0] == working and self._wanted_verb(name) == _START
@@ -1359,12 +1365,15 @@ class TaskActor:
                         "sent_back_heads": None
                         if own
                         else self._memory.of(name).get("sent_back_heads") or self._heads(agent),
+                        "answer_held": True if answered and not own else None,
                         "own_send_back": None,
                     }
                 elif before is not None or now[0] != working:
-                    kept["sent_back"] = kept["sent_back_heads"] = (
+                    kept["sent_back"] = kept["sent_back_heads"] = kept["answer_held"] = (
                         None  # a task first seen outside the working lane keeps no hold from an earlier run
                     )
+                    if before and before[0] == self._feed.roles.attention:
+                        kept["own_send_back"] = None  # the actor's own ask ended with no answer
                 roles = self._feed.roles
                 sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (
@@ -2110,6 +2119,9 @@ class TaskActor:
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
             entering = target == self._feed.roles.working and target != agent["state"] and fact not in _UNGATED_ENTRIES
+            released = entering and agent["state"] == self._feed.roles.waiting and fact != "move_requested"
+            if released and self._park_on_covering(name):  # before it draws an admission it would only give back
+                return False
             if entering and not self._admitted(name, _ENTER):
                 self._unsettled = True  # its facts digest only once admitted: the admission derives it again
                 self._note_hold(agent, ("its move to In Progress waits for the scheduler's admission",), FLAGGED)
@@ -2274,6 +2286,13 @@ class TaskActor:
                     f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",
                 ),
             )
+            # nothing told an answered task's holder of the hold, unlike a send-back's feedback wake
+            name = agent["id"]
+            if self._memory.has(name, "answer_held"):
+                if self._wake_holder(name, HOLDER_RESUME, _RELEASE_REPLY):
+                    self._memory.keep(name, answer_held=None)  # told once, a restart included
+                else:
+                    logger.warning("task actor: the log refused the release wake of %s: its holder was not told", name)
 
     def working(self) -> list[str]:
         """The open tasks in the working or attention lane, whose holders `follow_holder_idle` checks for a settle or an end
@@ -2795,7 +2814,7 @@ class TaskActor:
             logger.warning("task actor: a dispatch of %s to %s was not pinned: %s", session, name, written.output)
             return
         self._hold(name, session)
-        self._park_claim_on_incidents(name)
+        self._park_on_covering(name)
         at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
         if answered and not self._wake_holder(
             name,
@@ -2804,25 +2823,39 @@ class TaskActor:
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
 
-    def _park_claim_on_incidents(self, name: str) -> None:
-        """Park a claimed task on the owner of each open incident whose scope covers it, so it never starts into the fault."""
+    def _holder(self, name: str) -> str:
+        holder = str((self._read(name) or {}).get("assignee") or "")
+        return "" if holder == "released" else holder
+
+    def _park_on_covering(self, name: str) -> bool:
+        """Park a claimed or releasing task on the owner of each open incident whose scope covers it, so it never starts
+        into the fault; whether it must not start now."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] != self._feed.roles.working:
-                return
+            if agent is None or agent["state"] not in (self._feed.roles.working, self._feed.roles.waiting):
+                return False
             waits = list(agent.get("dependencies", ()))
-            owners = [owner for owner in self.covering(name) if owner not in waits]
-            if owners:
-                self._apply(
-                    name,
-                    {"dependencies": [*waits, *owners]},
-                    "Waiting on "
-                    + ", ".join(
-                        f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task"
-                        for owner in owners
-                    )
-                    + "; released when each is Done.",
+            holder = self._holder(name)
+            owners = [
+                owner
+                for owner in self.covering(name)
+                if owner not in waits and not same_session(holder, self._memory.of(owner)[INCIDENT_LABEL]["finder"])
+            ]
+            if not owners:
+                return False
+            written = self._apply(
+                name,
+                {"dependencies": [*waits, *owners]},
+                "Waiting on "
+                + ", ".join(
+                    f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task" for owner in owners
                 )
+                + "; released when each is Done.",
+            )
+            self._unsettled = (
+                self._unsettled or written.transient
+            )  # a locked board: the next pass judges the start anew
+            return written.ok or written.transient
 
     def _redispatch(self, name: str, session: str, rebind: bool) -> None:
         """The retry of a dispatch whose write the board refused as locked: it runs again from the task and session as they
@@ -2874,8 +2907,9 @@ class TaskActor:
 
     def incidents_requested(self) -> None:
         """Make each incident open an agent asked for, then take the request back: the actor records the incident on its
-        owner task, parks on that owner the held working tasks its scope covers, and publishes it. A second open of an
-        incident an open owner already records joins that owner, parking only a task not yet waiting on it."""
+        owner task, parks on that owner the Ready, Waiting and held working tasks its scope covers, and publishes it. A
+        second open of an incident an open owner already records joins that owner, parking only a task not yet waiting
+        on it."""
         if self._log is None:
             return
         for source, row in incident_requests.requested(self._log).items():
@@ -2983,7 +3017,7 @@ class TaskActor:
             "finder": row["finder"],
             "task": owner,
             "at": int(row["at"]),
-            **({"parked": [token(holder) for holder in parked.values()]} if failing else {}),
+            **({"parked": [token(holder) for holder in parked.values() if holder]} if failing else {}),
         }
         try:
             self._publish(source, json.dumps(body).encode())
@@ -2997,19 +3031,24 @@ class TaskActor:
     def _park_on_incident(
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
     ) -> tuple[dict[str, str], bool]:
-        """Park on `owner` each held working task `reach` covers that does not wait on it yet: never the owner, a task it
-        depends on directly or transitively, or a task a session that opened the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
-        Answers each parked task's holder, and whether a locked board left one unparked: its retry opens the incident again."""
+        """Park on `owner` each Ready task, Waiting task and held working task `reach` selects that does not wait on it
+        yet: never the owner, a task it depends on directly or transitively, or a task a session that opened the incident
+        holds. With `failing`, only a task whose own open pull request's checks read failing.
+        Answers each parked task's holder, empty for one nobody holds, and whether a locked board left one unparked: its
+        retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
         comment = f"Waiting on {owner}: {source} reaches this task; it is released when {owner} is Done."
         parked: dict[str, str] = {}
         locked = False
+        lanes = (self._feed.roles.ready, self._feed.roles.waiting, self._feed.roles.working)
         for agent in self._feed.open_tasks():
             name, waits = agent["id"], list(agent.get("dependencies", ()))
-            if name in exempt or owner in waits or not reach.covers(agent, self._feed.roles.working):
+            if name in exempt or owner in waits or agent["state"] not in lanes or not reach.selects(agent):
                 continue
-            holder = str((self._read(name) or {}).get("assignee") or "")
-            if holder in ("", "released") or any(same_session(holder, finder) for finder in finders):
+            holder = self._holder(name)
+            if agent["state"] == self._feed.roles.working and not holder:
+                continue
+            if any(same_session(holder, finder) for finder in finders):
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
@@ -3354,6 +3393,8 @@ class TaskActor:
             reason,
             again=again,
         )
+        if written.ok:  # an answer to the actor's own ask is no feedback on the pull request: its resume holds nothing
+            self._memory.keep(name, own_send_back=True)
         return not written.transient
 
     def _rearm(self, name: str, again: Callable[[], None]) -> None:

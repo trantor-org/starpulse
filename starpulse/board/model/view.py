@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
-from starpulse.contracts.classification import ALLOWED, from_labels
+from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
@@ -86,7 +86,7 @@ def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float |
         "source": record.get("source", ""),
         "follows": record.get("follows", ""),
         "labels": record["labels"],
-        **from_labels(record["labels"]),
+        **{field: record[field] for field in ALLOWED if record.get(field) is not None},
         "dependencies": record["dependencies"],
         "criteria": [{"text": item["text"], "checked": item["checked"]} for item in record["acceptanceCriteria"]],
         "entered": entered,

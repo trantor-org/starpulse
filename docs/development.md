@@ -25,8 +25,10 @@ and a manual run select the whole suite). The `static-checks` pipeline runs `lin
 rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
 The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
 Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
-grew; the tree predates these checks, so it ratchets rather than requiring zero. Run with no pull request base, it passes
-and says so. The `python` pipeline's status, the ruleset's required check, passes when the selected run did, including
+grew (a format finding by one line a file); the tree predates these checks, so it ratchets rather than requiring zero.
+Run with no pull request base, it passes and says so. With `--local` it takes the work tree, untracked files included, as
+the head and the commit it left `origin/main` at (`LINT_DIFF_BASE` overrides it) as the base, which suits a commit
+hook. The `python` pipeline's status, the ruleset's required check, passes when the selected run did, including
 when `scope` chose no test.
 A step that does not run reports success and prints its reason (`no test selected, skipped`).
 A test that runs past 120 s (`timeout` in `[tool.pytest.ini_options]`, from pytest-timeout) fails with a timeout error;

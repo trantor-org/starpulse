@@ -3,6 +3,7 @@
 Each was a `kind-*`, `size-*` or `mode-*` label, named by the field and a hyphen, before it was a field.
 """
 
+from collections.abc import Iterable
 from typing import Literal, get_args
 
 Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"]
@@ -27,3 +28,15 @@ def from_labels(labels: list[str]) -> dict[str, str | int]:
 def parsed(text: str) -> str | int:
     """The value `text` names: a size's digits as its number, else the text."""
     return int(text) if text.isdigit() else text
+
+
+def shape_of(label: str) -> str | None:
+    """The field `label` names by its prefix (`size-3` names `size`), None for a label that names none."""
+    return next((field for field in ALLOWED if label.startswith(f"{field}-")), None)
+
+
+def refuse_shape(labels: Iterable[str]) -> None:
+    """Raise for the first of `labels` that names a field by its prefix: a task carries its kind, size and mode as fields."""
+    for label in labels:
+        if field := shape_of(label):
+            raise ValueError(f"label `{label}` names the `{field}` field: set `{field}`, not a label")

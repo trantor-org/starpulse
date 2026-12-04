@@ -133,19 +133,20 @@ def _reads_record(name: str) -> Callable[[Any], Any]:
 #: key and lane; a list selecting a field this does not name reads every card whole.
 _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("__typename", "id", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
+    "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
     **dict.fromkeys(("moves", "spend", "interactive", "runs", "matches"), ()),
-    **dict.fromkeys(("impact", "urgency", "tier", "source", "frozen"), ("meta",)),
+    **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
     "created": ("created_at",),
     "entered": ("entered_at",),
     "prs": ("prs",),
     **dict.fromkeys(("description", "pauseReason"), ("description",)),
     **{name: (name,) for name in ("title", "assignee", "labels", "type")},
-    **{name: (name, "meta") for name in ("milestone", "dependencies")},
+    **{name: (name,) for name in ("milestone", "dependencies")},
     "machineStates": ("entered_at",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
-    "model": ("meta", "labels"),
+    "model": ("profile", "kind", "size"),
     "previousLane": ("previous",),
     "skill": ("skill", "substate"),
     "sessionActivity": ("assignee", "active"),
@@ -156,14 +157,14 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "updatedAt": ("updated_at",),
     "startCriteria": ("start_criteria",),
     "ask": ("ask",),
-    "follows": ("meta",),
+    "follows": ("follows",),
     "released": ("released",),
 }
 #: What each `TaskFilter` field narrows the cards on, beyond their id and lane.
 _FILTER_READS = {
     "q": ("title", "labels"),
     "label": ("labels",),
-    "source": ("meta",),
+    "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
     "finishedWithinDays": ("entered_at",),
@@ -478,7 +479,7 @@ async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info
 
 
 @task_list("machineTasks")
-async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:
+async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:  # noqa: V103 -- `task_list` registers it
     placed = await _worker(info, info.context["feed"].machine_agents, only)
     if trail is not None:
         placed = [(name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed]
@@ -487,13 +488,15 @@ async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: 
 
 @task("machineTasks")
 async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return [row for row in await _machine_tasks(info) if row["task"] == agent["id"]]
+    placed = await _worker(info, info.context["feed"].machine_agents, None, agent["id"])
+    return [{"machine": name, **row} for name, row in placed]
 
 
 _HISTORY_ONLY = frozenset(
     {
         "id",
         "lanePath",
+        "creation",
         "machinePath",
         "machineStates",
         "machineTasks",
@@ -797,7 +800,7 @@ def _skill(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None
 
 
 def _ref(agent: dict, key: str) -> dict:
-    return {"id": agent["uuids"].get(key) or key, "key": key}
+    return {"id": key, "key": key}
 
 
 @task("milestone")
@@ -985,6 +988,11 @@ async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> l
         return {card: paths[key] for card, key in keys.items()}
 
     return await _listed(agent, info, "lanePath", read)
+
+
+@task("creation")
+async def _creation(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
+    return await _worker(info, info.context["api"].history.creation, _history_key(agent, info))
 
 
 @task("machineStates")

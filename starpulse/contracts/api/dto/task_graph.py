@@ -90,6 +90,13 @@ class LaneStep(_Api):
     )
 
 
+class Creation(_Api):
+    """Who created a task, and when."""
+
+    at: float = Field(..., description="Seconds since the epoch.")
+    by: str = Field(..., description="The session `created_by` names, else the actor that made the task.")
+
+
 class GraphMachineEvent(_Api):
     """One machine event of a task, with the states it moved the task between."""
 
@@ -323,6 +330,9 @@ class GraphTask(_Api):
     machineTasks: list[MachineTask] = Field(
         ...,
         description="The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.",
+    )
+    creation: Creation | None = Field(
+        ..., description="The task's creation as its History records it; null for a task whose History records none."
     )
     planRevisions: int = Field(..., description="How many times the task's plan was rewritten after work began.")
     machineStates: list[TaskMachineState] = Field(

@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -212,6 +213,9 @@ def _document(base: str, task_id: str) -> dict[str, Any] | None:
     return {**task, "id": task["record"].get("uuid") or "", "done": data["board"]["roles"]["done"], "prefix": data["board"]["taskPrefix"]}
 
 
+_CREATION = "query($id: ID!) { task(id: $id) { creation { at by } } }"
+
+
 def _prefix(base: str) -> str:
     """The prefix of the board's task keys, which its tasks' ids in text carry."""
     return agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
@@ -273,7 +277,24 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
         }
     (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
     shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base, document.get("prefix") or _prefix(base))
-    return {**shown, "members": record.get("members") or {}, **_links(record)}
+    return {**shown, "members": record.get("members") or {}, **_links(record), **_created(base, args.task)}
+
+
+def creation_of(base: str, task_id: str) -> dict[str, Any] | None:
+    """`{at, by}` of the task's creation; None when its History records none, or when the server refuses the field, as
+    one a release behind does, which is named on stderr."""
+    try:
+        found = agent_wire.graphql(base, _CREATION, {"id": task_id}).get("task")
+    except agent_wire.CliError as refused:
+        print(f"starpulse: creation left unread: {refused}", file=sys.stderr)
+        return None
+    return (found or {}).get("creation")
+
+
+def _created(base: str, task_id: str) -> dict[str, str | None]:
+    if (made := creation_of(base, task_id)) is None:
+        return {"created_at": None, "created_by": None}
+    return {"created_at": datetime.fromtimestamp(made["at"], UTC).isoformat(), "created_by": made["by"]}
 
 
 def _without_done_dependencies(base: str, views: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -312,6 +333,7 @@ def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, A
         "final_summary": linkify(record.get("finalSummary", ""), base, document["prefix"], view["prs"]),
         "members": record.get("members") or {},
         **_links(record),
+        **_created(base, task_id),
     }
 
 

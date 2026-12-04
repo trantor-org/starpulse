@@ -6,6 +6,7 @@ column out and `decode` restores the values a Table's types would, so a row read
 """
 
 import json
+import sys
 from collections.abc import Callable, Mapping
 from functools import cache
 from typing import Any
@@ -37,4 +38,8 @@ def decode(table: Table, row: Mapping[str, Any]) -> dict[str, Any]:
     """`row` as the SQLAlchemy statement over `table` returns it: the JSON text of a JSON column loaded, the integer of a
     Boolean one a bool, and a null left null."""
     decoders = _decoders(table)
-    return {key: value if value is None or key not in decoders else decoders[key](value) for key, value in row.items()}
+    # The driver builds the column names anew for each statement run: interned, the rows a reader keeps share one copy.
+    return {
+        sys.intern(str(key)): value if value is None or key not in decoders else decoders[key](value)
+        for key, value in row.items()
+    }

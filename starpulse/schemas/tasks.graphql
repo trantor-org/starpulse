@@ -51,6 +51,15 @@ type Cite {
   quote: String!
 }
 
+"""Who created a task, and when."""
+type Creation {
+  """Seconds since the epoch."""
+  at: Float!
+
+  """The session `created_by` names, else the actor that made the task."""
+  by: String!
+}
+
 """One acceptance criterion of a Board task and whether it is checked."""
 type Criterion {
   text: String!
@@ -1290,6 +1299,11 @@ type Task {
   The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.
   """
   machineTasks: [MachineTask!]!
+
+  """
+  The task's creation as its History records it; null for a task whose History records none.
+  """
+  creation: Creation
 
   """How many times the task's plan was rewritten after work began."""
   planRevisions: Int!

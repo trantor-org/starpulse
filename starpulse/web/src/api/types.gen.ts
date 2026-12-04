@@ -1470,6 +1470,10 @@ export interface GraphTask {
    */
   created: number;
   /**
+   * The task's creation as its History records it; null for a task whose History records none.
+   */
+  creation: Creation | null;
+  /**
    * The acceptance criteria, in order.
    */
   criteria: TaskCriterion[];
@@ -1672,6 +1676,20 @@ export interface Awaiting {
    * The pull request number the event is on; absent for a machine.
    */
   pr?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * Who created a task, and when.
+ */
+export interface Creation {
+  /**
+   * Seconds since the epoch.
+   */
+  at: number;
+  /**
+   * The session `created_by` names, else the actor that made the task.
+   */
+  by: string;
   [k: string]: unknown;
 }
 /**
@@ -3423,12 +3441,6 @@ export interface RawTask {
    * The task's stored UUID; empty for a task with none yet.
    */
   uuid?: string;
-  /**
-   * The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.
-   */
-  uuids?: {
-    [k: string]: string;
-  };
   /**
    * Whether a Board task can be worked now.
    */

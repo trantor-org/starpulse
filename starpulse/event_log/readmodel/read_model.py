@@ -128,7 +128,7 @@ class ReadModel:
         }
 
     def aliased(self) -> dict[str, str]:
-        """The Task id behind each alias a Task lists in its meta, archived Tasks included."""
+        """The Task id behind each alias a Task lists, archived Tasks included."""
         return {
             alias: item["id"]
             for item in self._summaries(queries.titled())
@@ -153,7 +153,7 @@ class ReadModel:
                 "kind": item["kind"],
                 "size": item["size"],
                 "milestone": item["milestone"] or None,
-                "profile": (item["meta"] or {}).get("profile") or None,
+                "profile": item["profile"] or None,
                 "members": item["members"],
             }
             for item in self._summaries(queries.titled(ids))
@@ -248,7 +248,7 @@ class ReadModel:
             return db.execute(queries.archived_since(since)).scalar_one()
 
     def settled_done(self, done: str, since: float, only: str | None = None) -> list[dict[str, Any]]:
-        """The archived Done Tasks archived at or after `since`, with their meta, in id order; `only` limits them to one."""
+        """The archived Done Tasks archived at or after `since`, in id order; `only` limits them to one."""
         return sorted(self._summaries(queries.settled_done(done, since, only)), key=lambda row: row["id"])
 
     def settled_ids(self, done: str, since: float) -> list[str]:
@@ -288,16 +288,21 @@ class ReadModel:
             return db.execute(statement).scalar()
 
     def machine_lanes(
-        self, since: float | None = None, keep_open: str | None = None, live_since: float | None = None, machine: str | None = None
+        self,
+        since: float | None = None,
+        keep_open: str | None = None,
+        live_since: float | None = None,
+        machine: str | None = None,
+        only_task: str | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
-        """Every machine's agents (`machine`: that one's alone) placed at or after `since`, keyed by machine; a machine with none is
-        absent.
+        """Every machine's agents (`machine`: that one's alone; `only_task`: that Task's alone) placed at or after `since`, keyed by
+        machine; a machine with none is absent.
 
         `keep_open` is the Board's done lane: an agent placed earlier stays while its Task is live (`queries.live`):
         unarchived and not done, or done at or after `live_since`.
         """
         lanes: dict[str, list[dict[str, Any]]] = {}
-        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since):
+        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task):
             lanes.setdefault(name, []).append(agent)
         return lanes
 
@@ -318,13 +323,20 @@ class ReadModel:
             return db.execute(select(func.max(machine_tasks.c.seq))).scalar() or 0
 
     def _machine_rows(
-        self, machine: str | None, since: float | None, keep_open: str | None = None, live_since: float | None = None
+        self,
+        machine: str | None,
+        since: float | None,
+        keep_open: str | None = None,
+        live_since: float | None = None,
+        only_task: str | None = None,
     ) -> list[tuple[str, dict[str, Any], int]]:
         mt = machine_tasks.c
         task = task_uuid.key_of(mt.task_uuid).label("task")
         statement = select(mt.machine, task, mt.agent, mt.seq)
         if machine is not None:
             statement = statement.where(mt.machine == machine)
+        if only_task is not None:
+            statement = statement.where(mt.task_uuid == task_uuid.of(only_task))
         if since is None:
             statement = statement.order_by(mt.machine, task)
         elif keep_open is None:

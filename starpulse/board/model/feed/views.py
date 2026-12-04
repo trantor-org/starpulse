@@ -57,7 +57,8 @@ _UNREAD: dict[str, Any] = {
     "final_summary": "",
     "dependencies": [],
     "references": [],
-    "meta": None,
+    **dict.fromkeys(("profile", "impact", "urgency", "source", "follows", "frozen")),
+    "tier": None,
     "uuid": "",
     "aliases": [],
     "actor_memory": {},
@@ -132,30 +133,28 @@ def summary_agent(
     """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
 
     `entered` is when the Task entered its lane, which a write that keeps the lane leaves, and a workable Task is workable
-    since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its profile is the one
-    the fold keeps in `meta`, as a held Task's is its own; a Task with none draws the board's `defaults` for its kind
+    since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its profile is its
+    own `profile` field; a Task with none draws the board's `defaults` for its kind
     and size.
     """
-    meta = summary.get("meta") or {}
-    profile = meta.get("profile") or (default_profile(summary, defaults) if defaults else None)
+    profile = summary.get("profile") or (default_profile(summary, defaults) if defaults else None)
     return {
         "id": summary["id"],
         "uuid": "" if summary["uuid"] == summary["id"] else summary["uuid"],
-        "uuids": dict(meta.get("uuids") or {}),
         "aliases": list(summary["aliases"]),
         "title": summary["title"],
         "state": lane_id(summary["state"]),
         "model": profile or "",
         "profile": profile,
-        "impact": meta.get("impact", ""),
-        "urgency": meta.get("urgency", ""),
-        "tier": meta.get("tier") or DEFAULT_TIER,
+        "impact": summary.get("impact") or "",
+        "urgency": summary.get("urgency") or "",
+        "tier": summary.get("tier") or DEFAULT_TIER,
         **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
         "start_criteria": list(summary.get("start_criteria") or []),
         "ask": summary.get("ask") or None,
-        "source": meta.get("source", ""),
-        "follows": meta.get("follows", ""),
-        "frozen": dict(meta["frozen"]) if meta.get("frozen") else None,
+        "source": summary.get("source") or "",
+        "follows": summary.get("follows") or "",
+        "frozen": dict(summary["frozen"]) if summary.get("frozen") else None,
         "assignee": summary["assignee"],
         "previous": lane_id(summary["previous"]) if summary.get("previous") else None,
         "released": summary["released"],
@@ -348,7 +347,7 @@ class ViewMethods:
         `held` says a session works the card's task."""
         if name == "model":
             defaults = self._default_profiles
-            return row.profile or (default_profile(from_json(row.labels or "[]"), defaults) if defaults else None)
+            return row.profile or default_profile({"kind": row.kind, "size": row.size}, defaults)
         if name == "skill":
             machine = self.machines.get(row.skill) if row.skill else None
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})
@@ -431,15 +430,16 @@ class ViewMethods:
         counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
-    def _machine_lanes(self, now: float, machine: str | None = None) -> dict[str, list[dict]]:
+    def _machine_lanes(self, now: float, machine: str | None = None, task: str | None = None) -> dict[str, list[dict]]:
         """The tasks of each drawn machine but the board, as the page draws them."""
         since = self.done_since(now)
-        lanes = self._read_model.machine_lanes(since, self._roles.done, since, machine)
+        lanes = self._read_model.machine_lanes(since, self._roles.done, since, machine, task)
         return {name: [{**a, "model": a["model"] or ""} for a in agents] for name, agents in lanes.items()}
 
-    def machine_agents(self, only: str | None = None) -> list[tuple[str, dict]]:
-        """Every task of a machine but the board (`only`: that machine's alone) as the snapshot draws it, with its machine's name."""
-        lanes = self._machine_lanes(self._clock(), only)
+    def machine_agents(self, only: str | None = None, task: str | None = None) -> list[tuple[str, dict]]:
+        """Every task of a machine but the board (`only`: that machine's alone; `task`: that Task's alone) as the snapshot draws
+        it, with its machine's name."""
+        lanes = self._machine_lanes(self._clock(), only, task)
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
     def _flows(self, now: float) -> tuple[list[dict], dict[str, dict]]:

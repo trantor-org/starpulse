@@ -23,10 +23,10 @@ def stamp_task(store: EventStore, task: str, minted: str) -> bool:
     head moved since the read (a concurrent append) is read again."""
     while events := store.read(KIND, task):
         row = replay(events)
-        if row["uuid"] or row["meta"].get("uuid"):
+        if row["uuid"]:
             return False
         try:
-            store.append(KIND, task, events[-1].version, [NewEvent("FieldsEdited", {"changes": {"uuid": minted}, "meta": {"uuid": minted}}, OPERATOR, WRITER)])
+            store.append(KIND, task, events[-1].version, [NewEvent("FieldsEdited", {"changes": {"uuid": minted}}, OPERATOR, WRITER)])
         except StaleVersion:
             continue
         return True

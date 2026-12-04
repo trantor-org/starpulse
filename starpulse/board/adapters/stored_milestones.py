@@ -30,7 +30,7 @@ from starpulse.contracts.doc_links import upcast
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.tables import milestones
 
-__all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer", "uuid_of"]
+__all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
 
 KIND = "milestone"
 WRITER = "board-api"
@@ -106,18 +106,6 @@ def reader(engine: Engines) -> MilestoneReader:
             return None if (row := _row(db, milestone)) is None else _record(row)
 
     return read
-
-
-def uuid_of(engine: Engines) -> Callable[[str], str]:
-    """The stored UUID of a milestone by id, or empty when no row holds it."""
-
-    def found(milestone: str) -> str:
-        if (bound := engine()) is None:
-            return ""
-        with bound.connect() as db:
-            return str(db.execute(select(milestones.c.uuid).where(milestones.c.id == milestone)).scalar() or "")
-
-    return found
 
 
 def creator(engine: Engines, root: Path) -> MilestoneCreator:

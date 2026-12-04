@@ -228,9 +228,9 @@ describe("editing one section at a time", () => {
     });
   });
 
-  const labelled = { ...props().record!, labels: ["kind-execute", "size-5", "area-starpulse", "mode-attended", "follow-up", "needs-review"], type: "story" };
+  const labelled = { ...props().record!, labels: ["area-starpulse", "follow-up", "needs-review"], kind: "execute" as const, size: 5 as const, mode: "attended" as const, type: "story" };
 
-  it("details: a row per field from the prefixed labels, and no prefixed label among the chips", () => {
+  it("details: a row per field, area from its label, and no area label among the chips", () => {
     const host = mount({ record: labelled });
 
     expect(inRail(host)).toEqual([
@@ -240,7 +240,7 @@ describe("editing one section at a time", () => {
     expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual(["follow-up", "needs-review"]);
   });
 
-  it("details: editing a field rewrites its prefixed label and saves the labels", async () => {
+  it("details: editing a field saves that field, beside the labels", async () => {
     const fetcher = stubWriter();
     const host = mount({ record: labelled });
 
@@ -251,7 +251,7 @@ describe("editing one section at a time", () => {
     typeLabel(host, "audit");
     await key("Enter", { ctrlKey: true });
 
-    expect((await wrote(fetcher)).changes).toEqual({ labels: ["kind-execute", "size-8", "area-starpulse", "mode-attended", "needs-review", "audit"] });
+    expect((await wrote(fetcher)).changes).toEqual({ size: 8, labels: ["area-starpulse", "needs-review", "audit"] });
   });
 
   it("details: the label rule shows as the label is typed, and an invalid one is neither added nor saved", async () => {

@@ -2051,6 +2051,25 @@
       "title": "CreatedEach",
       "type": "object"
     },
+    "Creation": {
+      "description": "Who created a task, and when.",
+      "properties": {
+        "at": {
+          "description": "Seconds since the epoch.",
+          "type": "number"
+        },
+        "by": {
+          "description": "The session `created_by` names, else the actor that made the task.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "by"
+      ],
+      "title": "Creation",
+      "type": "object"
+    },
     "Cue": {
       "description": "A DAG that runs on the same trigger as a Board event's writer but writes no lane itself.",
       "properties": {
@@ -3966,6 +3985,17 @@
           "description": "Seconds since the epoch the task was made.",
           "type": "number"
         },
+        "creation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Creation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The task's creation as its History records it; null for a task whose History records none."
+        },
         "criteria": {
           "description": "The acceptance criteria, in order.",
           "items": {
@@ -4356,6 +4386,7 @@
         "lanePath",
         "machinePath",
         "machineTasks",
+        "creation",
         "planRevisions",
         "machineStates",
         "events",
@@ -8025,13 +8056,6 @@
           "default": "",
           "description": "The task's stored UUID; empty for a task with none yet.",
           "type": "string"
-        },
-        "uuids": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.",
-          "type": "object"
         },
         "workable": {
           "anyOf": [

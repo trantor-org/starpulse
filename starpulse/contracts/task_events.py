@@ -34,7 +34,7 @@ class MemberKindSize(TypedDict):
 
 
 class Meta(TypedDict, total=False):
-    """The `meta` keys a Task's History holds; None removes a key."""
+    """The `meta` keys an older Event holds: each is a Task field now, which the fold reads it as. A new Event writes none."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     profile: str | None

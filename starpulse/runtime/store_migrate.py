@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 lazy from sqlalchemy import bindparam, insert, select
 lazy from sqlalchemy.engine import make_url
 
-lazy from starpulse.contracts.routing import FIELDS as ROUTING
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import migrate, revision, settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
@@ -145,10 +144,6 @@ def maintain(
             logger.info("migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy))
             if report.legacy:
                 logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
-            for name in ROUTING:
-                logger.info("migrate: routing field %s held by %d open tasks before and %d after", name, report.before[name], report.after[name])
-            for key, (before, after) in report.keys.items():
-                logger.info("migrate: %s: %d open tasks held it in meta before, %d hold it as a field after", key, before, after)
             projector.catch_up()
             projector.restate_all()
             build_snapshots(engine)

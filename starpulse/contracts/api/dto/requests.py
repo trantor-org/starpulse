@@ -17,7 +17,7 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
-from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.classification import Kind, Mode, Size, refuse_shape
 from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import TIERS
 
@@ -52,6 +52,14 @@ def _nonblank(value: str) -> str:
     return value
 
 
+def _unshaped(changes: Changes) -> Changes:
+    refuse_shape(changes.get("labels") or [])
+    return changes
+
+
+#: An edit's changes, none of which sets a `kind-`, `size-` or `mode-` label: the fields hold them.
+EditChanges = Annotated[Changes, AfterValidator(_unshaped)]
+
 #: Text a write names that must hold something: a blank name is an error, not an absent one.
 NonBlank = Annotated[str, AfterValidator(_nonblank)]
 
@@ -85,7 +93,7 @@ class EditRequest(_Writer):
 
     task: str
     base: EditBase
-    changes: Changes
+    changes: EditChanges
     comment: str | None = None
     break_glass: bool = Field(False, alias="breakGlass")  # an editor import: its Events are marked break-glass (D5)
     request_key: str | None = Field(
@@ -130,7 +138,7 @@ class TaskPutRequest(_Writer):
     """
 
     base: EditBase = Field(default_factory=EditBase)
-    changes: Changes = Field(default_factory=Changes)
+    changes: EditChanges = Field(default_factory=Changes)
     comment: str | None = None
     break_glass: bool = Field(False, alias="breakGlass")
     request_key: str | None = Field(None, min_length=1, max_length=128)
@@ -241,6 +249,8 @@ class CreateSpec(_Request):
         if value is None:
             return None
         kept = [item.strip() for item in value if item.strip()]
+        if info.field_name == "labels":
+            refuse_shape(kept)
         if info.field_name in _CREATE_NONBLANK and len(kept) != len(value):
             raise ValueError("must be a list of nonblank text")
         return kept
