@@ -20,7 +20,7 @@ _TASK = (
     "id uuid key aliases title state model impact urgency tier source assignee labels milestone { key } type kind size mode "
     "dependencies { kind task { key } criterion } workable created entered "
     "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha files } "
-    "interactive awaiting { event pr } frozen { by at reason } resumeHeld replyOwed updatedAt startCriteria ask follows released pauseReason"
+    "awaiting { event pr } frozen { by at reason } resumeHeld replyOwed updatedAt startCriteria ask follows released pauseReason"
 )
 _ROLES = "roles { initial final done working ready waiting review verifying attention startable lanes }"
 _MOVES = "moves { to allowed reason skill writers actors { actor allowed reason skill } }"
@@ -142,7 +142,6 @@ def _beside(items: list[dict[str, Any]]) -> dict[str, Any]:
     """What a view reads beside a task's own card: its pull requests and whether a session holds it now."""
     return {
         "pulls": {task["id"]: [_pull(pull) for pull in task["prs"]] for task in items if task["prs"]},
-        "interactive": {task["id"]: True for task in items if task["interactive"]},
     }
 
 

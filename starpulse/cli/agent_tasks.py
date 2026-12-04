@@ -1,14 +1,12 @@
 """The board, task, milestone, doc and search verbs of `starpulse ... --agent`: reads and writes of the board's records."""
 
 import argparse
+import contextlib
 import json
 import os
 import posixpath
 import re
-import shlex
-import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -20,8 +18,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+
 from starpulse.board.model.plain_text import render as render_text
-from starpulse.board.model.seam import OPERATOR
 from starpulse.board.model.view import (
     AGENT,
     board_columns,
@@ -41,7 +39,6 @@ from starpulse.machine_engine.model.board_lanes import ARCHIVED, done_lanes, lan
 from starpulse.sessions.harness import DEFAULT, configured
 from starpulse.sessions.identity import same_session
 from starpulse.sessions.ports.harness import SessionHarness
-lazy from starpulse.board.model.markdown import MarkdownRefusedError, imported
 lazy from starpulse.board.model.markdown import render as render_markdown
 
 #: What a task route's 404 says when the board has no such task, as opposed to a board that cannot read or write tasks.
@@ -387,14 +384,16 @@ def move(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
 
-def _move_write(args: argparse.Namespace, environ: Mapping[str, str], base: str, task: str) -> tuple[int, dict[str, Any]]:
-    """Write `task` into the column `args.to` as `PUT /api/tasks/{id}` says, over the status it has now, with the
+def _move_write(
+    args: argparse.Namespace, environ: Mapping[str, str], base: str, task: str
+) -> tuple[int, dict[str, Any]]:
+    """Write `task` into the column `args.to` as `PATCH /api/tasks/{id}` says, over the status it has now, with the
     `--reason` a close to Done carries."""
     current = _read_record(argparse.Namespace(server=args.server, task=task), environ)
     changes = {"status": args.to.replace("_", " ").title()}
     reason = {"reason": args.reason} if args.reason else {}
     body = {"base": {"status": current["status"]}, "changes": changes, **reason, **writer(args, environ)}
-    return agent_wire.put(base, f"/api/tasks/{task}", body)
+    return agent_wire.patch(base, f"/api/tasks/{task}", body)
 
 
 def _move_each(args: argparse.Namespace, environ: Mapping[str, str], base: str) -> dict[str, Any]:
@@ -417,12 +416,12 @@ def _move_each(args: argparse.Namespace, environ: Mapping[str, str], base: str) 
 
 
 def _lifecycle(
-    args: argparse.Namespace, environ: Mapping[str, str], path: str, body: dict[str, Any], *, put: bool = False
+    args: argparse.Namespace, environ: Mapping[str, str], path: str, body: dict[str, Any], *, patch: bool = False
 ) -> dict[str, Any]:
     """Send the lifecycle write `body` to `path` for the task as the agent: the server's answer, with a refusal as
     `ok: false` and its reason and skill, or an error when no board writer can answer."""
     base = agent_wire.server_url(args.server, environ)
-    status, reply = (agent_wire.put if put else agent_wire.post)(base, path, {**body, **writer(args, environ)})
+    status, reply = (agent_wire.patch if patch else agent_wire.post)(base, path, {**body, **writer(args, environ)})
     message = reply.get("error") or f"{base} answered {status} for {path}"
     if status == 200:
         return {
@@ -461,7 +460,7 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     who = writer(args, environ)
     body = {"base": {"assignee": args.replaces or ""}, "changes": {"assignee": who.get("session", "")}, **who}
     body |= {"rebind": True} if args.rebind else {}
-    status, reply = agent_wire.put(base, path, body)
+    status, reply = agent_wire.patch(base, path, body)
     message = reply.get("error") or f"{base} answered {status} for {path}"
     if status == 200:
         return {"ok": True, "task": args.task, "session": reply.get("session", ""), "reason": "", "skill": "", "not_live": ""}
@@ -479,6 +478,7 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     if status in (400, 403, 422, 501):
         raise agent_wire.CliError("refused", message)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
+
 
 _START_WAIT_S = 80.0  # the Start service waits up to 75 s on session_start
 
@@ -501,24 +501,68 @@ def task_start(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
 
 
+#: The name the Start Criteria field gives each key an `--until` criterion object may spell the legacy block's way.
+_CRITERION_KEYS = {"query": "subject", "accept_met": "acceptMet", "expect_by": "expectBy"}
+
+
+def start_criteria(items: Sequence[str]) -> list[dict[str, Any]]:
+    """The Start Criteria `--until` names: each item an event subject, or an event criterion object or a list of them
+    written as YAML or JSON. An item that reads as neither goes as a subject, which the board refuses."""
+    return list({entry["id"]: entry for item in items for entry in _criteria(item)}.values())
+
+
+def _criteria(item: str) -> list[dict[str, Any]]:
+    parsed = None
+    if item.lstrip()[:1] in "{[" or "\n" in item.strip() or ": " in item:
+        import yaml  # deferred: a read verb loads this module
+
+        with contextlib.suppress(yaml.YAMLError):
+            parsed = yaml.safe_load(item)
+    found: list[Any] = parsed if isinstance(parsed, list) else [parsed]
+    if not (
+        found
+        and all(
+            isinstance(each, dict) and isinstance(each.get("id"), str) and each.get("kind") == "event" for each in found
+        )
+    ):
+        return [{"id": item, "kind": "event", "subject": item}]
+    return [
+        {
+            _CRITERION_KEYS.get(key, key): str(value) if key in ("commit", "expect_by") else value
+            for key, value in each.items()
+        }
+        for each in found
+    ]
+
+
 def task_park(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:  # noqa: V103 -- agent_cli's `_in_tasks` imports it by name
     """Park the task on one reason: `--until-task` (`TASK` or `TASK#K`) and `--until` wait, `--operator` needs attention; the server picks the lane."""
-    reasons = {"untilTask": args.until_task, "until": list(args.until), "operator": args.operator}
-    body = {
-        "park": {key: value for key, value in reasons.items() if value},
-        **({"comment": args.comment} if args.comment else {}),
+    waits = {
+        "dependencies": args.until_task,
+        "startCriteria": start_criteria(args.until),
+        "needsAttention": args.operator,
     }
-    return _kept(_lifecycle(args, environ, f"/api/tasks/{args.task}", body, put=True), LIFECYCLE_KEYS)
+    if len(named := {field: value for field, value in waits.items() if value}) != 1:
+        raise agent_wire.CliError("refused", "a park needs exactly one reason: --until-task, --until or --operator")
+    body = {"changes": named, **({"comment": args.comment} if args.comment else {})}
+    return _kept(_lifecycle(args, environ, f"/api/tasks/{args.task}", body, patch=True), LIFECYCLE_KEYS)
 
 
 def task_freeze(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Ask the task actor to freeze the task in its lane for `--reason`; it carries the request out and comments."""
-    return _kept(_lifecycle(args, environ, f"/api/tasks/{args.task}", {"freeze": args.reason}, put=True), LIFECYCLE_KEYS)
+    return _kept(
+        _lifecycle(
+            args, environ, f"/api/tasks/{args.task}", {"changes": {"frozen": {"reason": args.reason}}}, patch=True
+        ),
+        LIFECYCLE_KEYS,
+    )
 
 
 def task_unfreeze(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Ask the task actor to lift the task's freeze: it answers the operator, the freezer or, for a never-started task, anyone."""
-    return _kept(_lifecycle(args, environ, f"/api/tasks/{args.task}", {"unfreeze": True}, put=True), LIFECYCLE_KEYS)
+    return _kept(
+        _lifecycle(args, environ, f"/api/tasks/{args.task}", {"changes": {"frozen": None}}, patch=True), LIFECYCLE_KEYS
+    )
 
 
 def record_call(
@@ -594,7 +638,9 @@ def _created_task(args: argparse.Namespace) -> dict[str, Any]:
     return {"title": args.title, **{k: v for k, v in given.items() if v is not None}, **claim}
 
 
-_BY_SOURCE = "query TasksBySource($source: String) { tasks(filter: {source: $source}) { items { id: key title state } } }"
+_BY_SOURCE = (
+    "query TasksBySource($source: String) { tasks(filter: {source: $source}) { items { id: key title state } } }"
+)
 
 
 def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], source: str) -> list[dict[str, Any]]:
@@ -702,10 +748,8 @@ def _task_edit_call(
     changes: dict[str, Any],
     base_record: dict[str, Any] | None,
     comment: str = "",
-    *,
-    break_glass: bool = False,
 ) -> list[str]:
-    """Send `changes` to `PUT /api/tasks/{id}` as one write and return the fields that changed; `break_glass` makes it the operator's.
+    """Send `changes` to `PATCH /api/tasks/{id}` as one write and return the fields that changed.
 
     `base_record` is what the caller read the task as; without one the task is read now, so the edit is refused only
     for a field another writer changes between that read and this write.
@@ -714,10 +758,9 @@ def _task_edit_call(
     if base_record is None:
         current = _read_record(args, environ)
         base_record = {field: current.get(field) for field in changes.keys() - _UNBASED}
-    who = {"actor": OPERATOR, "breakGlass": True} if break_glass else writer(args, environ)
-    body = {"base": base_record, "changes": changes, "comment": comment, **who}
+    body = {"base": base_record, "changes": changes, "comment": comment, **writer(args, environ)}
     path = f"/api/tasks/{args.task}"
-    status, reply = agent_wire.put_keyed(base, path, body)
+    status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.patch)
     return record_call(base, path, status, reply, missing=_TASK_MISSING)["changed"]
 
 
@@ -771,37 +814,7 @@ def _checklist_after(args: argparse.Namespace, field: str, items: list[dict[str,
     return [{k: v for k, v in item.items() if k != "n"} for item in after] if remove else after
 
 
-def _edited(text: str, environ: Mapping[str, str]) -> str:
-    """`text` as the operator leaves it in `$VISUAL`, else `$EDITOR`, else `vi`."""
-    editor = shlex.split(environ.get("VISUAL") or environ.get("EDITOR") or "vi")
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder, "task.md")
-        path.write_text(text)
-        if subprocess.run([*editor, str(path)], env={**os.environ, **environ}, check=False).returncode:
-            raise agent_wire.CliError("refused", "the editor exited with an error; nothing was imported")
-        return path.read_text()
-
-
-def _edit_in_editor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The break-glass edit (D5): open the task's rendering, import what the operator changed as Events by the operator."""
-
-    record = _read_record(args, environ)
-    try:
-        changes = imported(_edited(render_markdown(record), environ), record)
-    except MarkdownRefusedError as exc:
-        raise agent_wire.CliError("refused", f"{args.task}: {exc}") from exc
-    if not changes:
-        return {"task": args.task, "changed": []}
-    base_record = {field: record.get(field) for field in changes}
-    return {
-        "task": args.task,
-        "changed": _task_edit_call(args, environ, changes, base_record, args.comment, break_glass=True),
-    }
-
-
 def task_edit(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    if args.editor:
-        return _edit_in_editor(args, environ)
     changes = {
         field: getattr(args, flag) for flag, field in _TASK_EDIT_FIELDS.items() if getattr(args, flag) is not None
     }
@@ -875,19 +888,21 @@ def task_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
 
 def task_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
-    status, reply = agent_wire.put(base, path, {"archived": False, **writer(args, environ)})
+    status, reply = agent_wire.patch(base, path, {"changes": {"archived": False}, **writer(args, environ)})
     return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
 
 
 def task_reopen(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
-    status, reply = agent_wire.put(base, path, {"reopen": args.reason, **writer(args, environ)})
+    working = agent_wire.graphql(base, "{ board { roles { working } } }", {})["board"]["roles"]["working"]
+    body = {"changes": {"status": working}, "reason": args.reason, **writer(args, environ)}
+    status, reply = agent_wire.patch(base, path, body)
     return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
 
 
 def task_retire(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
-    status, reply = agent_wire.put(base, path, {"retired": True})
+    status, reply = agent_wire.patch(base, path, {"changes": {"retired": True}})
     return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
 
 
@@ -921,7 +936,7 @@ def task_cold_done(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
 
 def task_complete(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
-    status, reply = agent_wire.put(base, path, {"completed": True})
+    status, reply = agent_wire.patch(base, path, {"changes": {"completed": True}})
     return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
 
 
@@ -1105,7 +1120,8 @@ def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
     days = args.finished_within_days
     if not 0 < limit <= _SEARCH_LIMIT or days is not None and days < 1 or args.before and not _KEY.match(args.before):
         raise agent_wire.CliError(
-            "usage", f"search takes a --limit from 1 to {_SEARCH_LIMIT}, a positive --finished-within-days and a task key --before"
+            "usage",
+            f"search takes a --limit from 1 to {_SEARCH_LIMIT}, a positive --finished-within-days and a task key --before",
         )
     words = " ".join(args.query)
     if not words.strip():

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 from starpulse.runtime.config import _KEYS
 
-#: The keys `serve` alone reads: each child's memory limit, its refresh token and its take-over command,
+#: The keys `serve` alone reads: each child's memory limit and its refresh token,
 #: and the certificate it wraps the shared listening socket in, which a hot swap behind that socket cannot change.
 _SERVE_KEYS = frozenset(
     {
@@ -19,7 +19,6 @@ _SERVE_KEYS = frozenset(
         "tls_key",
         "mode",
         "github_token_env",
-        "take_over_command",
         "webhook_producer",
         "webhook_token_env",
         "worker_memory",

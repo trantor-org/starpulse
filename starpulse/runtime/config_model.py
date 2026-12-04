@@ -530,17 +530,6 @@ class ConfigFile(_Table):
             "or naming an unset variable, leaves both as they were. The value is the name, never the token."
         ),
     )
-    take_over_command: list[Text] | None = Field(
-        default=None,
-        min_length=1,
-        description=(
-            "The command `PUT /api/tasks/{id}` with `interactive: true` runs, as an argv: StarPulse appends the task id "
-            "and the command asks the task's workflow engine to flip that task's workflow "
-            "to interactive, so it types nothing more into the task's session. Exit 0: sent (200). Exit 1: the "
-            "task has no running workflow (409). Any other exit: an error, with the command's stderr. 404 when this "
-            "is unset. The command is the only place a workflow engine appears."
-        ),
-    )
     runs: list[RunsInstanceFile] = Field(default=[], description="One instance of a runs adapter per `[[runs]]` table.")
     producers: list[ProducerFile] = Field(
         default=[],

@@ -52,8 +52,8 @@ from graphql import (
 )
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
-from pydantic_core import from_json, to_json
 from graphql.pyutils import Undefined
+from pydantic_core import from_json, to_json
 from starlette.requests import Request
 from starlette.responses import Response
 from strawberry.printer import print_schema
@@ -65,7 +65,6 @@ from starpulse.board.model.feed.views import CARD_FIELDS, with_model
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
-from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.contracts.api.dto.task_graph import (
     ID,
     GraphBoard,
@@ -82,6 +81,7 @@ from starpulse.contracts.api.dto.task_graph import (
     TaskPage,
 )
 from starpulse.contracts.task_graphql import SDL
+from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.github.model.pulls import cited_pull, pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -137,7 +137,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
-    **dict.fromkeys(("moves", "spend", "spendSplits", "interactive", "runs", "matches", "links"), ()),
+    **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "matches", "links"), ()),
     **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
     "created": ("created_at",),
     "entered": ("entered_at",),
@@ -901,19 +901,6 @@ async def _record(agent: dict, info: strawberry.Info, *, lean: bool = False) -> 
     return await _listed(agent, info, ("record", lean), read)
 
 
-def _read_placing(feed: Any) -> dict:
-    """The task ids holding a session now, read once per query: the one field a card still reads live."""
-    return {"interactive": feed.interactive()}
-
-
-async def _placing(info: strawberry.Info) -> dict:
-    """`_read_placing`, read once per query however many tasks ask."""
-    context = info.context
-    if "placing" not in context:
-        context["placing"] = _together(info, _read_placing, context["feed"])
-    return await context["placing"]
-
-
 @task("phase")
 def _phase(agent: strawberry.Parent[dict], info: strawberry.Info) -> str | None:
     return agent["stored"]["phase"]
@@ -950,11 +937,6 @@ def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list
         number = int(criterion) if criterion.isdigit() else None
         out.append({"kind": "TASK", "task": _ref(agent, key.strip()), "criterion": number, "question": None})
     return out
-
-
-@task("interactive")
-async def _interactive(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
-    return (await _placing(info))["interactive"].get(agent["id"], False)
 
 
 @task("slotHeld")
@@ -1202,7 +1184,7 @@ async def _changes_from(from_: Annotated[int, strawberry.argument(name="from")])
 
 async def _tasks_from(
     from_: Annotated[int, strawberry.argument(name="from")],
-    filter: TaskFilter | None = None,  # noqa: A002
+    filter: TaskFilter | None = None,
 ) -> Any:
     raise NotImplementedError  # as `_changes_from`
 
@@ -1216,7 +1198,7 @@ async def _health() -> Any:
 
 
 _types = Types(_RESOLVERS)
-_FROM_RESOLVERS = {name: _changes_from for name in ("jobs", "scheduler")}
+_FROM_RESOLVERS = dict.fromkeys(("jobs", "scheduler"), _changes_from)
 
 _Query = _types.object(
     "Query",

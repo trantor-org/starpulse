@@ -208,6 +208,9 @@ def parse_scheduler(raw: object) -> Scheduler:
         missing = "verify_profile" if verify_profile is None else "verify_lane"
         raise SchedulerError(f"scheduler {missing} must be set with its verify_lane or verify_profile pair")
     _lane(verify_lane, "verify_lane")
+    # the verify lane is exempt from the incident hold, so ordinary admission must be another lane, known at load
+    if verify_lane is not None and lane in (None, verify_lane):
+        raise SchedulerError("scheduler verify_lane needs a scheduler lane that differs from it")
     if verify_profile is not None and not (isinstance(verify_profile, str) and verify_profile):
         raise SchedulerError("scheduler verify_profile must be the agent profile a verify session starts on")
     return Scheduler(

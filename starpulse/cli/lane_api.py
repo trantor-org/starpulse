@@ -22,7 +22,7 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_graphql": ("board_query", False),
     "post_api_tasks": ("board_create", True),
     "post_api_tasks_batch": ("board_batch", True),
-    "put_api_tasks_id": ("board_edit", True),
+    "patch_api_tasks_id": ("board_edit", True),
     "put_api_tasks_id_links": ("board_link", True),
     "delete_api_tasks_id_links": ("board_unlink", True),
     "get_api_docs_id": ("board_doc", False),

@@ -1,8 +1,7 @@
 """Tasks: every write that changes one.
 
-- `POST /api/tasks` creates one and `POST /api/tasks/batch` several; `PUT /api/tasks/{id}` writes over the `base` it names, or reopens (`reopen`), completes
-  (`completed: true`), restores (`archived: false`), retires (`retired: true`), takes over (`interactive: true`), parks (`park`) or dispatches a
-  session (`assignee`); `DELETE /api/tasks/{id}` archives: the task writes.
+- `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
+  `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `PUT` and `DELETE /api/tasks/{id}/links` store and remove a pull request link, keyed by the task's UUID, for the
   session that holds the task.
 - `POST /api/start` and `verdict`: a task's writes by verb, each over the seams it needs.
@@ -19,18 +18,19 @@ from starpulse.event_log.store import EventStore
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import TaskWrite, written, whole, whole_body
-from starpulse.views.application.commands.links import delete_link, put_link
+from starpulse.views.adapters.inbound.api.writing import TaskWrite, whole, whole_body, written
 from starpulse.views.application.commands.duplicates import Duplicates
+from starpulse.views.application.commands.links import delete_link, put_link
 from starpulse.views.application.commands.moves import (
     start_task,
 )
 from starpulse.views.application.commands.tasks import (
+    Onto,
     create_task,
-    create_tasks,
     delete_task,
-    put_task,
+    patch_task,
     task_record,
+    write_tasks,
 )
 from starpulse.views.application.queries.responses import cited_pulls
 
@@ -62,7 +62,9 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
 def routes(api: Api) -> list[ApiRoute]:
     feed, board, services = api.feed, api.board, api.services
     assign, create = board.assign, board.create
-    duplicates = Duplicates(services.search, feed.roles, board.read, feed.keys or native_keys()) if services.search else None
+    duplicates = (
+        Duplicates(services.search, feed.roles, board.read, feed.keys or native_keys()) if services.search else None
+    )
 
     def cited(task: str) -> list[dict[str, Any]]:
         return stored_record(api, task)[1].get("record", {}).get("pulls", [])
@@ -86,33 +88,38 @@ def routes(api: Api) -> list[ApiRoute]:
             "start",
         ),
     }
+
+    onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
+
     # A link route builds its `TaskLinks` per request, so a test that only builds the routes runs none of its code.
     tasks, store = ReadModel(api.history.engine), EventStore(api.history.engine)
     forges = {"github": GitHubAdapter()}
     return [
         *(WriteRoute(path, ("POST",), written(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),
-        *(
-            WriteRoute(
-                path,
-                ("POST",),
-                written(
-                    kind,
-                    whole_body(
-                        lambda client, raw, filed=filed: filed(
-                            client,
-                            raw,
-                            create,
-                            feed,
-                            duplicates,
-                            board,
-                            dispatch=services.dispatch,
-                            entrypoint=services.entrypoint,
-                            live=services.live,
-                        )
-                    ),
+        WriteRoute(
+            "/tasks",
+            ("POST",),
+            written(
+                "create",
+                whole_body(
+                    lambda client, raw: create_task(
+                        client,
+                        raw,
+                        create,
+                        feed,
+                        duplicates,
+                        board,
+                        dispatch=services.dispatch,
+                        entrypoint=services.entrypoint,
+                        live=services.live,
+                    )
                 ),
-            )
-            for path, filed, kind in (("/tasks", create_task, "create"), ("/tasks/batch", create_tasks, "task_batch"))
+            ),
+        ),
+        WriteRoute(
+            "/tasks/batch",
+            ("POST",),
+            written("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create, duplicates))),
         ),
         WriteRoute(
             "/tasks/{id:path}/links",
@@ -139,28 +146,25 @@ def routes(api: Api) -> list[ApiRoute]:
             written(
                 "task_link_delete",
                 lambda request: delete_link(
-                    client(request), whole(request), request.path_params["id"], feed, tasks, TaskLinks(api.history.engine), forges, board.read, store
+                    client(request),
+                    whole(request),
+                    request.path_params["id"],
+                    feed,
+                    tasks,
+                    TaskLinks(api.history.engine),
+                    forges,
+                    board.read,
+                    store,
                 ),
             ),
         ),
         WriteRoute(
             "/tasks/{id:path}",
-            ("PUT",),
+            ("PATCH",),
             written(
-                "task_put",
-                lambda request: put_task(
-                    client(request),
-                    whole(request),
-                    feed.locate(request.path_params["id"])[0],
-                    feed,
-                    board,
-                    services.take_over,
-                    landed,
-                    started=started,
-                    opened=opened,
-                    dispatch=services.dispatch,
-                    entrypoint=services.entrypoint,
-                    live=services.live,
+                "task_patch",
+                lambda request: patch_task(
+                    client(request), whole(request), feed.locate(request.path_params["id"])[0], onto
                 ),
             ),
         ),

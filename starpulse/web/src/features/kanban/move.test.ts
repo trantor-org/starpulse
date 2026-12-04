@@ -178,12 +178,12 @@ describe("a change to the board while a move is pending", () => {
 describe("posting a move", () => {
   const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 
-  it("PUTs the task's new status as JSON to the task", async () => {
+  it("PATCHes the task's new status as JSON to the task", async () => {
     const fetcher = reply(200, { task: "PROJ-1", to: "review" });
 
     expect(await postMove("PROJ-1", "review", "needs_attention", fetcher)).toEqual({ ok: true });
     expect(fetcher).toHaveBeenCalledWith("/api/tasks/PROJ-1", {
-      method: "PUT",
+      method: "PATCH",
       body: JSON.stringify({ base: { status: "Needs attention" }, changes: { status: "Review" }, actor: "operator" }),
     });
   });

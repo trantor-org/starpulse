@@ -25,22 +25,22 @@ from fastapi import Depends, FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from starlette.convertors import PathConvertor, register_url_convertor
+from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request as Incoming
 from starlette.responses import PlainTextResponse
 from starlette.responses import Response as Reply
-from starlette.exceptions import HTTPException
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.api.registry import EXCLUDED
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
-from starpulse.contracts.api.registry import EXCLUDED
 from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger

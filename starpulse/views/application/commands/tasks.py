@@ -1,6 +1,5 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
-import contextlib
 import logging
 import re
 from collections.abc import Callable, Mapping
@@ -39,14 +38,16 @@ from starpulse.contracts.api.dto.requests import (
     CREATE_TEXT,
     CreateRequest,
     CreateSpec,
-    EditRequest,
+    TaskArchiveOp,
     TaskBatchRequest,
     TaskCreateOp,
     TaskDeleteRequest,
-    TaskPutRequest,
+    TaskPatchOp,
+    TaskPatchRequest,
 )
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import fallback_ask, in_description, paragraph_in
+from starpulse.contracts.task_events import FrozenEdit
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.guard import (
@@ -128,6 +129,9 @@ _REPLAYS = Replays()
 #: A batch's keys apart from its ops' keys: an op run under the key its own batch holds would wait on itself.
 _BATCHES = Replays()
 
+#: The change that, named alone with no base, adds a wait to the task, by the park reason it is.
+_WAITS = {"dependencies": "untilTask", "needsAttention": "operator", "startCriteria": "until"}
+
 #: The edit change that adds a line to the task's notes rather than setting a record field.
 _APPEND_NOTES = "appendNotes"
 #: The edit change that says why the plan is rewritten, recorded with the `PlanRevised` Event; it is no record field either.
@@ -140,7 +144,8 @@ def _spelled(field: str, value: Any) -> Any:
 
 
 def _edited(
-    request: EditRequest,
+    request: TaskPatchRequest,
+    task: str,
     feed: BoardFeed,
     read: TaskReader,
     edit: TaskEditor,
@@ -148,7 +153,7 @@ def _edited(
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """One edit, as `put_task` runs it.
+    """One edit, as `patch_task` runs it.
 
     `base` holds the value each changed field had when the page read the task. The edit is refused 409 when any
     changed field's current value differs, naming those fields with their current values, so another writer's
@@ -159,25 +164,39 @@ def _edited(
     non-blank `comment` is written even when every change already holds, which reports no changed field: a client
     that can only name a field to comment on sends the one it leaves as it is.
     """
-    task, base, changes, comment = request.task, request.base, request.changes, request.comment or ""
+    base, changes, comment = dict(request.base), request.changes, request.comment or ""
     if not changes and not comment.strip():
-        return 400, {
-            "error": 'an edit needs {"task": "TASK-N", "base": {...}, "changes": {...}, "comment": "<optional>"}'
-        }
+        return 400, {"error": 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'}
     who = who_of(request)
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
     # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
-    resume = lane == feed.roles.working and agent["state"] == feed.roles.waiting and is_remote_control(who.session, entrypoint) and started(task)
+    resume = (
+        lane == feed.roles.working
+        and agent["state"] == feed.roles.waiting
+        and is_remote_control(who.session, entrypoint)
+        and started(task)
+    )
     if request.reason is not None:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
         if lane != feed.roles.done:
             return 400, {"error": "a reason goes only with a move to Done"}
         if agent["state"] != lane:  # a close sent again to a task already Done holds, like any move to its own lane
             if (refused := close_refusal(feed, agent, task, who)) is not None:
                 return refused
-            comment = "\n".join(filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip())))
-    elif lane != agent["state"] and not resume and (refused := started_refusal(feed, task, lane, started) or move_refusal(agent, task, lane, who) or holder_refusal(feed, agent, task, who)) is not None:
+            comment = "\n".join(
+                filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip()))
+            )
+    elif (
+        lane != agent["state"]
+        and not resume
+        and (
+            refused := started_refusal(feed, task, lane, started)
+            or move_refusal(agent, task, lane, who)
+            or holder_refusal(feed, agent, task, who)
+        )
+        is not None
+    ):
         # a status written beside other fields is a move: the machine offers it to `who` or it is refused
         closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
         return done_hint(refused, task) if closes else refused
@@ -221,8 +240,12 @@ def _edited(
                 written = todo["description"] = f"{written}\n\n{held_ask}".strip()
             asked = in_description(written) or (fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None)
             if asked != current.get("ask"):
-                todo["ask"] = asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
-        if (who.actor == OPERATOR or resume) and lane != agent["state"]:  # the task actor makes the operator's move from the request
+                todo["ask"] = (
+                    asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
+                )
+        if (who.actor == OPERATOR or resume) and lane != agent[
+            "state"
+        ]:  # the task actor makes the operator's move from the request
             todo.pop("status", None)
             comment = f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
         if _APPEND_NOTES in changes:
@@ -231,10 +254,7 @@ def _edited(
             todo[_PLAN_REASON] = changes[_PLAN_REASON]
         if not todo and not comment.strip():
             return 200, {"task": task, "changed": []}
-        from starpulse.board.adapters.task_history import break_glass  # noqa: PLC0415 - the database stack loads when a store does
-
-        with break_glass() if request.break_glass else contextlib.nullcontext():
-            written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
+        written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
     if not written.ok:
         return 409, {"error": written.output, "skill": written.skill}
     changed = ("notes" if field == _APPEND_NOTES else field for field in todo if field != _PLAN_REASON)
@@ -281,16 +301,27 @@ def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
 
 
 def _freeze_requested(
-    task: str, request: TaskPutRequest, who: Who, feed: BoardFeed, edit: TaskEditor, started: Callable[[str], bool], live: Live | None
+    task: str,
+    freeze: FrozenEdit | None,
+    who: Who,
+    feed: BoardFeed,
+    edit: TaskEditor,
+    started: Callable[[str], bool],
+    live: Live | None,
 ) -> tuple[int, dict[str, Any]]:
-    """Record a request that the task actor freeze `task`, or lift its freeze: the actor alone writes `frozen`."""
+    """Record a request that the task actor freeze `task`, or lift its freeze (`freeze` None): the actor alone writes
+    `frozen`."""
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
-    freezing = request.freeze is not None
-    first = f"{FREEZE_REQUEST} {request.freeze}" if freezing else UNFREEZE_REQUEST
+    freezing = freeze is not None
+    first = f"{FREEZE_REQUEST} {freeze['reason']}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
     frozen = agent.get("frozen")
-    if not freezing and frozen and (refusal := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live))):
+    if (
+        not freezing
+        and frozen
+        and (refusal := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
+    ):
         return 409, {"error": refusal}
     comment = f"{first}\n{REQUESTED_BY} {by}"
     written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
@@ -308,7 +339,7 @@ def _restored(task: str, who: Who, feed: BoardFeed, restore: TaskRestorer) -> tu
 
 def _dispatched(
     task: str,
-    request: TaskPutRequest,
+    request: TaskPatchRequest,
     feed: BoardFeed,
     dispatch: Dispatcher | None,
     started: bool,
@@ -341,15 +372,6 @@ def _reopened(
     written = record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, ready=opened(task)))
     if not written.ok:
         return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task}
-
-
-def _taken_over(task: str, take_over: Callable[[str], bool] | None, feed: BoardFeed) -> tuple[int, dict[str, Any]]:
-    if take_over is None:
-        return 404, {"error": "this instance runs no task workflows"}
-    if not take_over(task):
-        return 409, {"error": f"{task} has no running workflow to take over"}
-    feed.record_take_over(task)
     return 200, {"task": task}
 
 
@@ -490,23 +512,34 @@ def _create(
     return 201, answer
 
 
-def _batched(ops: list[TaskCreateOp], into: _Into) -> tuple[int, dict[str, Any]]:
+def _batched(
+    ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into, onto: Onto
+) -> tuple[int, dict[str, Any]]:
     siblings: dict[str, str] = {}
     claimed: set[str] = set()
+    cohort = sum(isinstance(op, TaskCreateOp) for op in ops) > 1
     results = []
     for op in ops:
-        if op.claim and op.session in claimed:
-            status, body = (
-                409,
-                {"error": f"a session claims one task: an earlier op of this batch claimed one for {op.session}"},
+        if isinstance(op, TaskPatchOp):
+            _, body = _patch(op, onto.feed.locate(op.task)[0], onto)
+        elif isinstance(op, TaskArchiveOp):
+            _, body = _archive_one(
+                onto.feed,
+                onto.board.archive,
+                onto.board.edit,
+                onto.feed.locate(op.task)[0],
+                op.reason or "",
+                who_of(op),
             )
+        elif op.claim and op.session in claimed:
+            body = {"error": f"a session claims one task: an earlier op of this batch claimed one for {op.session}"}
         else:
-            status, body = _REPLAYS.run(op.request_key, lambda op=op: _create(op, into, siblings, cohort=len(ops) > 1))
-        if status == 201:
-            if op.ref:
-                siblings[op.ref] = body["task"]
-            if op.claim and "unheld" not in body:
-                claimed.add(str(op.session))
+            status, body = _REPLAYS.run(op.request_key, lambda op=op: _create(op, into, siblings, cohort=cohort))
+            if status == 201:
+                if op.ref:
+                    siblings[op.ref] = body["task"]
+                if op.claim and "unheld" not in body:
+                    claimed.add(str(op.session))
         results.append(body)
     return 200, {"results": results}
 
@@ -552,86 +585,84 @@ def create_task(
     return _REPLAYS.run(request.request_key, lambda: _create(request, into, {}))
 
 
-@with_request(TaskBatchRequest, "Creating tasks", context=_board_keys)
-def create_tasks(
-    request: TaskBatchRequest,
-    create: TaskCreator,
-    feed: BoardFeed | None = None,
-    duplicates: Duplicates | None = None,
-    board: Board | None = None,
-    *,
-    dispatch: Dispatcher | None = None,
-    entrypoint: Entrypoint | None = None,
-    live: Live | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Run each create of `request.ops` as `create_task` does: 200 with one result per op, in order, the new `task` id
-    or the `error` that refused it. One refusal leaves the others created.
+class Onto(NamedTuple):
+    """What a patch or an archive writes to, and what it is judged against."""
 
-    A board set to `cohort_milestone` refuses each op with no `milestone` in a batch of two or more; an op naming a
-    `ref:<label>` dependency on an earlier op's `ref` gets that op's new id, and is refused when that op was. A session
-    claims one task of a batch.
-    """
-    into = _Into(create, feed, duplicates, board, dispatch, entrypoint, live)
-    return _BATCHES.run(request.request_key, lambda: _batched(request.ops, into))
+    feed: BoardFeed
+    board: Board
+    landed: Callable[[str], bool]
+    started: Callable[[str], bool]
+    opened: Callable[[str], bool]
+    dispatch: Dispatcher | None
+    entrypoint: Entrypoint | None
+    live: Live | None
 
 
-@with_request(TaskPutRequest, "Writing a task", context=lambda task, feed, board, *_, **__: {"keys": getattr(board, "keys", None)})
-def put_task(
-    request: TaskPutRequest,
-    task: str,
-    feed: BoardFeed,
-    board: Board,
-    take_over: Callable[[str], bool] | None,
-    landed: Callable[[str], bool],
-    *,
-    started: Callable[[str], bool],
-    opened: Callable[[str], bool] = lambda _: False,
-    dispatch: Dispatcher | None = None,
-    entrypoint: Entrypoint | None = None,
-    live: Live | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Write `task` as `PUT /api/tasks/{id}` says: the HTTP status and JSON body of the verb the body names.
+def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
+    """Whether the patch reopens: a `status` back to work with its `reason`, which otherwise goes only with Done. The
+    board refuses a task that is not Done."""
+    status = request.changes.get("status")
+    back = (feed.roles.working, feed.roles.ready)
+    return request.reason is not None and status is not None and lane_id(status) in back
 
-    `reopen` reopens the Done task, into Ready when an `opened` pull request cites it, else In Progress;
-    `completed: true` completes it, `archived: false` restores it, `retired: true` retires the finished task, which
-    the board's writer refuses (409, with its reason) while it is open, `interactive: true` takes it over, `park`
-    parks it and `freeze` or `unfreeze` records the request the task actor carries out; a change that names only an
-    `assignee` dispatches that session to the task, its `base` assignee the holder it replaces; any other body is an
-    edit over its `base`.
-    """
-    who = who_of(request)
-    if request.park is not None:
-        return park_task(task, request.park, request.comment or "", who, feed, board.read, board.edit)
-    if request.freeze is not None or request.unfreeze is not None:
-        return _freeze_requested(task, request, who, feed, board.edit, started, live)
-    if request.reopen is not None:
-        return _reopened(task, request.reopen, who, feed, board.reopen, landed, opened)
-    if request.completed is not None:
+
+def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[str, Any]]:
+    """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
+    feed, board, changes = onto.feed, onto.board, request.changes
+    who, comment = who_of(request), request.comment or ""
+    if "frozen" in changes:
+        return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
+    if "completed" in changes:
         return _completed(task, feed, board.complete)
-    if request.archived is not None:
-        return _restored(task, who, feed, board.restore)
-    if request.retired is not None:
+    if "retired" in changes:
         return _retired(task, board.retire)
-    if request.interactive is not None:
-        return _taken_over(task, take_over, feed)
-    if "assignee" in request.changes:
-        return _dispatched(task, request, feed, dispatch, started(task), entrypoint, live)
-    edit = EditRequest.model_validate(
-        {
-            "task": task,
-            "base": request.base,
-            "changes": request.changes,
-            "comment": request.comment,
-            "breakGlass": request.break_glass,
-            "request_key": request.request_key,
-            "actor": request.actor,
-            "session": request.session,
-            "harness": request.harness,
-            "reason": request.reason,
-        },
-        context={"keys": getattr(board, "keys", None)},
+    if _reopens(request, feed):
+        if comment or changes.keys() - {"status", "archived"}:
+            return 400, {"error": "a reopen changes only `status`, and `archived` when it was archived"}
+        return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
+    if "archived" in changes:
+        if "status" in changes:
+            return 409, {"error": f"only a Done task reopens, into {feed.roles.working} or {feed.roles.ready}: {task} does not"}
+        return _restored(task, who, feed, board.restore)
+    if "assignee" in changes:
+        return _dispatched(task, request, feed, onto.dispatch, onto.started(task), onto.entrypoint, onto.live)
+    ((field, value), *others) = list(changes.items()) or [("", None)]
+    if not others and field in _WAITS and field not in request.base:
+        return park_task(task, _WAITS[field], value, comment, who, feed, board.read, board.edit)
+    return _REPLAYS.run(
+        request.request_key,
+        lambda: _edited(request, task, feed, board.read, board.edit, started=onto.started, entrypoint=onto.entrypoint),
     )
-    return _REPLAYS.run(request.request_key, lambda: _edited(edit, feed, board.read, board.edit, started=started, entrypoint=entrypoint))
+
+
+@with_request(
+    TaskBatchRequest,
+    "Writing tasks",
+    context=lambda onto, create, duplicates=None, **__: {"keys": getattr(onto.board, "keys", None)},
+)
+def write_tasks(
+    request: TaskBatchRequest,
+    onto: Onto,
+    create: TaskCreator,
+    duplicates: Duplicates | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Run each op of `request.ops` as its own route does: 200 with one result per op, in order, that route's body or
+    the `error` that refused it. One refusal leaves the others written.
+
+    A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create naming
+    a `ref:<label>` dependency on an earlier create's `ref` gets that one's new id, and is refused when that one was. A
+    session claims one task of a batch.
+    """
+    into = _Into(create, onto.feed, duplicates, onto.board, onto.dispatch, onto.entrypoint, onto.live)
+    return _BATCHES.run(request.request_key, lambda: _batched(request.ops, into, onto))
+
+
+@with_request(
+    TaskPatchRequest, "Writing a task", context=lambda task, onto: {"keys": getattr(onto.board, "keys", None)}
+)
+def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[str, Any]]:
+    """Change `task` as `PATCH /api/tasks/{id}` says: the HTTP status and JSON body of what the changed fields do."""
+    return _patch(request, task, onto)
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")

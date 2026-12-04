@@ -182,12 +182,12 @@ export const place = (tasks: KanbanTask[], state: MoveState): KanbanTask[] =>
 /** The board's status for a lane id: `needs_attention` is `Needs attention`. */
 const statusOf = (lane: string) => lane.charAt(0).toUpperCase() + lane.slice(1).replace(/_/g, " ");
 
-/** PUT the task's new status: the server records the operator's move as a request and the task actor makes it, so an answer of ok is a request taken, not the lane written. */
+/** PATCH the task's new status: the server records the operator's move as a request and the task actor makes it, so an answer of ok is a request taken, not the lane written. */
 export async function postMove(task: string, to: string, from: string, fetcher: typeof apiFetch = apiFetch): Promise<Reply> {
   let response: Response;
   try {
     response = await fetcher(`/api/tasks/${task}`, {
-      method: "PUT",
+      method: "PATCH",
       body: JSON.stringify({ base: { status: statusOf(from) }, changes: { status: statusOf(to) }, actor: PAGE_ACTOR }),
     });
   } catch {

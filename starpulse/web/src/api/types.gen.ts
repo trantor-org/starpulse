@@ -12,14 +12,13 @@ export interface ApiContract {
     | Archived
     | Restored
     | Retired
-    | TakenOver
     | Completed
     | Reopened
     | Dispatched
     | Parked
     | FreezeRequested
     | Created
-    | CreatedEach
+    | TasksBatched
     | MachineAccepted
     | MachineRetired
     | MachinesBatched
@@ -69,7 +68,7 @@ export interface ApiContract {
     | StepsRequest
     | CreateRequest
     | TaskBatchRequest
-    | TaskPutRequest
+    | TaskPatchRequest
     | MilestoneCreateRequest
     | MachineRecord
     | MachineBatchRequest
@@ -267,10 +266,6 @@ export interface Retired {
   task: string;
   [k: string]: unknown;
 }
-export interface TakenOver {
-  task: string;
-  [k: string]: unknown;
-}
 export interface Completed {
   task: string;
   [k: string]: unknown;
@@ -312,10 +307,52 @@ export interface Created {
   [k: string]: unknown;
 }
 /**
- * A batch's answer: each op's new task, or why it was refused, in the order the ops came.
+ * A task batch's answer: for each op, in order, what its single route would answer.
  */
-export interface CreatedEach {
-  results: (Created | SkillRefusal | ApiError)[];
+export interface TasksBatched {
+  results: (
+    | Created
+    | Edited
+    | Archived
+    | Dispatched
+    | Parked
+    | FreezeRequested
+    | Restored
+    | Retired
+    | Completed
+    | Reopened
+    | StaleEdit
+    | NotLive
+    | SkillRefusal
+    | ApiError
+  )[];
+  [k: string]: unknown;
+}
+/**
+ * An edit refused because a field changed since the page read it: those fields with their current values.
+ */
+export interface StaleEdit {
+  current: {
+    [k: string]: unknown;
+  };
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  stale: string[];
+  [k: string]: unknown;
+}
+/**
+ * A dispatch refused because no harness confirms the session live: that session, which a caller may replace.
+ */
+export interface NotLive {
+  error: string;
+  model?: string | null;
+  not_live: string;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 /**
@@ -438,21 +475,6 @@ export interface BadRequest {
   [k: string]: unknown;
 }
 /**
- * An edit refused because a field changed since the page read it: those fields with their current values.
- */
-export interface StaleEdit {
-  current: {
-    [k: string]: unknown;
-  };
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  stale: string[];
-  [k: string]: unknown;
-}
-/**
  * A 409 a skill satisfies.
  */
 export interface SkillConflict {
@@ -510,18 +532,6 @@ export interface NotHolder {
     [k: string]: unknown;
   } | null;
   session: string;
-  [k: string]: unknown;
-}
-/**
- * A dispatch refused because no harness confirms the session live: that session, which a caller may replace.
- */
-export interface NotLive {
-  error: string;
-  model?: string | null;
-  not_live: string;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
   [k: string]: unknown;
 }
 /**
@@ -1520,10 +1530,6 @@ export interface GraphTask {
    */
   id: string;
   impact: string;
-  /**
-   * A person took the session over: the task shows as interactive.
-   */
-  interactive: boolean;
   /**
    * The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.
    */
@@ -2745,7 +2751,7 @@ export interface TaskBatchRequest {
   /**
    * @minItems 1
    */
-  ops: [TaskCreateOp, ...TaskCreateOp[]];
+  ops: [TaskCreateOp | TaskPatchOp | TaskArchiveOp, ...(TaskCreateOp | TaskPatchOp | TaskArchiveOp)[]];
   /**
    * The client's key for this send: a batch sent again with it answers the first send's answer.
    */
@@ -2818,48 +2824,26 @@ export interface TaskCreateOp {
   urgency?: string | null;
 }
 /**
- * `PUT /api/tasks/{id}`: write the task over the `base` it read, or reopen, complete, restore, retire, take it over, park
- * it, ask the task actor to freeze or unfreeze it or dispatch a session to it.
- *
- * An edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that
- * name only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the
- * holder, found dead, whose lease the dispatch ends first, and `rebind: true` leaves a Needs attention task parked
- * (its session resumed under a new id). Otherwise the
- * body names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`
- * (the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the
- * board), `retired: true` (the finished task goes off the board into the history store's retired tasks),
- * `interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one
- * reason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this
- * reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it;
- * anyone may lift an agent's freeze of a never-started task).
- *
- * A move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the
- * writer's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the
- * move skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line
- * records it, and the board's Done guard still judges the write.
+ * One change of a batch: what `PATCH /api/tasks/{id}` takes, named by `op`, for the task `task` names.
  */
-export interface TaskPutRequest {
+export interface TaskPatchOp {
   actor?: string | null;
-  archived?: false | null;
   base?: EditBase;
-  breakGlass?: boolean;
-  changes?: Changes;
+  changes?: TaskChanges;
   comment?: string | null;
-  completed?: true | null;
-  freeze?: string | null;
   harness?: string | null;
-  interactive?: true | null;
-  park?: Park | null;
+  op: "patch";
   /**
-   * Why the writer closes the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`.
+   * Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`, or from Done.
    */
   reason?: string | null;
   rebind?: true | null;
-  reopen?: string | null;
+  /**
+   * The client's key for this send: an edit sent again with it answers the first send's answer.
+   */
   request_key?: string | null;
-  retired?: true | null;
   session?: string | null;
-  unfreeze?: true | null;
+  task: string;
 }
 /**
  * The value each changed field had when the caller read it, a field the record holds as it holds it: a field the
@@ -2882,7 +2866,7 @@ export interface EditBase {
   duplicateSearch?: string;
   finalSummary?: string;
   follows?: string;
-  frozen?: FrozenEdit;
+  frozen?: FrozenEdit | null;
   impact?: string;
   kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[];
@@ -2959,19 +2943,20 @@ export interface StartCriterion {
   subject: string;
 }
 /**
- * An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
- * adds to the notes as they are when the write lands, and `planReason` is why the plan changes: neither has a base.
+ * What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base.
  */
-export interface Changes {
+export interface TaskChanges {
   acceptanceCriteria?: ChecklistItem[];
   actorMemory?: {
     [k: string]: JsonValue;
   };
   adrNeeded?: string;
   appendNotes?: string;
+  archived?: false;
   ask?: OperatorAsk | null;
   assignee?: string;
   brief?: Brief;
+  completed?: true;
   definitionOfDone?: ChecklistItem[];
   dependencies?: string[];
   dependencyNeeds?: string[];
@@ -2981,7 +2966,7 @@ export interface Changes {
   duplicateSearch?: string;
   finalSummary?: string;
   follows?: string;
-  frozen?: FrozenEdit;
+  frozen?: FrozenEdit | null;
   impact?: string;
   kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
   labels?: string[];
@@ -2998,6 +2983,7 @@ export interface Changes {
   priority?: string;
   profile?: string;
   references?: string[];
+  retired?: true;
   size?: (1 | 2 | 3 | 5 | 8) | null;
   source?: string;
   startCriteria?: StartCriterion[];
@@ -3008,14 +2994,57 @@ export interface Changes {
   urgency?: string;
 }
 /**
- * Pause the task on exactly one reason, which picks the lane: `untilTask` (tasks that must reach Done, or
- * `TASK-N#K` for one open criterion of a task) and `until` (event subjects an alert or a deploy emits) wait;
- * `operator` (what only the operator can do) needs attention.
+ * One archive of a batch: what `DELETE /api/tasks/{id}` takes, named by `op`, for the task `task` names.
  */
-export interface Park {
-  operator?: string | null;
-  until?: string[] | null;
-  untilTask?: string[] | null;
+export interface TaskArchiveOp {
+  actor?: string | null;
+  harness?: string | null;
+  op: "archive";
+  reason?: string | null;
+  session?: string | null;
+  task: string;
+}
+/**
+ * `PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.
+ *
+ * `changes` is checked against `base`: a field another writer changed since is refused 409. What else a change does
+ * follows from the field it names, and the task actor carries out any lane move:
+ *
+ * - `dependencies`, `needsAttention` or `startCriteria` alone and with no `base` parks the task on that wait, the
+ *   `comment` beside it: tasks that must reach Done (or `TASK-N#K` for one open criterion), what only the operator can
+ *   do, or events an alert or a deploy emits;
+ * - `status` of a Done task back to In Progress or Ready, with the `reason`, reopens it (`archived: false` beside it
+ *   when it was archived); a task that is not Done is refused 409; a task an open pull request cites reopens into Ready;
+ * - `archived: false` alone returns an archived task to the board;
+ * - `completed: true` moves the Done task into the board's completed tasks;
+ * - `retired: true` takes the finished task off the board into the history store's retired tasks;
+ * - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
+ *   freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
+ * - `assignee` alone dispatches that session to the task; the `base` assignee is the holder, found dead, whose lease
+ *   the dispatch ends first, and `rebind: true` leaves a Needs attention task parked (its session resumed under a new
+ *   id).
+ *
+ * A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
+ * (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the
+ * machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line records it, and the
+ * board's Done guard still judges the write.
+ */
+export interface TaskPatchRequest {
+  actor?: string | null;
+  base?: EditBase;
+  changes?: TaskChanges;
+  comment?: string | null;
+  harness?: string | null;
+  /**
+   * Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`, or from Done.
+   */
+  reason?: string | null;
+  rebind?: true | null;
+  /**
+   * The client's key for this send: an edit sent again with it answers the first send's answer.
+   */
+  request_key?: string | null;
+  session?: string | null;
 }
 /**
  * `PUT /api/milestones`: open a milestone; only the title is required.
@@ -3247,12 +3276,6 @@ export interface Snapshot {
    */
   graphs: string[];
   /**
-   * Each task an accepted take-over made interactive, by task id; a task never taken over is absent.
-   */
-  interactive?: {
-    [k: string]: boolean;
-  } | null;
-  /**
    * The pinned merge rows of the last day that the newest page leaves out.
    */
   mergePins?: LedgerRow[] | null;
@@ -3385,10 +3408,6 @@ export interface RawTask {
    * A Board task's Impact (low, medium or high); empty or absent when it has none.
    */
   impact?: string | null;
-  /**
-   * Whether an accepted take-over made the task interactive; absent off the held view.
-   */
-  interactive?: boolean | null;
   /**
    * The kind of work a Board task is; absent until set.
    */

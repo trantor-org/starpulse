@@ -80,7 +80,7 @@ _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 _VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies", "actor_memory"})
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
-CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "interactive", "pauseReason", "slotHeld"}
+CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "pauseReason", "slotHeld"}
 
 
 def _project(value: Any, shape: Shape | None) -> Any:
@@ -342,15 +342,15 @@ class ViewMethods:
         if not added:
             return "[" + ",".join(row.card for row in rows) + "]", len(rows)
         # each card's object less its `}`, then the added fields' object less its `{`
-        joint, working, taken = ("," if written else ""), roles.working, self.interactive()
+        joint, working = ("," if written else ""), roles.working
         items = []
         for row in rows:
             held = row.lane == working and bool(row.assignee)
-            fields = {key: _project(self._card_field(name, row, held, taken), sub) for key, name, sub in added}
+            fields = {key: _project(self._card_field(name, row, held), sub) for key, name, sub in added}
             items.append(row.card[:-1] + joint + to_json(fields).decode()[1:])
         return "[" + ",".join(items) + "]", len(rows)
 
-    def _card_field(self, name: str, row: Any, held: bool, taken: Mapping[str, bool]) -> Any:
+    def _card_field(self, name: str, row: Any, held: bool) -> Any:
         """A card field `cards` leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
         if name == "model":
@@ -361,8 +361,6 @@ class ViewMethods:
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})
         if name == "sessionActivity":
             return self._activity(row.assignee) if held else None
-        if name == "interactive":
-            return row.id in taken
         if name == "pauseReason":
             return needs_attention_reason(row.waiting) if row.waiting else ""
         if name == "slotHeld":
@@ -602,10 +600,6 @@ class ViewMethods:
             return {"mergeStrip": None, "mergePins": []}
         return self._ledger_marks(self._ledger_full)
 
-    def interactive(self) -> dict[str, bool]:
-        with self._lock:
-            return dict.fromkeys(self._interactive, True)
-
     def _snapshot(self, now: float, modelled: dict[str, Any]) -> dict[str, Any]:
         """The snapshot from `modelled` and the state the feed holds; the caller holds the lock."""
         return {
@@ -616,7 +610,6 @@ class ViewMethods:
             "pulls": self._pulls,
             **self._marks_now(),
             "roles": self._roles.wire(),
-            "interactive": dict.fromkeys(self._interactive, True),
             "error": self._error(),
             "reading": self._replaying(),
             **declared(self._domains, self._cues, self._processes),

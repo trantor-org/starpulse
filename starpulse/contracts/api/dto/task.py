@@ -11,7 +11,6 @@ from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import StartCriteria
 
-
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
 #: step before it (the epoch for the first). A third-party machine's step adds its entry's event_id, which names the
 #: subject it moved.
@@ -109,10 +108,12 @@ class RawTask(_Api):
         default=None, description="The claim-TTL release a Board task's claim ended in; null when none ended it."
     )
     session_activity: SessionActivity | None = Field(
-        default=None, description="What a held In Progress task's holder session is doing; absent off that lane or when unheld."
+        default=None,
+        description="What a held In Progress task's holder session is doing; absent off that lane or when unheld.",
     )
     awaiting: Awaiting | None = Field(
-        default=None, description="The event the task actor awaits for a held In Progress task; null when it awaits none."
+        default=None,
+        description="The event the task actor awaits for a held In Progress task; null when it awaits none.",
     )
     resume_held: bool | None = Field(
         default=None,
@@ -143,7 +144,8 @@ class RawTask(_Api):
     task: str | None = Field(default=None, description="A machine's task: the id of the Backlog task its events name.")
     steps: int | None = None
     stored: dict[str, Any] | None = Field(
-        default=None, description="A task's phase, substate, skill and open-dependency count, as its read-model row stores them."
+        default=None,
+        description="A task's phase, substate, skill and open-dependency count, as its read-model row stores them.",
     )
     trail: list[TrailPoint] | None = Field(
         default=None, description="A machine task's steps, as points indexing the `names` of the flow or move delta."
@@ -168,7 +170,8 @@ class RawTask(_Api):
     size: Size | None = Field(default=None, description="A Board task's size in points; absent until set.")
     mode: Mode | None = Field(default=None, description="Whether a person attends a Board task's session; absent until set.")
     start_criteria: StartCriteria | None = Field(
-        default=None, description="The events a Waiting Board task waits on, or an operator answer; absent off the Board."
+        default=None,
+        description="The events a Waiting Board task waits on, or an operator answer; absent off the Board.",
     )
     ask: OperatorAsk | None = Field(
         default=None, description="What a park for the operator asks, as four fields; absent until a park asks."
@@ -184,7 +187,8 @@ class RawTask(_Api):
         default=None, description="The queries a Board task's duplicate search ran; empty or absent when none."
     )
     duplicate_resolution: str | None = Field(
-        default=None, description="How a Board task's duplicate search resolved its candidates; empty or absent when none."
+        default=None,
+        description="How a Board task's duplicate search resolved its candidates; empty or absent when none.",
     )
     follows: str | None = Field(
         default=None, description="The id of the finished task a Board task follows up; empty or absent when none."
@@ -206,9 +210,6 @@ class RawTask(_Api):
     )
     skill: HeldSkill | None = Field(
         default=None, description="The skill machine an In Progress task is held in; absent off the held view."
-    )
-    interactive: bool | None = Field(
-        default=None, description="Whether an accepted take-over made the task interactive; absent off the held view."
     )
     previous: str | None = Field(
         default=None, description="The Board lane the task left on its last move; absent before it has moved."

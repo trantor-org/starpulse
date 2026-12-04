@@ -174,7 +174,7 @@ def dispatch_task(
     live: Live | None = None,
     rebind: bool = False,
 ) -> tuple[int, dict[str, str]]:
-    """Publish the dispatch of `session` to `task`, which `PUT /api/tasks/{id}` names as an `assignee` change: the HTTP
+    """Publish the dispatch of `session` to `task`, which `PATCH /api/tasks/{id}` names as an `assignee` change: the HTTP
     status and JSON body.
 
     The task actor pins the session and moves the lane, or, for a `rebind` (a parked session resumed under a new id),

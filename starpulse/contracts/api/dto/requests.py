@@ -17,7 +17,7 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
+from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
 from starpulse.contracts.classification import Kind, Mode, Size, refuse_shape
 from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import TIERS
@@ -53,13 +53,13 @@ def _nonblank(value: str) -> str:
     return value
 
 
-def _unshaped(changes: Changes) -> Changes:
+def _unshaped(changes: TaskChanges) -> TaskChanges:
     refuse_shape(changes.get("labels") or [])
     return changes
 
 
-#: An edit's changes, none of which sets a `kind-`, `size-` or `mode-` label: the fields hold them.
-EditChanges = Annotated[Changes, AfterValidator(_unshaped)]
+#: A patch's changes, none of which sets a `kind-`, `size-` or `mode-` label: the fields hold them.
+PatchChanges = Annotated[TaskChanges, AfterValidator(_unshaped)]
 
 #: Text a write names that must hold something: a blank name is an error, not an absent one.
 NonBlank = Annotated[str, AfterValidator(_nonblank)]
@@ -89,87 +89,65 @@ class StartRequest(_Request):
     session: NonBlank | None = None
 
 
-class EditRequest(_Writer):
-    """An edit: change fields of the task; `base` holds the value each changed field had when the page read it."""
+class TaskPatchRequest(_Writer):
+    """`PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.
 
-    task: str
-    base: EditBase
-    changes: EditChanges
+    `changes` is checked against `base`: a field another writer changed since is refused 409. What else a change does
+    follows from the field it names, and the task actor carries out any lane move:
+
+    - `dependencies`, `needsAttention` or `startCriteria` alone and with no `base` parks the task on that wait, the
+      `comment` beside it: tasks that must reach Done (or `TASK-N#K` for one open criterion), what only the operator can
+      do, or events an alert or a deploy emits;
+    - `status` of a Done task back to In Progress or Ready, with the `reason`, reopens it (`archived: false` beside it
+      when it was archived); a task that is not Done is refused 409; a task an open pull request cites reopens into Ready;
+    - `archived: false` alone returns an archived task to the board;
+    - `completed: true` moves the Done task into the board's completed tasks;
+    - `retired: true` takes the finished task off the board into the history store's retired tasks;
+    - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
+      freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
+    - `assignee` alone dispatches that session to the task; the `base` assignee is the holder, found dead, whose lease
+      the dispatch ends first, and `rebind: true` leaves a Needs attention task parked (its session resumed under a new
+      id).
+
+    A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
+    (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the
+    machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line records it, and the
+    board's Done guard still judges the write.
+    """
+
+    base: EditBase = Field(default_factory=EditBase)
+    changes: PatchChanges = Field(default_factory=TaskChanges)
     comment: str | None = None
-    break_glass: bool = Field(False, alias="breakGlass")  # an editor import: its Events are marked break-glass (D5)
     request_key: str | None = Field(
         None,
         min_length=1,
         max_length=128,
         description="The client's key for this send: an edit sent again with it answers the first send's answer.",
     )
-    reason: NonBlank | None = None
-
-
-class Park(_Request):
-    """Pause the task on exactly one reason, which picks the lane: `untilTask` (tasks that must reach Done, or
-    `TASK-N#K` for one open criterion of a task) and `until` (event subjects an alert or a deploy emits) wait;
-    `operator` (what only the operator can do) needs attention."""
-
-    untilTask: list[str] | None = None
-    until: list[str] | None = None
-    operator: str | None = None
-
-
-class TaskPutRequest(_Writer):
-    """`PUT /api/tasks/{id}`: write the task over the `base` it read, or reopen, complete, restore, retire, take it over, park
-    it, ask the task actor to freeze or unfreeze it or dispatch a session to it.
-
-    An edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that
-    name only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the
-    holder, found dead, whose lease the dispatch ends first, and `rebind: true` leaves a Needs attention task parked
-    (its session resumed under a new id). Otherwise the
-    body names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`
-    (the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the
-    board), `retired: true` (the finished task goes off the board into the history store's retired tasks),
-    `interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one
-    reason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this
-    reason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it;
-    anyone may lift an agent's freeze of a never-started task).
-
-    A move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the
-    writer's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the
-    move skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line
-    records it, and the board's Done guard still judges the write.
-    """
-
-    base: EditBase = Field(default_factory=EditBase)
-    changes: EditChanges = Field(default_factory=Changes)
-    comment: str | None = None
-    break_glass: bool = Field(False, alias="breakGlass")
-    request_key: str | None = Field(None, min_length=1, max_length=128)
-    reopen: NonBlank | None = None
-    completed: Literal[True] | None = None
-    archived: Literal[False] | None = None
-    retired: Literal[True] | None = None
-    interactive: Literal[True] | None = None
-    park: Park | None = None
-    freeze: NonBlank | None = None
-    unfreeze: Literal[True] | None = None
     reason: NonBlank | None = Field(
         None,
-        description="Why the writer closes the task: only beside a `changes.status` move to Done, "
-        "recorded on the task as `Closed with a reason: <reason>`.",
+        description="Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded "
+        "on the task as `Closed with a reason: <reason>`, or from Done.",
     )
     rebind: Literal[True] | None = None
 
     @model_validator(mode="after")
-    def _one_write(self) -> TaskPutRequest:
-        if self.rebind and "assignee" not in self.changes:
+    def _one_write(self) -> TaskPatchRequest:
+        changes = self.changes
+        if self.rebind and "assignee" not in changes:
             raise ValueError("rebind names a dispatch: changes names only the `assignee` to pin")
-        verbs = ("reopen", "completed", "archived", "retired", "interactive", "park", "freeze", "unfreeze")
-        named = [name for name in verbs if getattr(self, name) is not None]
-        if self.reason is not None and ("status" not in self.changes or "assignee" in self.changes):
-            raise ValueError("a reason goes only with a move to Done: name changes.status, and no changes.assignee")
-        if len(named) > 1 or (named and (self.changes or (self.comment and named != ["park"]))):
+        if self.reason is not None and ("status" not in changes or "assignee" in changes):
             raise ValueError(
-                "name changes, or exactly one of reopen, completed, archived, retired, interactive, park, freeze and unfreeze"
+                "a reason goes only with a move to or from Done: name changes.status, and no changes.assignee"
             )
+        alone = [name for name in ("completed", "retired", "frozen", "archived") if name in changes]
+        beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
+        if alone and (self.comment or set(changes) - beside != {alone[0]}):
+            reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""
+            raise ValueError(f"{alone[0]} is changed on its own: name no other change and no comment{reopen}")
+        frozen = changes.get("frozen")
+        if frozen is not None and (set(frozen) != {"reason"} or not str(frozen["reason"] or "").strip()):
+            raise ValueError('a freeze names only why: changes.frozen is {"reason": ...}, or null to lift it')
         return self
 
 
@@ -285,10 +263,24 @@ class TaskCreateOp(CreateRequest):
     op: Literal["create"]
 
 
+class TaskPatchOp(TaskPatchRequest):
+    """One change of a batch: what `PATCH /api/tasks/{id}` takes, named by `op`, for the task `task` names."""
+
+    op: Literal["patch"]
+    task: NonBlank
+
+
+class TaskArchiveOp(TaskDeleteRequest):
+    """One archive of a batch: what `DELETE /api/tasks/{id}` takes, named by `op`, for the task `task` names."""
+
+    op: Literal["archive"]
+    task: NonBlank
+
+
 class TaskBatchRequest(_Request):
     """`POST /api/tasks/batch`: several writes in one send, each answered on its own."""
 
-    ops: list[TaskCreateOp] = Field(min_length=1)
+    ops: list[Annotated[TaskCreateOp | TaskPatchOp | TaskArchiveOp, Field(discriminator="op")]] = Field(min_length=1)
     request_key: str | None = Field(
         None,
         min_length=1,

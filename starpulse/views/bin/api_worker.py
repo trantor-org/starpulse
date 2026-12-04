@@ -79,7 +79,6 @@ from starpulse.views.adapters.outbound.storage_metrics import (
     docs_exposition,
     storage_exposition,
 )
-from starpulse.views.adapters.outbound.take_over import command_take_over
 from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Services
@@ -239,7 +238,6 @@ def serve_page(
         telemetry=signal_folds,
         search=search,
         analytics=config.analytics,
-        take_over=command_take_over(config.take_over_command) if config.take_over_command else None,
         webhook=notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
         if config.webhook_producer and cloudevents
         else None,

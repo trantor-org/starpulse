@@ -375,7 +375,6 @@ class GraphTask(_Api):
         None, description="The state the task holds in the skill machine its phase opens, null when no skill holds it."
     )
     skill: TaskSkill | None = Field(None, description="The skill the task is in, null when none holds it.")
-    interactive: bool = Field(..., description="A person took the session over: the task shows as interactive.")
     sessionActivity: GraphSessionActivity | None = Field(
         None, description="What the holder's session is doing, for a held working task; null for any other."
     )
@@ -387,7 +386,8 @@ class GraphTask(_Api):
     )
     frozen: Frozen | None = Field(None, description="Who froze the task, when and why; null for a task no one froze.")
     resumeHeld: bool = Field(
-        ..., description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor."
+        ...,
+        description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.",
     )
     replyOwed: str | None = Field(
         None, description="The reply a send-back hold still waits on from the task's holder; null when none holds it."
@@ -397,11 +397,13 @@ class GraphTask(_Api):
         ..., description="The events a Waiting task waits on, or an operator answer; empty for none."
     )
     ask: dict[str, Any] | None = Field(
-        None, description="What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks."
+        None,
+        description="What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks.",
     )
     follows: str = Field(..., description="The key of the finished task this one follows up; empty when none.")
     released: dict[str, Any] | None = Field(
-        None, description="The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it."
+        None,
+        description="The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.",
     )
     criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     pauseReason: str = Field(

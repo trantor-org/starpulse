@@ -34,14 +34,14 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
-from starpulse.contracts.api.dto.milestones import (
-    Docs,
-    DocRecord,
-    Milestones,
-    MilestoneRecord,
-)
 from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.milestones import (
+    DocRecord,
+    Docs,
+    MilestoneRecord,
+    Milestones,
+)
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
@@ -58,27 +58,26 @@ from starpulse.contracts.api.dto.requests import (
     StartRequest,
     StepsRequest,
     TaskBatchRequest,
-    TaskPutRequest,
+    TaskPatchRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
     Archived,
     Completed,
     Created,
-    CreatedEach,
     Dispatched,
     DocsBatched,
     Edited,
     FreezeRequested,
+    MachineAccepted,
     MachineRetired,
     MachinesBatched,
-    MachineAccepted,
     Parked,
     Reopened,
     Restored,
     Retired,
     Started,
-    TakenOver,
+    TasksBatched,
 )
 from starpulse.contracts.api.dto.snapshot import Snapshot
 from starpulse.contracts.api.dto.trajectories import Trajectories
@@ -113,7 +112,7 @@ class ApiContract(_Api):
         | StepsRequest
         | CreateRequest
         | TaskBatchRequest
-        | TaskPutRequest
+        | TaskPatchRequest
         | MilestoneCreateRequest
         | MachineRecord
         | MachineBatchRequest
@@ -131,14 +130,13 @@ class ApiContract(_Api):
         | Archived
         | Restored
         | Retired
-        | TakenOver
         | Completed
         | Reopened
         | Dispatched
         | Parked
         | FreezeRequested
         | Created
-        | CreatedEach
+        | TasksBatched
         | MachineAccepted
         | MachineRetired
         | MachinesBatched

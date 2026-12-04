@@ -5,7 +5,6 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-import yaml
 from pydantic import ValidationError
 
 from starpulse.board.model.ask_rules import refusal as ask_refusal
@@ -22,11 +21,9 @@ from starpulse.board.model.seam import (
     TaskReader,
 )
 from starpulse.bridge.last_event import readable
-from starpulse.contracts.api.dto.requests import (
-    Park,
-)
 from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
 from starpulse.contracts.operator_ask import from_text as ask_fields
+from starpulse.contracts.task_events import StartCriterion
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -85,7 +82,12 @@ def _lifecycle_edit(
         except _RefusalError as refusal:
             return refusal.answer
         written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
-        if moves and written.ok and (after := read(task)) is not None and lane_id(str(after.get("status") or "")) != column:
+        if (
+            moves
+            and written.ok
+            and (after := read(task)) is not None
+            and lane_id(str(after.get("status") or "")) != column
+        ):
             return 409, {
                 "error": f"{task} is still {after.get('status')}: the board accepted the write to {changes['status']} "
                 "but did not move it"
@@ -101,7 +103,9 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
     An id `TASK-N#K` waits on the task for its criterion K alone: the edit records that need beside the dependency,
     and the task actor releases the dependent once the criterion is checked, whatever the task still has open."""
     if not (isinstance(ids, list) and ids and all(isinstance(name, str) and name.strip() for name in ids)):
-        raise _RefusalError(400, {"error": 'untilTask needs a non-empty list of task ids: {"untilTask": ["TASK-N"]}'})
+        raise _RefusalError(
+            400, {"error": 'a park on tasks needs a non-empty list of task ids: {"changes": {"dependencies": ["TASK-N"]}}'}
+        )
     named = list(dict.fromkeys(name.strip() for name in ids))
     waits = list(dict.fromkeys(name.partition("#")[0] for name in named))
     for name in waits:
@@ -198,51 +202,13 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
         )
 
 
-#: The name the Start Criteria field gives each key an `until` criterion object may spell the legacy block's way.
-_FIELD_KEYS = {"query": "subject", "accept_met": "acceptMet", "expect_by": "expectBy"}
-
-
-def _start_entries(item: Any) -> list[dict[str, Any]] | None:
-    """The Start Criteria entries for one `until` item, or None when it is unusable.
-
-    An item is an event subject, or an event criterion object (`{"id", "kind": "event", "subject"}`, `query` taken for
-    `subject`) or a list of them written as YAML or JSON: the task actor wakes a task on events only, so any other kind
-    is unusable.
-    """
-    if not isinstance(item, str):
-        return None
-    try:
-        parsed = yaml.safe_load(item) if item.lstrip()[:1] in "{[" or "\n" in item.strip() or ": " in item else item
-    except yaml.YAMLError:
-        return None
-    if isinstance(parsed, str):
-        return [{"id": item, "kind": "event", "subject": item}] if readable(item) else None
-    found = [
-        {_FIELD_KEYS.get(key, key): str(value) if key in ("commit", "expect_by") else value for key, value in c.items()}
-        if isinstance(c, dict)
-        else c
-        for c in (parsed if isinstance(parsed, list) else [parsed])
-    ]
-    ok = all(
-        isinstance(c, dict)
-        and isinstance(c.get("id"), str)
-        and c.get("kind") == "event"
-        and isinstance(c.get("subject"), str)
-        and readable(c["subject"])
-        for c in found
-    )
-    return found if found and ok else None
-
-
-def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: Any) -> dict[str, Any]:
-    """The edit that makes the task wait for the first of the `found` criteria or event subjects, which replace those it waits on.
+def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: list[StartCriterion]) -> dict[str, Any]:
+    """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
     A subject is `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.deploy.<component>.<event>`: the two whose
-    latest event the log answers, so a wait already met releases at once. A criterion object is written as given.
+    latest event the log answers, so a wait already met releases at once. The task actor wakes a task on events only.
     """
-    parsed = [_start_entries(item) for item in found] if isinstance(found, list) and found else []
-    entries = [entry for group in parsed if group for entry in group]
-    if not entries or any(group is None for group in parsed):
+    if not found or not all(each["kind"] == "event" and readable(each["subject"]) for each in found):
         raise _RefusalError(
             400,
             {
@@ -258,7 +224,7 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
             {"error": f"{task} already waits on {', '.join(open_)}; a task is gated by one reason, never both"},
         )
     return {
-        "startCriteria": list({entry["id"]: entry for entry in entries}.values()),
+        "startCriteria": found,
         **({"dependencies": []} if current["dependencies"] else {}),  # Done dependencies gate nothing
     }
 
@@ -368,13 +334,6 @@ def _nonblank(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-_BAD_PARK = {
-    "error": 'a park needs exactly one reason: "untilTask" (task ids that must reach Done), "until" (event subjects, '
-    'one of which releases the task) or "operator" (text)'
-}
-_PARK_REASONS = ("untilTask", "until", "operator")
-
-
 def _park_lane(feed: BoardFeed, reason: str) -> str | None:
     """The lane a park for `reason` asks for: where a task waits on a fact, or on the operator."""
     return feed.roles.attention if reason == "operator" else feed.roles.waiting
@@ -393,9 +352,10 @@ def _not_parkable(feed: BoardFeed, task: str, state: str) -> tuple[int, dict[str
 
 
 def park_task(
-    task: str, park: Park, comment: str, who: Who, feed: BoardFeed, read: TaskReader, edit: TaskEditor
+    task: str, reason: str, value: Any, comment: str, who: Who, feed: BoardFeed, read: TaskReader, edit: TaskEditor
 ) -> tuple[int, dict[str, Any]]:
-    """Request that the task actor park the In Progress `task` for the one reason `park` names: the HTTP status and JSON body.
+    """Request that the task actor park the In Progress `task` for `reason` (`untilTask`, `until` or `operator`), whose
+    wait `value` names: the HTTP status and JSON body.
 
     The reason picks the request and writes its gate and request comment in one edit, and no lane: `untilTask` adds
     dependencies (a `TASK-N#K` entry also records the criterion needed), `until` writes the Start Criteria field and a
@@ -409,15 +369,11 @@ def park_task(
     Ready one to Waiting. A wait on one criterion parks In Progress work only, and an ask the task already records
     with an operator answer is refused, as is a park of an In Progress task by an agent session that does not hold it.
     """
-    reasons = [key for key in _PARK_REASONS if key in park.model_fields_set]
-    if len(reasons) != 1:
-        return 400, _BAD_PARK
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         return refused
-    reason, roles = reasons[0], feed.roles
-    state, value = agent["state"], getattr(park, reasons[0])
+    roles, state = feed.roles, agent["state"]
     settles = (roles.ready, roles.review, roles.waiting)
     parkable = {
         "untilTask": (roles.working, roles.attention, *settles),

@@ -57,10 +57,6 @@ class Snapshot(_Api):
     archived_today: int | None = Field(
         default=None, description="How many tasks were archived since local midnight, the window of the Done count."
     )
-    interactive: dict[str, bool] | None = Field(
-        default=None,
-        description="Each task an accepted take-over made interactive, by task id; a task never taken over is absent.",
-    )
     error: str | None
     reading: bool | None = Field(
         default=None,

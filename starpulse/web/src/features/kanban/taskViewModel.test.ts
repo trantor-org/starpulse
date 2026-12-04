@@ -131,7 +131,7 @@ describe("saving an edited task", () => {
 
     expect(fetcher).toHaveBeenCalledOnce();
     expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-9", {
-      method: "PUT",
+      method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         base: { title: "T", labels: ["needs-review"] },

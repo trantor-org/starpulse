@@ -56,7 +56,6 @@ RULES: dict[str, tuple[str, ...]] = {
     "reading": ("snapshot",),
     "graphs": ("build",),
     "roles": ("build",),
-    "interactive": ("task", "move", "pulls", "dags", "ledgers", "tick"),
 }
 
 
@@ -66,7 +65,9 @@ class HeldSnapshot:
     ) -> None:
         self._feed, self._clock, self._store = feed, clock, store
         self._unsaved: list[tuple[str, dict]] = []  # the changes a failed save left
-        self._changes = feed.follow_changes()  # before `build`, so a change it overlaps is folded again, and ends the same
+        self._changes = (
+            feed.follow_changes()
+        )  # before `build`, so a change it overlaps is folded again, and ends the same
         self._heads: list[tuple[str, Any]] = []
         self._lanes: dict[str, dict[str, dict]] = {}
         self._cold: dict[str, str] = {}
@@ -295,7 +296,6 @@ class HeldSnapshot:
             "settled": dict(self._settled),
             "milestone_done": dict(sorted(Counter(self._cold.values()).items())),
             "archived_today": self.snapshot["archived_today"] if archived_today is None else archived_today,
-            "interactive": self._feed.interactive(),
             **fields,
             "now": now,
         }

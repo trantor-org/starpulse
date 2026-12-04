@@ -147,7 +147,7 @@ export function taskActivity(task: KanbanTask, comments: TaskComment[]): { activ
 export async function postComment(task: string, base: TaskRecord, text: string, fetcher: typeof apiFetch = apiFetch): Promise<boolean> {
   try {
     const response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
-      method: "PUT",
+      method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ base: { title: base.title }, changes: { title: base.title }, comment: text.trim(), actor: PAGE_ACTOR }),
     });
@@ -178,7 +178,7 @@ export async function saveTask(
   let response: Response;
   try {
     response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
-      method: "PUT",
+      method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ base: diff.base, changes, comment, actor: PAGE_ACTOR }),
     });

@@ -1,9 +1,18 @@
 """The task fields an edit names: `base` holds each as the record reads it, `changes` as the board's writer takes it."""
 
 import re
-from typing import Annotated, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, ValidationInfo, WithJsonSchema
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    JsonValue,
+    StrictBool,
+    StringConstraints,
+    ValidationInfo,
+    WithJsonSchema,
+    with_config,
+)
 
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
@@ -87,7 +96,7 @@ class _Fields(TypedDict, total=False):
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]
     members: dict[str, MemberKindSize]
-    frozen: FrozenEdit
+    frozen: FrozenEdit | None
 
 
 class EditBase(_Fields, total=False):
@@ -109,3 +118,12 @@ class Changes(_Fields, total=False):
     brief: Brief
     appendNotes: str
     planReason: str
+
+
+@with_config(ConfigDict(extra="forbid"))
+class TaskChanges(Changes, total=False):
+    """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base."""
+
+    archived: Literal[False]
+    completed: Literal[True]
+    retired: Literal[True]

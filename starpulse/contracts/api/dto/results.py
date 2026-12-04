@@ -10,6 +10,7 @@ from starpulse.contracts.api.dto.errors import (
     BadRequest,
     Conflict,
     NotFound,
+    NotLive,
     SkillConflict,
     SkillRefusal,
     StaleEdit,
@@ -35,10 +36,6 @@ class Archived(_Api):
 
 
 class Restored(_Api):
-    task: str
-
-
-class TakenOver(_Api):
     task: str
 
 
@@ -83,10 +80,25 @@ class Created(_Api):
     )
 
 
-class CreatedEach(_Api):
-    """A batch's answer: each op's new task, or why it was refused, in the order the ops came."""
+class TasksBatched(_Api):
+    """A task batch's answer: for each op, in order, what its single route would answer."""
 
-    results: list[Created | SkillRefusal | ApiError]
+    results: list[
+        Created
+        | Edited
+        | Archived
+        | Dispatched
+        | Parked
+        | FreezeRequested
+        | Restored
+        | Retired
+        | Completed
+        | Reopened
+        | StaleEdit
+        | NotLive
+        | SkillRefusal
+        | ApiError
+    ]
 
 
 class MachineAccepted(_Api):

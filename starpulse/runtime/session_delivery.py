@@ -206,23 +206,23 @@ def _seen_key(event: Event) -> tuple[str, str] | None:
         return None
 
 
-def _failing_mark(event: Event) -> tuple[str, str] | None:
-    """The `(head, failed check)` a failing-checks event reports, None for any other event."""
+def _failing_mark(event: Event) -> tuple[str, str, str] | None:
+    """The `(head, failed check, when it failed)` a failing-checks event reports, None for any other event."""
     if not event.subject.endswith(".checks.failing"):
         return None
     try:
         data = json.loads(event.body)["fields"]["data"]
-        return str(data["sha"]), str(data.get("check") or "")
+        return str(data["sha"]), str(data.get("check") or ""), str(data.get("at") or "")
     except ValueError, KeyError, TypeError, AttributeError:
         return None
 
 
 def _unrepeated(
-    events: list[Event], last: Mapping[str, tuple[str, str]]
-) -> tuple[list[Event], dict[str, tuple[str, str]]]:
-    """`events` less each failing-checks event reporting the head and failed check the holder last heard on its subject,
+    events: list[Event], last: Mapping[str, tuple[str, str, str]]
+) -> tuple[list[Event], dict[str, tuple[str, str, str]]]:
+    """`events` less each failing-checks event reporting the failure the holder last heard on its subject (`_failing_mark`),
     and the marks of the ones kept: each check-run update re-emits the event with only its unfinished list changed."""
-    marks: dict[str, tuple[str, str]] = {}
+    marks: dict[str, tuple[str, str, str]] = {}
     kept = []
     for event in events:
         mark = _failing_mark(event)
@@ -273,10 +273,10 @@ def route(
     same socket, else logged once. `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. `owned` is whether an open task owns a task's red required check, having parked the
-    task on it: its failing-checks event is acked with no line. A failing-checks event reporting the head and failed
-    check the session last heard on that subject is acked with no line too."""
+    task on it: its failing-checks event is acked with no line. A failing-checks event reporting the head, check and
+    failure time the session last heard on that subject is acked with no line too."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
-    failed: dict[str, dict[str, tuple[str, str]]] = {}
+    failed: dict[str, dict[str, tuple[str, str, str]]] = {}
     kept = registry.routed()
 
     def registered(store: Registry, name: str) -> tuple[str, Registration | None]:
