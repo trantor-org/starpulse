@@ -35,7 +35,7 @@ from starpulse.contracts.api.dto.requests import (
     JobListRequest,
     LinkDeleteRequest,
     LinkPutRequest,
-    MachineListRequest,
+    MachineBatchRequest,
     MilestoneCreateRequest,
     MilestoneListRequest,
     MilestonePutRequest,
@@ -54,6 +54,7 @@ from starpulse.contracts.api.dto.results import (
     Edited,
     FreezeRequested,
     MachineRetired,
+    MachinesBatched,
     MachineAccepted,
     Parked,
     Reopened,
@@ -69,6 +70,7 @@ from starpulse.contracts.api.dto.transitions import (
 
 #: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
 RESPONSES: dict[str, Any] = {
+    "/api/machines": MachinePage,
     "/api/machines/": MachineRecord,
     "/api/harnesses": Harnesses,
     "/api/doctor": ContractReport,
@@ -88,6 +90,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/tasks": CreateRequest,
     "/api/machines": MachineRecord,
     "/api/machines/{name}": MachineRecord,
+    "/api/machines/batch": MachineBatchRequest,
     "/api/tasks/{id}": TaskPutRequest,
     "/api/milestones": MilestoneCreateRequest,
     "/api/milestones/{id}": MilestonePutRequest,
@@ -101,7 +104,6 @@ REQUESTS: dict[str, type[BaseModel]] = {
 #: Each list route's request body: a POST to a path a PUT also writes, which `REQUESTS` names.
 LISTS: dict[str, type[BaseModel]] = {
     "/api/jobs": JobListRequest,
-    "/api/machines": MachineListRequest,
     "/api/milestones": MilestoneListRequest,
     "/api/docs": DocListRequest,
     "/api/daily-reports": DailyReportListRequest,
@@ -121,6 +123,7 @@ BODIES: dict[str, Any] = {
     "machine_create": MachineAccepted | ApiError,
     "machine_put": MachineAccepted | ApiError,
     "machine_retire": MachineRetired | ApiError,
+    "machine_batch": MachinesBatched | ApiError,
     "spend": Spend | ApiError | WindowTooLong,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
@@ -201,8 +204,9 @@ ROUTES: dict[tuple[str, str], Op] = {
     ),
     ("GET", "/api/jobs/{name}"): _read("One job, with its runner's start page", "job"),
     ("GET", "/api/machines/{name}"): _read("One machine's declared definition, the Board's with its policy rows", "machine"),
-    ("POST", "/api/machines"): _write("A page of the declared machines by name", "machines", MachineListRequest),
-    ("PUT", "/api/machines"): _write("Add a machine to the store", "machine_create", MachineRecord, "201"),
+    ("GET", "/api/machines"): _read("A page of the declared machines by name", "machines", "offset", "limit", "name"),
+    ("POST", "/api/machines"): _write("Add a machine to the store", "machine_create", MachineRecord, "201"),
+    ("POST", "/api/machines/batch"): _write("Apply many machine writes in order", "machine_batch", MachineBatchRequest),
     ("PUT", "/api/machines/{name}"): _write(
         "Write a machine's next version over the base named, with its policy rows", "machine_put", MachineRecord
     ),

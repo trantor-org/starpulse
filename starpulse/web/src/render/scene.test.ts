@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { build, Drawn, pickRows, SUN_FIT, SUN_R, sunTexts, tally, routed, curveDist, glyph, nearestWithin, paged, rings, sample, stateR, terminal, textW, turnPage, type Curve, type Galaxy, type MState, type Pt, type Scene } from "./scene";
+import { build, Drawn, pickRows, SUN_FIT, SUN_R, sunTexts, counted, tally, routed, curveDist, glyph, nearestWithin, paged, rings, sample, stateR, terminal, textW, turnPage, type Curve, type Galaxy, type MState, type Pt, type Scene } from "./scene";
 import { openLedger } from "../api/ledgerStream";
 import { ledgerLevel, type Level } from "./levels";
 import { merge, Moves } from "./sky";
@@ -1851,5 +1851,17 @@ describe("a flow shared by two Board states", () => {
   it("sizes the flow's moon on each host by that host's tasks", () => {
     const orbiting = (state: string) => build(shared(), { kind: "state", id: state }).planets.find((p) => p.name === "ci")?.n;
     expect([orbiting("in_progress"), orbiting("review")]).toEqual([1, 2]);
+  });
+});
+
+describe("tally", () => {
+  it("counts one lifecycle in the singular and more in the plural", () => {
+    expect(tally({ n: 3, subs: ["a"] })).toMatch(/ · 1 lifecycle$/);
+    expect(tally({ n: 3, subs: ["a", "b"] })).toMatch(/ · 2 lifecycles$/);
+  });
+
+  it("names the hover card's lifecycle machines the same way", () => {
+    expect(counted(1, "lifecycle machine")).toBe("1 lifecycle machine");
+    expect(counted(2, "lifecycle machine")).toBe("2 lifecycle machines");
   });
 });

@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.cli import agent_wire
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_url
@@ -41,7 +42,7 @@ _VERDICT = f"{_MOVES} readable"
 #: One task as the board holds it: its phase is the board's own answer, so the read asks for no machine and no other task.
 _ONE = (
     f"query One($ids: [ID!]) {{ board {{ {_ROLES} }} tasks(filter: {{ids: $ids, archived: false}}) {{ items {{ {_TASK} "
-    f"{_VERDICT} {_CRITERIA} {_SKILL} }} }} }}"
+    f"{_VERDICT} {_CRITERIA} {_SKILL} links {{ role ref }} }} }} }}"
 )
 #: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
 _ONE_MACHINE = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} "
@@ -158,6 +159,7 @@ def read_task(base: str, task_id: str) -> dict[str, Any]:
             "moves": read_moves(task["moves"]),
             **{key: task[key] for key in ("criteria", "readable", "phase", "substate")},
             "skill": _present(task["skill"]),
+            "delivered": [link["ref"] for link in task["links"] if link["role"] in DELIVERS],
         }
         for task in items
     ]

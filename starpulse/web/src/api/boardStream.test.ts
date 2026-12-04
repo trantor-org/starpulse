@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
+import { GRACE_MS, LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
 import { READ_TIMEOUT_MS } from "./jobs";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
@@ -346,6 +346,28 @@ describe("openStream", () => {
   });
 
   describe("its link", () => {
+    it("stays live through a reload's hand-over: announced or not, a drop back to the server's whole Board within GRACE_MS is never said", async () => {
+      for (const restarting of [true, false]) {
+        const links: string[] = [];
+        const { s, skies, stream } = await open(READ, { link: (l) => void links.push(l) });
+        s.push("health", health());
+        await settle();
+        const before = skies.length;
+
+        s.push("health", health({ restarting }));
+        await settle();
+        s.end("health");
+        await settle();
+        s.push("health", health({}, false)); // the new server, still reading its board
+        await settle();
+        s.push("health", health());
+        await vi.advanceTimersByTimeAsync(LOST_MS);
+
+        expect([restarting, links, skies.length]).toEqual([restarting, ["live"], before + 1]);
+        stream.close();
+      }
+    });
+
     it("is live from the first health event, and any of its streams ending drops the connection, which reads the board again at once", async () => {
       for (const field of ["health", "tasks", "jobs"]) {
         const links: string[] = [];
@@ -355,7 +377,7 @@ describe("openStream", () => {
         expect(links).toEqual(["live"]);
 
         s.end(field);
-        await settle();
+        await vi.advanceTimersByTimeAsync(GRACE_MS);
 
         expect([field, s.reads(), links]).toEqual([field, 2, ["live", "retrying"]]);
         stream.close();
@@ -372,12 +394,12 @@ describe("openStream", () => {
       const before = skies.length;
 
       s.push("health", health({}, false));
-      await settle();
-      expect([links, skies.length]).toEqual([["live", "retrying", "stale"], before]);
+      await vi.advanceTimersByTimeAsync(GRACE_MS);
+      expect([links, skies.length]).toEqual([["live", "stale"], before]);
 
       s.push("health", health());
       await settle();
-      expect([links, skies.length, skies.at(-1)!.reading]).toEqual([["live", "retrying", "stale", "live"], before + 1, false]);
+      expect([links, skies.length, skies.at(-1)!.reading]).toEqual([["live", "stale", "live"], before + 1, false]);
       stream.close();
     });
 
@@ -409,7 +431,7 @@ describe("openStream", () => {
       expect([s.reads(), links]).toEqual([1, ["live"]]);
 
       s.control.silent = true;
-      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      await vi.advanceTimersByTimeAsync(QUIET_MS + GRACE_MS);
 
       expect([s.reads(), links]).toEqual([2, ["live", "retrying"]]);
       stream.close();
@@ -438,7 +460,9 @@ describe("openStream", () => {
       s.push("health", health({ restarting: true }));
       await settle();
       s.end("health");
-      await settle();
+      await vi.advanceTimersByTimeAsync(GRACE_MS - 100);
+      expect(links).toEqual(["live"]);
+      await vi.advanceTimersByTimeAsync(100);
 
       expect(links).toEqual(["live", "restarting"]);
       stream.close();
@@ -451,7 +475,7 @@ describe("openStream", () => {
       await settle();
       s.gone.add("tasks");
       s.end("jobs");
-      await settle();
+      await vi.advanceTimersByTimeAsync(GRACE_MS);
 
       expect([s.reads(), links]).toEqual([3, ["live", "retrying"]]);
       stream.close();
@@ -486,13 +510,13 @@ describe("openStream", () => {
       const before = skies.length;
 
       s.push("health", health());
-      await settle();
-      expect([links, skies.length]).toEqual([["live", "retrying", "stale"], before]);
+      await vi.advanceTimersByTimeAsync(GRACE_MS);
+      expect([links, skies.length]).toEqual([["live", "stale"], before]);
 
       s.control.hold = false;
       s.release();
       await settle();
-      expect([links, skies.length]).toEqual([["live", "retrying", "stale", "live"], before + 1]);
+      expect([links, skies.length]).toEqual([["live", "stale", "live"], before + 1]);
       stream.close();
     });
 
@@ -557,7 +581,7 @@ describe("openStream", () => {
       timeouts[1]?.abort(new DOMException("timed out", "TimeoutError"));
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
       timeouts[2]?.abort(new DOMException("timed out", "TimeoutError"));
-      await settle();
+      await vi.advanceTimersByTimeAsync(GRACE_MS);
 
       expect([s.reads(), links.at(-1)]).toEqual([2, "retrying"]);
       stream.close();

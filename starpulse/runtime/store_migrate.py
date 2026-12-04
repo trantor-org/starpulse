@@ -23,11 +23,14 @@ if TYPE_CHECKING:
 lazy from sqlalchemy import bindparam, insert, select
 lazy from sqlalchemy.engine import make_url
 
+lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import migrate, revision, settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
+lazy from starpulse.event_log.readmodel.lost_criteria import restore as restore_criteria
+lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteria_restored
 lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.readmodel.snapshot_store import build as build_snapshots
@@ -64,7 +67,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(prog="starpulse migrate", description="bring the store to its current schema")
     parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
-    parser.add_argument("--check", action="store_true", help="migrate nothing: exit 0 when the store needs no migrate, else 1")
+    parser.add_argument(
+        "--check", action="store_true", help="migrate nothing: exit 0 when the store needs no migrate, else 1"
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
@@ -100,11 +105,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def settled(url: str) -> bool:
     """Whether `maintain` has nothing to change: the store is at the chain's head, the stored snapshot holds the stamp
-    of its table definition, and the refold of the head revision finished. It writes nothing, and reads no stamp of a
-    store behind the head, which may hold none of the tables."""
+    of its table definition, the refold of the head revision finished and the lost criteria are restored. It writes
+    nothing, and reads no stamp of a store behind the head, which may hold none of the tables."""
     engine = store_engine(url)
     try:
-        return at_head(engine) and snapshots_built(engine) and _refolded(engine)
+        return at_head(engine) and snapshots_built(engine) and _refolded(engine) and criteria_restored(engine)
     finally:
         engine.dispose()
 
@@ -129,7 +134,8 @@ def maintain(
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
     With `fold` (the `starpulse migrate` run) it folds the Task History and the `machine:events` the store holds past
     the read model's checkpoints, placing machine tasks with `keys`, then runs the migration steps over the open Tasks
-    and folds what they append. It never rebuilds a row: a table's shape changes by
+    and folds what they append, and once per store gives back the criteria revision 0113 deleted
+    (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
     a migration, and `starpulse replay` repairs a named Task. The stored snapshot is emptied only when its own table
     definition changed.
     """
@@ -141,10 +147,16 @@ def maintain(
             projector = Projector(engine, EventStore(engine), log=log, drawn=machines, keys=keys)
             projector.catch_up()
             report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
-            logger.info("migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy))
+            logger.info(
+                "migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy)
+            )
             if report.legacy:
                 logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
             projector.catch_up()
+            logger.info(
+                "migrate: gave %d tasks back the criteria their History records",
+                restore_criteria(engine, SearchIndex.open(engine)),
+            )
             projector.restate_all()
             build_snapshots(engine)
             _record_refold(engine)
@@ -207,7 +219,6 @@ def _import_setting(log: EventLog, key: str, file: Path, field: str) -> None:
 
 
 def _import_runs(engine: Engine, file: Path) -> None:
-
 
     try:
         text = file.read_text()

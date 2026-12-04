@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.errors import ApiError, SkillRefusal
+from starpulse.contracts.api.dto.errors import ApiError, Conflict, NotFound, SkillRefusal, Unprocessable
 
 
 class Edited(_Api):
@@ -89,7 +89,7 @@ class CreatedEach(_Api):
 
 
 class MachineAccepted(_Api):
-    """`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`."""
+    """`POST /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`."""
 
     accepted: bool
     hash: str
@@ -97,6 +97,12 @@ class MachineAccepted(_Api):
 
 class MachineRetired(_Api):
     machine: str
+
+
+class MachinesBatched(_Api):
+    """A machine batch's answer: for each op, in order, what its single route would answer."""
+
+    results: list[MachineAccepted | MachineRetired | NotFound | Conflict | Unprocessable]
 
 
 class Started(_Api):

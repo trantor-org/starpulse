@@ -52,7 +52,7 @@ from graphql import (
 )
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
-from pydantic_core import to_json
+from pydantic_core import from_json, to_json
 from graphql.pyutils import Undefined
 from starlette.requests import Request
 from starlette.responses import Response
@@ -60,7 +60,7 @@ from strawberry.printer import print_schema
 from strawberry.schema.config import StrawberryConfig
 from strawberry.schema.schema_converter import GraphQLCoreConverter
 
-from starpulse.board.model.feed.views import CARD_FIELDS
+from starpulse.board.model.feed.views import CARD_FIELDS, with_model
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
@@ -269,7 +269,7 @@ def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], 
     tasks by id or finish, the board's first. Ids it names are the only cards read."""
     archived, ids = narrowing.get("archived"), narrowing.get("ids")
     if archived:
-        return feed.archived_cards(ids, since)
+        return feed.archived_cards(ids, since, label=narrowing.get("label"))
     board = feed.listed(*reads, only=ids)
     if archived is False:
         done = lane_id(feed.roles.done)
@@ -323,9 +323,7 @@ async def _tasks(
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
         array, total = await _worker(info, _written, info.context["feed"], shape, narrowing)
-        token = f"spliced-{uuid4().hex}"
-        spliced[token] = array
-        return {"position": position, "items": _Spliced([token]), "total": total}
+        return {"position": position, "items": _splice(info, array), "total": total}
     feed = info.context["feed"]
     ranked = None
     if "similarTo" in narrowing:
@@ -333,12 +331,12 @@ async def _tasks(
         narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
     days = narrowing.get("finishedWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
-    if limit is not None and narrowing.keys() <= {"archived", "milestone"} and narrowing.get("archived"):
-        milestone = narrowing.get(
-            "milestone"
-        )  # a page of the archive reads that many rows of one index range, never every archived task
-        items = await _worker(info, feed.archived_cards, None, None, milestone, limit, offset)
-        total = await _worker(info, feed.archived_count, milestone)
+    if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):
+        # a page of the archive walks one index range until it is full, never loading every archived card; a label has
+        # no index, so its page and count test archived rows one by one
+        milestone, label = narrowing.get("milestone"), narrowing.get("label")
+        items = await _worker(info, feed.archived_cards, None, None, milestone, limit, offset, label)
+        total = await _worker(info, feed.archived_count, milestone, label)
         listed = {agent["id"]: agent for agent in items}
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
         return {"position": position, "items": items, "total": total}
@@ -360,6 +358,22 @@ _WRITTEN = frozenset({("PullRequest", "files")})
 
 class _Spliced(list):
     """A `tasks` items list the feed wrote as JSON: its one token, which `_run` replaces in the encoded body by the array."""
+
+
+def _splice(info: strawberry.Info, array: str) -> _Spliced:
+    """The list whose JSON is `array`, which `_run` writes into the body as it stands."""
+    token = f"spliced-{uuid4().hex}"
+    info.context["spliced"][token] = array
+    return _Spliced([token])
+
+
+def _list_selection(info: strawberry.Info) -> Shape | None:
+    """The resolving list field's selection as a shape when its JSON may be spliced: one undirected field, every one it
+    selects plain, in a request whose body `_run` encodes."""
+    raw = info._raw_info
+    if info.context.get("spliced") is None or len(raw.field_nodes) != 1 or raw.field_nodes[0].directives:
+        return None
+    return _plain(get_named_type(raw.return_type), _spread(raw, raw.field_nodes[0].selection_set.selections))
 
 
 def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
@@ -477,14 +491,8 @@ async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
 @task_list("settled")
 async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     rows = [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
-    spliced = info.context.get("spliced")
-    raw = info._raw_info
-    if spliced is not None and len(raw.field_nodes) == 1 and not raw.field_nodes[0].directives:
-        shape = _plain(get_named_type(raw.return_type), _spread(raw, raw.field_nodes[0].selection_set.selections))
-        if shape is not None:  # a plain selection: the entries' JSON is written whole, not field by field
-            token = f"spliced-{uuid4().hex}"
-            spliced[token] = to_json([{key: row[name] for key, name, _ in shape} for row in rows]).decode()
-            return _Spliced([token])
+    if (shape := _list_selection(info)) is not None:  # the entries' JSON is written whole, not field by field
+        return _splice(info, to_json([{key: row[name] for key, name, _ in shape} for row in rows]).decode())
     return rows
 
 
@@ -500,8 +508,24 @@ async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info
     return (await _done(parent, info))["archived_today"]
 
 
+@lru_cache(maxsize=1 << 15)  # the live board's 2,666 machine rows, for each of the few selections asked of them
+def _machine_row(shape: Shape, machine: str, stored: str) -> bytes:
+    # A machine row's JSON as the executor answers `shape`. Its stored text names all of it, so it is written once:
+    # writing every row on each read alone outlasts the read's 50 ms budget.
+    row = {**with_model(from_json(stored)), "machine": machine}
+    return to_json(_project(SCHEMA.type_map["MachineTask"], row, shape))
+
+
+def _machine_array(feed: Any, shape: Shape, only: str | None) -> str:
+    rows = (_machine_row(shape, name, agent) for name, agent in feed.machine_agents(only, stored=True))
+    return f"[{b','.join(rows).decode()}]"
+
+
 @task_list("machineTasks")
 async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:  # noqa: V103 -- `task_list` registers it
+    if trail is None and (shape := _list_selection(info)) is not None:
+        with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
+            return _splice(info, await _worker(info, _machine_array, info.context["feed"], shape, only))
     placed = await _worker(info, info.context["feed"].machine_agents, only)
     if trail is not None:
         placed = [(name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed]
@@ -1481,7 +1505,7 @@ async def _run(request: Request, operation: list[str]) -> Response:
         except GraphQLError as error:  # a parse error, answered as a validation one
             errors = [error]
         operation[:] = [_label(payload, document, api.services.views)]
-    context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.workers}
+    context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.resolvers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
     spliced: dict[str, str] = {}

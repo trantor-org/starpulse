@@ -268,11 +268,12 @@ def archived(
     ids: Collection[str] | None = None,
     since: float | None = None,
     offset: int = 0,
+    label: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """The archived Tasks changed before `before` (None: any time), newest first: one range of the
-    archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after
-    it. A page (`limit` after `offset`) orders by the index alone, so it steps over the earlier index entries, reads that
-    many rows and sorts none; a read of every one breaks a tie by id."""
+    archive index; `milestone` keeps those of that milestone, `ids` those it names, `since` those changed at or after
+    it and `label` those carrying it. A page (`limit` after `offset`) orders by the index alone, so it sorts none and
+    reads on only until that many match past the earlier ones; a read of every one breaks a tie by id."""
     params: dict[str, Any] = {}
     where = [f"{_column('archived')} = 1"]
     if milestone is not None:
@@ -283,6 +284,9 @@ def archived(
     if since is not None:
         where.append(f"{_column('updated_at')} >= :since")
         params["since"] = since
+    if label is not None:
+        where.append(f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = :label)")
+        params["label"] = label
     if before is not None:
         where.append(f"{_column('updated_at')} < :before")
         params["before"] = before

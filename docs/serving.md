@@ -57,7 +57,11 @@ only on 3.15t. On that build mimalloc keeps freed pages resident until its purge
 against about 1 GB live in one deployment, 1.5-1.7 GB with no delay), so `serve` sets `MIMALLOC_PURGE_DELAY=0` in every
 child it supervises unless its own environment already names a value, which the child keeps.
 
-A subscription (`POST /graphql` answered as `text/event-stream`) leaves that pool for as long as it stays open and is counted
+A GraphQL query's fields run on a second pool, also `REQUEST_THREADS` wide, so one query that reads many tasks never
+leaves the page or `/api/health` without a request worker; fields past that pool wait for a thread rather than being
+refused.
+
+A subscription (`POST /graphql` answered as `text/event-stream`) leaves the request pool for as long as it stays open and is counted
 against `STREAM_LIMIT` (256) instead, so a crowd of long-lived subscriptions never takes the worker a short request needs. A
 stream past the limit gets `503` with `Retry-After: 5` and the client reconnects. The same middleware owns the
 stream's place: it is taken when the handler admits the stream and given back once, when the request ends, whether the
@@ -265,6 +269,9 @@ The page keeps its last Board on screen while the connection is down and says wh
 and the `live · <time> MST` line sit. The note replaces that line until the connection is live again; `<time>` is the
 clock time of the last data the page drew.
 
+A live page says nothing of a drop or an announced restart for 10 s (`GRACE_MS`): back to the server's whole Board inside
+that time, as after a reload's hand-over, it stays `live`. The states below are what it says after that.
+
 | State | Dot | Note | When |
 | --- | --- | --- | --- |
 | Live | green | `live · HH:MM MST` | The stream is open. |
@@ -282,7 +289,7 @@ Each connect replaces the page's Board with a fresh snapshot.
 The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `POST /api/jobs`, then
 follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered, the merge Ledger's
 `occurrences` marks and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
-build check and the clock. A page holds what it drew through a drop, marked `stale`, until the next read replaces it; a server
+build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
 While the Board is replaying after a start, the feed publishes no delta, so a consumer such as the
@@ -358,11 +365,10 @@ GET /api/health     {ready, components}: 200 when the event log opened at the sc
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
                    `starpulse rehearse` read it
-POST /api/machines
-                   {items, total}: a page of the declared machines by name, each `{name, type, parents}`. The body is
-                   `{offset, limit, filter}` (`limit` default 50; `filter.name` keeps one name). `type` is `machine`,
-                   `phase machine` or `sub-machine`; `parents` the links that run it, each `{machine, state, exits, routes,
-                   when, skill}`
+GET /api/machines  {items, total}: a page of the declared machines by name, each `{name, type, parents}`. The query is
+                   `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
+                   out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
+                   `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 POST /api/daily-reports
                    {items}: one machine's counts and summed durations of its moves, read from the stored daily rows
                    (`starpulse_daily_report`, one per machine, local day and transition, days cut at America/Phoenix
@@ -380,12 +386,20 @@ GET /api/machines/{name}
                    Board's `policies` are the governing policy's table rows, read on each request; `hash` is the `base` of a
                    write, an opaque token for the store's active version (null when the store holds none), on the Board
                    covering its stored policy rows too. An unknown name is 404
-PUT /api/machines, PUT /api/machines/{name}
-                   Write a machine in that same shape: `PUT /api/machines` creates it (201; 409 when the name is taken),
+POST /api/machines, PUT /api/machines/{name}
+                   Write a machine in that same shape: `POST /api/machines` creates it (201; 409 when the name is taken),
                    `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base`, which on the
                    Board a policy-row change alone makes, or a stranded live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
                    schema refuses, a parent link its parent does not hold, or `policies` on a machine other than the
                    Board is 422
+DELETE /api/machines/{name}
+                   Archive a machine, keeping every version: `{machine}` (404 with no active version; 409 for the Board's
+                   machine or one an active machine lists as a submachine)
+POST /api/machines/batch
+                   `{ops}`, each `{op: "create", body}`, `{op: "put", name, body}` or `{op: "archive", name}`, `body` the
+                   single write's. 200 with `{results}`: per op, in order, what its single route answers, applied in its
+                   own transaction, so a refused op leaves the others applied. A refused op's result is the `{error}` body
+                   alone, with no status: `error` says why. A malformed batch is 422 and applies none
 POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
                    {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}],
                    `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the
@@ -470,7 +484,7 @@ included), and one active hash per machine in `starpulse_machine_active`. Nothin
 - Archived Tasks count as live. The live board is still file-based, so only the event-sourced Task streams are remapped.
 
 `serve` reads no machine file at start or on a reload: the store is the source, and a machine changes only through
-`PUT` and `DELETE /api/machines` (over the `hash` that `GET /api/machines/{name}` reports). The files are an optional
+the `/api/machines` writes (a `PUT` over the `hash` that `GET /api/machines/{name}` reports). The files are an optional
 copy. `starpulse machines import [PATH ...]` (`starpulse/runtime/machine_files.py`) activates the Board's `[board]
 machine` file and each file in `.starpulse/machines/` (or the `PATH`s named) as each machine's active version, the way a
 first install fills an empty store, and makes an imported file the active version over one the store holds. The store
@@ -1539,7 +1553,7 @@ as recent as the newest task of the machine and every machine nested below it, t
 task comes last. The snapshot's `flows` carries every machine and its ties, so the page draws every row from it and
 pages nothing. A machine's **ties** are declared (a `submachines` link on another machine's state) or a DAG launch; a
 machine is nested only where a file declares it. Each machine file declares its `type` and `parents`, and the loader
-refuses a file whose `parents` differ from the machines whose `submachines` name it. `POST /api/machines` and
+refuses a file whose `parents` differ from the machines whose `submachines` name it. `GET /api/machines` and
 `GET /api/machines/{name}` show that config.
 
 The page scrolls the rows under the fixed top by the wheel, Page Up and Page Down, the arrow keys, Home and End and a

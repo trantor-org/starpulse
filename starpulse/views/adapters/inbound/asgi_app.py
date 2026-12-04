@@ -368,6 +368,9 @@ class PageApp:
         self._files = _Build(directory=static, check_dir=False)
         self._workers = CapacityLimiter(REQUEST_THREADS)
         self._reserve = CapacityLimiter(RESERVE_THREADS)
+        # a GraphQL query resolves its fields on many threads at once: on the pool above, a few of them would fill it and
+        # every other request, the page's included, would be refused
+        self._resolvers = CapacityLimiter(REQUEST_THREADS)
         self._inflight = _Inflight()
         self._frames = CapacityLimiter(
             math.inf
@@ -410,6 +413,7 @@ class PageApp:
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on
+        self._app.state.resolvers = self._resolvers  # a GraphQL query's fields run on these instead
         self._app.state.pump = self.pump  # and a stream writes its frames through this
 
     @contextlib.asynccontextmanager

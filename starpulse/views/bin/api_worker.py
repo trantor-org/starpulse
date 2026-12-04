@@ -12,9 +12,12 @@ the process, as the page is built from the whole config once.
 
 import argparse
 import dataclasses
+import fcntl
 import gc
 import os
+import shutil
 import socket
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -271,7 +274,13 @@ def serve_page(
     snapshots = Snapshots(SnapshotStore(log.engine), log, stop)
     gc.callbacks.append(PAUSES.callback)
     bound_full_collections()
-    app = page_app(feed, snapshots, host.static, store, board, services, caught_up=caught_up)
+    # a deploy reinstalls the venv under this process, so it serves a copy of the build it started with
+    build = tempfile.TemporaryDirectory(prefix="starpulse-page-")
+    static = Path(shutil.copytree(host.static, build.name, dirs_exist_ok=True))
+    # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
+    locked = os.open(static, os.O_RDONLY)
+    fcntl.flock(locked, fcntl.LOCK_SH)
+    app = page_app(feed, snapshots, static, store, board, services, caught_up=caught_up)
     try:
         httpd = PageServer(
             app,
@@ -288,3 +297,5 @@ def serve_page(
         ledgers.shutdown(wait=True, cancel_futures=True)  # a running rebuild ends before the stores it reads close
         log.close()
         store.engine.dispose()
+        os.close(locked)
+        build.cleanup()

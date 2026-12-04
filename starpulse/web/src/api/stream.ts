@@ -5,7 +5,7 @@ import { apiFetch } from "./apiFetch";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
 import { openLedger, type LedgerMarks } from "./ledgerStream";
-import { LOST_MS, retryWait } from "./retry";
+import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep, same } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { follow, type Post } from "./subscribe";
@@ -264,7 +264,8 @@ function takeEarlyRead(): { view: Promise<{ query: string }>; read: Promise<Resp
  * then the subscriptions that follow them (the document's `tasks` subscription and `jobs` from the positions the reads answered, the merge Ledger's marks for the Star Map's view) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
- * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop, marked `stale`.
+ * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
+ * or that the server is restarting, only when it is not back to the server's whole Board within GRACE_MS.
  */
 export function openStream(
   handlers: StreamHandlers,
@@ -303,14 +304,24 @@ export function openStream(
     handlers.snapshot(skyOf(held, reading, Date.now() / 1000 + skew), kind);
     if (!old || reading) return;
     old = false;
-    if (showing === "stale") show("live");
+    if (!announced) show("live");
   };
 
   let showing: Link | null = null;
-  const show = (state: Link) => {
+  /** What a page that left live has yet to say: said once `grace` fires, never if it is live again first. */
+  let due: Link = "live";
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const say = (state: Link) => {
+    clearTimeout(grace);
+    grace = undefined;
     if (state === showing) return;
     showing = state;
     handlers.link?.(state);
+  };
+  const show = (state: Link) => {
+    if (showing !== "live" || state === "live" || state === "offline") return say(state);
+    due = state;
+    grace ??= setTimeout(() => say(due), GRACE_MS);
   };
   let attempts = 0;
   let announced = false;
@@ -461,6 +472,7 @@ export function openStream(
       stop.abort();
       clearTimeout(timer);
       clearTimeout(lost);
+      clearTimeout(grace);
       open?.close();
     },
     /** Read `next` from now on: an open connection ends and reads it at once, the Board it drew held until the new read is handed over. */

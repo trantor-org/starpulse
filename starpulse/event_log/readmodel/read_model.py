@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from pydantic_core import from_json, to_json
-from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
+from sqlalchemy import Connection, Engine, Select, Text, func, or_, select, type_coerce, union_all
 
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
@@ -119,11 +119,15 @@ class ReadModel:
         ids: Collection[str] | None = None,
         since: float | None = None,
         offset: int = 0,
+        label: str | None = None,
     ) -> list[dict[str, Any]]:
         """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
-        `milestone`, of `ids` and changed at or after `since` when given; a limited read skips the newest `offset`."""
+        `milestone`, of `ids`, changed at or after `since` and carrying `label` when given; a limited read skips the
+        newest `offset`."""
         with self._reading() as db:
-            found = db.exec_driver_sql(*hot_sql.archived(before, limit, milestone, ids, since, offset)).mappings()
+            found = db.exec_driver_sql(
+                *hot_sql.archived(before, limit, milestone, ids, since, offset, label)
+            ).mappings()
             return [fixed_sql.decode(tasks, item) for item in found]
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
@@ -244,10 +248,10 @@ class ReadModel:
         """The ids of every archived Task."""
         return set(self._ids(queries.archived_ids()))
 
-    def archived_count(self, milestone: str | None = None) -> int:
-        """How many Tasks are archived, of `milestone` when given."""
+    def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:
+        """How many Tasks are archived, of `milestone` and carrying `label` when given."""
         with self._reading() as db:
-            return db.execute(queries.archived_count(milestone)).scalar_one()
+            return db.execute(queries.archived_count(milestone, label)).scalar_one()
 
     def archived_since(self, since: float) -> int:
         """How many Tasks were archived at or after `since`."""
@@ -301,15 +305,16 @@ class ReadModel:
         live_since: float | None = None,
         machine: str | None = None,
         only_task: str | None = None,
-    ) -> dict[str, list[dict[str, Any]]]:
+        stored: bool = False,
+    ) -> dict[str, list[Any]]:
         """Every machine's agents (`machine`: that one's alone; `only_task`: that Task's alone) placed at or after `since`, keyed by
         machine; a machine with none is absent.
 
         `keep_open` is the Board's done lane: an agent placed earlier stays while its Task is live (`queries.live`):
-        unarchived and not done, or done at or after `live_since`.
+        unarchived and not done, or done at or after `live_since`. With `stored`, each agent is its stored JSON text, undecoded.
         """
-        lanes: dict[str, list[dict[str, Any]]] = {}
-        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task):
+        lanes: dict[str, list[Any]] = {}
+        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task, stored):
             lanes.setdefault(name, []).append(agent)
         return lanes
 
@@ -336,10 +341,12 @@ class ReadModel:
         keep_open: str | None = None,
         live_since: float | None = None,
         only_task: str | None = None,
-    ) -> list[tuple[str, dict[str, Any], int]]:
+        stored: bool = False,
+    ) -> list[tuple[str, Any, int]]:
         mt = machine_tasks.c
         task = task_uuid.key_of(mt.task_uuid).label("task")
-        statement = select(mt.machine, task, mt.agent, mt.seq)
+        agent = type_coerce(mt.agent, Text).label("agent") if stored else mt.agent
+        statement = select(mt.machine, task, agent, mt.seq)
         if machine is not None:
             statement = statement.where(mt.machine == machine)
         if only_task is not None:

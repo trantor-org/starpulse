@@ -1,23 +1,30 @@
 """Machines, in the structured shape: states, transitions, writers and launches as rows, links both ways.
 
-- `POST /api/machines`: a page of the declared machines by name (`offset`, `limit`, `filter.name`): `items`, `total`.
+- `GET /api/machines`: a page of the declared machines by name (`offset`, `limit`, `name`): `items`, `total`.
 - `GET /api/machines/{name}`: one machine's definition and the `hash` of its stored version; the Board's also holds
   the governing policy rows, and its `hash` covers the stored ones, so a change to either makes a `base` stale.
-- `PUT /api/machines`: add a machine to the store, with its policy rows (201; 409 taken; 422 bad definition).
+- `POST /api/machines`: add a machine to the store, with its policy rows (201; 409 taken; 422 bad definition).
 - `PUT /api/machines/{name}`: write a new version over a `base` hash, with its policy rows (409 stale base or stranded
   task; 404 unknown; 422 bad).
-- `DELETE /api/machines/{name}`: retire a machine, keeping every version (409 for the Board's or a submachine).
+- `DELETE /api/machines/{name}`: archive a machine, keeping every version (409 for the Board's or a submachine).
+- `POST /api/machines/batch`: many of those three writes in order, one result or refusal each.
 """
 
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs
 
+from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import Response
 
-from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.requests import MachineBatchRequest
+from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole, whole_body
+from starpulse.views.adapters.inbound.api.writing import returned, whole
+from starpulse.views.application.commands.guard import checked
 from starpulse.views.application.commands.machines import (
+    batch_machines,
     create_machine,
     delete_machine,
     machine_record,
@@ -31,31 +38,46 @@ if TYPE_CHECKING:  # annotation only
 
 
 @reading
+def listed(request: Request) -> Response:
+    services = seams(request).services
+    asked = parse_qs(request.url.query, keep_blank_values=True)  # a blank or valueless parameter is still refused
+    page = machines_list(asked, services.documents, services.machines)
+    return answer(request, encode("machines", page), 200)
+
+
+@reading
 def record(request: Request) -> Response:
-    api = seams(request)
-    services = api.services
-    status, body = machine_record(request.path_params["name"], services.documents, services.policies, services.machines)
-    return answer(request, encode("machine", body), status)
+    services = seams(request).services
+    found = machine_record(request.path_params["name"], services.documents, services.policies, services.machines)
+    return answer(request, encode("machine", found), 200)
+
+
+def _body[M: BaseModel](request: Request, model: type[M]) -> M:
+    """The request's whole body as `model`, strictly; raises its 422."""
+    raw = whole(request)
+    return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 
 def routes(api: Api) -> list[ApiRoute]:
     store, documents = api.services.machines, api.services.documents
+
+    def created(request: Request) -> object:
+        return create_machine(_body(request, MachineRecord), documents, store)
+
+    def put(request: Request) -> object:
+        return put_machine(_body(request, MachineRecord), request.path_params["name"], documents, store)
+
+    def archived(request: Request) -> object:
+        return delete_machine(request.path_params["name"], store)
+
+    def batched(request: Request) -> object:
+        return batch_machines(_body(request, MachineBatchRequest), documents, store)
+
     return [
+        ReadRoute("/machines", listed, frozenset({"offset", "limit", "name"})),
         ReadRoute("/machines/{name}", record),
-        WriteRoute(
-            "/machines",
-            ("POST",),
-            written("machines", whole_body(lambda client, raw: machines_list(client, raw, documents, store))),
-        ),
-        WriteRoute("/machines", ("PUT",), written("machine_create", whole_body(lambda who, raw: create_machine(who, raw, documents, store)))),
-        WriteRoute(
-            "/machines/{name}",
-            ("PUT",),
-            written("machine_put", lambda request: put_machine(client(request), whole(request), request.path_params["name"], documents, store)),
-        ),
-        WriteRoute(
-            "/machines/{name}",
-            ("DELETE",),
-            written("machine_retire", lambda request: delete_machine(client(request), request.path_params["name"], store)),
-        ),
+        WriteRoute("/machines", ("POST",), returned("machine_create", created, 201)),
+        WriteRoute("/machines/batch", ("POST",), returned("machine_batch", batched)),
+        WriteRoute("/machines/{name}", ("PUT",), returned("machine_put", put)),
+        WriteRoute("/machines/{name}", ("DELETE",), returned("machine_retire", archived)),
     ]

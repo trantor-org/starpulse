@@ -23,6 +23,7 @@ export interface ApiContract {
     | DuplicatesChecked
     | MachineAccepted
     | MachineRetired
+    | MachinesBatched
     | Started
     | Accepted
     | ApiError
@@ -71,7 +72,7 @@ export interface ApiContract {
     | MilestoneCreateRequest
     | MachineRecord
     | JobListRequest
-    | MachineListRequest
+    | MachineBatchRequest
     | MilestoneListRequest
     | MilestonePutRequest
     | DocCreateRequest
@@ -348,7 +349,7 @@ export interface ApiError {
   [k: string]: unknown;
 }
 /**
- * `PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.
+ * `POST /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.
  */
 export interface MachineAccepted {
   accepted: boolean;
@@ -357,6 +358,56 @@ export interface MachineAccepted {
 }
 export interface MachineRetired {
   machine: string;
+  [k: string]: unknown;
+}
+/**
+ * A machine batch's answer: for each op, in order, what its single route would answer.
+ */
+export interface MachinesBatched {
+  results: (MachineAccepted | MachineRetired | NotFound | Conflict | Unprocessable)[];
+  [k: string]: unknown;
+}
+/**
+ * A 404: the record the route names does not exist.
+ */
+export interface NotFound {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 409: a request the state of the board refuses.
+ */
+export interface Conflict {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.
+ */
+export interface Unprocessable {
+  detail?: FieldFault[] | null;
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
+ * One fault of a body: where it is, what is wrong, and the kind of fault.
+ */
+export interface FieldFault {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
   [k: string]: unknown;
 }
 export interface Started {
@@ -508,28 +559,6 @@ export interface Forbidden {
   [k: string]: unknown;
 }
 /**
- * A 404: the record the route names does not exist.
- */
-export interface NotFound {
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  [k: string]: unknown;
-}
-/**
- * A 409: a request the state of the board refuses.
- */
-export interface Conflict {
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  [k: string]: unknown;
-}
-/**
  * A 409 a skill satisfies.
  */
 export interface SkillConflict {
@@ -572,27 +601,6 @@ export interface UnsupportedMedia {
   schema?: {
     [k: string]: unknown;
   } | null;
-  [k: string]: unknown;
-}
-/**
- * A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.
- */
-export interface Unprocessable {
-  detail?: FieldFault[] | null;
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  [k: string]: unknown;
-}
-/**
- * One fault of a body: where it is, what is wrong, and the kind of fault.
- */
-export interface FieldFault {
-  loc: (string | number)[];
-  msg: string;
-  type: string;
   [k: string]: unknown;
 }
 /**
@@ -2479,7 +2487,7 @@ export interface MachineNext {
   name: string;
 }
 /**
- * `POST /api/machines`: one page of the declared machines by name, and how many the filter keeps.
+ * `GET /api/machines`: one page of the declared machines by name, and how many the filter keeps.
  */
 export interface MachinePage {
   items: MachineRow[];
@@ -2487,7 +2495,7 @@ export interface MachinePage {
   [k: string]: unknown;
 }
 /**
- * A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under.
+ * A machine of `GET /api/machines`: its name, its declared `type` and the links of the machines it runs under.
  */
 export interface MachineRow {
   name: string;
@@ -2984,18 +2992,32 @@ export interface JobListRequest {
  */
 export interface NoFilter {}
 /**
- * `POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.
+ * `POST /api/machines/batch`: the machine writes to apply, in order.
  */
-export interface MachineListRequest {
-  filter?: MachineFilter;
-  limit?: number;
-  offset?: number;
+export interface MachineBatchRequest {
+  ops: (CreateMachineOp | PutMachineOp | ArchiveMachineOp)[];
 }
 /**
- * The `filter` of `POST /api/machines`: `name` keeps the one machine of that name.
+ * A batch op doing what `POST /api/machines` does with `body`.
  */
-export interface MachineFilter {
-  name?: string;
+export interface CreateMachineOp {
+  body: MachineRecord;
+  op: "create";
+}
+/**
+ * A batch op doing what `PUT /api/machines/{name}` does with `body`.
+ */
+export interface PutMachineOp {
+  body: MachineRecord;
+  name: string;
+  op: "put";
+}
+/**
+ * A batch op doing what `DELETE /api/machines/{name}` does.
+ */
+export interface ArchiveMachineOp {
+  name: string;
+  op: "archive";
 }
 /**
  * `POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.

@@ -211,9 +211,13 @@ def since(seq: int, limit: int) -> Select[Any]:
     return select(*SUMMARY).where(tasks.c.seq > seq).order_by(tasks.c.seq).limit(limit)
 
 
-def archived_count(milestone: str | None = None) -> Select[Any]:
-    """How many Tasks are archived, of `milestone` when given: one range of the archive index."""
+def archived_count(milestone: str | None = None, label: str | None = None) -> Select[Any]:
+    """How many Tasks are archived, of `milestone` and carrying `label` when given: one range of the archive index,
+    whose every row a `label` reads, as no index holds labels."""
     query = select(func.count()).where(tasks.c.archived == true())
+    if label is not None:
+        each = func.json_each(tasks.c.labels).table_valued("value")
+        query = query.where(select(each.c.value).where(each.c.value == label).exists())
     return query if milestone is None else query.where(tasks.c.milestone == milestone)
 
 

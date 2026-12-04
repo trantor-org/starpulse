@@ -53,7 +53,7 @@ from starpulse.contracts.api.dto.requests import (
     HarnessesRequest,
     IncidentRequest,
     JobListRequest,
-    MachineListRequest,
+    MachineBatchRequest,
     MilestoneCreateRequest,
     MilestoneListRequest,
     MilestonePutRequest,
@@ -72,6 +72,7 @@ from starpulse.contracts.api.dto.results import (
     Edited,
     FreezeRequested,
     MachineRetired,
+    MachinesBatched,
     MachineAccepted,
     Parked,
     Reopened,
@@ -116,7 +117,7 @@ class ApiContract(_Api):
         | MilestoneCreateRequest
         | MachineRecord
         | JobListRequest
-        | MachineListRequest
+        | MachineBatchRequest
         | MilestoneListRequest
         | MilestonePutRequest
         | DocCreateRequest
@@ -143,6 +144,7 @@ class ApiContract(_Api):
         | DuplicatesChecked
         | MachineAccepted
         | MachineRetired
+        | MachinesBatched
         | Started
         | Accepted
         | ApiError

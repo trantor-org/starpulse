@@ -114,7 +114,7 @@ function SessionRows({ session, assignee, worked, startLane }: { session: Return
       </div>
     );
   }
-  return <div className="none">{worked ?"No session has claimed it: worked by hand" : startLane ? "No session holds this task. ▶ Start session, top right, opens one." : "No session holds this task"}</div>;
+  return <div className="none">{worked ?"No session has claimed it: worked by hand" : startLane ? "No session holds this task. ▶ Start session opens one." : "No session holds this task"}</div>;
 }
 
 const checkClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);

@@ -245,7 +245,7 @@ describe("the task view's right rail", () => {
     it("says no session holds the task, pointing a startable task to Start session and an In progress one to being worked by hand", () => {
       const none = (over: Partial<KanbanTask>, lane: string) => rows(draw({ record: { ...record, session: "" }, ...lanes(lane, over) }), "Session");
 
-      expect(none({}, "ready")).toContain("No session holds this task. ▶ Start session, top right, opens one.");
+      expect(none({}, "ready")).toContain("No session holds this task. ▶ Start session opens one.");
       expect(none({}, "review")).toContain("No session holds this task</");
       expect(none({}, "in_progress")).toContain("No session has claimed it: worked by hand");
       expect(none({}, "ready")).not.toContain("Open the claiming session");

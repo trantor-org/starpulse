@@ -489,8 +489,10 @@ export const sunTexts = (name: string, count: string): { lines: SunLine[]; r: nu
       return { lines, r: reach / SUN_FIT + SUN_PAD };
     })
     .sort((a, b) => a.lines.length - b.lines.length);
+/** `n` of `noun`, plural unless it is one. */
+export const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 /** A Board state's count line: its tasks, and its lifecycles when it holds any. */
-export const tally = (g: { n: number; today?: number; subs: unknown[] }) => `${countText(g.n, g.today)}${g.subs.length ? ` · ${g.subs.length} lifecycles` : ""}`;
+export const tally = (g: { n: number; today?: number; subs: unknown[] }) => `${countText(g.n, g.today)}${g.subs.length ? ` · ${counted(g.subs.length, "lifecycle")}` : ""}`;
 /**
  * A machine state's radius from its task count, growing with its square root to a fixed maximum (near 150 tasks on a machine level, 55 inside
  * a planet).

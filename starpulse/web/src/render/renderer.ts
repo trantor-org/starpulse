@@ -25,7 +25,7 @@ import { type Hits } from "../features/level/ledgerRows";
 import { dragMove, dragStart, keyScroll, wheelScroll } from "../features/level/ledgerScroll";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP, TAU, bez, build, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type GNode, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
+  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type GNode, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, hosted, merge, withLedgers, type Move, type Sky } from "./sky";
@@ -827,7 +827,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   const writerLine = (w: Writer & { event?: string }) => `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;
   const pagerTip = (pager: Pager) =>
-    `<div class="k">page ${pager.page + 1} of ${pager.pages} · click to turn ${pager.d < 0 ? "back" : "forward"} to page ${turnPage(pager) + 1}</div><div class="n">${esc(pager.title)}</div>${pager.hidden.length ? `${pager.hidden.length} lifecycle machine${pager.hidden.length === 1 ? "" : "s"} this way<br>${pager.hidden.slice(0, 12).map(esc).join("<br>")}${pager.hidden.length > 12 ? "<br>…" : ""}` : ""}`;
+    `<div class="k">page ${pager.page + 1} of ${pager.pages} · click to turn ${pager.d < 0 ? "back" : "forward"} to page ${turnPage(pager) + 1}</div><div class="n">${esc(pager.title)}</div>${pager.hidden.length ? `${counted(pager.hidden.length, "lifecycle machine")} this way<br>${pager.hidden.slice(0, 12).map(esc).join("<br>")}${pager.hidden.length > 12 ? "<br>…" : ""}` : ""}`;
   function tipHtml(h: Hover): string {
     const sky = S!;
     switch (h.kind) {
@@ -844,7 +844,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         return `<div class="k">DAG · ${esc(o.group)} · ${esc(o.active?.some((r) => r.status === "running") ? "running" : o.status)}</div><div class="n">${esc(o.name)}</div>${fanTip(o, S?.pools)}${crit ? `<div class="k">${crit}</div>` : ""}${l.length ? `<div class="k">launches ${l.map(esc).join(", ")}</div>` : ""}${o.steps.length} step${o.steps.length === 1 ? "" : "s"}: ${o.steps.map((s) => esc(s.name)).join(" → ")}${o.finishedAt ? `<div class="k">last run ${hhmm(finished(o.finishedAt))} MST</div>` : ""}`;
       }
       case "galaxy":
-        return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${h.o.subs.length} lifecycle machines inside` : ""}`;
+        return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "moon": {
         const o = h.o, mv = moving(o.name).length, nAgents = hosted(sky, o.name, o.parent.id).length;
         if (o.pager) return pagerTip(o.pager);
@@ -853,7 +853,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       case "sat":
         return `<div class="k">state of the ${esc(h.o.machine)} machine · opens ${esc(h.o.machine)} ${esc(h.o.when)} · click to open ${esc(h.o.machine)}</div><div class="n">${esc(h.o.name)}</div>${h.o.n} task${h.o.n === 1 ? "" : "s"} orbiting`;
       case "sun":
-        return `<div class="k">Board state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${scene!.planets.length ? ` · ${scene!.planets.length} lifecycle machines orbiting it` : ""}`;
+        return `<div class="k">Board state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${scene!.planets.length ? ` · ${counted(scene!.planets.length, "lifecycle machine")} orbiting it` : ""}`;
       case "state":
         return `<div class="k">${esc(h.o.machine)} state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} task${h.o.n === 1 ? "" : "s"} here now${h.o.loops.length ? `<div class="k">stays here on ${h.o.loops.map(esc).join(", ")}</div>` : ""}`;
       case "planet": {

@@ -205,6 +205,11 @@ def done_dot(agent: dict) -> dict:
     return {key: agent[key] for key in _DONE_DOT if key in agent}
 
 
+def with_model(agent: dict) -> dict:
+    """A machine task as it is drawn: one stored with no model names an empty one."""
+    return {**agent, "model": agent["model"] or ""}
+
+
 def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, str]] = {}) -> dict:
     """An archived Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
     keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
@@ -246,17 +251,18 @@ class ViewMethods:
         milestone: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        label: str | None = None,
     ) -> list[dict]:
-        """The archived Tasks as cards, newest first: those `ids` names and changed at or after `since` and of `milestone`,
-        when given, and only the `limit` of them after the newest `offset`."""
+        """The archived Tasks as cards, newest first: those `ids` names, changed at or after `since`, of `milestone` and
+        carrying `label`, when given, and only the `limit` of them after the newest `offset`."""
         return [
             summary_agent(summary, defaults=self._default_profiles)
-            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset)
+            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset, label)
         ]
 
-    def archived_count(self, milestone: str | None = None) -> int:
-        """How many Tasks are archived, of `milestone` when given."""
-        return self._read_model.archived_count(milestone)
+    def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:
+        """How many Tasks are archived, of `milestone` and carrying `label` when given."""
+        return self._read_model.archived_count(milestone, label)
 
     def run_list(self) -> dict[str, Any]:
         """`POST /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""
@@ -432,16 +438,21 @@ class ViewMethods:
         counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
-    def _machine_lanes(self, now: float, machine: str | None = None, task: str | None = None) -> dict[str, list[dict]]:
-        """The tasks of each drawn machine but the board, as the page draws them."""
+    def _machine_lanes(
+        self, now: float, machine: str | None = None, task: str | None = None, stored: bool = False
+    ) -> dict[str, list[Any]]:
+        """The tasks of each drawn machine but the board, as the page draws them; with `stored`, each one's stored JSON text,
+        its model still unfilled."""
         since = self.done_since(now)
-        lanes = self._read_model.machine_lanes(since, self._roles.done, since, machine, task)
-        return {name: [{**a, "model": a["model"] or ""} for a in agents] for name, agents in lanes.items()}
+        lanes = self._read_model.machine_lanes(since, self._roles.done, since, machine, task, stored)
+        return lanes if stored else {name: [with_model(a) for a in agents] for name, agents in lanes.items()}
 
-    def machine_agents(self, only: str | None = None, task: str | None = None) -> list[tuple[str, dict]]:
+    def machine_agents(
+        self, only: str | None = None, task: str | None = None, stored: bool = False
+    ) -> list[tuple[str, Any]]:
         """Every task of a machine but the board (`only`: that machine's alone; `task`: that Task's alone) as the snapshot draws
-        it, with its machine's name."""
-        lanes = self._machine_lanes(self._clock(), only, task)
+        it, or with `stored` as its stored JSON text, with its machine's name."""
+        lanes = self._machine_lanes(self._clock(), only, task, stored)
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
     def _flows(self, now: float) -> tuple[list[dict], dict[str, dict]]:

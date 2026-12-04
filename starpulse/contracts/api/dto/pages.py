@@ -5,7 +5,7 @@ from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineT
 
 
 class MachineRow(_Api):
-    """A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under."""
+    """A machine of `GET /api/machines`: its name, its declared `type` and the links of the machines it runs under."""
 
     name: str
     type: MachineType
@@ -13,7 +13,7 @@ class MachineRow(_Api):
 
 
 class MachinePage(_Api):
-    """`POST /api/machines`: one page of the declared machines by name, and how many the filter keeps."""
+    """`GET /api/machines`: one page of the declared machines by name, and how many the filter keeps."""
 
     items: list[MachineRow]
     total: int
