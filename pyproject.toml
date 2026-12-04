@@ -181,6 +181,7 @@ addopts = ["--import-mode=importlib", "-m", "not e2e and not nightly"]
 markers = [
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",
     "nightly: a budget test (leak, latency, soak) too slow for the gate's 5 s ceiling; only the nightly suite runs it",
+    "alone: a test whose wall-clock or CPU-time budget fails beside the suite's workers; the nightly runs it after the suite, one at a time",
     "unmigrated: a test of a store `starpulse migrate` never ran; the suite's shim that migrates each store on open stays off for it",
 ]
 # A test that never returns fails after this many seconds instead of holding the job: one spinning worker grows

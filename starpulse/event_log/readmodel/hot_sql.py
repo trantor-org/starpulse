@@ -285,6 +285,9 @@ def archived(
         where.append(f"{_column('updated_at')} >= :since")
         params["since"] = since
     if label is not None:
+        # the prefilter `queries.archived_count` explains
+        where.append(f"(instr({_column('labels')}, :quoted) > 0 OR instr({_column('labels')}, '\\') > 0)")
+        params["quoted"] = f'"{label}"'
         where.append(f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = :label)")
         params["label"] = label
     if before is not None:

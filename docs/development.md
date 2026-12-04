@@ -18,7 +18,7 @@ on any worker: tests that stub the checkout's `static` directory share it throug
 `tests/page_stub.py`.
 CI runs the suite as one pytest session: `ci/run.sh python-tests` syncs one locked venv and starts work-stealing xdist
 workers (`-n <workers> --dist worksteal`). On the build host the count fits the `tests.slice` memory budget
-(`ci/xdist_workers.py --slice`); on any other runner it follows the runner's memory limit, and the Woodpecker `python`
+(`ci/xdist_workers.py`); on any other runner it follows the runner's memory limit, and the Woodpecker `python`
 pipeline sets `PYTEST_WORKERS` to 8. A selection of a known test count (`PYTEST_TESTS`, from the coverage map's per-file counts) runs serially under 200 tests and on one worker per 110 above that, up to that count (`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`. Its `scope` step runs `ci/woodpecker_scope.py` once and prints `python=false` when it
 selects no test, which skips the `pytest` step with that reason, and `python=true` with the targets otherwise (the nightly
 and a manual run select the whole suite). The `static-checks` pipeline runs `lint-imports`, `ruff check` with the pyflakes
@@ -37,9 +37,12 @@ A budget test (leak, latency, soak) carries `@pytest.mark.nightly`: `addopts` de
 manual dispatch run it (`-m "not e2e"` in the `python` job of the `starpulse-nightly` pipeline). No plugin screens a test's
 time: `pytest --durations=20` lists the slowest locally, `pytest --memray` profiles one test's allocations, and
 `pytest-timeout` fails a test that is still running after 120 s.
+A budget on wall-clock or CPU time that fails beside the suite's workers also carries `@pytest.mark.alone`: the nightly
+and a dispatch run those tests after the suite, in a second session one at a time. The two sessions leave one
+JUnit report and one coverage file.
 The nightly's `python` job (and a manual dispatch) writes the run's JUnit report, `junit.xml` in the run directory, where
 each test's `time` is its setup, call and teardown together. `ci/memray_flagged.py JUNIT OUT_DIR` then reruns every test
-over 5 s, slowest first, one by one under `pytest --memray` and leaves in OUT_DIR (`memray/` in the nightly) one allocation report per test
+over 5 s, each under its own `pytest --memray`, as many at once as the suite has workers (slowest started first), and leaves in OUT_DIR (`memray/` in the nightly) one allocation report per test
 plus `stats.json`; a test whose rerun left no report is named in `stats.json` and a `::warning`. A test that grows
 slow fails nothing: it shows only in that list.
 The same nightly and dispatch runs record which source files each test executes: the run adds

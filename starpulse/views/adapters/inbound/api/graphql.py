@@ -332,8 +332,8 @@ async def _tasks(
     days = narrowing.get("finishedWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
     if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):
-        # a page of the archive walks one index range until it is full, never loading every archived card; a label has
-        # no index, so its page and count test archived rows one by one
+        # a page of the archive walks one index range until it is full, never loading every archived card; that index holds
+        # the labels, so with no milestone a labelled page or count reads no row of a Task without the label
         milestone, label = narrowing.get("milestone"), narrowing.get("label")
         items = await _worker(info, feed.archived_cards, None, None, milestone, limit, offset, label)
         total = await _worker(info, feed.archived_count, milestone, label)
