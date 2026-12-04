@@ -1500,7 +1500,10 @@ input TaskFilter {
   """The tasks this session holds."""
   assignee: String = null
 
-  """The tasks in a done lane that entered it in the last this many days."""
+  """
+  The tasks in a done lane that entered it in the last this many days; with `similarTo`, the open tasks
+  too, as the index ranks only these.
+  """
   finishedWithinDays: Int = null
 
   """

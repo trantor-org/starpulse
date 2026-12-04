@@ -109,14 +109,13 @@ lists exactly the verbs there are.
 | `skills install` | `--claude`, `--user`, `--force` | `scope` and `installed`: each `{harness, skill, path, was}`; exit 1 when a copy was modified since install |
 | `help --agent` | | `exit_codes` and `verbs` |
 
-`search` reads the task query (`POST /graphql`, `tasks(filter: {similarTo: QUERY})`) and answers `{query, hits}`, each hit `{task, title, lane}`, best match first: the words of `q` are each a quoted phrase and all must match, so
-punctuation (`PROJ-45`, `NEAR`, `title:`) is text and never query syntax. A task is searchable by its key, title,
-description, acceptance criteria, notes and comments, and a match in the title
-ranks above one in the description, which ranks above one in a criterion, a note or a comment; words are matched by their
-stem (`rotation` finds `rotate`). `lane` is the lane the task is in now (or
-`completed` or `archived` once it settled). A blank query is refused (exit 2). The server ranks the 100 best tasks through the index and keeps those the board holds; the verb's `--limit` (1 to 100, default 10), `--label`, `--finished-within-days` and `--before` then narrow them. The index is a SQLite FTS5
-table in the instance's own database, filled from the board on the first read, so every adapter is searched the same way, and kept current as each task is placed, edited, moved or retracted; a
-task placed again unchanged, as every task is on a restart, writes nothing. A SQLite built without FTS5 serves none: `similarTo` is refused with HTTP 400 and the verb exits 3.
+`search` reads the task query (`POST /graphql`, `tasks(filter: {similarTo: QUERY})`) and answers `{query, hits}`, each hit `{task, title, lane}`, best match first, ranked by meaning alone: there is no
+search by words (the Board Search Ranks by Meaning Alone ADR). A task is searchable by its title, description,
+acceptance criteria, notes and comments, and a hit is a task whose nearest piece of text is close enough in meaning to
+the query (below). `lane` is the lane the task is in now (or
+`completed` or `archived` once it settled). A blank query is refused (exit 2). The server ranks the 100 best tasks through the index, with `--finished-within-days` only among the open tasks and those that entered a done lane in that many days, and keeps those the board holds; the verb's `--limit` (1 to 100, default 10), `--label` and `--before` then narrow them. The index is kept in the instance's own database,
+filled from the board on the first read, so every adapter is searched the same way, and kept current as each task is placed, edited, moved or retracted; a
+task placed again unchanged, as every task is on a restart, writes nothing. A server with no index serves none: `similarTo` is refused with HTTP 400 and the verb exits 3. To find a task by an exact word, key or file name, read it with `starpulse task show` or search the code and docs with `rg`.
 
 Without filters a search reaches every task, open or settled, of any age. Each `--label` (repeatable) keeps only the
 tasks carrying that label, matched whole (`disk` does not match `disk-usage`). `--finished-within-days N` keeps every
@@ -124,24 +123,24 @@ open task and drops one that finished more than `N` days ago: a completed or arc
 (a settled task the board gives no time for counts as older than any window), and a task in the done lane when it
 entered that lane (when the lane history does not date that entry, the first time the index saw it there). A task
 keeps its earliest finish time until it reopens, so a restart moves none later. `--before TASK` keeps only the tasks
-of `TASK`'s prefix with a lower number, so `before=PROJ-11` keeps `PROJ-9` and not `PROJ-SUB-3`. All narrow the lexical and the vector hits alike. The index keeps each task's labels and finish
+of `TASK`'s prefix with a lower number, so `before=PROJ-11` keeps `PROJ-9` and not `PROJ-SUB-3`. All narrow the tasks before they are ranked. The index keeps each task's labels and finish
 time beside its text, outside the text's digest, so an index written before them gains them as each task is next
 placed, as every task is on a restart, without embedding anything again.
 
-A create spec's `duplicateQueries` (the batch spec's `duplicateQueries` list) makes the server run the duplicate search itself and keep its record as the task's `duplicate_search`: each query over the open tasks and those finished in the last 30 days (and again over those finished today), the open tasks whose title matches the new one and whose description cites a task or pull request the new text cites, and, with a `[search]` table, the tasks nearest the new text's meaning, reranked when `rerank_url` is set. A failed embedder or reranker leaves the full-text candidates and names the failure in the record. A spec with a `source` whose work an open task already carries is refused `LINKED <id>: <title>`; a create has no dry run: a refused one writes nothing and carries its `duplicateSearch`, and a refused batch carries each refused spec's `duplicateSearch` in its error document. An agent's create with no `duplicateQueries`, `source` or `duplicateSearch` is refused when the board has a search index; the board's `names_ids` rule then holds the `duplicate_resolution` to every open candidate the record lists. A park is judged the same way on every write: an `--operator` ask whose Blocker the task's Needs attention section already records with an operator answer is refused (naming that answer), while an unanswered one is asked again and returns the task to Needs attention, and a park outside In Progress is refused with the way on (a ready task is started, an attention task is answered), except a wait on a task or an event on a ready, review or waiting task, which the park settles itself into Waiting in one edit, retiring the start criteria it replaces.
+A create spec's `duplicateQueries` (the batch spec's `duplicateQueries` list) makes the server run the duplicate search itself and keep its record as the task's `duplicate_search`: each query searched by meaning over the open tasks and those finished in the last 30 days (and again over those finished today), the open tasks whose title matches the new one and whose description cites a task or pull request the new text cites, and the tasks nearest the new text's meaning, reranked when `rerank_url` is set. A failed embedder leaves only the same-title tasks citing the same work and names the failure in the record; a failed reranker leaves the nearest tasks in their search order. A spec with a `source` whose work an open task already carries is refused `LINKED <id>: <title>`; a create has no dry run: a refused one writes nothing and carries its `duplicateSearch`, and a refused batch carries each refused spec's `duplicateSearch` in its error document. An agent's create with no `duplicateQueries`, `source` or `duplicateSearch` is refused when the board has a search index; the board's `names_ids` rule then holds the `duplicate_resolution` to every open candidate the record lists. A park is judged the same way on every write: an `--operator` ask whose Blocker the task's Needs attention section already records with an operator answer is refused (naming that answer), while an unanswered one is asked again and returns the task to Needs attention, and a park outside In Progress is refused with the way on (a ready task is started, an attention task is answered), except a wait on a task or an event on a ready, review or waiting task, which the park settles itself into Waiting in one edit, retiring the start criteria it replaces.
 
-The `[search]` table's `embeddings_url` is optional ([Config file](serving.md#config-file)). Unset, ranking is the
-lexical order above and nothing calls out. Set, `serve` sends each task's title and description to that
-OpenAI-compatible endpoint in the background, one task to a request so a query never waits behind a batch, and keeps one vector per task and `model`; a query whose vector is held (the last 256 queries are kept)
-has its lexical hits (up to the 50 best) ordered by half their bm25 score, relative to the best hit's, and half the cosine similarity of
-their vector to the query's, so the order is that blend. A task whose vector is not stored yet counts as no similarity.
-A task that holds none of the query's words is a hit too when the cosine similarity of its vector to the query's is at
-least 0.55, so a reworded description still finds the task it rewords; it ranks by half that similarity. The server holds the unit vectors as one matrix and scores them in a single product, reading again only the vectors
-of tasks a write changed, so a search over thousands of tasks takes milliseconds and never waits for a write. Without a vector for the query (no endpoint, or one that does not answer within a second) a query still
-needs every word to match. An endpoint that does not answer leaves the lexical order and is retried every minute.
+Search needs the `[search]` table's `embeddings_url` ([Config file](serving.md#config-file)), an OpenAI-compatible
+embeddings endpoint, and its `model`. `serve` cuts each task's description, criteria, notes and comments into pieces of
+about 2,000 characters (up to 64; the title alone for a task with no other text), sends each piece prefixed by the title
+to that endpoint in the background, one task to a request so a query never waits behind a batch, and keeps one vector per
+piece and `model`, embedding again only the pieces a change altered. A search embeds the query (the last 256 query vectors
+are kept, so a repeat calls nothing), ranks every piece by the sign bits of its vector, held in memory, scores the nearest
+tasks again by their pieces' full vectors, a task by its nearest piece, and keeps those whose cosine similarity is at
+least 0.55, best first. A task whose pieces are not stored yet is not found until they are.
 
-A search waits for the endpoint to embed a query whose vector is not held (the verb times out after 10 s with exit 3), so the meaning
-ranking holds on the first ask and a repeat answers from the kept vector; `--similar` is kept for callers that passed it and changes nothing.
+With no `embeddings_url`, or an endpoint that does not answer the query within two tries of 3.5 s, the search fails with
+a message naming the endpoint (HTTP 400 on `/graphql`, exit 3 from the verb); `--similar` is kept for callers that
+passed it and changes nothing.
 
 A move carries the actor that makes it. The machine YAML names, per event, who fires it (`writers`), and each move
 the server offers lists them as `writers`; a move is a `PUT /api/tasks/{id}` with `changes.status`, over the `base` status the mover read, and `actor`; the page sends

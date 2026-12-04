@@ -985,6 +985,7 @@ class Tail:
         stop: StopEvent,
         transient: tuple[type[BaseException], ...] = (),
         after_batch: Callable[[], None] | None = None,
+        together: Callable[[Sequence[Entry]], None] | None = None,
     ) -> None:
         """Read until `stop` is set, passing each entry to `handle`, then calling `after_batch` once per batch that held
         an entry. Between reads an idle tail waits for the events head to move (`EventLog.wait_for_head`), which no timer ends.
@@ -996,6 +997,9 @@ class Tail:
         each exception type logs a traceback; the repeats are counted in a summary line after each batch. A handler that raises one of
         `transient` (its sink is down, the entry is not bad) is not skipped: the cursor goes back before that entry
         and the read after `RETRY_DELAY` reads it again.
+
+        `together`, for a handler that writes all or nothing, is passed each batch read instead; when it raises, its
+        `transient` retries the whole batch, and anything else passes the batch to `handle` one entry at a time.
         """
         delay = 0.0  # the wait after the last failed poll; 0 while polls succeed
         while not stop.is_set():
@@ -1012,7 +1016,18 @@ class Tail:
                 logger.info("Tail %s: poll succeeded again", self.stream)
                 delay = 0.0
             retry = False
-            for entry in entries:
+            unhandled = entries
+            if together and entries:
+                try:
+                    together(entries)
+                    unhandled = []
+                except transient as exc:
+                    logger.warning("Tail %s: sink down at entry %s, retrying: %s", self.stream, entries[0].id, exc)
+                    self.cursor = entries[0].id - 1
+                    retry, unhandled = True, []
+                except Exception as exc:  # `handle` finds the bad entry and keeps the rest
+                    logger.warning("Tail %s: batch failed, handling it one entry at a time: %s", self.stream, exc)
+            for entry in unhandled:
                 try:
                     handle(entry)
                 except transient as exc:

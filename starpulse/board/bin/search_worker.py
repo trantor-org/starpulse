@@ -49,13 +49,11 @@ def start(
     load: Callable[[Path | None], BoardConfig],
 ) -> Callable[[], None]:
     """Start the embedding catch-up over `log` until `stop` is set, and return its reload. With no `embeddings_url`
-    nothing starts and `log` may be None. Raises `ValueError` when the database keeps no search index."""
+    nothing starts and `log` may be None."""
     if not config.search.embeddings_url or log is None:
         logger.info("no [search] embeddings_url; the search worker has nothing to embed")
     else:
         index = SearchIndex.open(log.engine, config.search)
-        if index is None:
-            raise ValueError(f"{path}: the database keeps no search index (SQLite with FTS5 is required)")
         threading.Thread(target=index.keep_embedding, args=(stop, log), name="search-embeddings", daemon=True).start()
     return lambda: reload(path, config, load)
 

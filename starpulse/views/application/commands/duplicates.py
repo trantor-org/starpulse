@@ -19,7 +19,6 @@ _MAX_HITS = 100
 _NEAREST = 20
 _SEMANTIC_KEEP = 3
 _OPEN_KEEP = 3
-_ASKS = 3
 #: The days a finished task still counts as a candidate, and the days of the narrower window that lets an open task or
 #: one finished today outrank the finished ones the wide window is crowded with.
 _FINISHED_DAYS = 30
@@ -48,26 +47,17 @@ def _citation(keys: TaskKeys) -> re.Pattern[str]:
 
 
 def _citations(keys: TaskKeys, text: str) -> set[str]:
-    return {keys.canonical(cite["task"]) if cite["task"] else f"#{cite['pull']}" for cite in _citation(keys).finditer(text)}
+    return {
+        keys.canonical(cite["task"]) if cite["task"] else f"#{cite['pull']}" for cite in _citation(keys).finditer(text)
+    }
 
 
 def _days(days: int) -> float:
     return time.time() - days * 86400
 
 
-def _hits(
-    found: Duplicates, query: str, limit: int, days: int | None = None, *, similar: bool = False
-) -> list[dict[str, Any]]:
-    since = None if days is None else _days(days)
-    return found.search.search(" ".join(query.split()), limit, finished_since=since, wait=similar)
-
-
-def _nearest(found: Duplicates, query: str, days: int) -> list[dict[str, Any]]:
-    # A query whose embedding times out ranks by words and can answer nothing under load: ask again.
-    for _ in range(_ASKS):
-        if hits := _hits(found, query, _MAX_HITS, days, similar=True):
-            break
-    return hits
+def _hits(found: Duplicates, query: str, limit: int, days: int) -> list[dict[str, Any]]:
+    return found.search.search(" ".join(query.split()), limit, finished_since=_days(days))
 
 
 def _candidate(hit: dict[str, Any]) -> dict[str, str]:
@@ -90,13 +80,10 @@ def _cited(found: Duplicates, text: str) -> list[dict[str, str]]:
     """The open tasks that duplicate `text`, whose first line is the new title: same title, and the description cites a
     task or pull request `text` cites. A shared citation alone is no duplicate, since slices of one spec share them."""
     cites = _citations(found.keys, text)
-    title = tuple(text.split("\n", 1)[0].casefold().split())
-    hits: dict[str, dict[str, str]] = {}
-    for cite in sorted(cites):
-        for hit in _hits(found, cite, _MAX_HITS):
-            if tuple(str(hit["title"]).casefold().split()) == title:
-                hits.setdefault(str(hit["task"]), _candidate(hit))
-    opened = [hit for hit in hits.values() if not _terminal(found, hit)]
+    if not cites:
+        return []
+    titled = map(_candidate, found.search.titled(text.split("\n", 1)[0]))
+    opened = [hit for hit in titled if not _terminal(found, hit)]
     with ThreadPoolExecutor() as readers:
         bodies = list(readers.map(lambda hit: _description(found, hit["task"]), opened))
     cited = [hit for hit, body in zip(opened, bodies, strict=True) if body and _citations(found.keys, body) & cites]
@@ -109,7 +96,7 @@ def _semantic(found: Duplicates, text: str) -> list[dict[str, str]]:
     nearest: dict[str, dict[str, Any]] = {}
     hits: list[dict[str, Any]] = []
     for days in (_FINISHED_DAYS, _OPEN_DAYS):
-        hits = _nearest(found, text[:_CHARS], days)
+        hits = _hits(found, text[:_CHARS], _MAX_HITS, days)
         for hit in hits[:_NEAREST]:
             nearest.setdefault(str(hit["task"]), hit)
     pool = list(nearest.values())
@@ -124,7 +111,11 @@ def _semantic(found: Duplicates, text: str) -> list[dict[str, str]]:
         )
     documents = [f"{hit['title']}\n{body or hit['snippet']}"[:_CHARS] for hit, body in zip(pool, bodies, strict=True)]
     scores = found.search.rerank(text[:_CHARS], documents)
-    ranked = pool if scores is None else [hit for _, hit in sorted(zip(scores, pool, strict=True), key=lambda pair: -pair[0])]
+    ranked = (
+        pool
+        if scores is None
+        else [hit for _, hit in sorted(zip(scores, pool, strict=True), key=lambda pair: -pair[0])]
+    )
     kept = [_candidate(hit) for hit in ranked[:_SEMANTIC_KEEP]]
     nearest_open = [item for item in map(_candidate, hits) if not _terminal(found, item)][:_OPEN_KEEP]
     return kept + [item for item in nearest_open if item not in kept]
@@ -133,7 +124,9 @@ def _semantic(found: Duplicates, text: str) -> list[dict[str, str]]:
 def _masked(keys: TaskKeys, text: str) -> str:
     """`text` with each task id read as plain words (`TASK-5` as `task 5`): the guard reads a bare id in the record as an
     open candidate the resolution must name, so free text there names none."""
-    return re.sub(rf"\b(?:{keys.key.pattern})\b", lambda found: found[0].replace("-", " ", 1).lower(), text, flags=re.IGNORECASE)
+    return re.sub(
+        rf"\b(?:{keys.key.pattern})\b", lambda found: found[0].replace("-", " ", 1).lower(), text, flags=re.IGNORECASE
+    )
 
 
 def _listed(candidates: list[dict[str, str]]) -> str:
@@ -147,24 +140,24 @@ def duplicate_search(
     open tasks citing what `text` cites and the tasks nearest its meaning.
 
     Each leg considers the open tasks and those finished in the last 30 days; each query also searches the open tasks
-    and those finished today. A failed embedder or reranker leaves the full-text candidates and names the failure in
+    and those finished today. A failed embedder or reranker leaves the cited candidates alone and names the failure in
     the record. A create of a `source` whose work an open task already cites raises `Linked`, naming that task.
     """
-    candidates: dict[str, dict[str, str]] = {}
-    for query in filter(str.strip, queries):
-        for days in (_FINISHED_DAYS, _OPEN_DAYS):
-            for hit in _hits(found, query, _TEXT_HITS, days):
-                candidates.setdefault(str(hit["task"]), _candidate(hit))
     cited = _cited(found, text)
     if source and cited:
         raise Linked(f"{cited[0]['task']}: {cited[0]['title']}")
+    candidates: dict[str, dict[str, str]] = {}
     error = ""
     nearest: list[dict[str, str]] = []
-    if text.strip() and not source:
-        try:
+    try:
+        for query in filter(str.strip, queries):
+            for days in (_FINISHED_DAYS, _OPEN_DAYS):
+                for hit in _hits(found, query, _TEXT_HITS, days):
+                    candidates.setdefault(str(hit["task"]), _candidate(hit))
+        if text.strip() and not source:
             nearest = _semantic(found, text)
-        except EmbeddingError as exc:
-            error = _masked(found.keys, f"{type(exc).__name__}: {exc}")
+    except EmbeddingError as exc:
+        error = _masked(found.keys, f"{type(exc).__name__}: {exc}")
     for item in [*cited, *nearest]:
         candidates.setdefault(item["task"], item)
     ordered = sorted(candidates.values(), key=lambda item: item["task"])
@@ -179,5 +172,7 @@ def duplicate_search(
     if opened:
         parts.append(f"Open candidates: {_listed(opened)}")
     if error:
-        parts.append(f"Semantic candidates unavailable, so full-text search alone ran: {error}")
+        parts.append(
+            f"Search by meaning unavailable, so only same-title tasks citing the same work were checked: {error}"
+        )
     return "\n\n".join(parts)

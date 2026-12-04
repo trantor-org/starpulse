@@ -230,7 +230,7 @@ class Config:
     owner_source: str = ""
     """The `source` prefix of the tasks the actor closes once the board repository's main passes its required checks and no open task waits on them (`[board.actor]` `owner_source`); none: it closes none."""
     search: Search = field(default_factory=Search)
-    """The optional embeddings service that ranks search by meaning (`[search]`); no table: search is lexical only."""
+    """The optional embeddings service that ranks search by meaning (`[search]`); no table: none, and a search fails saying so."""
     sequences: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The phases a task of each type goes through (`[sequences]`), with `default` for an unnamed type; no table: none."""
     awaits: tuple[str, ...] = ()
@@ -306,7 +306,7 @@ def _project(raw: object) -> Project:
 
 
 def _search(raw: object) -> Search:
-    """The `[search]` table, or the lexical-only one when the config has none; a refusal is a `ConfigError`."""
+    """The `[search]` table, or the one naming no service when the config has none; a refusal is a `ConfigError`."""
     try:
         return parse_search(raw)
     except SearchError as exc:

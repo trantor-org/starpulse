@@ -60,6 +60,7 @@ from strawberry.printer import print_schema
 from strawberry.schema.config import StrawberryConfig
 from strawberry.schema.schema_converter import GraphQLCoreConverter
 
+from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model.feed.views import CARD_FIELDS, with_model
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
@@ -245,7 +246,9 @@ class TaskFilter:
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
     finishedWithinDays: int | None = strawberry.field(
-        default=None, description="The tasks in a done lane that entered it in the last this many days."
+        default=None,
+        description="The tasks in a done lane that entered it in the last this many days; with `similarTo`, the open tasks\n"
+        "too, as the index ranks only these.",
     )
     similarTo: str | None = strawberry.field(
         default=None,
@@ -331,11 +334,14 @@ def _linked(feed: Any, pull: str) -> list[str]:
     return feed.citing(f"change:github:{named.repo}:{named.number}", any_case=True)
 
 
-def _similar(info: strawberry.Info, text: str) -> list[str]:
+def _similar(info: strawberry.Info, text: str, since: float | None) -> list[str]:
     index = info.context["api"].services.search
     if index is None:
         raise GraphQLError("similarTo needs the search index, which this server does not run")
-    return [hit["task"] for hit in index.search(text, _SIMILAR, wait=True, located=False)]
+    try:
+        return [hit["task"] for hit in index.search(text, _SIMILAR, finished_since=since, located=False)]
+    except EmbeddingError as exc:
+        raise GraphQLError(f"similarTo cannot search by meaning: {exc}") from exc
 
 
 def _written(feed: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str, int]:
@@ -368,11 +374,12 @@ async def _tasks(
     if "pull" in narrowing:
         linked = await _worker(info, _linked, feed, narrowing["pull"])
         narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
-    if "similarTo" in narrowing:
-        ranked = await _worker(info, _similar, info, narrowing["similarTo"])
-        narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
     days = narrowing.get("finishedWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
+    if "similarTo" in narrowing:
+        ranked = await _worker(info, _similar, info, narrowing["similarTo"], since)
+        narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
+        narrowing.pop("finishedWithinDays", None)  # the index ranked only the open tasks and those finished since
     if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):
         # a page of the archive walks one index range until it is full, never loading every archived card; that index holds
         # the labels, so with no milestone a labelled page or count reads no row of a Task without the label
