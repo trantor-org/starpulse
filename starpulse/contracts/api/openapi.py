@@ -92,7 +92,7 @@ TAGS = {
 _SEGMENT_TAG = {
     **dict.fromkeys(
         "task task-diff task-cost-to-go tasks move start edit archive verdict rating "
-        "miss restore take-over dispatch review complete reopen incidents".split(),
+        "miss restore dispatch review complete reopen incidents".split(),
         "tasks",
     ),
     **dict.fromkeys("machines harnesses history daily-reports".split(), "board"),

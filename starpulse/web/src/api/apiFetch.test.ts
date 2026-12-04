@@ -11,7 +11,7 @@ function stubbedFetch() {
 
 const sentType = (fetcher: ReturnType<typeof stubbedFetch>) => new Headers(fetcher.mock.calls[0][1]?.headers).get("content-type");
 
-test.each(["POST", "PUT", "DELETE"])("a %s with no body still says it is JSON, which the server requires of every write", async (method) => {
+test.each(["POST", "PUT", "PATCH", "DELETE"])("a %s with no body still says it is JSON, which the server requires of every write", async (method) => {
   const fetcher = stubbedFetch();
   await apiFetch("/api/start", { method });
   expect(sentType(fetcher)).toBe("application/json");

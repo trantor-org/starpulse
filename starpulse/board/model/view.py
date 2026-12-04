@@ -160,7 +160,6 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "phase": phase,
         "substate": substate,
         "skill": skill,
-        "interactive": snapshot.get("interactive", {}).get(agent["id"], False),
         "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
         if agent["state"] == roles_of(snapshot).done and entered
         else None,

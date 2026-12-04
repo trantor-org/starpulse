@@ -1372,9 +1372,6 @@ type Task {
   """The skill the task is in, null when none holds it."""
   skill: TaskSkill
 
-  """A person took the session over: the task shows as interactive."""
-  interactive: Boolean!
-
   """
   What the holder's session is doing, for a held working task; null for any other.
   """

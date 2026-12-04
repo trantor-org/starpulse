@@ -1837,7 +1837,7 @@
     },
     "/api/tasks/batch": {
       "post": {
-        "summary": "Create tasks",
+        "summary": "Create, patch and archive many tasks, in order",
         "tags": [
           "tasks"
         ],
@@ -1858,7 +1858,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedEach"
+                  "$ref": "#/components/schemas/TasksBatched"
                 }
               }
             }
@@ -2010,12 +2010,12 @@
       }
     },
     "/api/tasks/{id}": {
-      "put": {
-        "summary": "Write a task over the base named, or reopen, complete, restore, retire, take over, park, ask for a freeze or unfreeze or dispatch a session to it",
+      "patch": {
+        "summary": "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, ask for a freeze or unfreeze, or dispatch a session to it",
         "tags": [
           "tasks"
         ],
-        "operationId": "put_api_tasks_id",
+        "operationId": "patch_api_tasks_id",
         "parameters": [
           {
             "name": "id",
@@ -2032,7 +2032,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TaskPutRequest"
+                "$ref": "#/components/schemas/TaskPatchRequest"
               }
             }
           }
@@ -2058,9 +2058,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/Completed"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TakenOver"
                     },
                     {
                       "$ref": "#/components/schemas/Parked"
@@ -4699,7 +4696,7 @@
           "graphql"
         ],
         "operationId": "post_graphql",
-        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
+        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -5929,222 +5926,6 @@
         "title": "Brief",
         "type": "object"
       },
-      "Changes": {
-        "additionalProperties": false,
-        "description": "An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`\nadds to the notes as they are when the write lands, and `planReason` is why the plan changes: neither has a base.",
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "notes": {
-            "type": "string"
-          },
-          "finalSummary": {
-            "type": "string"
-          },
-          "needsAttention": {
-            "type": "string"
-          },
-          "assignee": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "priority": {
-            "type": "string"
-          },
-          "impact": {
-            "type": "string"
-          },
-          "urgency": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "mechanical",
-                  "execute",
-                  "diagnose",
-                  "decide",
-                  "spike",
-                  "one-off"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "size": {
-            "anyOf": [
-              {
-                "enum": [
-                  1,
-                  2,
-                  3,
-                  5,
-                  8
-                ],
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "enum": [
-                  "attended",
-                  "unattended"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "startCriteria": {
-            "items": {
-              "$ref": "#/components/schemas/StartCriterion"
-            },
-            "type": "array"
-          },
-          "ask": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OperatorAsk"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "milestone": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "adrNeeded": {
-            "type": "string"
-          },
-          "duplicateSearch": {
-            "type": "string"
-          },
-          "duplicateResolution": {
-            "type": "string"
-          },
-          "follows": {
-            "type": "string"
-          },
-          "profile": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "dependencies": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "dependencyNeeds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "references": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "modifiedFiles": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "acceptanceCriteria": {
-            "items": {
-              "$ref": "#/components/schemas/ChecklistItem"
-            },
-            "type": "array"
-          },
-          "definitionOfDone": {
-            "items": {
-              "$ref": "#/components/schemas/ChecklistItem"
-            },
-            "type": "array"
-          },
-          "actorMemory": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object"
-          },
-          "members": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/MemberKindSize"
-            },
-            "type": "object"
-          },
-          "frozen": {
-            "$ref": "#/components/schemas/FrozenEdit"
-          },
-          "title": {
-            "maxLength": 80,
-            "minLength": 1,
-            "type": "string"
-          },
-          "documentation": {
-            "anyOf": [
-              {
-                "items": {
-                  "description": "A doc id (doc-N) or a file path, never a JSON reply",
-                  "pattern": "^\\s*([^\\s\\[{]|$)",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "brief": {
-            "$ref": "#/components/schemas/Brief"
-          },
-          "appendNotes": {
-            "type": "string"
-          },
-          "planReason": {
-            "type": "string"
-          }
-        },
-        "title": "Changes",
-        "type": "object"
-      },
       "ChecklistItem": {
         "additionalProperties": false,
         "description": "One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given.",
@@ -6809,32 +6590,6 @@
           "task"
         ],
         "title": "Created",
-        "type": "object"
-      },
-      "CreatedEach": {
-        "description": "A batch's answer: each op's new task, or why it was refused, in the order the ops came.",
-        "properties": {
-          "results": {
-            "items": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Created"
-                },
-                {
-                  "$ref": "#/components/schemas/SkillRefusal"
-                },
-                {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              ]
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "results"
-        ],
-        "title": "CreatedEach",
         "type": "object"
       },
       "Creation": {
@@ -7830,7 +7585,14 @@
             "type": "object"
           },
           "frozen": {
-            "$ref": "#/components/schemas/FrozenEdit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrozenEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string"
@@ -8644,10 +8406,6 @@
             "default": null,
             "description": "The skill the task is in, null when none holds it."
           },
-          "interactive": {
-            "description": "A person took the session over: the task shows as interactive.",
-            "type": "boolean"
-          },
           "sessionActivity": {
             "anyOf": [
               {
@@ -8844,7 +8602,6 @@
           "stays",
           "traces",
           "moves",
-          "interactive",
           "resumeHeld",
           "updatedAt",
           "startCriteria",
@@ -10945,53 +10702,6 @@
           "label"
         ],
         "title": "PackSource",
-        "type": "object"
-      },
-      "Park": {
-        "additionalProperties": false,
-        "description": "Pause the task on exactly one reason, which picks the lane: `untilTask` (tasks that must reach Done, or\n`TASK-N#K` for one open criterion of a task) and `until` (event subjects an alert or a deploy emits) wait;\n`operator` (what only the operator can do) needs attention.",
-        "properties": {
-          "untilTask": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "until": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "operator": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "Park",
         "type": "object"
       },
       "Parked": {
@@ -13242,16 +12952,67 @@
         "title": "Submachine",
         "type": "object"
       },
-      "TakenOver": {
+      "TaskArchiveOp": {
+        "additionalProperties": false,
+        "description": "One archive of a batch: what `DELETE /api/tasks/{id}` takes, named by `op`, for the task `task` names.",
         "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "op": {
+            "const": "archive",
+            "type": "string"
+          },
           "task": {
             "type": "string"
           }
         },
         "required": [
+          "op",
           "task"
         ],
-        "title": "TakenOver",
+        "title": "TaskArchiveOp",
         "type": "object"
       },
       "TaskBatchRequest": {
@@ -13260,7 +13021,25 @@
         "properties": {
           "ops": {
             "items": {
-              "$ref": "#/components/schemas/TaskCreateOp"
+              "discriminator": {
+                "mapping": {
+                  "archive": "#/components/schemas/TaskArchiveOp",
+                  "create": "#/components/schemas/TaskCreateOp",
+                  "patch": "#/components/schemas/TaskPatchOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TaskCreateOp"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskPatchOp"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskArchiveOp"
+                }
+              ]
             },
             "minItems": 1,
             "type": "array"
@@ -13284,6 +13063,241 @@
           "ops"
         ],
         "title": "TaskBatchRequest",
+        "type": "object"
+      },
+      "TaskChanges": {
+        "additionalProperties": false,
+        "description": "What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "finalSummary": {
+            "type": "string"
+          },
+          "needsAttention": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mechanical",
+                  "execute",
+                  "diagnose",
+                  "decide",
+                  "spike",
+                  "one-off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  5,
+                  8
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attended",
+                  "unattended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/StartCriterion"
+            },
+            "type": "array"
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorAsk"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "milestone": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "adrNeeded": {
+            "type": "string"
+          },
+          "duplicateSearch": {
+            "type": "string"
+          },
+          "duplicateResolution": {
+            "type": "string"
+          },
+          "follows": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dependencyNeeds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modifiedFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "acceptanceCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array"
+          },
+          "definitionOfDone": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array"
+          },
+          "actorMemory": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object"
+          },
+          "members": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MemberKindSize"
+            },
+            "type": "object"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrozenEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "documentation": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "A doc id (doc-N) or a file path, never a JSON reply",
+                  "pattern": "^\\s*([^\\s\\[{]|$)",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brief": {
+            "$ref": "#/components/schemas/Brief"
+          },
+          "appendNotes": {
+            "type": "string"
+          },
+          "planReason": {
+            "type": "string"
+          },
+          "archived": {
+            "const": false,
+            "type": "boolean"
+          },
+          "completed": {
+            "const": true,
+            "type": "boolean"
+          },
+          "retired": {
+            "const": true,
+            "type": "boolean"
+          }
+        },
+        "title": "TaskChanges",
         "type": "object"
       },
       "TaskCreateOp": {
@@ -13868,9 +13882,9 @@
         "title": "TaskPage",
         "type": "object"
       },
-      "TaskPutRequest": {
+      "TaskPatchOp": {
         "additionalProperties": false,
-        "description": "`PUT /api/tasks/{id}`: write the task over the `base` it read, or reopen, complete, restore, retire, take it over, park\nit, ask the task actor to freeze or unfreeze it or dispatch a session to it.\n\nAn edit names `changes` (and `base`, the value each changed field had when read) or a `comment`. `changes` that\nname only an `assignee` dispatch that session to the task, which the task actor pins; the `base` assignee is the\nholder, found dead, whose lease the dispatch ends first, and `rebind: true` leaves a Needs attention task parked\n(its session resumed under a new id). Otherwise the\nbody names exactly one of `reopen` (the Done task goes back to In Progress, with this reason), `completed: true`\n(the Done task moves into the board's completed tasks), `archived: false` (the archived task returns to the\nboard), `retired: true` (the finished task goes off the board into the history store's retired tasks),\n`interactive: true` (the unattended task is taken over), `park` (the held task pauses for the one\nreason it names, with the `comment` beside it), `freeze` (the task actor freezes the task in its lane, for this\nreason) and `unfreeze: true` (the task actor lifts the freeze; only the operator or the freezer may ask it;\nanyone may lift an agent's freeze of a never-started task).\n\nA move to Done (`changes.status`) carries a `reason` when the board's machine `policy.close_with_reason` names the\nwriter's role (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the\nmove skips the machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line\nrecords it, and the board's Done guard still judges the write.",
+        "description": "One change of a batch: what `PATCH /api/tasks/{id}` takes, named by `op`, for the task `task` names.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -13909,7 +13923,7 @@
             "$ref": "#/components/schemas/EditBase"
           },
           "changes": {
-            "$ref": "#/components/schemas/Changes"
+            "$ref": "#/components/schemas/TaskChanges"
           },
           "comment": {
             "anyOf": [
@@ -13922,9 +13936,112 @@
             ],
             "default": null
           },
-          "breakGlass": {
-            "default": false,
-            "type": "boolean"
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: an edit sent again with it answers the first send's answer."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`, or from Done."
+          },
+          "rebind": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "op": {
+            "const": "patch",
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "task"
+        ],
+        "title": "TaskPatchOp",
+        "type": "object"
+      },
+      "TaskPatchRequest": {
+        "additionalProperties": false,
+        "description": "`PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.\n\n`changes` is checked against `base`: a field another writer changed since is refused 409. What else a change does\nfollows from the field it names, and the task actor carries out any lane move:\n\n- `dependencies`, `needsAttention` or `startCriteria` alone and with no `base` parks the task on that wait, the\n  `comment` beside it: tasks that must reach Done (or `TASK-N#K` for one open criterion), what only the operator can\n  do, or events an alert or a deploy emits;\n- `status` of a Done task back to In Progress or Ready, with the `reason`, reopens it (`archived: false` beside it\n  when it was archived); a task that is not Done is refused 409; a task an open pull request cites reopens into Ready;\n- `archived: false` alone returns an archived task to the board;\n- `completed: true` moves the Done task into the board's completed tasks;\n- `retired: true` takes the finished task off the board into the history store's retired tasks;\n- `frozen: {\"reason\": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the\n  freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);\n- `assignee` alone dispatches that session to the task; the `base` assignee is the holder, found dead, whose lease\n  the dispatch ends first, and `rebind: true` leaves a Needs attention task parked (its session resumed under a new\n  id).\n\nA move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role\n(`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the\nmachine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line records it, and the\nboard's Done guard still judges the write.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "base": {
+            "$ref": "#/components/schemas/EditBase"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/TaskChanges"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "request_key": {
             "anyOf": [
@@ -13937,100 +14054,8 @@
                 "type": "null"
               }
             ],
-            "default": null
-          },
-          "reopen": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "completed": {
-            "anyOf": [
-              {
-                "const": true,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "archived": {
-            "anyOf": [
-              {
-                "const": false,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "retired": {
-            "anyOf": [
-              {
-                "const": true,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "interactive": {
-            "anyOf": [
-              {
-                "const": true,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "park": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Park"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "freeze": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "unfreeze": {
-            "anyOf": [
-              {
-                "const": true,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "description": "The client's key for this send: an edit sent again with it answers the first send's answer."
           },
           "reason": {
             "anyOf": [
@@ -14042,7 +14067,7 @@
               }
             ],
             "default": null,
-            "description": "Why the writer closes the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`."
+            "description": "Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded on the task as `Closed with a reason: <reason>`, or from Done."
           },
           "rebind": {
             "anyOf": [
@@ -14057,7 +14082,7 @@
             "default": null
           }
         },
-        "title": "TaskPutRequest",
+        "title": "TaskPatchRequest",
         "type": "object"
       },
       "TaskRun": {
@@ -14148,6 +14173,65 @@
           "states"
         ],
         "title": "TaskSkill",
+        "type": "object"
+      },
+      "TasksBatched": {
+        "description": "A task batch's answer: for each op, in order, what its single route would answer.",
+        "properties": {
+          "results": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Created"
+                },
+                {
+                  "$ref": "#/components/schemas/Edited"
+                },
+                {
+                  "$ref": "#/components/schemas/Archived"
+                },
+                {
+                  "$ref": "#/components/schemas/Dispatched"
+                },
+                {
+                  "$ref": "#/components/schemas/Parked"
+                },
+                {
+                  "$ref": "#/components/schemas/FreezeRequested"
+                },
+                {
+                  "$ref": "#/components/schemas/Restored"
+                },
+                {
+                  "$ref": "#/components/schemas/Retired"
+                },
+                {
+                  "$ref": "#/components/schemas/Completed"
+                },
+                {
+                  "$ref": "#/components/schemas/Reopened"
+                },
+                {
+                  "$ref": "#/components/schemas/StaleEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/NotLive"
+                },
+                {
+                  "$ref": "#/components/schemas/SkillRefusal"
+                },
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "TasksBatched",
         "type": "object"
       },
       "Term": {

@@ -4,6 +4,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 
+from starpulse.contracts import task_graphql
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import (
@@ -11,17 +12,16 @@ from starpulse.contracts.api.dto.errors import (
     StaleEdit,
     WindowTooLong,
 )
-from starpulse.contracts import task_graphql
 from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
-from starpulse.contracts.api.dto.milestones import (
-    Docs,
-    DocRecord,
-    Milestones,
-    MilestoneRecord,
-)
 from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.milestones import (
+    DocRecord,
+    Docs,
+    MilestoneRecord,
+    Milestones,
+)
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
@@ -40,27 +40,26 @@ from starpulse.contracts.api.dto.requests import (
     StartRequest,
     StepsRequest,
     TaskBatchRequest,
-    TaskPutRequest,
+    TaskPatchRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
     Archived,
     Completed,
     Created,
-    CreatedEach,
     Dispatched,
     DocsBatched,
     Edited,
     FreezeRequested,
+    MachineAccepted,
     MachineRetired,
     MachinesBatched,
-    MachineAccepted,
     Parked,
     Reopened,
     Restored,
     Retired,
     Started,
-    TakenOver,
+    TasksBatched,
 )
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import (
@@ -94,7 +93,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/machines": MachineRecord,
     "/api/machines/{name}": MachineRecord,
     "/api/machines/batch": MachineBatchRequest,
-    "/api/tasks/{id}": TaskPutRequest,
+    "/api/tasks/{id}": TaskPatchRequest,
     "/api/milestones": MilestoneCreateRequest,
     "/api/milestones/{id}": MilestonePutRequest,
     "/api/docs": DocCreateRequest,
@@ -109,6 +108,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
 LISTS: dict[str, type[BaseModel]] = {
     "/api/milestones": MilestoneListRequest,
 }
+
 
 def writes(method: str, path: str) -> bool:
     """Whether a route writes: any method but GET, bar the POSTs that only list."""
@@ -135,16 +135,15 @@ BODIES: dict[str, Any] = {
     "job": DagBody | ApiError,
     "start": Started | ApiError,
     "create": Created | ApiError,
-    "task_batch": CreatedEach | ApiError,
+    "task_batch": TasksBatched | ApiError,
     "task_link_put": Link | ApiError,
     "task_link_delete": Link | ApiError,
-    "task_put": Edited
+    "task_patch": Edited
     | StaleEdit
     | Restored
     | Retired
     | Reopened
     | Completed
-    | TakenOver
     | Parked
     | FreezeRequested
     | Dispatched
@@ -222,12 +221,14 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),
     ("POST", "/api/tasks"): _write("Create a task", "create", CreateRequest, "201"),
-    ("POST", "/api/tasks/batch"): _write("Create tasks", "task_batch", TaskBatchRequest),
-    ("PUT", "/api/tasks/{id}"): _write(
-        "Write a task over the base named, or reopen, complete, restore, retire, take over, park, ask for a freeze or"
-        " unfreeze or dispatch a session to it",
-        "task_put",
-        TaskPutRequest,
+    ("POST", "/api/tasks/batch"): _write(
+        "Create, patch and archive many tasks, in order", "task_batch", TaskBatchRequest
+    ),
+    ("PATCH", "/api/tasks/{id}"): _write(
+        "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, ask"
+        " for a freeze or unfreeze, or dispatch a session to it",
+        "task_patch",
+        TaskPatchRequest,
     ),
     ("PUT", "/api/tasks/{id}/links"): _write(
         "Ask the task actor to link the task to a pull request, which only the session holding the task may",

@@ -8,10 +8,10 @@ from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.adapters.display_settings import DisplaySettings
-    from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.board.adapters.search import SearchIndex
     from starpulse.contracts.analytics import Analytics
     from starpulse.event_log.machine_store import MachineStore
+    from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness_telemetry.model.harnesses import Harnesses
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
@@ -52,8 +52,6 @@ class Services:
     telemetry: SignalFoldReader | None = None
     search: SearchIndex | None = None
     analytics: Analytics | None = None
-    #: Sends the take-over Update to a task's workflow: False when the task has none.
-    take_over: Callable[[str], bool] | None = None
     #: The board policy's table rows, which the Board machine's detail serves as its `policies`. They follow from the
     #: stored policy's version, else from `documents`: the detail is held until one of those changes.
     policies: Callable[[], dict[str, Any]] | None = None

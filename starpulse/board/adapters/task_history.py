@@ -7,8 +7,7 @@ write and writes no file; a Task with no History refuses every write."""
 import json
 import time
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -29,21 +28,6 @@ from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, 
 from starpulse.machine_engine.model.board_lanes import lane_id
 
 WRITER = "native-board"
-#: The writer of Events an editor import appends: the operator's break-glass edit, not a command of the board (D5).
-BREAK_GLASS = "break-glass"
-_break_glass: ContextVar[bool] = ContextVar("break_glass", default=False)
-
-
-@contextmanager
-def break_glass() -> Iterator[None]:
-    """Mark the Events the writes made inside as break-glass."""
-    token = _break_glass.set(True)
-    try:
-        yield
-    finally:
-        _break_glass.reset(token)
-
-
 KIND = "task"
 
 #: The record's keys that are the fold's own Task fields, by the fold's name.
@@ -234,7 +218,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class _Write:
-    history: "TaskHistory"
+    history: TaskHistory
     unstarted: Collection[str] | None
     reason: str
     moves: bool
@@ -360,7 +344,7 @@ class TaskHistory:
                     appended += written
                     held[written[0].subject_id] = (row, seq)
                 self._writer.write_memories(db, appended, held)
-        except (OSError, SQLAlchemyError, InvalidPayload, LegacyStream):
+        except OSError, SQLAlchemyError, InvalidPayload, LegacyStream:
             return set(memories)
         return left
 
@@ -419,7 +403,9 @@ class TaskHistory:
         if store is None or engine is None:
             return
         recorder = lane_writes.recorder()
-        prepared: tuple[str, float, Callable[[Any], bool]] | None = None  # a move's lane record, made before a lock opens
+        prepared: tuple[str, float, Callable[[Any], bool]] | None = (
+            None  # a move's lane record, made before a lock opens
+        )
         try:
             while True:
                 lane = None
@@ -475,4 +461,4 @@ class TaskHistory:
         stored = json.loads(
             json.dumps(payload, default=str)
         )  # a front matter date is a datetime, which JSON cannot hold
-        return NewEvent(kind, stored, actor, BREAK_GLASS if _break_glass.get() else WRITER)
+        return NewEvent(kind, stored, actor, WRITER)

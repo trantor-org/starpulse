@@ -756,7 +756,8 @@ def _parser() -> argparse.ArgumentParser:
     move.add_argument("task", nargs="+", help="each task's key (`PROJ-45`); several move in one call")
     move.add_argument("to", help="the column's state id (`review`), as `task moves` lists")
     move.add_argument(
-        "--reason", help="why you close the task, when the board's policy lets your role: a move to done only, recorded on the task"
+        "--reason",
+        help="why you close the task, when the board's policy lets your role: a move to done only, recorded on the task",
     )
     agent_flags.writer_flags(move)
     dispatch = leaf(
@@ -875,11 +876,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     agent_flags.writer_flags(edit)
     edit.add_argument("task", help="the task's key (`PROJ-45`)")
-    edit.add_argument(
-        "--editor",
-        action="store_true",
-        help="break-glass: open the task's markdown in `$VISUAL` or `$EDITOR` and import the changes as Events by the operator",
-    )
     edit.add_argument("--title", help="the new title; blank is refused")
     edit.add_argument("--type", help="the task's type; blank removes it")
     edit.add_argument("--priority", help="`high`, `medium` or `low`; blank removes it")
@@ -1176,10 +1172,14 @@ def _parser() -> argparse.ArgumentParser:
     for command in (milestone_add, milestone_edit):
         command.add_argument("--outcome", help="the milestone's Outcome section")
         command.add_argument(
-            "--spec", action="append", help="a Spec bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)"
+            "--spec",
+            action="append",
+            help="a Spec bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)",
         )
         command.add_argument(
-            "--adr", action="append", help="an ADRs bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)"
+            "--adr",
+            action="append",
+            help="an ADRs bullet: a board doc's id, or a link outside the board; repeat for more (replaces the list on edit)",
         )
         command.add_argument("--retro", help="the milestone's Retro section")
     milestone_archive = leaf(

@@ -195,8 +195,6 @@ class Config:
     """The policy the scheduler runs under (`[scheduler]`); every key is optional, so no block is the defaults."""
     github_token_env: str | None = None
     """The environment variable whose value `serve` exports as `GITHUB_TOKEN` and `GH_TOKEN` before any worker starts; unset, both are left as they were."""
-    take_over_command: tuple[str, ...] | None = None
-    """The argv `PUT /api/tasks/{id}` with `interactive: true` runs with the task id appended (exit 0 sent, 1 no workflow); none: the route answers 404."""
     webhook_producer: str | None = None
     """The producer `POST /intake/grafana` saves each notice under as an `alert-notice` event; none: the route answers 404."""
     webhook_token_env: str | None = None
@@ -426,7 +424,6 @@ _OUTBOUND = (
     "tls_key",
     "session_start_url",
     "github_token_env",
-    "take_over_command",
     "webhook_producer",
     "webhook_token_env",
     "producers",
@@ -533,7 +530,6 @@ def load(path: Path | None) -> Config:
             frozenset(file.bridge.end_lanes),
         ),
         github_token_env=file.github_token_env,
-        take_over_command=tuple(file.take_over_command) if file.take_over_command is not None else None,
         webhook_producer=file.webhook_producer,
         webhook_token_env=file.webhook_token_env,
         pull_requests=file.pull_requests,

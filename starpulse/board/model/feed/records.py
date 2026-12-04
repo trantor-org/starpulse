@@ -32,11 +32,6 @@ class RecordsMixin:
         with self._lock:
             return dict(self._pull_answers)
 
-    def record_take_over(self, task_id: str) -> None:
-        """Show `task_id` as interactive in each snapshot from now on, and tell the streams it changed."""
-        self._interactive.add(task_id)
-        self._publish("task", {"id": task_id, "agent": self.drawn_task(task_id)[0], "settled": None})
-
     def record_lanes(self, lanes: LaneRecorder, log: EventLog | None = None) -> None:
         """Keep each lane a board write puts a task in (`record_written`) in `lanes` (`HistoryStore.record_lane`), and
         with a `log`, append the change as a `lane_events` entry under the same event id once `lanes` has written it.

@@ -25,9 +25,9 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow, retained
+from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
-from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
@@ -131,8 +131,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._lanes: LaneRecorder | None = None
         #: Where each lane change `_lanes` wrote is also appended as a `lane_events` entry; None appends nothing.
         self._lane_log: EventLog | None = None
-        #: The tasks an accepted take-over flipped to interactive, shown in the snapshot.
-        self._interactive: set[str] = set()
         self._keys = keys
         self._domains = domains or {}
         self._processes = processes or {}

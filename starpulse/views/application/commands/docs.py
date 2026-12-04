@@ -74,8 +74,17 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
         elif "folder" in fields:
             _taken(board.move_doc(ident, fields["folder"]))
         edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
-        if todo := {name: value for name, value in edits.items() if value != current.get(name)}:
-            _taken(board.edit_doc(ident, todo))
+        todo = {name: value for name, value in edits.items() if value != current.get(name)}
+        if todo and not (written := board.edit_doc(ident, todo)).ok:  # a refused patch leaves the doc where it was
+            back = None
+            if current["archived"]:
+                back = board.archive_doc(ident)
+            elif "folder" in fields:
+                back = board.move_doc(ident, held["folder"])
+            if back is not None and not back.ok:
+                stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
+                raise refusal(409, {"error": f"{written.output}; {stays}", "skill": written.skill})
+            _taken(written)
     return Accepted.model_validate(accepted(current))
 
 

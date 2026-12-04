@@ -769,6 +769,9 @@ class Loop:
         now = self._clock()
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
+        wants = start_requests.wanted(self._log) if self._log is not None else {}
+        held |= {task for task, row in wants.items() if row.get("verb") == "revive"}  # the task actor starts these
+        held |= {task for task, (_, verb, _) in list(self._granted.items()) if verb == "revive"}
         live = self._live()
         tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
         decisions = decide(

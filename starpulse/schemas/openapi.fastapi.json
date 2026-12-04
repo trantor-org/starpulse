@@ -146,9 +146,9 @@
       }
     },
     "/api/tasks/{id}": {
-      "put": {
+      "delete": {
         "summary": "Handle",
-        "operationId": "handle_api_tasks__id__put",
+        "operationId": "handle_api_tasks__id__delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -160,9 +160,9 @@
           }
         }
       },
-      "delete": {
+      "patch": {
         "summary": "Handle",
-        "operationId": "handle_api_tasks__id__delete",
+        "operationId": "handle_api_tasks__id__patch",
         "responses": {
           "200": {
             "description": "Successful Response",

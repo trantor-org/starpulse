@@ -320,7 +320,7 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `GET /api/openapi` and drawn at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
 ```text
-Every write (POST /api/..., PUT /api/admin) must be `Content-Type: application/json` (else 415) and carry
+Every write (POST /api/..., PUT /api/admin, PATCH /api/tasks/{id}) must be `Content-Type: application/json` (else 415) and carry
 no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
 It listens on --host, 127.0.0.1 by default.
 Every handler returns a model, and a refusal is one typed exception per status (`errors.Refusal`, built by `errors.refusal(status, body)`):
@@ -412,7 +412,7 @@ POST /graphql      a Task's history is six fields of the Task detail: `lanePath`
                    arrive into the history database (`database_url`, else starpulse-history.sqlite beside
                    the config), so the path outlives the stream's trim. A trim past entries the copy never read leaves it resuming at the oldest kept row
 POST /graphql      the views a board shows come from the task query: each Task carries `phase`, `substate`, `skill` {name, states, current, next},
-                   `interactive`, `criteria` [{text, checked}], `pauseReason`, `readable` and `released` {at, session, last_renewal, ttl, idle},
+                   `criteria` [{text, checked}], `pauseReason`, `readable` and `released` {at, session, last_renewal, ttl, idle},
                    and `board` answers `columns`, `roles` (the state roles), `machines` (each machine's states, transitions, submachines and next edge),
                    `dags` and the runs `error`
 GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file
@@ -443,7 +443,7 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   writer's collision into the same error. The events of one append commit together or not at all.
 - An append to a `task` stream first validates each payload, strictly, against its type's model in
   `starpulse/contracts/task_events.py` and raises `InvalidPayload` naming the field, appending nothing; a type with no
-  model is refused the same way. Every writer (the board's verbs, break-glass, import, migrations) passes this check.
+  model is refused the same way. Every writer (the board's verbs, import, migrations) passes this check.
   `TaskHistory` turns the refusal into a failed board write.
 - `Upcasters` upgrade an old `schema_version` while a stream is read; the stored row is never rewritten. A new Event is
   stamped with the newest version the registered steps reach. A step that raises `CannotUpcast` leaves the Event as
@@ -545,14 +545,14 @@ budget and the board to its soft memory limit.
 ## Task History
 
 The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`,
-`complete`, `retire` and `create` covers every entry path: the `starpulse task` verbs, `POST /api/tasks`, `POST /api/tasks/batch`, `PUT /api/tasks/{id}`, the page, the
+`complete`, `retire` and `create` covers every entry path: the `starpulse task` verbs, `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 
 - The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns),
   `Transitioned` (both states), `CriterionAdded`, `CriterionChecked`, `CommentAdded`, `Claimed`/`Released`, `Archived` and
   `Rehydrated`. A refused write appends nothing.
 - A plan rewrite on a started task also appends `PlanRevised` (`ordinal`, `reason`, counted per task from 1), after the
-  `FieldsEdited` it accompanies. The `PUT /api/tasks/{id}` change `planReason` carries the reason; the edit is refused without it.
+  `FieldsEdited` it accompanies. The `PATCH /api/tasks/{id}` change `planReason` carries the reason; the edit is refused without it.
   The fold ignores the Event; a Task's `planRevisions` field reports the count.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
   History is refused: `starpulse import-board` and `starpulse parity --import` give a file its `TaskImported`.
@@ -591,7 +591,6 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 event_log_retention_days = 7   # the default
 event_log_archive_dir = "starpulse-archive"   # the default
 # pull_requests = true
-# take_over_command = ["/usr/local/bin/take-over"]
 # webhook_producer = "grafana-alerts"
 # webhook_token_env = "STARPULSE_WEBHOOK_TOKEN"
 
@@ -711,7 +710,7 @@ applied_by = "pin-bump"
 # [scheduler.session_limits]  # optional per-harness session caps; a harness left out uses limits.sessions
 # claude = 3
 # cursor = 2
-# verify_lane = "verifying"       # optional verify lane: its tasks take a `Verify TASK-N` session once the eligible lane has none to admit; set with verify_profile
+# verify_lane = "verifying"       # optional verify lane: its tasks take a `Verify TASK-N` session once the eligible lane has none to admit; set with verify_profile and a `lane` that differs from it
 # verify_profile = "@agent-standard-medium"  # the agent profile every verify session starts on; the built-in starter passes it as `--agent`
 
 # Optional: what harness telemetry is read against (see Fold what each session did and Group recurring work in
@@ -814,7 +813,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `webhook_producer` (text): The `[[producers]]` name `POST /intake/grafana` saves each notice under, once the bearer token `webhook_token_env` names matches: one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run. 503 when the log took nothing, so the sender retries. 404 when this is unset. Needs `webhook_token_env` and the producer's `alert-notice` machine.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
-- `take_over_command` (list of text): The command `PUT /api/tasks/{id}` with `interactive: true` runs, as an argv: StarPulse appends the task id and the command asks the task's workflow engine to flip that task's workflow to interactive, so it types nothing more into the task's session. Exit 0: sent (200). Exit 1: the task has no running workflow (409). Any other exit: an error, with the command's stderr. 404 when this is unset. The command is the only place a workflow engine appears.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
 - `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The Connect `starpulse.v1.CloudEventsIngest` answers 404 until one is declared. A producer writes only the machines and actors listed here.
 - `views` (list of `[[views]]` table): One view per `[[views]]` table: the GraphQL document its page runs at `/graphql`.
