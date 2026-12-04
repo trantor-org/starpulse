@@ -320,6 +320,10 @@ class ReadMethods:
         read model's query answers, archived Tasks included; `ids` limits them to those tasks."""
         return self._read_model.titled(ids)
 
+    def spend_splits(self, task_id: str) -> list[dict[str, str]]:
+        """The `umbrella`, `member` and `task` of each split-out member the task is the umbrella or the new task of."""
+        return self._read_model.spend_splits(task_id)
+
     def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict]:
         """The Tasks of `among` in the (kind, size) `cell`, by id, each with that `kind` and `size`."""
         return self._read_model.in_cell(cell, among)

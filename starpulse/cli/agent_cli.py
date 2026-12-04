@@ -928,7 +928,7 @@ def _parser() -> argparse.ArgumentParser:
     edit.add_argument(
         "--members",
         type=_json_object,
-        help='a batch umbrella\'s members as JSON, `{"M1": {"kind": "execute", "size": "3"}}`; `{}` clears',
+        help='a batch umbrella\'s members as JSON, `{"M1": {"kind": "execute", "size": "3"}}`, a split-out one under its new task id with `"split": "M1"`; `{}` clears',
     )
     edit.add_argument(
         "--append-notes",

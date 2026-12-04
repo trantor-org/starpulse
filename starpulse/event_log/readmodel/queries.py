@@ -17,6 +17,7 @@ from sqlalchemy import (
     exists,
     false,
     func,
+    literal_column,
     or_,
     select,
     true,
@@ -248,6 +249,23 @@ def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
     query = select(*columns).where(tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done)))
     return query if only is None else query.where(tasks.c.id == only)
+
+
+def spend_splits(task_id: str) -> Select[Any, Any, Any]:
+    """The `umbrella`, `member` and `task` of each split-out member `task_id` is the umbrella or the new task of: one
+    walk of the partial index of members records, whose literal predicate the query repeats to use it."""
+    held = func.json_each(tasks.c.members).table_valued("key", "value").alias("held")
+    member = func.json_extract(held.c.value, "$.split")
+    return (
+        select(tasks.c.id.label("umbrella"), member.label("member"), held.c.key.label("task"))
+        .select_from(tasks.join(held, true()))
+        .where(
+            tasks.c.members != literal_column("'{}'"),
+            member.is_not(None),
+            or_(tasks.c.id == task_id, held.c.key == task_id),
+        )
+        .order_by(tasks.c.id, held.c.key)
+    )
 
 
 def titled(ids: Collection[str] | None = None) -> Select[Any]:

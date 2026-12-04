@@ -1649,6 +1649,10 @@ export interface GraphTask {
    */
   spend?: SpendPhase[] | null;
   /**
+   * The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split.
+   */
+  spendSplits: SpendSplit[];
+  /**
    * The events a Waiting task waits on, or an operator answer; empty for none.
    */
   startCriteria: {
@@ -2059,6 +2063,24 @@ export interface SpendPhase {
    * Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.
    */
   wte: number;
+  [k: string]: unknown;
+}
+/**
+ * One member split out of a batch umbrella, whose spend up to the split stays billed to the umbrella.
+ */
+export interface SpendSplit {
+  /**
+   * The key the member had in the umbrella, such as `M1`.
+   */
+  member: string;
+  /**
+   * The task the member became.
+   */
+  task: string;
+  /**
+   * The batch umbrella that was billed.
+   */
+  umbrella: string;
   [k: string]: unknown;
 }
 /**
@@ -2708,11 +2730,13 @@ export interface Term {
   term: string;
 }
 /**
- * One batch member's kind and size, each without its label prefix.
+ * One batch member's kind and size, each without its label prefix. A member split out of the umbrella stays under
+ * the task it became, `split` naming the member key it had.
  */
 export interface MemberKindSize {
   kind: string;
   size: string;
+  split?: string;
 }
 /**
  * `POST /api/tasks/batch`: several writes in one send, each answered on its own.

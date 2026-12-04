@@ -88,6 +88,8 @@ tasks = Table(
     Index("ix_starpulse_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
     #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
     Index("ix_starpulse_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
+    #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.
+    Index("ix_starpulse_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
     Index("ix_starpulse_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.

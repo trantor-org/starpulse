@@ -177,7 +177,7 @@ def task_spend(
 
     def why_none(task: str) -> str:
         if is_umbrella(tasks, task):
-            return "a member has no norm" if tasks[task].get("members") else "no members record"
+            return "a member has no norm" if norm_cells(tasks, task) else "no members record"
         return "no kind or size" if cells[task][0] is None else f"under {MIN_N} peers in kind × size"
 
     norm = {key: norm_of(*key) for key in rows}

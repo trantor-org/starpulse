@@ -137,7 +137,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
-    **dict.fromkeys(("moves", "spend", "interactive", "runs", "matches", "links"), ()),
+    **dict.fromkeys(("moves", "spend", "spendSplits", "interactive", "runs", "matches", "links"), ()),
     **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
     "created": ("created_at",),
     "entered": ("entered_at",),
@@ -612,8 +612,9 @@ _HISTORY_ONLY = frozenset(
         "__typename",
     }
 )
-#: The fields the task's id alone answers: its spend reads the fold rows by that id, its creation the History's event.
-_ID_ONLY = frozenset({"id", "spend", "creation", "__typename"})
+#: The fields the task's id alone answers: its spend reads the fold rows by that id, its split-out members the read
+#: model's members records, its creation the History's event.
+_ID_ONLY = frozenset({"id", "spend", "spendSplits", "creation", "__typename"})
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "finishedDependencies", "__typename"})
 
@@ -1053,6 +1054,11 @@ async def _spend(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
     if status != 200:
         raise GraphQLError(report.get("error", "the spend cannot be read"))
     return report["spend"]
+
+
+@task("spendSplits")
+async def _spend_splits(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
+    return await _worker(info, info.context["feed"].spend_splits, agent["id"])
 
 
 @task("prs")

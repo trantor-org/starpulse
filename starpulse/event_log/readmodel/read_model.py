@@ -182,6 +182,11 @@ class ReadModel:
         with self._reading() as db:
             return {id_: {"kind": cell[0], "size": cell[1]} for (id_,) in db.exec_driver_sql(*queries.in_cell(*cell, among)).fetchall()}
 
+    def spend_splits(self, task_id: str) -> list[dict[str, str]]:
+        """The `umbrella`, `member` and `task` of each split-out member `task_id` is the umbrella or the new task of."""
+        with self._reading() as db:
+            return [dict(row) for row in db.execute(queries.spend_splits(task_id)).mappings()]
+
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""
         found: dict[str, list[tuple[str, str]]] = {}

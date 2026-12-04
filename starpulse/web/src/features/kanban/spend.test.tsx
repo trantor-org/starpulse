@@ -10,7 +10,7 @@ const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   peak_context: 0, compactions: 0, models: ["claude-sonnet-5-5"], first_at: 0, last_at: 0, kind: "execute", size: 3,
   task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, ...over,
 });
-const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend } } }) }) as unknown as Response);
+const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend, spendSplits: [] } } }) }) as unknown as Response);
 
 const asked = (fetcher: ReturnType<typeof answer>) => fetcher.mock.calls.map(([url, init]: unknown[]) => {
   expect(url).toBe("/graphql");
@@ -57,7 +57,7 @@ describe("spend", () => {
     expect(await fetchSpend("TASK-1", vi.fn(async () => { throw new Error("down"); }), 0)).toBeNull();
     const retry = answer([phase({})]);
     expect(await fetchSpend("TASK-1", retry, 1_000)).toBeNull();
-    expect(await fetchSpend("TASK-1", retry, 6_000)).toHaveLength(1);
+    expect((await fetchSpend("TASK-1", retry, 6_000))?.spend).toHaveLength(1);
   });
 
   it("bounds a read that never settles, then reads again and replaces 'Spend unavailable' with the rows", async () => {
@@ -65,7 +65,7 @@ describe("spend", () => {
     try {
       const hung = vi.fn(() => new Promise<Response>(() => {}));
       vi.stubGlobal("fetch", hung);
-      expect(await draw(<SpendRail task="TASK-1" />)).toContain("Reading spend");
+      expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("Reading spend");
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(document.body.textContent).toContain("Spend unavailable");
       vi.stubGlobal("fetch", answer([phase({})]));
@@ -75,6 +75,50 @@ describe("spend", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ["the umbrella", "TASK-1", "Split-out tasks", "TASK-2member M1 · no spend in 7 days", "TASK-2"],
+    ["the task split out of it", "TASK-2", "Billed before the split to", "TASK-1as member M1", "TASK-1"],
+  ])("links a split-out member's spend from %s to the other task", async (_, task, label, row, other) => {
+    const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }];
+    const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend: [], spendSplits } } }) }) as unknown as Response);
+    vi.stubGlobal("fetch", fetcher);
+    const open = vi.fn();
+
+    const text = await draw(<SpendRail task={task} open={open} />);
+    await act(async () => { document.querySelector<HTMLButtonElement>("button.dep")!.click(); });
+
+    expect(text).toContain("No spend in the last 7 days");
+    expect(text).toContain(`${label}${row}`);
+    expect(open.mock.calls).toEqual([[other]]);
+    expect(JSON.stringify(fetcher.mock.calls)).toContain("spendSplits { umbrella member task }");
+  });
+
+  it("draws the umbrella a bar summing its split-out tasks' own spend and lists each task with its spend", async () => {
+    const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }, { umbrella: "TASK-1", member: "M2", task: "TASK-3" }];
+    const own: Record<string, SpendPhase[]> = { "TASK-1": [phase({})], "TASK-2": [phase({ task: "TASK-2", task_wte: 4200 })], "TASK-3": [] };
+    vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
+      const id: string = JSON.parse(init.body as string).variables.id;
+      return { ok: true, json: async () => ({ data: { task: { spend: own[id], spendSplits: spendSplits.filter((s) => s.umbrella === id || s.task === id) } } }) } as unknown as Response;
+    }));
+    const open = vi.fn();
+
+    await draw(<SpendRail task="TASK-1" open={open} />);
+    const bar = document.querySelector('.spend-row[data-phase="split"]');
+    const rows = [...document.querySelectorAll<HTMLButtonElement>("button.dep")];
+    await act(async () => { rows[0].click(); });
+
+    expect(bar?.textContent).toBe("Split out4.2K2 tasks, each billed on its own");
+    expect(bar?.querySelector(".bar i")).not.toBeNull();
+    expect(rows.map((r) => r.textContent)).toEqual(["TASK-2member M1 · 4.2K WTE", "TASK-3member M2 · no spend in 7 days"]);
+    expect(open.mock.calls).toEqual([["TASK-2"]]);
+  });
+
+  it("draws no split bar on a task with nothing split out of it", async () => {
+    vi.stubGlobal("fetch", answer([phase({})]));
+    await draw(<SpendRail task="TASK-1" open={() => {}} />);
+    expect(document.querySelector('.spend-row[data-phase="split"]')).toBeNull();
   });
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
@@ -108,9 +152,9 @@ describe("spend", () => {
     expect(near).not.toContain("× norm");
     expect(near).toContain("norm 2.0K");
     vi.stubGlobal("fetch", answer([phase({ task: "TASK-9" })]));
-    expect(await draw(<SpendRail task="TASK-1" />)).toContain("No spend in the last 7 days");
+    expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("No spend in the last 7 days");
     forgetSpend();
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false }) as Response));
-    expect(await draw(<SpendRail task="TASK-1" />)).toContain("Spend unavailable");
+    expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("Spend unavailable");
   });
 });

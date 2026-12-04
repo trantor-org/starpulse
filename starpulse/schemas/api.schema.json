@@ -3910,6 +3910,13 @@
           "default": null,
           "description": "The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when\nthe telemetry cannot be read."
         },
+        "spendSplits": {
+          "description": "The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split.",
+          "items": {
+            "$ref": "#/$defs/SpendSplit"
+          },
+          "type": "array"
+        },
         "startCriteria": {
           "description": "The events a Waiting task waits on, or an operator answer; empty for none.",
           "items": {
@@ -4015,6 +4022,7 @@
         "finishedDependencies",
         "runs",
         "sessions",
+        "spendSplits",
         "matches"
       ],
       "title": "GraphTask",
@@ -5773,12 +5781,15 @@
     },
     "MemberKindSize": {
       "additionalProperties": false,
-      "description": "One batch member's kind and size, each without its label prefix.",
+      "description": "One batch member's kind and size, each without its label prefix. A member split out of the umbrella stays under\nthe task it became, `split` naming the member key it had.",
       "properties": {
         "kind": {
           "type": "string"
         },
         "size": {
+          "type": "string"
+        },
+        "split": {
           "type": "string"
         }
       },
@@ -9613,6 +9624,30 @@
         "phase_above_norm"
       ],
       "title": "SpendPhase",
+      "type": "object"
+    },
+    "SpendSplit": {
+      "description": "One member split out of a batch umbrella, whose spend up to the split stays billed to the umbrella.",
+      "properties": {
+        "member": {
+          "description": "The key the member had in the umbrella, such as `M1`.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task the member became.",
+          "type": "string"
+        },
+        "umbrella": {
+          "description": "The batch umbrella that was billed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "umbrella",
+        "member",
+        "task"
+      ],
+      "title": "SpendSplit",
       "type": "object"
     },
     "StaleEdit": {

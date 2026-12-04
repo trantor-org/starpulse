@@ -178,7 +178,7 @@ def follow_holder_idle(
     parked: Callable[[], list[str]] = list,
     parked_since: Callable[[], dict[str, float]] = dict,
     moved_in: Callable[[], dict[str, float]] = dict,
-    session: Callable[[str, str], None] = lambda _task, _event: None,
+    session: Callable[[str, str, float], None] = lambda _task, _event, _at: None,
     gone: Callable[[str], str] = lambda _task: "",
     turn_ended: Callable[[str], bool] = lambda _task: False,
     queue: Callable[[str, Callable[[], None]], None] = lambda _task, run: run(),
@@ -186,7 +186,7 @@ def follow_holder_idle(
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
     of each session whose process ends, `lease_ended` first with that task and the session, `dispatched` with the task,
-    session and rebind flag of each dispatch, `session` with the task and event of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
+    session and rebind flag of each dispatch, `session` with the task, event and time it happened of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
     parked the task and settles no more, so the move is the only event that tells it. A task parked before this call
     and moved after a server restart is seen when `parked` names it: the lane map starts with those tasks in a parked lane.
     `parked` is read at this call, after the live tail takes its start, so a move made while the follower starts is read from the tail.
@@ -252,7 +252,7 @@ def follow_holder_idle(
             moved(task, lane)
             return
         if task := _task_of(entry, entry.fields.get("event")):
-            session(task, entry.fields["event"])
+            session(task, entry.fields["event"], float(entry.fields.get("time") or entry.at))
         if task := _task_of(entry, SETTLED):
             queue(task, partial(settle, task, entry.at))
         elif task := _task_of(entry, DISPATCHED):
@@ -276,8 +276,8 @@ def follow_holder_idle(
             every = [*tasks, *shut, *ready_tasks]
             found = _newest_many(log.engine, every, started)
             newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
-            for task, (event, *_) in newest.items():
-                session(task, event)  # a session at work before this call reads awake until its next harness event
+            for task, (event, _data, at) in newest.items():
+                session(task, event, at)  # a session at work before this call reads awake until its next harness event
             # pinned before any settle, so the settle is judged against the holder the dispatch named
             in_progress = set(tasks) - set(attention)  # a Ready task may be one released with its session alive: no pin
             # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard

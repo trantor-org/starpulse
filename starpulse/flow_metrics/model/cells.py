@@ -33,7 +33,8 @@ def is_umbrella(tasks: Mapping[str, Mapping[str, Any]], task: str | None) -> boo
 
 def norm_cells(tasks: Mapping[str, Mapping[str, Any]], task: str) -> list[tuple[str, int] | None]:
     """The cells `task`'s norm sums: its own, or a `batch-umbrella`'s one per stored member (`members`, kind and size
-    by key), None for a member the record holds no kind or size for; none for an umbrella with no record."""
+    by key), None for a member the record holds no kind or size for; none for an umbrella with no record. A member split
+    out (`split`) is its own task now, so it is no part of the sum."""
     if not is_umbrella(tasks, task):
         return [cell_of(tasks, task)]
     return [
@@ -41,6 +42,7 @@ def norm_cells(tasks: Mapping[str, Mapping[str, Any]], task: str) -> list[tuple[
         if member.get("kind") and str(member.get("size")).isdigit()
         else None
         for member in (tasks[task].get("members") or {}).values()
+        if "split" not in member
     ]
 
 
