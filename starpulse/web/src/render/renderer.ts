@@ -65,6 +65,7 @@ import { loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
 import { traceDraw } from "./traceDraw";
+import { placeTip } from "./tipPlace";
 
 // the seeded night sky and its twinkle, the same as the current board's backdrop
 let seed = 7;
@@ -739,12 +740,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     // measured only when the text changes: reading it every frame after moving the tip forces a layout per frame
     if (!same || isLive(h) !== tipLive) retip(h);
-    const r = tipSize;
-    let tx = mx + 16, ty = my + 14;
-    if (tx + r.width > innerWidth - railW() - 8) tx = mx - r.width - 16;
-    if (ty + r.height > innerHeight - 8) ty = my - r.height - 14;
-    tip.style.left = `${tx}px`;
-    tip.style.top = `${ty}px`;
+    const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight }, railW());
+    tip.style.left = `${at.left}px`;
+    tip.style.top = `${at.top}px`;
     tip.style.opacity = "1";
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
