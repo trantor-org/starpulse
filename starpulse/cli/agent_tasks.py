@@ -1083,7 +1083,10 @@ def doc_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"]}
 
 
-_SEARCH = "query Search($q: String!) { board { roles { done } } tasks(filter: {similarTo: $q}) { items { id title state labels entered matches(words: $q) { field snippet } } } }"
+_SEARCH = (
+    "query Search($q: String!, $days: Int) { tasks(filter: {similarTo: $q, finishedWithinDays: $days}) "
+    "{ items { id title state labels matches(words: $q) { field snippet } } } }"
+)
 _SEARCH_LIMIT = 100
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
 
@@ -1108,18 +1111,16 @@ def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
     if not words.strip():
         raise agent_wire.CliError("refused", "search needs at least one word to find")
     try:
-        data = agent_wire.graphql(base, _SEARCH, {"q": words}, whole=True)
+        data = agent_wire.graphql(base, _SEARCH, {"q": words, "days": days}, whole=True)
     except agent_wire.CliError as failed:
         if isinstance(failed.__cause__, TimeoutError):  # a search waits for the query vector: slow, not unreachable
             raise agent_wire.CliError("unavailable", f"slow search at {base}: timed out after 10s") from failed
         raise
-    since = None if days is None else time.time() - days * 86400
     hits = [
         {"task": task["id"], "title": task["title"], "lane": task["state"], "matches": task["matches"]}
         for task in data["tasks"]["items"]
         if all(label in task["labels"] for label in args.label or ())
         and (not args.before or _before(task["id"], args.before))
-        and (since is None or task["state"] not in (ARCHIVED, data["board"]["roles"]["done"]) or task["entered"] >= since)
     ]
     return {"query": words, "hits": hits[:limit]}
 

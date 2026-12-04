@@ -1,7 +1,7 @@
 """How long the history recorder's oldest unrecorded entry of each stream has waited, for `/metrics`.
 
-The recorder (`record_machine_events`) copies the log into the history store and saves a cursor
-with each row. A recorder that stopped leaves its cursor behind the log's newest entry of the stream and every
+The recorder (`record_machine_events`) copies the log into the history store and saves its cursor
+with the rows it writes. A recorder that stopped leaves its cursor behind the log's newest entry of the stream and every
 history-derived answer (`starpulse task trace`, the qa guard) empty, with nothing else failing; this gauge is the
 one place the gap shows.
 """

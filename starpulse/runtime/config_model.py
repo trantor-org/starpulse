@@ -587,7 +587,7 @@ class ConfigFile(_Table):
         description="What harness telemetry is read against (see docs/sources.md).",
     )
     search: dict[str, Any] | None = Field(
-        default=None, description="Ranks search by meaning as well as by words (see `search` in docs/cli.md)."
+        default=None, description="Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md)."
     )
     project: dict[str, Any] | None = Field(
         default=None, description="The project's own command line for each step a shipped skill names."

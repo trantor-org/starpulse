@@ -2,8 +2,8 @@
 history store) as its own process, beside `serve`.
 
 It reads the config and the history database `serve` does and meets `serve` only in the database: the page reads the
-history this worker writes. The recorder's cursor is saved with each row in one
-transaction (`HistoryStore.record_machine`), so a new process resumes after the last event the store holds and neither
+history this worker writes. The recorder's cursor is saved with the rows it covers in one
+transaction (`HistoryStore.record_machines`), so a new process resumes after the last event the store holds and neither
 drops nor repeats a history row. `SIGTERM` stops it; `SIGHUP` re-reads the config and, as the threads are built once,
 only says whether a restart is needed.
 """

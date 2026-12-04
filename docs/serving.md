@@ -538,7 +538,7 @@ ran as page deltas, to run after each `Projector.catch_up`. Without a read model
 folds the History into the read tables on each commit to the store: `Projector.fold_tasks` on a `task-fold` thread of its own, so a new Task's row waits for no other fold, and on the `read-model-follow` thread `Projector.fold_machines`, then `follow_read_model`, then `Projector.index` for search, so the page never waits on the index, draws the board from them
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
 pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` (the ids its `record` depends on that no longer wait: each archived or Done) reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. The search index is its
-own FTS table, queried by term and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
+own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_latency.py` (nightly) serves 20,000 Tasks with 18,000 archived and holds every read surface to the page
 budget and the board to its soft memory limit.
 
@@ -739,10 +739,10 @@ applied_by = "pin-bump"
 # default_repo = "owner/name"                              # no verb reads it now; a config that sets it still loads
 # completion_call = '\.venv/bin/deliver\b'                 # a shell command run after that skill loaded
 
-# Optional: rank search by meaning as well as by words (see `search` in docs/cli.md). `embeddings_url` is an
-# OpenAI-compatible embeddings endpoint, local or cloud; with it unset, search is lexical and nothing calls out.
+# Search ranks tasks by meaning alone (see `search` in docs/cli.md). `embeddings_url` is an OpenAI-compatible
+# embeddings endpoint, local or cloud; with it unset, nothing calls out and every search fails saying so.
 # [search]
-# embeddings_url = "http://localhost:8080/v1/embeddings"  # optional: POSTed `{model, input}`, answered with `data[].embedding`
+# embeddings_url = "http://localhost:8080/v1/embeddings"  # needed to search: POSTed `{model, input}`, answered with `data[].embedding`
 # model = "nomic-embed-text"                             # required with embeddings_url: the model the endpoint is asked for
 # token_env = "EMBEDDINGS_TOKEN"                         # optional: the environment variable holding the endpoint's bearer token
 # rerank_url = "http://localhost:8005/v1/rerank"         # optional: reranks the duplicate search's nearest tasks (no token is sent)
@@ -825,7 +825,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `level` (table): The flow graph drawn above the Board (`starpulse.flow_metrics.model.level`).
 - `scheduler` (table): The scheduler's policy; every key is optional (see Scheduler).
 - `analytics` (table): What harness telemetry is read against (see docs/sources.md).
-- `search` (table): Ranks search by meaning as well as by words (see `search` in docs/cli.md).
+- `search` (table): Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md).
 - `project` (table): The project's own command line for each step a shipped skill names.
 - `sequences` (table of list of text): The phases a task goes through, in order, keyed by task type (`story`, `bug`), with `default` for a type it does not name. A lifecycle machine link that lists `routes` sends a task to the route its sequence names next.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
@@ -1535,7 +1535,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
 
 The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks
 newest first from one range of `ix_starpulse_tasks_archived_at`, and `finishedWithinDays` keeps the Done ones that entered a done lane
-in that many days. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
+in that many days; beside `similarTo` it also keeps the open tasks, and the index ranks only those. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

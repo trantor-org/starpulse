@@ -1,9 +1,9 @@
 """The `[search]` config table: the optional embeddings service that ranks board search by meaning.
 
-Search is lexical (SQLite FTS5) with no table. `embeddings_url` names an OpenAI-compatible embeddings endpoint, local or
-cloud, and with it set the instance embeds each task's text and blends the vector's similarity into the lexical ranking.
-`model` is the model name the endpoint is asked for, and `token_env` the environment variable holding its bearer token
-(the token itself is never in this file). With no `embeddings_url` nothing calls out.
+Search ranks by meaning alone. `embeddings_url` names an OpenAI-compatible embeddings endpoint, local or cloud, and the
+instance embeds each task's text and each query through it. `model` is the model name the endpoint is asked for, and
+`token_env` the environment variable holding its bearer token (the token itself is never in this file). With no
+`embeddings_url` nothing calls out and a search fails saying so.
 
 `rerank_url` and `rerank_model` name an optional reranking endpoint (`{"model", "query", "documents"}` answered with
 `results` of `index` and `relevance_score`) that a create's duplicate search uses to rank the nearest tasks. A model
@@ -28,7 +28,7 @@ class SearchError(ValueError):
 @dataclass(frozen=True)
 class Search:
     embeddings_url: str | None = None
-    """The embeddings endpoint (`POST` of `{model, input}`); none: search is lexical and nothing calls out."""
+    """The embeddings endpoint (`POST` of `{model, input}`); none: nothing calls out and a search fails."""
     model: str | None = None
     """The model the endpoint is asked for; required with `embeddings_url`."""
     token_env: str | None = None
@@ -45,7 +45,7 @@ class Search:
 
 
 def parse_search(raw: object) -> Search:
-    """The `[search]` table, or the lexical-only one for `None`; each refusal names the key to fix."""
+    """The `[search]` table, or the one naming no service for `None`; each refusal names the key to fix."""
     if raw is None:
         return Search()
     if not isinstance(raw, dict):
