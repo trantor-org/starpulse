@@ -88,7 +88,7 @@ from starpulse.views.adapters.inbound.api.answering import answer, on_worker, se
 from starpulse.views.adapters.inbound.api.graphql_types import Types, default_resolver
 from starpulse.views.adapters.inbound.api.streams import scheduler_change
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.tasks import stored_record
+from starpulse.views.adapters.inbound.api.tasks import stored_record, stored_records
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.queries.responses import spend_response, task_pulls
@@ -619,15 +619,14 @@ async def _read_file(task_id: str, info: strawberry.Info) -> dict | None:
 
 
 async def _held_file(agent: dict, info: strawberry.Info) -> dict:
-    """The file of a card: a list's are all read together, on one thread and each row loaded once."""
+    """The file of a card: a list's are all read together, on one thread."""
     if id(agent) not in info.context.get("lists", {}):
         file = await _file(agent["id"], info)
     else:
         api = info.context["api"]
 
         def read(cards: list[dict]) -> dict[str, tuple[int, dict]]:
-            with api.feed.pinned_rows():
-                return {card["id"]: stored_record(api, card["id"]) for card in cards}
+            return stored_records(api, [card["id"] for card in cards])
 
         file = _answered(*await _listed(agent, info, "files", read))
     if file is None:

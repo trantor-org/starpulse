@@ -8,6 +8,7 @@
 - `POST /api/start` and `verdict`: a task's writes by verb, each over the seams it needs.
 """
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.adapters.holder_idle import started as started_by
@@ -37,13 +38,21 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
+def stored_records(api: Api, names: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
+    """Each of the tasks `names` as the board stores it, with the pull requests its links name attached: the task
+    query's `record`. Their rows, links and pull requests are each read once for them all."""
+    with api.feed.pinned_rows(names), api.board.reading(names):
+        found = {name: task_record(api.feed, api.board.read, name, api.board.read_archived) for name in names}
+        links = api.feed.cited_each([name for name, (status, _) in found.items() if status == 200])
+    for name, pulls in cited_pulls(api.services.pulls, links).items():
+        if pulls:
+            found[name][1]["record"]["pulls"] = pulls
+    return found
+
+
 def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """The task `name` as the board stores it, with the pull requests its links name attached: the task query's
-    `record`."""
-    status, body = task_record(api.feed, api.board.read, name, api.board.read_archived)
-    if status == 200 and (cited := cited_pulls(api.services.pulls, api.feed.cited(name))):
-        body["record"]["pulls"] = cited
-    return status, body
+    """`stored_records` of the one task `name`."""
+    return stored_records(api, [name])[name]
 
 
 def routes(api: Api) -> list[ApiRoute]:
