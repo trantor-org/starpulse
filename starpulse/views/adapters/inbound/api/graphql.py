@@ -1426,9 +1426,13 @@ async def _render(document: DocumentNode, payload: dict, context: dict, name: st
 
 
 async def _follow(
-    request: Request, payload: dict, document: DocumentNode, operation: OperationDefinitionNode, context: dict
+    request: Request,
+    payload: dict,
+    document: DocumentNode,
+    operation: OperationDefinitionNode,
+    errors: list[GraphQLError],  # `_checked`'s, which the request may add to
+    context: dict,
 ) -> Response:
-    errors = validate(SCHEMA, document)
     sent = payload.get("variables")
     if sent is not None and not isinstance(
         sent, dict
@@ -1614,7 +1618,7 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
         labels[:] = _label(payload, document, api.services.views)
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.resolvers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
-        return await _follow(request, payload, document, subscribed, context)
+        return await _follow(request, payload, document, subscribed, [*errors], context)
     spliced: dict[str, tuple[str, int]] = {}
     spans: dict[str, tuple[float, float]] = {}
     held = {**context, "spliced": spliced, "spans": spans}
