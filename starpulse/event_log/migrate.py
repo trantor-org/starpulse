@@ -2,6 +2,8 @@
 
 A migration touches durable tables only and either adds or drops, never both, so the previous release still reads the
 store it leaves: a running release opens a store a newer release migrated past its head, and only `migrate` refuses one.
+A revision that must rename or drop declares `renames_or_drops = True` and a `downgrade` restoring the earlier schema and
+rows, and a rollback past it runs `downgrade` before the older release starts.
 
 A store the last release before the squash left, at `PRE_SQUASH_HEAD`, is stamped at the baseline without DDL, and the
 tables the chain made and nothing declares are dropped; a store below it is refused, naming `BRIDGE_RELEASE`, the
@@ -13,6 +15,8 @@ or process), so the chain runs under SQLite's write lock: the first opener build
 
 import re
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 
@@ -29,6 +33,8 @@ __all__ = [
     "StoreNotMigrated",
     "alembic_config",
     "chain",
+    "downgrade",
+    "marked",
     "migrate",
     "migrate_chain",
     "require_migrated",
@@ -53,6 +59,7 @@ _REVISION_ID = re.compile(r"\d+|[0-9a-f]{12}")
 #: A revision script's two assignments, read as text so the check of a store never imports Alembic.
 _REVISION_LINE = re.compile(r"^revision\b[^=\n]*=\s*[\"'](\w+)[\"']", re.MULTILINE)
 _DOWN_LINE = re.compile(r"^down_revision\b[^=\n]*=(.*)$", re.MULTILINE)
+_MARK_LINE = re.compile(r"^renames_or_drops\b[^=\n]*=\s*True\b", re.MULTILINE)
 
 
 class StoreNotMigrated(RuntimeError):
@@ -102,6 +109,14 @@ def chain() -> tuple[str | None, dict[str, list[str]]]:
     """The chain this release ships: its one head (None for an empty or forked chain) and each revision's parents."""
     heads = _heads(_MIGRATIONS)
     return (heads[0] if len(heads) == 1 else None), dict(_graph(_MIGRATIONS))
+
+
+def marked() -> frozenset[str]:
+    """The revisions of this release's chain that declare they rename or drop."""
+    sources = (script.read_text() for script in (_MIGRATIONS / "versions").glob("*.py"))
+    return frozenset(
+        found.group(1) for source in sources if _MARK_LINE.search(source) and (found := _REVISION_LINE.search(source))
+    )
 
 
 def _squashed(recorded: str | None) -> bool:
@@ -171,11 +186,7 @@ def migrate(engine: Engine, board: str | None = None) -> None:
     with _RUNNING, engine.connect() as db:
         if _settled(db):
             return
-        # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children
-        # (0113 emptied the criteria this way). SQLite ignores the pragma inside a transaction, so it goes first.
-        db.exec_driver_sql("PRAGMA foreign_keys=OFF")
-        try:
-            db.exec_driver_sql("BEGIN IMMEDIATE")  # the chain's DDL runs inside it, and a second opener waits here
+        with _rewriting(db):
             recorded = _recorded(db)
             if _ahead(recorded) or _below_squash(recorded):
                 raise _refusal(engine, recorded)
@@ -188,10 +199,28 @@ def migrate(engine: Engine, board: str | None = None) -> None:
                     {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
                 )
             command.upgrade(alembic_config(db, board=board), "head")
-            db.commit()
-        finally:
-            db.rollback()  # a no-op after the commit; the pragma below needs no open transaction
-            db.exec_driver_sql("PRAGMA foreign_keys=ON")  # the connection returns to the pool
+
+
+def downgrade(engine: Engine, to: str) -> None:
+    """Take the store `engine` opens back to revision `to`, in one transaction: a revision that cannot go back raises and
+    leaves the store as it was."""
+    with _RUNNING, engine.connect() as db, _rewriting(db):
+        command.downgrade(alembic_config(db, _MIGRATIONS), to)
+
+
+@contextmanager
+def _rewriting(db: Connection) -> Generator[None]:
+    """The one transaction a chain rewrites the store in, committed unless the body raises."""
+    # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children
+    # (0113 emptied the criteria this way). SQLite ignores the pragma inside a transaction, so it goes first.
+    db.exec_driver_sql("PRAGMA foreign_keys=OFF")
+    try:
+        db.exec_driver_sql("BEGIN IMMEDIATE")  # the chain's DDL runs inside it, and a second opener waits here
+        yield
+        db.commit()
+    finally:
+        db.rollback()  # a no-op after the commit; the pragma below needs no open transaction
+        db.exec_driver_sql("PRAGMA foreign_keys=ON")  # the connection returns to the pool
 
 
 def migrate_chain(engine: Engine, migrations: Path, version_table: str) -> None:
