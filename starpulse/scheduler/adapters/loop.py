@@ -220,8 +220,8 @@ class Loop:
         # A granted entry holds its slot until the task moves In Progress, where `_held_outside` counts it.
         entering = {
             task
-            for task, (*_, demand) in list(self._granted.items())
-            if demand.get("sessions") and task in agents and agents[task]["state"] != working
+            for task, (_, verb, demand) in list(self._granted.items())
+            if demand.get("sessions") and task in agents and (verb == "revive" or agents[task]["state"] != working)
         }
         for task in self._held_outside() | entering:
             harness = parked.harness if (parked := self._parked.get(task)) else DEFAULT_HARNESS
@@ -251,14 +251,16 @@ class Loop:
     def _held_outside(self) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
-        task sent back with no live session is Ready work (`_candidate`), not a held one."""
+        task sent back with no live session is Ready work (`_candidate`) or waits for its `revive`, not a held one."""
         live = self._live()
+        wants = start_requests.wanted(self._log) if self._log is not None else {}
+        reviving = {task for task, row in wants.items() if row["verb"] == "revive"}
         return {
             agent["id"]
             for agent in self._feed.scheduled_tasks()
             if agent["state"] == self._working
             and agent["id"] not in self._running
-            and (agent["id"] in live or REGRESSION not in agent["labels"])
+            and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in reviving)
         }
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
@@ -394,9 +396,9 @@ class Loop:
         entering = {
             agent["id"]
             for agent in open_tasks
-            if agent["id"] not in working and wants.get(agent["id"], {}).get("verb") == "enter"
+            if wants.get(agent["id"], {}).get("verb") == ("revive" if agent["id"] in working else "enter")
         }
-        parked = {task for task in attention if wants.get(task, {}).get("verb") == "resume"}
+        parked = {task for task in attention if wants.get(task, {}).get("verb") in ("resume", "revive")}
         asked = {task: row for task, row in wants.items() if task in working.keys() | entering | parked}
         grants = {
             task: at for task, at in start_requests.admitted(self._log).items() if asked.get(task, {}).get("at") == at
@@ -410,7 +412,7 @@ class Loop:
         self._granted = {
             task: grant
             for task, grant in self._granted.items()
-            if (task in asked.keys() | working.keys() or (task in attention and grant[1] == "resume"))
+            if (task in asked.keys() | working.keys() or (task in attention and grant[1] in ("resume", "revive")))
             and not self._counted(task)
             and asked.get(task, {}).get("at") in (None, grant[0])
         }

@@ -5,7 +5,16 @@ from typing import Literal
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.errors import ApiError, Conflict, NotFound, SkillRefusal, Unprocessable
+from starpulse.contracts.api.dto.errors import (
+    ApiError,
+    BadRequest,
+    Conflict,
+    NotFound,
+    SkillConflict,
+    SkillRefusal,
+    StaleEdit,
+    Unprocessable,
+)
 
 
 class Edited(_Api):
@@ -108,3 +117,11 @@ class Accepted(_Api):
     id: str | None = Field(None, description="The UUID of the item a doc or milestone write took; the key until one is stamped.")
     key: str | None = Field(None, description="The key that item is filed under.")
     deprecated: str | None = None
+
+
+class DocsBatched(_Api):
+    """A doc batch's answer: for each op, in order, what its single route would answer."""
+
+    results: list[
+        Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable
+    ]

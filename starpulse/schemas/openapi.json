@@ -3544,12 +3544,12 @@
           }
         }
       },
-      "put": {
-        "summary": "Write or restore a doc over the revision named",
+      "patch": {
+        "summary": "Write or restore the fields of a doc over their base",
         "tags": [
           "docs"
         ],
-        "operationId": "put_api_docs_id",
+        "operationId": "patch_api_docs_id",
         "parameters": [
           {
             "name": "id",
@@ -3565,7 +3565,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocPutRequest"
+                "$ref": "#/components/schemas/DocPatchRequest"
               }
             }
           }
@@ -4074,8 +4074,71 @@
       }
     },
     "/api/docs": {
+      "get": {
+        "summary": "A page of the docs named or of a type, without bodies",
+        "tags": [
+          "docs"
+        ],
+        "operationId": "get_api_docs",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Docs"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
-        "summary": "A page of the docs named, without bodies",
+        "summary": "Create a doc",
         "tags": [
           "docs"
         ],
@@ -4085,18 +4148,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocListRequest"
+                "$ref": "#/components/schemas/DocCreateRequest"
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Docs"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -4245,30 +4308,32 @@
             }
           }
         }
-      },
-      "put": {
-        "summary": "Create a doc",
+      }
+    },
+    "/api/docs/batch": {
+      "post": {
+        "summary": "Apply many doc writes in order",
         "tags": [
           "docs"
         ],
-        "operationId": "put_api_docs",
+        "operationId": "post_api_docs_batch",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocCreateRequest"
+                "$ref": "#/components/schemas/DocBatchRequest"
               }
             }
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Accepted"
+                  "$ref": "#/components/schemas/DocsBatched"
                 }
               }
             }
@@ -4839,12 +4904,12 @@
     },
     "/graphql": {
       "post": {
-        "summary": "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, a `TaskFilter` narrowing the tasks, or follow their changes with a subscription (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`)",
+        "summary": "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
         "tags": [
           "graphql"
         ],
         "operationId": "post_graphql",
-        "description": "The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
+        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  interactive: Boolean!\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -5743,6 +5808,25 @@
         "title": "ApiError",
         "type": "object"
       },
+      "ArchiveDocOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `DELETE /api/docs/{id}` does.",
+        "properties": {
+          "op": {
+            "const": "archive",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "ArchiveDocOp",
+        "type": "object"
+      },
       "ArchiveMachineOp": {
         "additionalProperties": false,
         "description": "A batch op doing what `DELETE /api/machines/{name}` does.",
@@ -6402,6 +6486,25 @@
           "checks"
         ],
         "title": "ContractReport",
+        "type": "object"
+      },
+      "CreateDocOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `POST /api/docs` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "create",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/DocCreateRequest"
+          }
+        },
+        "required": [
+          "op",
+          "body"
+        ],
+        "title": "CreateDocOp",
         "type": "object"
       },
       "CreateMachineOp": {
@@ -7403,9 +7506,107 @@
         "title": "Dispatched",
         "type": "object"
       },
+      "DocBase": {
+        "additionalProperties": false,
+        "description": "What the writer last read of each field it patches. `folder` is the directory of the record's `path`, empty at\nthe top of the docs folder.",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "DocBase",
+        "type": "object"
+      },
+      "DocBatchRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/docs/batch`: the doc writes to apply, in order.",
+        "properties": {
+          "ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "archive": "#/components/schemas/ArchiveDocOp",
+                  "create": "#/components/schemas/CreateDocOp",
+                  "patch": "#/components/schemas/PatchDocOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CreateDocOp"
+                },
+                {
+                  "$ref": "#/components/schemas/PatchDocOp"
+                },
+                {
+                  "$ref": "#/components/schemas/ArchiveDocOp"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "DocBatchRequest",
+        "type": "object"
+      },
       "DocCreateRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
+        "description": "`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
         "properties": {
           "title": {
             "type": "string"
@@ -7475,131 +7676,51 @@
         "title": "DocCreateRequest",
         "type": "object"
       },
-      "DocFilter": {
+      "DocFields": {
         "additionalProperties": false,
-        "description": "The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of\nthat type, an open one before an archived one; name one of the two.",
+        "description": "The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the\ndocs folder itself when absent); a `folder` on an open doc moves it there.",
         "properties": {
-          "ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "DocFilter",
-        "type": "object"
-      },
-      "DocListRequest": {
-        "additionalProperties": false,
-        "description": "`POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left\nout.",
-        "properties": {
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "limit": {
-            "default": 50,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "filter": {
-            "$ref": "#/components/schemas/DocFilter"
-          }
-        },
-        "required": [
-          "filter"
-        ],
-        "title": "DocListRequest",
-        "type": "object"
-      },
-      "DocPutRequest": {
-        "additionalProperties": false,
-        "description": "`PUT /api/docs/{id}`: replace the `title`, `type` or `body` named, if the doc still reads `base`, the `revision`\nof the record the caller read. `archived: false` first returns an archived doc to `folder` under the board's docs\n(the docs folder itself when absent), unchanged; a `folder` on an open doc moves it there.",
-        "properties": {
-          "base": {
+          "title": {
+            "default": null,
             "type": "string"
           },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "type": "string"
           },
           "body": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "archived": {
-            "anyOf": [
-              {
-                "const": false,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "type": "string"
           },
           "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "type": "string"
+          },
+          "archived": {
+            "const": false,
+            "default": null,
+            "type": "boolean"
+          }
+        },
+        "title": "DocFields",
+        "type": "object"
+      },
+      "DocPatchRequest": {
+        "additionalProperties": false,
+        "description": "`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different\nfields do not refuse each other.",
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/DocBase"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/DocFields"
           }
         },
         "required": [
-          "base"
+          "base",
+          "fields"
         ],
-        "title": "DocPutRequest",
+        "title": "DocPatchRequest",
         "type": "object"
       },
       "DocRecord": {
@@ -7642,10 +7763,6 @@
           },
           "body": {
             "type": "string"
-          },
-          "revision": {
-            "description": "What a `PUT /api/docs/{id}` names as its `base` to write only over this record.",
-            "type": "string"
           }
         },
         "required": [
@@ -7656,8 +7773,7 @@
           "created_date",
           "updated_date",
           "path",
-          "body",
-          "revision"
+          "body"
         ],
         "title": "DocRecord",
         "type": "object"
@@ -7714,7 +7830,7 @@
         "type": "object"
       },
       "Docs": {
-        "description": "`POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many\nof the named ids it holds.",
+        "description": "`GET /api/docs`: one page of the docs the query keeps, without bodies, and how many it keeps.",
         "properties": {
           "items": {
             "items": {
@@ -7731,6 +7847,47 @@
           "total"
         ],
         "title": "Docs",
+        "type": "object"
+      },
+      "DocsBatched": {
+        "description": "A doc batch's answer: for each op, in order, what its single route would answer.",
+        "properties": {
+          "results": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Accepted"
+                },
+                {
+                  "$ref": "#/components/schemas/SkillRefusal"
+                },
+                {
+                  "$ref": "#/components/schemas/BadRequest"
+                },
+                {
+                  "$ref": "#/components/schemas/StaleEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/SkillConflict"
+                },
+                {
+                  "$ref": "#/components/schemas/Conflict"
+                },
+                {
+                  "$ref": "#/components/schemas/NotFound"
+                },
+                {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "DocsBatched",
         "type": "object"
       },
       "Domain": {
@@ -11140,6 +11297,29 @@
           "to"
         ],
         "title": "Parked",
+        "type": "object"
+      },
+      "PatchDocOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `PATCH /api/docs/{id}` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "patch",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/DocPatchRequest"
+          }
+        },
+        "required": [
+          "op",
+          "id",
+          "body"
+        ],
+        "title": "PatchDocOp",
         "type": "object"
       },
       "Pool": {

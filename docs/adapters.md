@@ -27,9 +27,9 @@ The `starpulse.board.Board` the server holds says:
   `PUT /api/milestones/<id>` upserts over the `revision` a read named as `base`, restoring first with `archived: false`, which an open milestone refuses, and `DELETE /api/milestones/<id>`
   archives; the writes answer only the `writers` networks),
 - and doc records the same way: `docs(type)` (every doc of a type, without bodies), `read_doc(id)`, `create_doc(title, details)`,
-  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`POST /api/docs` answers `{items, total}` for the `filter.ids` it names or every doc of its `filter.type`, paged by `offset` and `limit`,
-  `GET /api/docs/<id>`, `PUT /api/docs`, `PUT /api/docs/<id>` and `DELETE /api/docs/<id>`; `archived: false` in the
-  upsert restores).
+  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`GET /api/docs?ids=doc-1,doc-2` or `?type=guide` answers `{items, total}`, paged by `offset` and `limit`;
+  `GET /api/docs/<id>` reads; `POST /api/docs` creates and answers 201; `PATCH /api/docs/<id>` writes `{base, fields}`, only the fields that change, each with its last-read value in `base`, a stale one answering 409
+  and `archived: false` restoring; `DELETE /api/docs/<id>` archives; `POST /api/docs/batch` applies `create`, `patch` and `archive` ops in order).
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it
   places into StarPulse's own store (`starpulse_machine_events`, `starpulse_lane_changes`), and the page reads that

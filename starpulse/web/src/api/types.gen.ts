@@ -23,6 +23,7 @@ export interface ApiContract {
     | MachineAccepted
     | MachineRetired
     | MachinesBatched
+    | DocsBatched
     | Started
     | Accepted
     | ApiError
@@ -76,9 +77,9 @@ export interface ApiContract {
     | MilestoneListRequest
     | MilestonePutRequest
     | DocCreateRequest
-    | DocListRequest
     | DailyReportListRequest
-    | DocPutRequest
+    | DocPatchRequest
+    | DocBatchRequest
     | GraphqlRequest
     | HarnessesRequest
     | IncidentRequest
@@ -407,10 +408,11 @@ export interface FieldFault {
   type: string;
   [k: string]: unknown;
 }
-export interface Started {
-  at: number;
-  task: string;
-  url: string;
+/**
+ * A doc batch's answer: for each op, in order, what its single route would answer.
+ */
+export interface DocsBatched {
+  results: (Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable)[];
   [k: string]: unknown;
 }
 export interface Accepted {
@@ -427,6 +429,17 @@ export interface Accepted {
   [k: string]: unknown;
 }
 /**
+ * A 400: a request the server cannot act on.
+ */
+export interface BadRequest {
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  [k: string]: unknown;
+}
+/**
  * An edit refused because a field changed since the page read it: those fields with their current values.
  */
 export interface StaleEdit {
@@ -439,6 +452,25 @@ export interface StaleEdit {
     [k: string]: unknown;
   } | null;
   stale: string[];
+  [k: string]: unknown;
+}
+/**
+ * A 409 a skill satisfies.
+ */
+export interface SkillConflict {
+  duplicateSearch?: string | null;
+  error: string;
+  model?: string | null;
+  schema?: {
+    [k: string]: unknown;
+  } | null;
+  skill: string;
+  [k: string]: unknown;
+}
+export interface Started {
+  at: number;
+  task: string;
+  url: string;
   [k: string]: unknown;
 }
 /**
@@ -522,17 +554,6 @@ export interface UnrecognisedUrl {
   [k: string]: unknown;
 }
 /**
- * A 400: a request the server cannot act on.
- */
-export interface BadRequest {
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  [k: string]: unknown;
-}
-/**
  * A 400 a skill satisfies.
  */
 export interface SkillBadRequest {
@@ -554,19 +575,6 @@ export interface Forbidden {
   schema?: {
     [k: string]: unknown;
   } | null;
-  [k: string]: unknown;
-}
-/**
- * A 409 a skill satisfies.
- */
-export interface SkillConflict {
-  duplicateSearch?: string | null;
-  error: string;
-  model?: string | null;
-  schema?: {
-    [k: string]: unknown;
-  } | null;
-  skill: string;
   [k: string]: unknown;
 }
 /**
@@ -2261,18 +2269,13 @@ export interface DocRecord {
    */
   key: string;
   path: string;
-  /**
-   * What a `PUT /api/docs/{id}` names as its `base` to write only over this record.
-   */
-  revision: string;
   title: string;
   type: string;
   updated_date: string;
   [k: string]: unknown;
 }
 /**
- * `POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
- * of the named ids it holds.
+ * `GET /api/docs`: one page of the docs the query keeps, without bodies, and how many it keeps.
  */
 export interface Docs {
   items: DocSummary[];
@@ -3057,7 +3060,7 @@ export interface MilestonePutRequest {
   title?: string | null;
 }
 /**
- * `PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.
+ * `POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.
  */
 export interface DocCreateRequest {
   body?: string | null;
@@ -3068,23 +3071,6 @@ export interface DocCreateRequest {
    */
   request_key?: string | null;
   title: string;
-  type?: string | null;
-}
-/**
- * `POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left
- * out.
- */
-export interface DocListRequest {
-  filter: DocFilter;
-  limit?: number;
-  offset?: number;
-}
-/**
- * The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of
- * that type, an open one before an archived one; name one of the two.
- */
-export interface DocFilter {
-  ids?: string[] | null;
   type?: string | null;
 }
 /**
@@ -3109,17 +3095,62 @@ export interface DailyReportFilter {
   until?: string | null;
 }
 /**
- * `PUT /api/docs/{id}`: replace the `title`, `type` or `body` named, if the doc still reads `base`, the `revision`
- * of the record the caller read. `archived: false` first returns an archived doc to `folder` under the board's docs
- * (the docs folder itself when absent), unchanged; a `folder` on an open doc moves it there.
+ * `PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different
+ * fields do not refuse each other.
  */
-export interface DocPutRequest {
-  archived?: false | null;
-  base: string;
+export interface DocPatchRequest {
+  base: DocBase;
+  fields: DocFields;
+}
+/**
+ * What the writer last read of each field it patches. `folder` is the directory of the record's `path`, empty at
+ * the top of the docs folder.
+ */
+export interface DocBase {
+  archived?: boolean | null;
   body?: string | null;
   folder?: string | null;
   title?: string | null;
   type?: string | null;
+}
+/**
+ * The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the
+ * docs folder itself when absent); a `folder` on an open doc moves it there.
+ */
+export interface DocFields {
+  archived?: false;
+  body?: string;
+  folder?: string;
+  title?: string;
+  type?: string;
+}
+/**
+ * `POST /api/docs/batch`: the doc writes to apply, in order.
+ */
+export interface DocBatchRequest {
+  ops: (CreateDocOp | PatchDocOp | ArchiveDocOp)[];
+}
+/**
+ * A batch op doing what `POST /api/docs` does with `body`.
+ */
+export interface CreateDocOp {
+  body: DocCreateRequest;
+  op: "create";
+}
+/**
+ * A batch op doing what `PATCH /api/docs/{id}` does with `body`.
+ */
+export interface PatchDocOp {
+  body: DocPatchRequest;
+  id: string;
+  op: "patch";
+}
+/**
+ * A batch op doing what `DELETE /api/docs/{id}` does.
+ */
+export interface ArchiveDocOp {
+  id: string;
+  op: "archive";
 }
 /**
  * `POST /graphql`: one GraphQL document and the operation of it to run.

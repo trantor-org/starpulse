@@ -4,6 +4,7 @@ import argparse
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
@@ -156,13 +157,23 @@ def get_machine(base: str, name: str) -> dict[str, Any] | None:
     return board_read.read_machine(base, name)
 
 
-def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The status and JSON body of the list `path` answers `body` with, every item on one page: a first page that holds
-    fewer than its `total` is asked again for that many."""
-    status, document = post(base, path, body)
+def _whole(send: Callable[[dict[str, Any]], tuple[int, Any]], params: dict[str, Any]) -> tuple[int, Any]:
+    """What `send` answers `params` with, every item on one page: a first page that holds fewer than its `total` is asked
+    again for that many."""
+    status, document = send(params)
     if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
-        return post(base, path, {**body, "limit": document["total"]})
+        return send({**params, "limit": document["total"]})
     return status, document
+
+
+def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The status and JSON body of the whole list `path` answers a POST of `body` with."""
+    return _whole(lambda params: post(base, path, params), body)
+
+
+def get_whole(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
+    """`post_whole` for a list `path` answers a GET of `query` with."""
+    return _whole(lambda params: get(base, f"{path}?{urllib.parse.urlencode(params)}"), query)
 
 
 def get_runs(base: str) -> dict[str, Any]:
@@ -213,6 +224,10 @@ def post(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> t
 
 def put(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return _send("PUT", base, path, body)
+
+
+def patch(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    return _send("PATCH", base, path, body)
 
 
 def delete(base: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:

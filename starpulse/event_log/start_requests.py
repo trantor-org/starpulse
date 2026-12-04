@@ -1,7 +1,8 @@
 """The start a task actor wants sent and the scheduler's admission gate lets through, and the start the scheduler could not make:
 three states in the event log.
 
-The task actor (Delivery) keeps a `want` for a resume, a nudge or a restart it has to send, or a `start` when the operator
+The task actor (Delivery) keeps a `want` for a resume, a revive (the resume of a task sent back with no session), a nudge
+or a restart it has to send, or a `start` when the operator
 moved an unheld task to In Progress; the scheduler loop decides each wanted start against the room left and keeps the
 `admitted` ones, launching a `start` itself and keeping the session's url beside its admission. The two contexts meet only
 here, so a refused start waits on the log's write that admits it, never on a clock.
@@ -20,13 +21,13 @@ WANTED = "starts.wanted"
 ADMITTED = "starts.admitted"
 FAILED = "starts.failed"
 #: The starts the task actor wants of the gate, by the verb its want carries.
-VERBS = ("enter", "resume", "nudge", "restart", "start")
+VERBS = ("enter", "resume", "revive", "nudge", "restart", "start")
 
 _TRANSIENT = re.compile(r"did not answer|timed out|is still starting|claim was not recorded", re.I)
 
 
 def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each task whose start waits for the gate: its `verb` (`resume`, `nudge`, `restart`, `start` for a task the operator
+    """Each task whose start waits for the gate: its `verb` (`resume`, `revive` for the resume of a task sent back with no session, which draws a session slot, `nudge`, `restart`, `start` for a task the operator
     moved to In Progress, or `enter` for a task outside In Progress an automatic move would put there) and the `at` it was
     wanted."""
     _, kept = log.state(WANTED)

@@ -12,7 +12,7 @@ from typing import Any
 
 __all__ = ["Replays"]
 
-type _Answer = tuple[int, dict[str, Any]]
+type _Answer = tuple[int, Any]
 
 
 class Replays:

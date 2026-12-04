@@ -1,101 +1,123 @@
-"""The board's docs: list, read, create, upsert and archive."""
+"""The board's docs: list, read, create, patch, archive and batch."""
 
+import posixpath
+from collections.abc import Mapping
 from typing import Any
 
 from starpulse.board.model.seam import Board
-from starpulse.contracts.api.dto.requests import DocCreateRequest, DocListRequest, DocPutRequest
-from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
+from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.milestones import DocRecord, Docs
+from starpulse.contracts.api.dto.requests import (
+    ArchiveDocOp,
+    CreateDocOp,
+    DocBatchRequest,
+    DocCreateRequest,
+    DocListRequest,
+    DocPatchRequest,
+    PatchDocOp,
+)
+from starpulse.contracts.api.dto.results import Accepted, DocsBatched
+from starpulse.views.application.commands.guard import batched, checked
 from starpulse.views.application.commands.identity import accepted, served
 from starpulse.views.application.commands.replays import Replays
-from starpulse.views.application.commands.revisions import lock, revised
+from starpulse.views.application.commands.revisions import lock
 
 _REPLAYS = Replays()
 
 
-@with_request(DocListRequest, "Listing docs")
-def docs_list(request: DocListRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """The page of the docs `request.filter` keeps, bodies left out, an archived doc included, and how many it keeps:
-    the HTTP status and JSON body. Named `ids` keep that order and skip a doc the board has none of; a `type` keeps every
-    doc of it, an open one first. A filter naming neither, or both, is refused, since nothing needs every doc."""
-    kept = request.filter
+def docs_list(asked: Mapping[str, list[str]], board: Board) -> Docs:
+    """The page of the docs the query `asked` keeps, bodies left out, an archived doc included, and how many it keeps.
+    Named `ids` keep that order and skip a doc the board has none of; a `type` keeps every doc of it, an open one first.
+    A query naming neither, or both, is refused, since nothing needs every doc."""
+    values = {name: given[-1] for name, given in asked.items()}
+    kept = checked(DocListRequest, lambda: DocListRequest.model_validate(values))
     if bool(kept.ids) == bool(kept.type):
-        return 400, {
-            "error": 'name the docs or their type: {"filter": {"ids": ["doc-1"]}} or {"filter": {"type": "guide"}}'
-        }
+        raise refusal(400, {"error": "name the docs or their type: ?ids=doc-1,doc-2 or ?type=guide"})
     if kept.type:
-        page, total = board.docs(kept.type, request.offset, request.limit)
+        page, total = board.docs(kept.type, kept.offset, kept.limit)
     else:
-        found = [record for record in (board.read_doc(doc) for doc in kept.ids or []) if record]
-        page, total = found[request.offset : request.offset + request.limit], len(found)
-    return 200, {
-        "items": [served({key: value for key, value in record.items() if key != "body"}) for record in page],
-        "total": total,
-    }
+        found = [record for doc in (kept.ids or "").split(",") if (record := board.read_doc(doc))]
+        page, total = found[kept.offset : kept.offset + kept.limit], len(found)
+    items = [served({key: value for key, value in record.items() if key != "body"}) for record in page]
+    return Docs.model_validate({"items": items, "total": total})
 
 
-def doc_record(board: Board, doc: str) -> tuple[int, dict[str, Any]]:
-    """The record of one doc with its body and `revision`, an archived doc's included: the HTTP status and JSON body."""
-    if (record := board.read_doc(doc)) is None:
-        return 404, {"error": f"{doc} is not a doc"}
-    return 200, served(revised(record))
+def doc_record(board: Board, doc: str) -> DocRecord:
+    """The record of one doc with its body, an archived doc's included; 404 for a doc the board has none of."""
+    return DocRecord.model_validate(served(_filed_as(board, doc)))
 
 
-@with_request(DocCreateRequest, "Adding a doc")
-def create_doc(request: DocCreateRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """File the doc `request` names through the board's `create_doc`: the HTTP status and JSON body, which holds the new
-    doc's id. Only the title is required. A `request_key` an earlier send carried answers that send's answer and files
-    nothing."""
-    return _REPLAYS.run(request.request_key, lambda: _filed(request, board))
+def create_doc(request: DocCreateRequest, board: Board) -> Accepted:
+    """File the doc `request` names through the board's `create_doc`. Only the title is required. A `request_key` an
+    earlier send carried answers that send's answer and files nothing."""
+    return _REPLAYS.run(request.request_key, lambda: (201, _filed(request, board)))[1]
 
 
-def _filed(request: DocCreateRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    title = request.title
-    if not title.strip():
-        return 400, {"error": 'an add needs {"title": "<text>"}'}
-    written = board.create_doc(title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
-    if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
-        return 400, {"error": written.output, "skill": written.skill}
-    return 201, accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""})
+def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
+    """Write the fields `request` names into a doc, if each still reads as its base.
 
-
-@with_request(DocPutRequest, "Writing a doc")
-def put_doc(request: DocPutRequest, doc: str, board: Board) -> tuple[int, dict[str, Any]]:
-    """Upsert the fields `request` names into a doc, if the doc still reads `base`: the HTTP status and JSON body.
-
-    A stale `base`, or a write to an archived doc that does not restore it, is 409. `archived: false` returns an
-    archived doc to `folder` first; a `folder` on an open doc moves it there. A write that changes nothing writes nothing.
+    A stale base, or a write to an archived doc that does not restore it, is 409. `archived: false` returns an archived
+    doc to `folder` first; a `folder` on an open doc moves it there. A field already holding its value writes nothing.
     """
+    fields, base = request.fields.model_dump(exclude_none=True), request.base.model_dump()
     with lock:
-        if (current := board.read_doc(doc)) is None:
-            return 404, {"error": f"{doc} is not a doc"}
+        current = _filed_as(board, doc)
         ident = current["id"]
-        if request.base != revised(current)["revision"]:
-            return 409, {"error": f"{ident} changed since its revision {request.base}: read it again"}
-        restoring = request.archived is False and current["archived"]
-        if current["archived"] and not restoring:
-            return 409, {"error": f"{ident} is archived: PUT it with archived false to restore it"}
-        if request.folder is not None and request.archived is False and not restoring:
-            return 400, {"error": "a folder names where a restored doc goes: an open doc has none to restore"}
-        if restoring and not (written := board.restore_doc(ident, request.folder or "")).ok:
-            return 409, {"error": written.output, "skill": written.skill}
-        if request.folder is not None and not restoring:
-            if not (written := board.move_doc(ident, request.folder)).ok:
-                return 409, {"error": written.output, "skill": written.skill}
-        fields = request.model_dump(exclude_unset=True, exclude={"base", "archived", "folder"})
-        if todo := {field: value for field, value in fields.items() if value != current.get(field)}:
-            if not (written := board.edit_doc(ident, todo)).ok:
-                return 409, {"error": written.output, "skill": written.skill}
-    return 200, accepted(current)
+        held = {**current, "folder": posixpath.dirname(current["path"])}
+        if stale := [name for name in fields if base[name] != held.get(name)]:
+            changed = f"{ident} changed since you read its {', '.join(stale)}: read it again"
+            raise refusal(409, {"error": changed, "stale": stale, "current": {name: held.get(name) for name in stale}})
+        if current["archived"]:
+            if "archived" not in fields:
+                raise refusal(409, {"error": f"{ident} is archived: PATCH it with archived false to restore it"})
+            _taken(board.restore_doc(ident, fields.get("folder", "")))
+        elif "folder" in fields:
+            _taken(board.move_doc(ident, fields["folder"]))
+        edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
+        if todo := {name: value for name, value in edits.items() if value != current.get(name)}:
+            _taken(board.edit_doc(ident, todo))
+    return Accepted.model_validate(accepted(current))
 
 
-def delete_doc(source: str, doc: str, board: Board) -> tuple[int, dict[str, Any]]:
-    """Archive the open doc `doc` through the board's `archive_doc`: the HTTP status and JSON body."""
-    if not may_write(source):
-        return source_refusal("Archiving a doc", source)
+def delete_doc(doc: str, board: Board) -> Accepted:
+    """Archive the open doc `doc` through the board's `archive_doc`."""
     with lock:
         if (current := board.read_doc(doc)) is None or current["archived"]:
-            return 404, {"error": f"{doc} is not an open doc"}
-        written = board.archive_doc(current["id"])
+            raise refusal(404, {"error": f"{doc} is not an open doc"})
+        _taken(board.archive_doc(current["id"]))
+    return Accepted.model_validate(accepted(current))
+
+
+def batch_docs(request: DocBatchRequest, board: Board) -> DocsBatched:
+    """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply."""
+
+    def applied(op: CreateDocOp | PatchDocOp | ArchiveDocOp) -> Accepted:
+        match op:
+            case CreateDocOp():
+                return create_doc(op.body, board)
+            case PatchDocOp():
+                return patch_doc(op.body, op.id, board)
+            case ArchiveDocOp():
+                return delete_doc(op.id, board)
+
+    return DocsBatched(results=batched(request.ops, applied))
+
+
+def _filed_as(board: Board, doc: str) -> Mapping[str, Any]:
+    if (record := board.read_doc(doc)) is None:
+        raise refusal(404, {"error": f"{doc} is not a doc"})
+    return record
+
+
+def _filed(request: DocCreateRequest, board: Board) -> Accepted:
+    if not request.title.strip():
+        raise refusal(400, {"error": 'an add needs {"title": "<text>"}'})
+    written = board.create_doc(request.title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
+    if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
+        raise refusal(400, {"error": written.output, "skill": written.skill})
+    return Accepted.model_validate(accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""}))
+
+
+def _taken(written: Any) -> None:
     if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, accepted(current)
+        raise refusal(409, {"error": written.output, "skill": written.skill})

@@ -333,7 +333,7 @@ async def _tasks(
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
         array, total = await _worker(info, _written, info.context["feed"], shape, narrowing)
-        return {"position": position, "items": _splice(info, array), "total": total}
+        return {"position": position, "items": _splice(info, array, total), "total": total}
     feed = info.context["feed"]
     ranked = None
     if "pull" in narrowing:
@@ -373,10 +373,10 @@ class _Spliced(list):
     """A `tasks` items list the feed wrote as JSON: its one token, which `_run` replaces in the encoded body by the array."""
 
 
-def _splice(info: strawberry.Info, array: str) -> _Spliced:
-    """The list whose JSON is `array`, which `_run` writes into the body as it stands."""
+def _splice(info: strawberry.Info, array: str, rows: int) -> _Spliced:
+    """The list whose JSON is `array` of `rows` entries, which `_run` writes into the body as it stands."""
     token = f"spliced-{uuid4().hex}"
-    info.context["spliced"][token] = array
+    info.context["spliced"][token] = array, rows
     return _Spliced([token])
 
 
@@ -511,7 +511,8 @@ async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
 async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     rows = [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
     if (shape := _list_selection(info)) is not None:  # the entries' JSON is written whole, not field by field
-        return _splice(info, to_json([{key: row[name] for key, name, _ in shape} for row in rows]).decode())
+        entries = [{key: row[name] for key, name, _ in shape} for row in rows]
+        return _splice(info, to_json(entries).decode(), len(rows))
     return rows
 
 
@@ -535,16 +536,16 @@ def _machine_row(shape: Shape, machine: str, stored: str) -> bytes:
     return to_json(_project(SCHEMA.type_map["MachineTask"], row, shape))
 
 
-def _machine_array(feed: Any, shape: Shape, only: str | None) -> str:
-    rows = (_machine_row(shape, name, agent) for name, agent in feed.machine_agents(only, stored=True))
-    return f"[{b','.join(rows).decode()}]"
+def _machine_array(feed: Any, shape: Shape, only: str | None) -> tuple[str, int]:
+    rows = [_machine_row(shape, name, agent) for name, agent in feed.machine_agents(only, stored=True)]
+    return f"[{b','.join(rows).decode()}]", len(rows)
 
 
 @task_list("machineTasks")
 async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:  # noqa: V103 -- `task_list` registers it
     if trail is None and (shape := _list_selection(info)) is not None:
         with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
-            return _splice(info, await _worker(info, _machine_array, info.context["feed"], shape, only))
+            return _splice(info, *await _worker(info, _machine_array, info.context["feed"], shape, only))
     placed = await _worker(info, info.context["feed"].machine_agents, only)
     if trail is not None:
         placed = [(name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed]
@@ -1513,7 +1514,19 @@ async def _execute(
     return result.data is not None, result.formatted
 
 
-async def _run(request: Request, operation: list[str]) -> Response:
+def _row_count(data: Any, spliced: Mapping[str, tuple[str, int]]) -> int:
+    """The entries of the lists `data`'s root fields, or their direct fields, return; a spliced list holds only its
+    token, which `spliced` counts."""
+    total = 0
+    for root in (data or {}).values():
+        for value in root.values() if isinstance(root, dict) else (root,):
+            if isinstance(value, list):
+                token = value[0] if len(value) == 1 and isinstance(value[0], str) else ""
+                total += spliced[token][1] if token in spliced else len(value)
+    return total
+
+
+async def _run(request: Request, operation: list[str], client: str) -> Response:
     api = seams(request)
     refusal = refused(request)
     if refusal is not None:
@@ -1535,15 +1548,18 @@ async def _run(request: Request, operation: list[str]) -> Response:
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.resolvers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
-    spliced: dict[str, str] = {}
+    spliced: dict[str, tuple[str, int]] = {}
     spans: dict[str, tuple[float, float]] = {}
     held = {**context, "spliced": spliced, "spans": spans}
     succeeded, result = await _execute(payload, document, errors, held)
     body = encode("graphql", result)
+    rows = _row_count(result.get("data"), spliced)
     # graphql-core's executor is in a reference cycle that holds the context until a full collection: drop its cards now
     held.clear()  # `lists` and the resolvers' per-request caches
     for token in list(spliced):
-        body = body.replace(f'["{token}"]'.encode(), spliced.pop(token).encode(), 1)
+        body = body.replace(f'["{token}"]'.encode(), spliced.pop(token)[0].encode(), 1)
+    if succeeded:
+        request_durations.observe_response(client, operation[0], rows, len(body))
     response = answer(request, body, 200 if succeeded else 400)
     if spans:
         response.headers["server-timing"] = _server_timing(
@@ -1557,7 +1573,7 @@ async def serve(request: Request) -> Response:
     operation = ["none"]
     client = request.headers.get("x-starpulse-client", "")
     try:
-        return await _run(request, operation)
+        return await _run(request, operation, client)
     finally:
         request_durations.observe("/graphql", frozenset(), b"", client, time.monotonic() - started, operation[0])
 

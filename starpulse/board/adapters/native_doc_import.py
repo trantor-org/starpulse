@@ -1,8 +1,8 @@
 """Index the doc files a board holds, and list where the files and the index disagree.
 
 A doc file is `doc-<N> - <title>.<extension>` under `docs/` or `archive/docs/`, of any type: a Markdown file counts when
-its front matter names an `id`, so a README or an attachment is no doc. The board imports at attach, so a file added on
-disk between starts is indexed at the next one and listed by `check` until then.
+its front matter names an `id`, so a README or an attachment is no doc. Only the api worker imports, at attach, so a
+file added on disk between starts is indexed at its next start and listed by `check` until then.
 """
 
 import os

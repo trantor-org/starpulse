@@ -173,7 +173,7 @@ def serve_page(
         threading.Thread(target=search.warm, name="search-warm", daemon=True).start()
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
-    board.attach(log, drawn=feed.machines, search=search)
+    board.attach(log, drawn=feed.machines, search=search, docs=True)
     ready_lane = config.scheduler.eligible_lane(initial(feed.machines["board"]))
     feed.ready.set()
     # no follower runs in this process: what the workers keep in the log is applied when a request reads it (`CaughtUp`)

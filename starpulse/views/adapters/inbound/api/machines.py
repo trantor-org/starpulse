@@ -13,7 +13,6 @@
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 
-from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -21,8 +20,7 @@ from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.requests import MachineBatchRequest
 from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import returned, whole
-from starpulse.views.application.commands.guard import checked
+from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.application.commands.machines import (
     batch_machines,
     create_machine,
@@ -52,26 +50,20 @@ def record(request: Request) -> Response:
     return answer(request, encode("machine", found), 200)
 
 
-def _body[M: BaseModel](request: Request, model: type[M]) -> M:
-    """The request's whole body as `model`, strictly; raises its 422."""
-    raw = whole(request)
-    return checked(model, lambda: model.model_validate_json(raw, strict=True))
-
-
 def routes(api: Api) -> list[ApiRoute]:
     store, documents = api.services.machines, api.services.documents
 
     def created(request: Request) -> object:
-        return create_machine(_body(request, MachineRecord), documents, store)
+        return create_machine(model_body(request, MachineRecord), documents, store)
 
     def put(request: Request) -> object:
-        return put_machine(_body(request, MachineRecord), request.path_params["name"], documents, store)
+        return put_machine(model_body(request, MachineRecord), request.path_params["name"], documents, store)
 
     def archived(request: Request) -> object:
         return delete_machine(request.path_params["name"], store)
 
     def batched(request: Request) -> object:
-        return batch_machines(_body(request, MachineBatchRequest), documents, store)
+        return batch_machines(model_body(request, MachineBatchRequest), documents, store)
 
     return [
         ReadRoute("/machines", listed, frozenset({"offset", "limit", "name"})),

@@ -8,12 +8,11 @@ from sqlalchemy import ColumnElement, Connection, bindparam, column, delete, fun
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import stream_keyed, streams_keyed
 
-#: Each durable table that names a task; the read model's `machine_tasks` and `task_criteria` name it the same way.
+#: Each written durable table that names a task; the read model's `machine_tasks` and `task_criteria` name it the same way.
 TABLES = (
     "starpulse_machine_events",
     "starpulse_latest_events",
     "starpulse_lane_changes",
-    "starpulse_task_verdicts",
     "starpulse_scheduler_runs",
     "starpulse_stays",
     "starpulse_traces",

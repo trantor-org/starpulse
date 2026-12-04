@@ -5,6 +5,10 @@ the last byte sent. `route` is the path template; `params` is `none` for an empt
 `shape` is the sorted, comma-joined query names the route accepts, `none` with no query and `other` when any name is
 outside them; `caller` is the `X-StarPulse-Client` header when it names a first-party client in `CALLERS`, else
 `other`. No label ever carries a param's value or an unlisted name, so the set never grows with what clients send.
+
+`starpulse_graphql_response_{rows,bytes}{operation,caller}` hold how much each executed `/graphql` query returned,
+under the same two labels: rows are the entries of the lists a root field or its direct fields return, bytes the body
+before compression.
 """
 
 from urllib.parse import parse_qsl
@@ -23,12 +27,31 @@ _durations = Histogram(
     buckets=BUCKETS,
     registry=_registry,
 )
-
+ROW_BUCKETS = (0, 1, 10, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000)
+BYTE_BUCKETS = tuple(1024 * 4**power for power in range(8))  # 1 KiB to 16 MiB
 
 #: The first-party clients that name themselves in `X-StarPulse-Client`; any other value reads `other`.
 CALLERS = frozenset(
     {"web", "cli", "pull-request", "export", "delivery", "agent-commands", "probe"}
 )
+_rows = Histogram(
+    "starpulse_graphql_response_rows",
+    "List entries a /graphql query returned, by operation and caller",
+    ["operation", "caller"],
+    buckets=ROW_BUCKETS,
+    registry=_registry,
+)
+_bytes = Histogram(
+    "starpulse_graphql_response_bytes",
+    "Uncompressed body bytes a /graphql query returned, by operation and caller",
+    ["operation", "caller"],
+    buckets=BYTE_BUCKETS,
+    registry=_registry,
+)
+
+
+def _caller(client: str) -> str:
+    return client if client in CALLERS else "other"
 
 
 def _shape(accepted: frozenset[str], query_string: bytes) -> str:
@@ -44,9 +67,14 @@ def observe(
     """Observes one read of `route`, whose handler reads the query names `accepted`, sent by `client`; `operation` is the
     GraphQL operation a view declares or the schema fields the request selects, `other` when it selects none, and `none`
     for a read that is no GraphQL request."""
-    caller = client if client in CALLERS else "other"
     params = "present" if query_string else "none"
-    _durations.labels(route, params, _shape(accepted, query_string), caller, operation).observe(seconds)
+    _durations.labels(route, params, _shape(accepted, query_string), _caller(client), operation).observe(seconds)
+
+
+def observe_response(client: str, operation: str, rows: int, size: int) -> None:
+    """Observes the `rows` and `size` bytes one `/graphql` query of `operation` returned to `client`."""
+    _rows.labels(operation, _caller(client)).observe(rows)
+    _bytes.labels(operation, _caller(client)).observe(size)
 
 
 def exposition() -> str:
