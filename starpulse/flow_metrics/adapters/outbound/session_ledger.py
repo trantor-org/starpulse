@@ -92,7 +92,7 @@ def _parts(db: Connection, harness: str, session: str) -> dict[str, dict[int, li
 def _store(
     db: Connection, view: str, harness: str, session: str, held: dict[int, list[dict[str, Any]]], items: list, part: int
 ) -> None:
-    key, items = _KEYS[view], json.loads(json.dumps(items))  # compared with the parts as JSON reads them back
+    key = _KEYS[view]
     new, placed = {key(item): item for item in items}, set()
     where = (signal_fold_parts.c.view == view, signal_fold_parts.c.harness == harness)
     for number, old in held.items():
@@ -174,10 +174,9 @@ class SessionLedger:
             if ended and not held:
                 return []
             parts = _parts(db, harness, session)
-            # a copy, as `apply` changes rows in place and `_store` compares its result with the parts as stored
             state = held and {
                 **held.result,
-                "rows": json.loads(json.dumps([*chain(*parts[LEDGER].values()), *held.result.get("rows", ())])),
+                "rows": [*chain(*parts[LEDGER].values()), *held.result.get("rows", ())],
                 "tail": [*chain(*parts[TAIL].values()), *held.result.get("tail", ())],
             }
             folded = ledger.apply(

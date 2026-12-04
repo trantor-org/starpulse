@@ -27,8 +27,9 @@ class GitHub:
         self, saved: Callable[[], Mapping[str, list[list]]] = dict, transport: Transport | None = None
     ) -> None:
         """`saved` returns the answers the Board last saved; it is called once, when the first read needs them.
-        `transport` defaults to one signed in with `GITHUB_TOKEN` or `GH_TOKEN`."""
-        self._transport = transport or connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="pin_reader")
+        `transport` defaults to one signed in with `GITHUB_TOKEN` or `GH_TOKEN`; with neither set nothing is read."""
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        self._transport = transport or (connect(token, caller="pin_reader") if token else None)
         self._pointers: dict[tuple[str, str, str], str | None] = {}
         self._reaches: dict[tuple[str, str, str], bool] = {}
         self._saved: Callable[[], Mapping[str, list[list]]] | None = saved
@@ -43,6 +44,9 @@ class GitHub:
     def _read(self, endpoint: str, field: str, missing: str | None = None) -> str | None:
         """`field` of the endpoint's answer, None when the call fails; `missing` when GitHub answers 404, which is an
         answer and not a read to try again. A failed call is named by `failing` until a later read of it answers."""
+        if self._transport is None:
+            self._failing[endpoint] = None
+            return None
         try:
             status, body = self._transport("GET", endpoint, None)
         except OSError as exc:

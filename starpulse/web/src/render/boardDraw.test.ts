@@ -12,7 +12,7 @@ import { drawing, type DrawCtx } from "./draw";
 import { paintLog, rgbOf } from "./paintLog";
 import { MUTED } from "./palette";
 import { build, type Scene } from "./scene";
-import { merge, Moves } from "./sky";
+import { merge, Moves, type Move } from "./sky";
 
 const snap = capture as unknown as Snapshot;
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
@@ -36,9 +36,7 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
     sourceOf: () => undefined, ties: () => boardTies(sc, S, 1), heldRows: () => [], focused: () => undefined,
   };
   const b = boardDraw(dc, drawing(dc), io);
-  b.drawGalaxies();
-  b.drawMoons();
-  b.drawBoardEdges();
+  b.drawStill();
   b.drawTies();
   b.drawStateLinks();
   b.drawSun();
@@ -75,5 +73,59 @@ describe("the Board's drawing", () => {
     applyTheme(stub);
     expect(MUTED).toBe(stub.slate);
     expect([orbiterLook("queued").color, orbiterLook("nope").color]).toEqual([stub.slate, stub.slate]);
+  });
+});
+
+describe("the saved picture's key", () => {
+  function rig() {
+    const S = merge(snap), moves = new Moves(), T = snap.now ?? 0;
+    moves.observe(S, T);
+    const scene = () => build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
+    const dc = { cx: paintLog().cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: null as DrawCtx["hover"] };
+    const moving: string[] = [];
+    const io = {
+      S, scene: scene(), T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], moving: (flow: string) => moving.filter((f) => f === flow).map(() => ({}) as Move),
+      sized: (_k: string, r: number) => r, sourceOf: () => undefined, ties: () => boardTies(scene(), S, 1), heldRows: () => [], focused: () => undefined,
+    };
+    // the captured board holds no Board edge and no lifecycle moon, so the rig adds one of each
+    io.scene.bEdges.push({ source: "new", target: "review" } as Scene["bEdges"][number]);
+    io.scene.moons.push({ name: "build" } as Scene["moons"][number]);
+    const b = boardDraw(dc, drawing(dc), io);
+    let first = b.stillKey();
+    const mark = () => void (first = b.stillKey());
+    const holds = () => {
+      const now = b.stillKey();
+      return now.length === first.length && now.every((v, i) => Object.is(v, first[i]));
+    };
+    return { dc, io, moving, scene, mark, holds };
+  }
+
+  it("holds while the clock runs and nothing it draws changes", () => {
+    const { dc, io, holds } = rig();
+    dc.clock = 9;
+    io.T += 60;
+    io.hotEdge = new Set();
+    expect(holds()).toBe(true);
+  });
+
+  it("holds while the pointer rests on one thing, though each hit test wraps it anew", () => {
+    const { dc, io, mark, holds } = rig(), o = Object.values(io.scene.galaxies)[0];
+    dc.hover = { kind: "galaxy", o } as DrawCtx["hover"];
+    mark();
+    dc.hover = { kind: "galaxy", o } as DrawCtx["hover"];
+    expect(holds()).toBe(true);
+  });
+
+  it.each<[string, (r: ReturnType<typeof rig>) => void]>([
+    ["a Board edge turns hot", ({ io }) => (io.hotEdge = new Set(["board:new>review"]))],
+    ["a moon's machine starts moving", ({ moving }) => moving.push("build")],
+    ["the pointer lands on a galaxy", ({ dc, io }) => (dc.hover = { kind: "galaxy", o: Object.values(io.scene.galaxies)[0] } as DrawCtx["hover"])],
+    ["the scene is laid out again", ({ io, scene }) => (io.scene = scene())],
+    ["new data arrives", ({ io }) => (io.S = { ...io.S })],
+    ["the type scale changes", ({ dc }) => (dc.scale = 120)],
+  ])("changes when %s", (_name, change) => {
+    const r = rig();
+    change(r);
+    expect(r.holds()).toBe(false);
   });
 });

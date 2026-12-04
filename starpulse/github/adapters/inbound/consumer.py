@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy.engine import Engine
 
 from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACHINE
-from starpulse.github.adapters.inbound.head_checks import HeadChecks
+from starpulse.github.adapters.inbound.head_checks import HeadChecks, UnreadChecks
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.queue import SqlQueue
 from starpulse.github.adapters.outbound.rest import RateLimited, connect
@@ -34,18 +34,26 @@ FALLBACK_S = 3600.0
 #: How many deliveries' outcomes one transaction records: a worker replaced mid-pass replays at most these.
 RECORD_EVERY = 10
 
+
 def _post(queue: Queue, ingest: Ingest, delivery_id: str, events: list[dict[str, Any]]) -> bool:
     for event in events:
         status = ingest.post(event)
         if status != 201:
-            queue.fail(delivery_id, f"ingest answered {status}" if status else "ingest unreachable", fatal=status in REFUSED)
+            queue.fail(
+                delivery_id, f"ingest answered {status}" if status else "ingest unreachable", fatal=status in REFUSED
+            )
             return False
     queue.complete(delivery_id)
     return True
 
 
 def _one(
-    queue: Queue, ingest: Ingest, links: Links, entry: Entry, checks: HeadChecks | None = None, resync: Callable[[str, bytes], None] | None = None
+    queue: Queue,
+    ingest: Ingest,
+    links: Links,
+    entry: Entry,
+    checks: HeadChecks | UnreadChecks | None = None,
+    resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     delivery_id = entry.delivery.delivery_id
     if resync is not None:
@@ -83,7 +91,11 @@ def _one(
 
 
 def consume(
-    queue: Queue, ingest: Ingest, links: Links, checks: HeadChecks | None = None, resync: Callable[[str, bytes], None] | None = None
+    queue: Queue,
+    ingest: Ingest,
+    links: Links,
+    checks: HeadChecks | UnreadChecks | None = None,
+    resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     """Try each delivery due now once, then return; the pass records its outcomes `RECORD_EVERY` deliveries to a transaction."""
     for entries in batched(queue.claim(), RECORD_EVERY, strict=False):
@@ -102,7 +114,7 @@ def run(
     links: Links,
     stop: Stop,
     wake: Wake | None,
-    checks: HeadChecks | None = None,
+    checks: HeadChecks | UnreadChecks | None = None,
     resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     """Consume once, then again whenever the inbox signal moves (`wake`) or a retry falls due, until `stop` is set."""
@@ -156,7 +168,7 @@ def start(
 
     The redelivery of failed deliveries runs at the listener's start and the retention purge (`starpulse github purge`) a daily command job, not a thread here. When the `github` producer may write
     the `pr-checks` machine it also publishes each check delivery and its head's rollup (`HeadChecks`), reading GitHub
-    with `GITHUB_TOKEN` or `GH_TOKEN`, as the pull request adapter does.
+    with `GITHUB_TOKEN` or `GH_TOKEN`, as the pull request adapter does; with neither set it reads and publishes none.
 
     `resync`, when given, sees each delivery's event and body before its facts are read: the runtime root passes the runs
     context's `Resync`, which turns a Woodpecker `status` into a `runs:resync` (`github` sits below `runs` and `event_log`).
@@ -168,9 +180,13 @@ def start(
     queue = SqlQueue(engine, CONSUMER, only=HANDLED)
     publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    checks = (
-        HeadChecks(GitHubReader(connect(token, caller="consumer")), published=published) if publishes_checks else None
-    )
+    checks: HeadChecks | UnreadChecks | None = None
+    if publishes_checks:
+        checks = (
+            HeadChecks(GitHubReader(connect(token, caller="consumer")), published=published)
+            if token
+            else UnreadChecks()
+        )
 
     wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
 

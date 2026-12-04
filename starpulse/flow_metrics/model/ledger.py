@@ -154,12 +154,13 @@ def apply(
     dispatched it); see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "last_claim": None}
     cut, tail = held["cut"], held["tail"]
-    seen, fresh, latest = {s["key"] for s in tail}, [], held["last_claim"]
+    known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
+    fresh, latest = [], held["last_claim"]
     for s in incoming:
         if s.kind == "claim" and s.name and (latest is None or s.time > latest[1]):
             latest = [s.name, s.time]
-        if (cut is None or s.time > cut) and s.key not in seen:
-            seen.add(s.key)
+        if (cut is None or s.time > cut) and s.key not in known:
+            known[s.key] = None
             fresh.append(s)
     raw = sorted([*map(signal_of, tail), *fresh], key=lambda s: s.time)
     settled, carry = held["rows"], held["carry"]
@@ -170,14 +171,11 @@ def apply(
     open_rows, end = _fold(raw[p:], carry, keys, analytics, bound)
     late = []
     if bound:  # a binding that landed after rows settled bills them too
-        for row in settled:
-            row["step"]["task"] = bound
-            if not row["named"]:
-                row["named"] = True
-                late.append(row["step"]["key"])
+        late = [row["step"]["key"] for row in settled if not row["named"]]
+        settled = [{**row, "named": True, "step": {**row["step"], "task": bound}} for row in settled]
     stored = {
         "rows": settled,
-        "tail": [asdict(s) for s in raw[p:]],
+        "tail": [known[s.key] or asdict(s) for s in raw[p:]],
         "cut": cut,
         "carry": carry,
         "last_claim": latest,

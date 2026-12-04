@@ -4,6 +4,7 @@
 """
 
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -83,7 +84,8 @@ class Signal:
 
 def signal_of(fields: dict[str, Any]) -> Signal:
     """The `Signal` whose `dataclasses.asdict` fields, as JSON gave them back (tuples as lists), are `fields`."""
-    return Signal(**{k: tuple(v) if isinstance(v, list) else v for k, v in fields.items()})
+    # a key JSON decoded is not interned, and a keyword that is not is matched against the parameters one by one
+    return Signal(**{sys.intern(k): tuple(v) if isinstance(v, list) else v for k, v in fields.items()})
 
 
 def claim_key(tool_key: str) -> str:

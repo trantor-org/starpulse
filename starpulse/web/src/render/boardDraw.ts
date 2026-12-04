@@ -437,5 +437,20 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       }
     }
   }
-  return { drawGalaxies, drawMoons, drawTies, drawBoardEdges, drawStateLinks, drawSun, drawPlanets, drawTasks, drawMachineEdges, drawStates, drawMachineTasks, drawStars };
+  /** The galaxies, moons and Board edges, which hold between changes: the clock moves none of them, so the renderer pastes them from a saved picture. */
+  function drawStill() {
+    drawGalaxies();
+    drawMoons();
+    drawBoardEdges();
+  }
+  /** What `drawStill` reads, apart from the view and the theme: an equal key draws the same picture. A new read in those draws is named here. */
+  function stillKey(): unknown[] {
+    const sc = io.scene!;
+    return [
+      sc, io.S, dc.K, dc.ZS, dc.scale, dc.hover?.kind, dc.hover?.o, // each hit test wraps the hovered thing anew
+      sc.bEdges.map((e) => +io.hotEdge.has(`board:${e.source}>${e.target}`)).join(""),
+      sc.moons.map((m) => (m.pager?.hidden ?? [m.name]).flatMap(io.moving).length).join(),
+    ];
+  }
+  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawPlanets, drawTasks, drawMachineEdges, drawStates, drawMachineTasks, drawStars };
 }
