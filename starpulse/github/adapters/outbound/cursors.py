@@ -1,5 +1,6 @@
 """The `github_reconcile_state` table and the `SqlCursors` that keep the reconcile pass's cursors and ETags in it."""
 
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import Column, String, Table, select
@@ -12,7 +13,8 @@ __all__ = ["Cursor", "SqlCursors", "github_reconcile_state"]
 github_reconcile_state = Table(
     "github_reconcile_state",
     metadata,
-    Column("name", String, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("name", String, nullable=False, unique=True),
     Column("cursor", String, nullable=False),
     Column("etag", String, nullable=True),
 )

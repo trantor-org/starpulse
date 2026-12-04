@@ -5,9 +5,10 @@ engine an inbox is built on is the one that opens that store.
 """
 
 import time
+import uuid
 from collections.abc import Callable, Collection
 
-from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, String, Table, select
+from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, String, Table, literal_column, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,7 +22,15 @@ metadata = MetaData()
 github_inbox = Table(
     "github_inbox",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    # the position a consumer resumes past: SQLite has one writer, so each save takes the next one in commit order
+    Column(
+        "seq",
+        Integer,
+        nullable=False,
+        unique=True,
+        default=literal_column("(SELECT coalesce(max(seq), 0) + 1 FROM github_inbox)"),
+    ),
     Column("delivery_id", String, nullable=False, unique=True),
     Column("source", String, nullable=False),
     Column("event", String, nullable=False),

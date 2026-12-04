@@ -4,6 +4,8 @@ The event log (`event_log`) and the history store (`history`) share a database, 
 the tables they share are declared here, where neither module has to import the other.
 """
 
+import uuid
+
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -16,6 +18,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     text,
 )
 
@@ -141,6 +144,7 @@ retired_tasks = Table(
 pull_requests = Table(
     "starpulse_pull_requests",
     metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("repo", String, nullable=False),
     Column("number", Integer, nullable=False),
     Column("state", String, nullable=False),
@@ -161,7 +165,7 @@ pull_requests = Table(
     Column("unresolved", JSON),
     Column("title", String),
     Column("rollup", JSON),
-    PrimaryKeyConstraint("repo", "number"),
+    UniqueConstraint("repo", "number"),
     Index("ix_starpulse_pull_requests_state", "state", "repo"),
 )
 
