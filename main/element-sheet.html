@@ -190,7 +190,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #nav > section:is(.outline, :is(.leaderboard, .drill-tasks)) { flex: 1; min-height: 0; box-sizing: border-box; width: calc(var(--nav) - 24px); padding: 0 6px; margin: 0 -6px; }
 
 #nav > section.outline { flex: .5 1 0; }
-#nav :is(.outline, :is(.leaderboard, .drill-tasks)) h3 { display: flex; align-items: baseline; white-space: nowrap; }
+#nav :is(.outline, :is(.leaderboard, .drill-tasks)) h3 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; white-space: nowrap; }
 #nav .outline .clear { all: unset; margin-left: auto; letter-spacing: .04em; text-transform: none; }
 #nav .outline .clear:hover, #nav .outline .clear:focus-visible { color: var(--ink); }
 #nav :is(.outline .ms, :is(.leaderboard, .drill-tasks) .lb-row) { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: baseline; padding: 3px 6px; margin: 0 -6px; width: calc(100% + 12px);
@@ -201,7 +201,8 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #nav :is(.outline, :is(.leaderboard, .drill-tasks)) .w { font-size: calc(11px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
 #nav :is(.outline, :is(.leaderboard, .drill-tasks)) .bar { grid-column: 1 / -1; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--slate) 12%, transparent); overflow: hidden; margin-top: 3px; }
 #nav :is(.outline, :is(.leaderboard, .drill-tasks)) .bar > i { display: block; height: 100%; background: color-mix(in srgb, var(--agent) 70%, transparent); }
-#nav :is(.leaderboard, .drill-tasks) .sub { margin-left: auto; letter-spacing: .04em; text-transform: none; }
+
+#nav :is(.leaderboard, .drill-tasks) .sub { margin-left: auto; white-space: nowrap; letter-spacing: .04em; text-transform: none; }
 #nav :is(.leaderboard, .drill-tasks) .lb-grp { display: flex; align-items: baseline; margin: 8px 0 1px; font-size: calc(10.5px * var(--fs)); color: var(--muted); white-space: nowrap; }
 #nav :is(.leaderboard, .drill-tasks) .lb-grp .n { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .7; }
 
