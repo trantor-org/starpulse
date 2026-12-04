@@ -58,14 +58,10 @@ def _answers(op: Op, refuses: bool) -> dict[str, Any]:
     models = models_of(op.body)
     failed = [m for m in models if issubclass(m, ApiError)]
     passed = [m for m in models if m not in failed]
-    if passed:
-        schema = _ref(passed)
-    elif op.media == "application/json":
-        schema = {"type": "object"}
-    else:
-        schema = {"type": "string"}
+    schema = _ref(passed) if passed else {"type": "object"}
     answers: dict[str, Any] = {
-        status: {"description": "The answer", "content": {op.media: {"schema": schema}}} for status in op.status
+        status: {"description": "The answer", "content": {"application/json": {"schema": schema}}}
+        for status in op.status
     }
     for status, media, description, *model in op.extra:
         answer = answers.setdefault(status, {"description": description, "content": {}})
@@ -90,9 +86,8 @@ TAGS = {
     "docs": "Docs",
     "jobs": "Workflows, their runs, and Admin's settings (the scheduler, display and theme)",
     "ingest": "Events and webhooks that feed the board",
-    "ops": "Health, metrics and the diagnostics of the server",
+    "ops": "Health and the diagnostics of the server",
     "graphql": "Task reads by a GraphQL query, and the queries views store",
-    "pages": "This document and its Swagger page",
 }
 _SEGMENT_TAG = {
     **dict.fromkeys(
@@ -106,9 +101,6 @@ _SEGMENT_TAG = {
     **dict.fromkeys("doctor health steps".split(), "ops"),
     "milestones": "milestones",
     "docs": "docs",
-    "openapi": "pages",
-    "swagger": "pages",
-    "metrics": "ops",
     **dict.fromkeys("graphql views".split(), "graphql"),
 }
 
@@ -160,7 +152,11 @@ def _document() -> dict[str, Any]:
     answered = {
         model
         for (method, _), op in ROUTES.items()
-        for model in [*models_of(op.body), *(refusals if method != "GET" else ()), *(m for e in op.extra for m in e[3:])]
+        for model in [
+            *models_of(op.body),
+            *(refusals if method != "GET" else ()),
+            *(m for e in op.extra for m in e[3:]),
+        ]
     }
     _, defs = models_json_schema(
         [(m, "validation") for m in requests] + [(m, "serialization") for m in answered - requests],

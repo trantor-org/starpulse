@@ -37,15 +37,11 @@
     },
     {
       "name": "ops",
-      "description": "Health, metrics and the diagnostics of the server"
+      "description": "Health and the diagnostics of the server"
     },
     {
       "name": "graphql",
       "description": "Task reads by a GraphQL query, and the queries views store"
-    },
-    {
-      "name": "pages",
-      "description": "This document and its Swagger page"
     }
   ],
   "paths": {
@@ -4677,27 +4673,6 @@
         }
       }
     },
-    "/api/openapi": {
-      "get": {
-        "summary": "This document",
-        "tags": [
-          "pages"
-        ],
-        "operationId": "get_api_openapi",
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/graphql": {
       "post": {
         "summary": "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, a `TaskFilter` narrowing the tasks, or follow their changes with a subscription (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`)",
@@ -4881,27 +4856,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Unavailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/metrics": {
-      "get": {
-        "summary": "Prometheus metrics",
-        "tags": [
-          "ops"
-        ],
-        "operationId": "get_metrics",
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -5266,27 +5220,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Unavailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/swagger": {
-      "get": {
-        "summary": "The Swagger page of this document",
-        "tags": [
-          "pages"
-        ],
-        "operationId": "get_swagger",
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }

@@ -109,7 +109,11 @@ def written(kind: str, work: Callable[[Request], tuple[int, dict]]) -> Callable[
 
 def returned(kind: str, work: Callable[[Request], object], status: int = 200) -> Callable[[Request], Awaitable[Response]]:
     """`work`, which returns a `kind` model and raises its refusals, answered with `status`, on a worker."""
-    return writing(lambda request: answer(request, encode(kind, work(request)), status))
+
+    def handle(request: Request) -> Response:
+        return answer(request, encode(kind, work(request)), status)
+
+    return writing(handle)
 
 
 def whole_body(handler: TaskWrite) -> Callable[[Request], tuple[int, dict]]:

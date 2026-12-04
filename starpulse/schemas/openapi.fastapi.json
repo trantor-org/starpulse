@@ -175,8 +175,8 @@
         }
       },
       "post": {
-        "summary": "<Lambda>",
-        "operationId": "_lambda__api_machines_post",
+        "summary": "Handle",
+        "operationId": "handle_api_machines_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -205,8 +205,8 @@
         }
       },
       "put": {
-        "summary": "<Lambda>",
-        "operationId": "_lambda__api_machines__name__put",
+        "summary": "Handle",
+        "operationId": "handle_api_machines__name__put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -219,8 +219,8 @@
         }
       },
       "delete": {
-        "summary": "<Lambda>",
-        "operationId": "_lambda__api_machines__name__delete",
+        "summary": "Handle",
+        "operationId": "handle_api_machines__name__delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -235,8 +235,8 @@
     },
     "/api/machines/batch": {
       "post": {
-        "summary": "<Lambda>",
-        "operationId": "_lambda__api_machines_batch_post",
+        "summary": "Handle",
+        "operationId": "handle_api_machines_batch_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -511,38 +511,6 @@
       "get": {
         "summary": "View",
         "operationId": "view_api_views__id__get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/openapi": {
-      "get": {
-        "summary": "Openapi",
-        "operationId": "openapi_api_openapi_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/metrics": {
-      "get": {
-        "summary": "Prometheus",
-        "operationId": "prometheus_metrics_get",
         "responses": {
           "200": {
             "description": "Successful Response",

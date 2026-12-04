@@ -2,16 +2,18 @@
 
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
+from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
-from starpulse.views.application.commands.guard import with_request
+from starpulse.views.application.commands.guard import checked, may_write, source_refusal
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.scheduler.adapters.remote import Remote
@@ -32,7 +34,13 @@ _LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
 _VALUED = ("autopilot", "harness", "theme", "prefs", "board")
 
 
-def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> tuple[int, dict[str, Any]] | None:
+def _taken[M: BaseModel](model: type[M], what: str, source: str, raw: bytes) -> M:
+    if not may_write(source):
+        raise refusal(*source_refusal(what, source))
+    return checked(model, lambda: model.model_validate_json(raw, strict=True))
+
+
+def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
     named = request.model_fields_set
     try:  # the request model has refused every other bad value, so only a quiet-hours window can fail here, first
         if "quietHours" in named:
@@ -45,10 +53,9 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> tuple[int, dict
         if limits := {name: getattr(request, field) for field, name in _LIMIT_FIELDS.items() if field in named}:
             runtime.set_limits(limits)
     except ValueError as exc:
-        return 400, {"error": str(exc)}
+        raise refusal(400, {"error": str(exc)}) from exc
     if request.autopilot is not None:
         runtime.set_enabled(request.autopilot)
-    return None
 
 
 def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, Board]:
@@ -69,15 +76,17 @@ def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
     return {p["harness"]: datetime.fromtimestamp(p["until"], UTC).isoformat().replace("+00:00", "Z") for p in pauses}
 
 
-def _state(runtime: Runtime | Remote, store: DisplaySettings) -> dict[str, Any]:
+def _state(runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
     prefs, theme, board = _kept(store)
-    return {
-        **runtime.settings(),
-        "pauses": _pauses(runtime),
-        "theme": theme.model_dump(),
-        "prefs": prefs.model_dump(),
-        "board": board.model_dump(),
-    }
+    return Admin.model_validate(
+        {
+            **runtime.settings(),
+            "pauses": _pauses(runtime),
+            "theme": theme.model_dump(),
+            "prefs": prefs.model_dump(),
+            "board": board.model_dump(),
+        }
+    )
 
 
 def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:
@@ -87,16 +96,16 @@ def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:
 def _patched_board(kept: Board, patch: Board | None) -> Board:
     if patch is None:
         return kept
-    return kept.model_copy(update={view: _patched(getattr(kept, view), getattr(patch, view)) for view in patch.model_fields_set})
+    return kept.model_copy(
+        update={view: _patched(getattr(kept, view), getattr(patch, view)) for view in patch.model_fields_set}
+    )
 
 
-@with_request(Admin, "Admin's settings")
-def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> tuple[int, dict[str, Any]]:
+def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
     named = request.model_fields_set
     if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
-        return 400, {"error": _ADMIN_USAGE}
-    if refusal := _set_scheduler(request, runtime):
-        return refusal
+        raise refusal(400, {"error": _ADMIN_USAGE})
+    _set_scheduler(request, runtime)
     if {"prefs", "theme", "board"} & named:
         prefs, theme, board = _kept(store)
         store.write(
@@ -106,33 +115,42 @@ def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings
                 "board": _patched_board(board, request.board).model_dump(),
             }
         )
-    return 200, _state(runtime, store)
+    return _state(runtime, store)
 
 
 def admin(
     source: str, method: str, raw: bytes, runtime: Runtime | Remote | None, store: DisplaySettings | None
-) -> tuple[int, dict[str, Any]]:
+) -> Admin:
     """Read (`GET`) every setting the Admin view governs, or set (`PUT`) any of them, naming only the fields that
-    change, for a browser at `source`.
+    change, for a browser at `source`; raises its `Refusal`.
 
     A read answers any address; a write answers only the `writers` networks. A body with anything wrong changes nothing.
     """
     if runtime is None or store is None:
-        return 404, {"error": "this instance runs no scheduler" if runtime is None else "this instance keeps no display settings"}
+        raise refusal(
+            404,
+            {
+                "error": "this instance runs no scheduler"
+                if runtime is None
+                else "this instance keeps no display settings"
+            },
+        )
     if method == "PUT":
-        return _put_admin(source, raw, runtime, store)
-    return 200, _state(runtime, store)
+        return _put_admin(_taken(Admin, "Admin's settings", source, raw), runtime, store)
+    return _state(runtime, store)
 
 
 _HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"harnesses": [<harness as GET answers it>, ...]}'
 
 
-@with_request(HarnessesRequest, "The harness config")
-def put_harnesses(request: HarnessesRequest, store: HarnessSettings) -> tuple[int, dict[str, Any]]:
-    """Set the tiers and/or each named harness over the kept config: the HTTP status and the whole config it keeps,
-    or the refusal of a body that would leave a harness the harness rules refuse, which changes nothing."""
+def put_harnesses(source: str, raw: bytes, store: HarnessSettings | None) -> Harnesses:
+    """Set the tiers and/or each named harness over the kept config and answer the whole config it keeps; raises its
+    `Refusal`, as of a body that would leave a harness the harness rules refuse, which changes nothing."""
+    if store is None:
+        raise refusal(404, {"error": "this instance keeps no harness config (harnesses_file)"})
+    request = _taken(HarnessesRequest, "The harness config", source, raw)
     if request.tiers is None and request.harnesses is None:
-        return 400, {"error": _HARNESSES_USAGE}
+        raise refusal(400, {"error": _HARNESSES_USAGE})
     kept = store.current().as_toml()
     if request.tiers is not None:
         kept["tiers"] = request.tiers
@@ -142,6 +160,6 @@ def put_harnesses(request: HarnessesRequest, store: HarnessSettings) -> tuple[in
     try:
         harnesses = parse_harnesses(kept)
     except HarnessError as exc:
-        return 400, {"error": str(exc)}
+        raise refusal(400, {"error": str(exc)}) from exc
     store.write(harnesses)
-    return 200, harnesses.as_json()
+    return Harnesses.model_validate(harnesses.as_json())

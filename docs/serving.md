@@ -318,7 +318,7 @@ recording for with an empty task, as the server does, so its 404 never reads as 
 
 ## Endpoint reference
 
-Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The schema is `starpulse/schemas/api.schema.json`; the OpenAPI 3.1 document of every route is `starpulse/schemas/openapi.json`, served at
+Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The schema is `starpulse/schemas/api.schema.json`; the OpenAPI 3.1 document of every JSON route is `starpulse/schemas/openapi.json`, served at
 `GET /api/openapi` and drawn at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
 ```text
@@ -358,8 +358,9 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
 GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute; the Ledger's banner reads it.
                    No checks (and ok) when the server runs with no config to check
-GET /api/openapi   The OpenAPI 3.1 document of every route (`starpulse/schemas/openapi.json`); the one FastAPI generates from
-                   the routes it serves is `starpulse/schemas/openapi.fastapi.json`, and CI diffs both
+GET /api/openapi   The OpenAPI 3.1 document of every JSON route (`starpulse/schemas/openapi.json`); the one FastAPI generates from
+                   the routes it serves is `starpulse/schemas/openapi.fastapi.json`, and CI diffs both. Neither names
+                   `/api/openapi`, `/metrics` or `/swagger`, which are no JSON API route
 GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
 GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,

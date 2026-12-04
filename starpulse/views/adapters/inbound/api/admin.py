@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING
 from starlette.requests import Request
 from starlette.responses import Response
 
+from starpulse.contracts.api.dto.admin import Admin
 from starpulse.views.adapters.inbound.api.answering import answer, client, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole
+from starpulse.views.adapters.inbound.api.writing import returned, whole
 from starpulse.views.application.commands.settings import admin as admin_command
 from starpulse.views.model.encoding import encode
 
@@ -24,14 +25,15 @@ if TYPE_CHECKING:  # annotation only
 @reading
 def status(request: Request) -> Response:
     services = seams(request).services
-    code, body = admin_command(client(request), "GET", b"", services.scheduler, services.display)
-    return answer(request, encode("admin", body), code)
+    return answer(
+        request, encode("admin", admin_command(client(request), "GET", b"", services.scheduler, services.display))
+    )
 
 
 def routes(api: Api) -> list[ApiRoute]:
     services = api.services
 
-    def change(request: Request) -> tuple[int, dict]:
+    def change(request: Request) -> Admin:
         return admin_command(client(request), "PUT", whole(request), services.scheduler, services.display)
 
-    return [ReadRoute("/admin", status), WriteRoute("/admin", ("PUT",), written("admin", change))]
+    return [ReadRoute("/admin", status), WriteRoute("/admin", ("PUT",), returned("admin", change))]
