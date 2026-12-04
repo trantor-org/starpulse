@@ -334,7 +334,7 @@ export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machin
 /** A milestone as `GET /api/milestones/<id>` gives it, less its sections. */
 export interface MilestoneDoc { id: string; title: string; description: string; specs: string[] }
 
-/** A doc as `POST /api/docs` lists it: `id` is its UUID once stamped, `key` the `doc-N` a board file names. */
+/** A doc as `GET /api/docs` lists it: `id` is its UUID once stamped, `key` the `doc-N` a board file names. */
 export interface DocSummary { id: string; key: string; title: string; type: string }
 
 /** One row of the rail's Docs: `id` is empty for a linked file the board does not serve, and such a row does not open. */
@@ -354,7 +354,7 @@ export const fetchMilestone = (id: string, fetcher: typeof apiFetch = apiFetch) 
   getJson<MilestoneDoc>(`/api/milestones/${encodeURIComponent(id)}`, null, fetcher);
 /** The docs among `ids`, read in one request; no request when none is named, since the route never lists every doc. */
 export const fetchDocs = async (ids: string[], fetcher: typeof apiFetch = apiFetch): Promise<DocSummary[]> =>
-  ids.length ? (await getJson<DocSummary[]>("/api/docs", "items", fetcher, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filter: { ids }, limit: ids.length }) })) ?? [] : [];
+  ids.length ? (await getJson<DocSummary[]>(`/api/docs?${new URLSearchParams({ ids: ids.join(","), limit: String(ids.length) })}`, "items", fetcher)) ?? [] : [];
 export const fetchDoc = (id: string, fetcher: typeof apiFetch = apiFetch) =>
   getJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, null, fetcher);
 

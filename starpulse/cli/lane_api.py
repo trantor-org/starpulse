@@ -26,8 +26,8 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "put_api_tasks_id_links": ("board_link", True),
     "delete_api_tasks_id_links": ("board_unlink", True),
     "get_api_docs_id": ("board_doc", False),
-    "put_api_docs_id": ("board_doc_edit", True),
-    "put_api_docs": ("board_doc_create", True),
+    "patch_api_docs_id": ("board_doc_edit", True),
+    "post_api_docs": ("board_doc_create", True),
 }
 WORKED = frozenset({"ready", "waiting", "in_progress", "review", "needs_attention"})
 _BODY = "body"

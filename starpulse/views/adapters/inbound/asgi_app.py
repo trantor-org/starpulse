@@ -161,7 +161,7 @@ def _light(scope: Scope) -> bool:
     return (
         path == "/metrics"
         or path.startswith("/intake/")
-        or (path.startswith("/api/") and method in ("POST", "PUT", "DELETE"))
+        or (path.startswith("/api/") and method in ("POST", "PUT", "PATCH", "DELETE"))
     )
 
 

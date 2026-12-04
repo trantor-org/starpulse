@@ -6,6 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from anyio import from_thread
+from pydantic import BaseModel
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
@@ -13,7 +14,7 @@ from starpulse.board.model import write_steps
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker
 from starpulse.views.adapters.outbound import write_durations
-from starpulse.views.application.commands.guard import RETRY_AFTER_S, may_write, source_refusal, write_refusal
+from starpulse.views.application.commands.guard import RETRY_AFTER_S, checked, may_write, source_refusal, write_refusal
 from starpulse.views.model.encoding import encode
 
 TaskWrite = Callable[[str, bytes], tuple[int, dict]]
@@ -97,6 +98,12 @@ def whole(request: Request) -> bytes:
     return body(request, int(request.headers.get("Content-Length") or 0))
 
 
+def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
+    """The request's whole body as `model`, strictly; raises its 422."""
+    raw = whole(request)
+    return checked(model, lambda: model.model_validate_json(raw, strict=True))
+
+
 def written(kind: str, work: Callable[[Request], tuple[int, dict]]) -> Callable[[Request], Awaitable[Response]]:
     """`work` as a `kind` body, on a worker; `write_guard` has refused a write it must not answer before it runs."""
 
@@ -148,6 +155,8 @@ async def refuse(request: Request, refusal: Refusal) -> Response:
     """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
     the write now, the `Retry-After` that asks the client to send it again."""
     body = refusal.model.__pydantic_serializer__.to_json(refusal.model, by_alias=True, exclude_unset=True)
-    return answer(
+    response = answer(
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
     )
+    response.headers.update(refusal.headers)
+    return response

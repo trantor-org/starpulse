@@ -400,7 +400,7 @@ class MilestonePutRequest(_Request):
 
 
 class DocCreateRequest(_Request):
-    """`PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
+    """`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
 
     title: str
     type: str | None = None
@@ -415,34 +415,81 @@ class DocCreateRequest(_Request):
     )
 
 
-class DocFilter(_Request):
-    """The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of
-    that type, an open one before an archived one; name one of the two."""
-
-    ids: list[str] | None = None
-    type: str | None = None
-
-
 class DocListRequest(_Request):
-    """`POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left
-    out."""
+    """The query of `GET /api/docs`: the page of the docs kept from `offset`, at most `limit` of them, bodies left out.
+    `ids`, comma-separated, names the docs to keep in the order wanted, or `type` keeps every doc of that type, an open
+    one before an archived one; name one of the two."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1)] = 50
-    filter: DocFilter
+    ids: str | SkipJsonSchema[None] = None
+    type: str | SkipJsonSchema[None] = None
 
 
-class DocPutRequest(_Request):
-    """`PUT /api/docs/{id}`: replace the `title`, `type` or `body` named, if the doc still reads `base`, the `revision`
-    of the record the caller read. `archived: false` first returns an archived doc to `folder` under the board's docs
-    (the docs folder itself when absent), unchanged; a `folder` on an open doc moves it there."""
+class DocBase(_Request):
+    """What the writer last read of each field it patches. `folder` is the directory of the record's `path`, empty at
+    the top of the docs folder."""
 
-    base: NonBlank
     title: str | None = None
     type: str | None = None
     body: str | None = None
-    archived: Literal[False] | None = None
     folder: str | None = None
+    archived: bool | None = None
+
+
+class DocFields(_Request):
+    """The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the
+    docs folder itself when absent); a `folder` on an open doc moves it there."""
+
+    title: str | SkipJsonSchema[None] = None
+    type: str | SkipJsonSchema[None] = None
+    body: str | SkipJsonSchema[None] = None
+    folder: str | SkipJsonSchema[None] = None
+    archived: Literal[False] | SkipJsonSchema[None] = None
+
+
+class DocPatchRequest(_Request):
+    """`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different
+    fields do not refuse each other."""
+
+    base: DocBase
+    fields: DocFields
+
+    @model_validator(mode="after")
+    def _every_field_has_its_base(self) -> DocPatchRequest:
+        if nulled := sorted(name for name in self.fields.model_fields_set if getattr(self.fields, name) is None):
+            raise ValueError(f"leave out a field to keep it, never null: {', '.join(nulled)}")
+        if missing := sorted(self.fields.model_fields_set - self.base.model_fields_set):
+            raise ValueError(f"base names no value for: {', '.join(missing)}")
+        return self
+
+
+class CreateDocOp(_Request):
+    """A batch op doing what `POST /api/docs` does with `body`."""
+
+    op: Literal["create"]
+    body: DocCreateRequest
+
+
+class PatchDocOp(_Request):
+    """A batch op doing what `PATCH /api/docs/{id}` does with `body`."""
+
+    op: Literal["patch"]
+    id: str
+    body: DocPatchRequest
+
+
+class ArchiveDocOp(_Request):
+    """A batch op doing what `DELETE /api/docs/{id}` does."""
+
+    op: Literal["archive"]
+    id: str
+
+
+class DocBatchRequest(_Request):
+    """`POST /api/docs/batch`: the doc writes to apply, in order."""
+
+    ops: list[Annotated[CreateDocOp | PatchDocOp | ArchiveDocOp, Field(discriminator="op")]]
 
 
 class HarnessesRequest(_Request):

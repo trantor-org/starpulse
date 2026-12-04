@@ -65,16 +65,17 @@ the profile alone, reported as the `profile` field. A board that cannot create, 
 `task restore` returns an archived task's file to the board's tasks, unchanged, refusing one whose number is open or whose
 file name is taken (exit 1), and returns a retired task the same way;
 `task retire` takes a finished task (Done, completed or archived) off the board into the server's history store, kept
-byte-for-byte, refusing an open task or a number kept with other text (exit 1); `task retired` reads every retired task,
-or the one named, each with its file name and text;
+byte-for-byte, refusing an open task or a number kept with other text (exit 1); `task retired` reads the retired task
+named, or a `--milestone`'s, each with its file name and text, or with `--ids` each one's key and dependencies,
+refusing a call that gives none of the three (exit 2);
 `task complete` moves a Done task to the board's completed tasks and refuses one that is not Done (exit 1);
 `task checkpoint-ac` checks one Acceptance Criterion and records its evidence as the comment `Verified AC #N: <evidence>`
 in one write, refusing a criterion the task lacks (exit 1) without writing. A board that cannot do one answers exit 3.
 `milestone` reads and writes the board's milestone records (title, outcome, specs, ADRs, retro) through the server;
 a board that keeps none answers exit 3. A `--spec` or `--adr` on `milestone edit` replaces that whole list.
 `doc` reads and writes the board's doc records (title, type, dates, folder, body) the same way: `doc show` returns one with its `body`, and a board that keeps no docs answers exit 3. `doc restore`
-returns an archived doc's file, unchanged, to `--folder` under the docs (the docs folder itself by default), refusing a doc
-that is open or a destination that exists (exit 1).
+returns an archived doc's file, unchanged, to `--folder` under the docs (the docs folder itself by default), refused when its
+destination exists, or when `--folder` is given for an open doc (exit 1).
 `session records` reads no server: it prints a session's Claude Code transcript records grouped by the task each belongs to,
 read from the transcript files and never stored.
 `subscribe <subject>...` and `unsubscribe <subject>...` read no server: they ask the running NATS bridge to add the subjects (one call, one consumer) of the board's
@@ -1005,12 +1006,12 @@ def _parser() -> argparse.ArgumentParser:
     retired = leaf(
         task_verbs,
         "retired",
-        "the retired tasks the history store keeps, or the one named, each with its file name and text",
+        "a named or milestone's retired tasks, with file name and text; --ids lists keys and dependencies",
         _in_tasks("task_retired"),
         ("tasks",),
         (0, 2, 3),
     )
-    retired.add_argument("task", nargs="?", default="", help="one retired task's key (`PROJ-45`); default: every one")
+    retired.add_argument("task", nargs="?", default="", help="a retired key (`PROJ-45`); else --milestone or --ids")
     retired.add_argument("--milestone", default="", help="only the retired tasks of this milestone (`m-9`)")
     retired.add_argument("--ids", action="store_true", help="answer each as {task, dependencies}, no text, unpaged")
     leaf(
@@ -1214,7 +1215,7 @@ def _parser() -> argparse.ArgumentParser:
     doc_show = leaf(
         doc_verbs,
         "show",
-        "one doc: its UUID id, key, aliases, title, type, dates, path, whole body, whether it is archived and its revision",
+        "one doc: its UUID id, key, aliases, title, type, dates, path, whole body and whether it is archived",
         _in_tasks("doc_show"),
         DOC_KEYS,
         (0, 2, 3, 4),
@@ -1257,7 +1258,7 @@ def _parser() -> argparse.ArgumentParser:
     doc_restore = leaf(
         doc_verbs,
         "restore",
-        "return an archived doc to the board's docs, unchanged; refused when it is open or its destination exists",
+        "return an archived doc to the board's docs, unchanged; refused when its destination exists, or when --folder is given for an open doc",
         _in_tasks("doc_restore"),
         ("doc",),
         (0, 1, 2, 3),

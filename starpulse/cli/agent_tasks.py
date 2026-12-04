@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -914,6 +915,8 @@ _RETIRED_IDS = "dependencies { task { key } }"
 def task_retired(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base = agent_wire.server_url(args.server, environ)
     filters = {key: value for key, value in (("ids", [args.task] if args.task else None), ("milestone", args.milestone)) if value}
+    if not filters and not args.ids:  # every task's whole record is thousands of pages
+        raise agent_wire.CliError("usage", "task retired reads whole records: name a TASK, --milestone or --ids")
     if args.ids:
         return {
             "tasks": [
@@ -989,7 +992,7 @@ def _current(base: str, path: str, noun: str) -> dict[str, Any]:
 
 
 def _revision(base: str, path: str, noun: str) -> str:
-    """The `revision` of the record at `path`, which a PUT names as its `base`."""
+    """The `revision` of the milestone at `path`, which a PUT names as its `base`."""
     return _current(base, path, noun)["revision"]
 
 
@@ -1038,7 +1041,7 @@ def milestone_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> d
 
 def doc_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/docs"
-    status, reply = agent_wire.post_whole(base, path, {"filter": {"type": args.type}})
+    status, reply = agent_wire.get_whole(base, path, {"type": args.type})
     return {"docs": record_call(base, path, status, reply)["items"]}
 
 
@@ -1056,7 +1059,7 @@ def _doc_fields(args: argparse.Namespace) -> dict[str, Any]:
 def doc_create(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/docs"
     body = {"title": args.title, **_doc_fields(args), **({"folder": args.folder} if args.folder is not None else {})}
-    status, reply = agent_wire.put_keyed(base, path, body)
+    status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.post)
     doc = record_call(base, path, status, reply, ok=(201,), noun="doc")["key"]
     if args.task is None:
         return {"doc": doc}
@@ -1071,7 +1074,8 @@ def doc_update(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str
     if not changes:
         raise agent_wire.CliError("usage", "name what to change: --title, --type or --body")
     current = _current(base, path, "doc")
-    status, reply = agent_wire.put(base, path, {"base": current["revision"], **changes})
+    read = {field: current.get(field) for field in changes}
+    status, reply = agent_wire.patch(base, path, {"base": read, "fields": changes})
     changed = [field for field, value in changes.items() if value != current.get(field)]
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"], "changed": changed}
 
@@ -1084,8 +1088,15 @@ def doc_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
 
 def doc_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), _quoted("/api/docs", args.doc)
-    sent = {"base": _revision(base, path, "doc"), "archived": False, **({"folder": args.folder} if args.folder else {})}
-    status, reply = agent_wire.put(base, path, sent)
+    current = _current(base, path, "doc")
+    if args.folder and not current["archived"]:
+        message = f"{args.doc} is open: --folder names where an archived doc is restored to"
+        raise agent_wire.CliError("refused", message)
+    fields: dict[str, Any] = {"archived": False}
+    read: dict[str, Any] = {"archived": current["archived"]}  # an open doc restored with no folder changes nothing
+    if args.folder:
+        fields["folder"], read["folder"] = args.folder, posixpath.dirname(current["path"])
+    status, reply = agent_wire.patch(base, path, {"base": read, "fields": fields})
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"]}
 
 

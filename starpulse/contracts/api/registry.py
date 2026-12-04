@@ -28,10 +28,10 @@ from starpulse.contracts.api.dto.requests import (
     HarnessesRequest,
     IncidentRequest,
     CreateRequest,
+    DocBatchRequest,
     DocCreateRequest,
     DailyReportListRequest,
-    DocListRequest,
-    DocPutRequest,
+    DocPatchRequest,
     JobListRequest,
     LinkDeleteRequest,
     LinkPutRequest,
@@ -51,6 +51,7 @@ from starpulse.contracts.api.dto.results import (
     Created,
     CreatedEach,
     Dispatched,
+    DocsBatched,
     Edited,
     FreezeRequested,
     MachineRetired,
@@ -77,6 +78,7 @@ RESPONSES: dict[str, Any] = {
     "/api/health": ReadyReport,
     "/api/jobs/": DagBody,
     "/api/milestones/": MilestoneRecord,
+    "/api/docs": Docs,
     "/api/docs/": DocRecord,
     "/api/views/": ViewShown,
     "/api/admin": Admin,
@@ -96,7 +98,8 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/milestones": MilestoneCreateRequest,
     "/api/milestones/{id}": MilestonePutRequest,
     "/api/docs": DocCreateRequest,
-    "/api/docs/{id}": DocPutRequest,
+    "/api/docs/batch": DocBatchRequest,
+    "/api/docs/{id}": DocPatchRequest,
     "/graphql": GraphqlRequest,
     "/api/admin": Admin,
     "/api/harnesses": HarnessesRequest,
@@ -106,7 +109,6 @@ REQUESTS: dict[str, type[BaseModel]] = {
 LISTS: dict[str, type[BaseModel]] = {
     "/api/jobs": JobListRequest,
     "/api/milestones": MilestoneListRequest,
-    "/api/docs": DocListRequest,
     "/api/daily-reports": DailyReportListRequest,
 }
 
@@ -158,8 +160,9 @@ BODIES: dict[str, Any] = {
     "docs": Docs | ApiError,
     "doc": DocRecord | ApiError,
     "doc_create": Accepted | ApiError,
-    "doc_put": Accepted | ApiError,
+    "doc_patch": Accepted | ApiError,
     "doc_archive": Accepted | ApiError,
+    "doc_batch": DocsBatched | ApiError,
     "graphql": GraphqlResponse | ApiError,
     "view": ViewShown | ApiError,
     "ingest": Accepted | ApiError,
@@ -249,26 +252,31 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/milestones"): _write("A page of the open milestones", "milestones", MilestoneListRequest),
     ("PUT", "/api/milestones"): _write("Create a milestone", "milestone_create", MilestoneCreateRequest, "201"),
     ("GET", "/api/docs/{id}"): _read("One doc, archived or open", "doc"),
-    ("PUT", "/api/docs/{id}"): _write("Write or restore a doc over the revision named", "doc_put", DocPutRequest),
+    ("PATCH", "/api/docs/{id}"): _write(
+        "Write or restore the fields of a doc over their base", "doc_patch", DocPatchRequest
+    ),
     ("DELETE", "/api/docs/{id}"): _write("Archive a doc", "doc_archive"),
     ("POST", "/api/daily-reports"): _write(
         "One machine's daily report of counts and durations", "daily_reports", DailyReportListRequest
     ),
-    ("POST", "/api/docs"): _write("A page of the docs named, without bodies", "docs", DocListRequest),
-    ("PUT", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
+    ("GET", "/api/docs"): _read(
+        "A page of the docs named or of a type, without bodies", "docs", "ids", "type", "offset", "limit"
+    ),
+    ("POST", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
+    ("POST", "/api/docs/batch"): _write("Apply many doc writes in order", "doc_batch", DocBatchRequest),
     ("POST", "/api/jobs"): _write("A page of the jobs, at a stream position", "jobs", JobListRequest),
     ("GET", "/api/admin"): _read("Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"),
     ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those; it answers them all", "admin", Admin),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),
     ("POST", "/graphql"): Op(
-        "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, a `TaskFilter` narrowing the tasks, or follow their changes with a subscription (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`)",
+        "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
         BODIES["graphql"],
         GraphqlRequest,
         extra=(
             (
                 "200",
                 _STREAM,
-                "A `tasks` subscription: one `next` event, holding a GraphQL result, for each task change after `from`, a move on a machine other than the board included, a change its `filter` drops sent with null cards (a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400); an `occurrences` subscription: the ledger's newest page first (`head`), then one for each change to its rows, the merge ledger's strip and pins included",
+                "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
             ),
             (
                 "404",
@@ -283,7 +291,11 @@ ROUTES: dict[tuple[str, str], Op] = {
                 GraphqlGone,
             ),
         ),
-        description=f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```",
+        description=(
+            "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, "
+            "`occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. "
+            f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```"
+        ),
     ),
     ("POST", "/intake/grafana"): _write("Ingest a Grafana alert", "ingest", "application/json", "202"),
     ("POST", "/intake/temporal-completion"): Op(

@@ -349,6 +349,25 @@
       "title": "ApiError",
       "type": "object"
     },
+    "ArchiveDocOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `DELETE /api/docs/{id}` does.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "op": {
+          "const": "archive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id"
+      ],
+      "title": "ArchiveDocOp",
+      "type": "object"
+    },
     "ArchiveMachineOp": {
       "additionalProperties": false,
       "description": "A batch op doing what `DELETE /api/machines/{name}` does.",
@@ -1116,6 +1135,25 @@
         "checks"
       ],
       "title": "ContractReport",
+      "type": "object"
+    },
+    "CreateDocOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `POST /api/docs` does with `body`.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/DocCreateRequest"
+        },
+        "op": {
+          "const": "create",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "body"
+      ],
+      "title": "CreateDocOp",
       "type": "object"
     },
     "CreateMachineOp": {
@@ -2164,9 +2202,107 @@
       "title": "Dispatched",
       "type": "object"
     },
+    "DocBase": {
+      "additionalProperties": false,
+      "description": "What the writer last read of each field it patches. `folder` is the directory of the record's `path`, empty at\nthe top of the docs folder.",
+      "properties": {
+        "archived": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "DocBase",
+      "type": "object"
+    },
+    "DocBatchRequest": {
+      "additionalProperties": false,
+      "description": "`POST /api/docs/batch`: the doc writes to apply, in order.",
+      "properties": {
+        "ops": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "archive": "#/$defs/ArchiveDocOp",
+                "create": "#/$defs/CreateDocOp",
+                "patch": "#/$defs/PatchDocOp"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CreateDocOp"
+              },
+              {
+                "$ref": "#/$defs/PatchDocOp"
+              },
+              {
+                "$ref": "#/$defs/ArchiveDocOp"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "title": "DocBatchRequest",
+      "type": "object"
+    },
     "DocCreateRequest": {
       "additionalProperties": false,
-      "description": "`PUT /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
+      "description": "`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
       "properties": {
         "body": {
           "anyOf": [
@@ -2236,131 +2372,51 @@
       "title": "DocCreateRequest",
       "type": "object"
     },
-    "DocFilter": {
+    "DocFields": {
       "additionalProperties": false,
-      "description": "The `filter` of `POST /api/docs`: `ids` names the docs to keep, in the order wanted, or `type` keeps every doc of\nthat type, an open one before an archived one; name one of the two.",
-      "properties": {
-        "ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "title": "DocFilter",
-      "type": "object"
-    },
-    "DocListRequest": {
-      "additionalProperties": false,
-      "description": "`POST /api/docs`: the page of the docs `filter` keeps from `offset`, at most `limit` of them, bodies left\nout.",
-      "properties": {
-        "filter": {
-          "$ref": "#/$defs/DocFilter"
-        },
-        "limit": {
-          "default": 50,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "filter"
-      ],
-      "title": "DocListRequest",
-      "type": "object"
-    },
-    "DocPutRequest": {
-      "additionalProperties": false,
-      "description": "`PUT /api/docs/{id}`: replace the `title`, `type` or `body` named, if the doc still reads `base`, the `revision`\nof the record the caller read. `archived: false` first returns an archived doc to `folder` under the board's docs\n(the docs folder itself when absent), unchanged; a `folder` on an open doc moves it there.",
+      "description": "The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the\ndocs folder itself when absent); a `folder` on an open doc moves it there.",
       "properties": {
         "archived": {
-          "anyOf": [
-            {
-              "const": false,
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "base": {
-          "type": "string"
+          "const": false,
+          "default": null,
+          "type": "boolean"
         },
         "body": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "default": null,
+          "type": "string"
         },
         "folder": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "default": null,
+          "type": "string"
         },
         "title": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "default": null,
+          "type": "string"
         },
         "type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "default": null,
+          "type": "string"
+        }
+      },
+      "title": "DocFields",
+      "type": "object"
+    },
+    "DocPatchRequest": {
+      "additionalProperties": false,
+      "description": "`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different\nfields do not refuse each other.",
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/DocBase"
+        },
+        "fields": {
+          "$ref": "#/$defs/DocFields"
         }
       },
       "required": [
-        "base"
+        "base",
+        "fields"
       ],
-      "title": "DocPutRequest",
+      "title": "DocPatchRequest",
       "type": "object"
     },
     "DocRecord": {
@@ -2395,10 +2451,6 @@
         "path": {
           "type": "string"
         },
-        "revision": {
-          "description": "What a `PUT /api/docs/{id}` names as its `base` to write only over this record.",
-          "type": "string"
-        },
         "title": {
           "type": "string"
         },
@@ -2417,8 +2469,7 @@
         "created_date",
         "updated_date",
         "path",
-        "body",
-        "revision"
+        "body"
       ],
       "title": "DocRecord",
       "type": "object"
@@ -2475,7 +2526,7 @@
       "type": "object"
     },
     "Docs": {
-      "description": "`POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many\nof the named ids it holds.",
+      "description": "`GET /api/docs`: one page of the docs the query keeps, without bodies, and how many it keeps.",
       "properties": {
         "items": {
           "items": {
@@ -2492,6 +2543,47 @@
         "total"
       ],
       "title": "Docs",
+      "type": "object"
+    },
+    "DocsBatched": {
+      "description": "A doc batch's answer: for each op, in order, what its single route would answer.",
+      "properties": {
+        "results": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Accepted"
+              },
+              {
+                "$ref": "#/$defs/SkillRefusal"
+              },
+              {
+                "$ref": "#/$defs/BadRequest"
+              },
+              {
+                "$ref": "#/$defs/StaleEdit"
+              },
+              {
+                "$ref": "#/$defs/SkillConflict"
+              },
+              {
+                "$ref": "#/$defs/Conflict"
+              },
+              {
+                "$ref": "#/$defs/NotFound"
+              },
+              {
+                "$ref": "#/$defs/Unprocessable"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "title": "DocsBatched",
       "type": "object"
     },
     "Domain": {
@@ -6642,6 +6734,29 @@
         "to"
       ],
       "title": "Parked",
+      "type": "object"
+    },
+    "PatchDocOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `PATCH /api/docs/{id}` does with `body`.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/DocPatchRequest"
+        },
+        "id": {
+          "type": "string"
+        },
+        "op": {
+          "const": "patch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "body"
+      ],
+      "title": "PatchDocOp",
       "type": "object"
     },
     "Pool": {
@@ -11941,6 +12056,9 @@
             "$ref": "#/$defs/MachinesBatched"
           },
           {
+            "$ref": "#/$defs/DocsBatched"
+          },
+          {
             "$ref": "#/$defs/Started"
           },
           {
@@ -12101,13 +12219,13 @@
             "$ref": "#/$defs/DocCreateRequest"
           },
           {
-            "$ref": "#/$defs/DocListRequest"
-          },
-          {
             "$ref": "#/$defs/DailyReportListRequest"
           },
           {
-            "$ref": "#/$defs/DocPutRequest"
+            "$ref": "#/$defs/DocPatchRequest"
+          },
+          {
+            "$ref": "#/$defs/DocBatchRequest"
           },
           {
             "$ref": "#/$defs/GraphqlRequest"

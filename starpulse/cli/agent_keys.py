@@ -95,4 +95,4 @@ PULL_KEYS = (
 )
 
 
-DOC_KEYS = ("id", "key", "aliases", "title", "type", "created_date", "updated_date", "path", "body", "archived", "revision")
+DOC_KEYS = ("id", "key", "aliases", "title", "type", "created_date", "updated_date", "path", "body", "archived")

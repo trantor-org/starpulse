@@ -1842,10 +1842,17 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     history = TaskHistory()
     prime = vars(made).pop("prime")  # no part of the Board
 
-    def attach(log: EventLog, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None) -> None:
+    def attach(
+        log: EventLog,
+        *,
+        drawn: Mapping[str, dict] | None = None,
+        search: SearchIndex | None = None,
+        docs: bool = False,
+    ) -> None:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
-        native_doc_import.import_files(root, docs_index)  # a doc file added on disk since the last start gets its row
+        if docs:  # a doc file added on disk since the last start gets its row
+            native_doc_import.import_files(root, docs_index)
         history.attach(log.engine, drawn=drawn, search=search)
         view.attach(log.engine)
         prime()  # the first id read searches every retired text: no create waits on it

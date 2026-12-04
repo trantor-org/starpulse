@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Concatenate, NamedTuple
 from urllib.parse import urlsplit
 
@@ -25,7 +25,7 @@ from starpulse.board.model.seam import (
     ANONYMOUS,
     Written,
 )
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
@@ -75,6 +75,17 @@ def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
         return validate()
     except ValidationError as error:
         raise refusal(*_invalid(error, model)) from error
+
+
+def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[Any]:
+    """What `applied` answers each of `ops` with, in order: an op refused answers its refusal and the rest still apply."""
+    results: list[Any] = []  # `refused.model` is typed `ApiError`; the batch's response model validates each item
+    for op in ops:
+        try:
+            results.append(applied(op))
+        except Refusal as refused:
+            results.append(refused.model)
+    return results
 
 
 def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:

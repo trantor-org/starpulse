@@ -24,7 +24,7 @@ from starpulse.event_log.machine_store import MachineStore, MissingMachine, Refu
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
-from starpulse.views.application.commands.guard import checked
+from starpulse.views.application.commands.guard import batched, checked
 from starpulse.views.model.machine_shape import Documents, document, parents_of, record
 
 
@@ -181,10 +181,4 @@ def batch_machines(
             case ArchiveMachineOp():
                 return delete_machine(op.name, store)
 
-    results: list[Any] = []  # `refused.model` is typed `ApiError`; the model below validates each item
-    for op in request.ops:
-        try:
-            results.append(applied(op))
-        except Refusal as refused:
-            results.append(refused.model)
-    return MachinesBatched(results=results)
+    return MachinesBatched(results=batched(request.ops, applied))

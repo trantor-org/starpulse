@@ -47,9 +47,9 @@ from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     DailyReportListRequest,
+    DocBatchRequest,
     DocCreateRequest,
-    DocListRequest,
-    DocPutRequest,
+    DocPatchRequest,
     HarnessesRequest,
     IncidentRequest,
     JobListRequest,
@@ -69,6 +69,7 @@ from starpulse.contracts.api.dto.results import (
     Created,
     CreatedEach,
     Dispatched,
+    DocsBatched,
     Edited,
     FreezeRequested,
     MachineRetired,
@@ -122,9 +123,9 @@ class ApiContract(_Api):
         | MilestoneListRequest
         | MilestonePutRequest
         | DocCreateRequest
-        | DocListRequest
         | DailyReportListRequest
-        | DocPutRequest
+        | DocPatchRequest
+        | DocBatchRequest
         | GraphqlRequest
         | HarnessesRequest
         | IncidentRequest
@@ -145,6 +146,7 @@ class ApiContract(_Api):
         | MachineAccepted
         | MachineRetired
         | MachinesBatched
+        | DocsBatched
         | Started
         | Accepted
         | ApiError

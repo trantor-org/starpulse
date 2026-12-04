@@ -339,10 +339,10 @@
         }
       }
     },
-    "/api/docs/{id}": {
+    "/api/docs": {
       "get": {
-        "summary": "Record",
-        "operationId": "record_api_docs__id__get",
+        "summary": "Listed",
+        "operationId": "listed_api_docs_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -354,9 +354,25 @@
           }
         }
       },
-      "put": {
+      "post": {
         "summary": "Handle",
-        "operationId": "handle_api_docs__id__put",
+        "operationId": "handle_api_docs_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/docs/{id}": {
+      "get": {
+        "summary": "Record",
+        "operationId": "record_api_docs__id__get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -381,12 +397,10 @@
             }
           }
         }
-      }
-    },
-    "/api/docs": {
-      "put": {
+      },
+      "patch": {
         "summary": "Handle",
-        "operationId": "handle_api_docs_put",
+        "operationId": "handle_api_docs__id__patch",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -397,10 +411,12 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/docs/batch": {
       "post": {
         "summary": "Handle",
-        "operationId": "handle_api_docs_post",
+        "operationId": "handle_api_docs_batch_post",
         "responses": {
           "200": {
             "description": "Successful Response",

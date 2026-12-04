@@ -1,7 +1,7 @@
 # Security
 
 The page has no sign-in and listens on `127.0.0.1` only; `--host 0.0.0.0` exposes it to your network, which you do
-only on a network you trust. Every `POST`, `PUT` and `DELETE` under `/api` runs one FastAPI dependency (`write_guard`) before its handler: a write is refused
+only on a network you trust. Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` runs one FastAPI dependency (`write_guard`) before its handler: a write is refused
 unless it is a JSON request with no `Origin` or this server's own (`403`, `415`), so another site cannot write through your browser, and
 unless it comes from a network the `writers` setting names (`403`). `PUT /api/tasks/{id}` is unauthenticated on the LAN: machine `writers` stop an
 agent's accident, not an adversary.

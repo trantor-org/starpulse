@@ -149,11 +149,13 @@ def _named(model: type[ApiError]) -> set[str]:
 
 
 class Refusal(Exception):
-    """A write refused: the `model` its body is answered with under `status`, and whether the connection closes."""
+    """A write refused: the `model` its body is answered with under `status`, any `headers` its status calls for, and
+    whether the connection closes."""
 
     def __init__(self, status: int, model: ApiError, close: bool = False) -> None:
         super().__init__(status)
         self.status, self.model, self.close = status, model, close
+        self.headers: dict[str, str] = {}
 
 
 def refusal(status: int, body: dict[str, Any], close: bool = False) -> Refusal:

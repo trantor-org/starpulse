@@ -47,12 +47,10 @@ class DocRecord(DocSummary):
     """A doc as the board's reader gives it: the summary and the text after its front matter."""
 
     body: str
-    revision: str = Field(description="What a `PUT /api/docs/{id}` names as its `base` to write only over this record.")
 
 
 class Docs(_Api):
-    """`POST /api/docs`: one page of the named docs the board keeps, without bodies, in the order asked, and how many
-    of the named ids it holds."""
+    """`GET /api/docs`: one page of the docs the query keeps, without bodies, and how many it keeps."""
 
     items: list[DocSummary]
     total: int

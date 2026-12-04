@@ -98,6 +98,7 @@ from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.model.histogram import Histogram
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
+from starpulse.pulls.model.required import rollup_state
 from starpulse.pulls.model.task_actor import TaskTouched, Trigger, derivation
 from starpulse.pulls.model.task_actor.derivation import (
     ATTENTION_QUESTION,
@@ -277,10 +278,12 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
-#: The facts whose move into In Progress starts no session, so the session cap does not hold it: the operator's own word, the
-#: task's session resuming a phase, or a not-green pull request sent back to a holder whose session is running; every other
-#: move in waits for admission.
-_UNGATED_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive"})
+#: The facts whose move into In Progress the session cap does not hold: the operator's own word, the task's session
+#: resuming a phase, or a not-green pull request, which must leave Review at once (with no session, its `revive` waits for
+#: admission instead); every other move in waits for admission.
+_UNGATED_ENTRIES = frozenset(
+    {"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive", "pr_unfinished_restart"}
+)
 #: The line `backlog-task answer --text` records for an agent's answer, which wakes the holder as an operator's does.
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _ENTER = "enter"
@@ -1348,12 +1351,14 @@ class TaskActor:
                 self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
                 if not (
-                    now[0] == working and self._wanted_verb(name) == _START
-                ):  # an operator start waits for its launch
+                    now[0] == working and self._wanted_verb(name) in (_START, "revive")
+                ):  # an operator start waits for its launch, a send-back's revive for its admission
                     self._unwant(
                         name
                     )  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
-                kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None, "reply_owed": None}
+                kept: dict[str, Any] = (
+                    {} if now[0] == working else {"busy": None, "resumes": None, "reply_owed": None, "revive": None}
+                )
                 answered = (  # an answer rejects an open or unread pull request; with none it holds no later one
                     before
                     and before[0] == self._feed.roles.attention
@@ -1772,11 +1777,17 @@ class TaskActor:
 
     @staticmethod
     def _draft_passed(record: dict[str, Any]) -> bool:
-        """Whether the record is a draft whose head passed: the ready event that would end it may never have been applied."""
+        """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: a draft
+        gets no head rollup and its ready event may never be applied, so only a live read says either."""
         passed = checks_verdict(
             record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
         )
-        return record["state"] == "OPEN" and record["isDraft"] and passed == "pass"
+        listed = record.get("requiredChecks")
+        return (
+            record["state"] == "OPEN"
+            and record["isDraft"]
+            and (passed == "pass" or bool(listed) and rollup_state(listed) == "passed")
+        )
 
     def _settle_checks(self, url: str, record: dict[str, Any], read: Callable[[dict[str, Any]], None]) -> None:
         failed = False
@@ -1790,6 +1801,10 @@ class TaskActor:
             if failed:
                 self._checked[url, record["headRefOid"]] = None, self._clock() + _MERGEABLE_RETRY_S
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
+                moved = read_back.get("requiredChecks") != record.get("requiredChecks")
+                if read_back["isDraft"] and moved and (read_back["rollup"] or {}).get("state") != "passed":
+                    self._checked.pop((url, read_back["headRefOid"]), None)  # a later posted pass reads the draft again
+                    return
                 pending = self._unrolled(read_back)
                 again = self._clock() + _CHECKS_REREAD_S if pending else math.inf
                 self._checked[url, read_back["headRefOid"]] = self._required_names(read_back), again
@@ -2170,6 +2185,7 @@ class TaskActor:
                 timed=self._merge_after_entry(agent, merged),
                 feedback=feedback,
                 start=start,
+                revive=fact == "pr_unfinished_restart",
             ):
                 if feedback and not self._wake_holder(
                     name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
@@ -2295,9 +2311,7 @@ class TaskActor:
         if derivation.hold_only(self._port, agent):  # the holder cannot know the repair alone does not release it
             self._note_hold(
                 agent,
-                (
-                    f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",
-                ),
+                (f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",),
             )
 
     def working(self) -> list[str]:
@@ -2372,7 +2386,7 @@ class TaskActor:
                     turn = self._turns.get(name, 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
-                self._memory.keep(name, resumed=None, release_due=None)
+                self._memory.keep(name, resumed=None, release_due=None, revive=None)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
 
@@ -2418,7 +2432,7 @@ class TaskActor:
             else:
                 self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
-                self._memory.keep(name, resumes=None, restarted=None, restart=None)
+                self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None)
                 self._nudged.pop(name, None)
                 self._unwant(name)
                 self._end_closed(name)
@@ -2590,7 +2604,7 @@ class TaskActor:
             parked = agent is not None and agent["state"] == roles.attention
             if agent is None or agent["state"] not in (roles.working, roles.attention):
                 self._end_closed(name)
-                self._memory.keep(name, release_due=None)
+                self._memory.keep(name, release_due=None, revive=None)
                 self._unwant(name)
                 return
             if self._idle is None or agent.get("frozen"):
@@ -2638,7 +2652,7 @@ class TaskActor:
                     name, "its session ended again after its one resume with no progress", "keeps ending"
                 )
                 return
-        if not self._admitted(name, "resume"):
+        if not self._admitted(name, "revive" if self._memory.has(name, "revive") else "resume"):
             logger.info("task actor: %s has no live session and its resume waits for the scheduler's admission", name)
             with (
                 self._lock
@@ -2655,6 +2669,7 @@ class TaskActor:
         if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable, entered=entered)):
             with self._lock:
                 self._memory.count(name, key, count + 1)
+                self._memory.keep(name, revive=None)
 
     def _restart_checkpoint(self, name: str, agent: dict[str, Any]) -> str | None:
         """The restart checkpoint when the end heard is the stop of that restart: the task's latest comment, not yet spent
@@ -3151,7 +3166,11 @@ class TaskActor:
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
         if self._log is None or start_requests.wanted(self._log).get(name) != row:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
-        if self._refused_at.get(name) == row["at"] or row["verb"] == "resume" and self._live_since(name, row["at"]):
+        if (
+            self._refused_at.get(name) == row["at"]
+            or row["verb"] in ("resume", "revive")
+            and self._live_since(name, row["at"])
+        ):
             self._unwant(name)  # answered already (sent, or a session since): a refused withdrawal kept it
             return
         if row["verb"] == "restart":
@@ -3160,7 +3179,7 @@ class TaskActor:
             # its move may wait on a hold read off the lock, so the move in spends the want, not this derivation
             self.touch(self._dependency_touched([name], "admitted"))
             return
-        elif row["verb"] == "resume":
+        elif row["verb"] in ("resume", "revive"):
             self.holder_ended(name)
         elif row["verb"] != _START:  # the scheduler launched a start itself: its dispatch pins the session
             self.holder_settled(name)
@@ -3538,6 +3557,7 @@ class TaskActor:
         timed: bool = False,
         feedback: bool = False,
         start: bool = False,
+        revive: bool = False,
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
@@ -3593,6 +3613,11 @@ class TaskActor:
                 start and self._log is not None
             ):  # the operator moved an unheld task in: the scheduler starts its session
                 self._want(name, _START)
+            elif (
+                revive and self._log is not None
+            ):  # no session to tell: its start draws a slot the gate has yet to give
+                self._memory.keep(name, revive=True, resume_held=True, unreachable=True)
+                self._want(name, "revive")
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,
