@@ -171,20 +171,27 @@ def migrate(engine: Engine, board: str | None = None) -> None:
     with _RUNNING, engine.connect() as db:
         if _settled(db):
             return
-        db.exec_driver_sql("BEGIN IMMEDIATE")  # the chain's DDL runs inside it, and a second opener waits here
-        recorded = _recorded(db)
-        if _ahead(recorded) or _below_squash(recorded):
-            raise _refusal(engine, recorded)
-        db.exec_driver_sql(f"DROP TABLE IF EXISTS {_FLOOR_TABLE}")
-        if recorded == PRE_SQUASH_HEAD:
-            for table in _RETIRED:
-                db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
-            db.execute(
-                text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
-                {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
-            )
-        command.upgrade(alembic_config(db, board=board), "head")
-        db.commit()
+        # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children
+        # (0113 emptied the criteria this way). SQLite ignores the pragma inside a transaction, so it goes first.
+        db.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        try:
+            db.exec_driver_sql("BEGIN IMMEDIATE")  # the chain's DDL runs inside it, and a second opener waits here
+            recorded = _recorded(db)
+            if _ahead(recorded) or _below_squash(recorded):
+                raise _refusal(engine, recorded)
+            db.exec_driver_sql(f"DROP TABLE IF EXISTS {_FLOOR_TABLE}")
+            if recorded == PRE_SQUASH_HEAD:
+                for table in _RETIRED:
+                    db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
+                db.execute(
+                    text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
+                    {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
+                )
+            command.upgrade(alembic_config(db, board=board), "head")
+            db.commit()
+        finally:
+            db.rollback()  # a no-op after the commit; the pragma below needs no open transaction
+            db.exec_driver_sql("PRAGMA foreign_keys=ON")  # the connection returns to the pool
 
 
 def migrate_chain(engine: Engine, migrations: Path, version_table: str) -> None:

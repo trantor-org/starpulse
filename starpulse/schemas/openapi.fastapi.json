@@ -159,6 +159,36 @@
         }
       }
     },
+    "/api/machines": {
+      "get": {
+        "summary": "Listed",
+        "operationId": "listed_api_machines_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "<Lambda>",
+        "operationId": "_lambda__api_machines_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machines/{name}": {
       "get": {
         "summary": "Record",
@@ -175,8 +205,8 @@
         }
       },
       "put": {
-        "summary": "Handle",
-        "operationId": "handle_api_machines__name__put",
+        "summary": "<Lambda>",
+        "operationId": "_lambda__api_machines__name__put",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -189,8 +219,8 @@
         }
       },
       "delete": {
-        "summary": "Handle",
-        "operationId": "handle_api_machines__name__delete",
+        "summary": "<Lambda>",
+        "operationId": "_lambda__api_machines__name__delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -203,24 +233,10 @@
         }
       }
     },
-    "/api/machines": {
-      "put": {
-        "summary": "Handle",
-        "operationId": "handle_api_machines_put",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      },
+    "/api/machines/batch": {
       "post": {
-        "summary": "Handle",
-        "operationId": "handle_api_machines_post",
+        "summary": "<Lambda>",
+        "operationId": "_lambda__api_machines_batch_post",
         "responses": {
           "200": {
             "description": "Successful Response",

@@ -349,6 +349,25 @@
       "title": "ApiError",
       "type": "object"
     },
+    "ArchiveMachineOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `DELETE /api/machines/{name}` does.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "op": {
+          "const": "archive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "title": "ArchiveMachineOp",
+      "type": "object"
+    },
     "Archived": {
       "description": "A task archive's answer: `requested` when an agent's archive of an open task only recorded the request.",
       "properties": {
@@ -1118,6 +1137,25 @@
         "checks"
       ],
       "title": "ContractReport",
+      "type": "object"
+    },
+    "CreateMachineOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `POST /api/machines` does with `body`.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/MachineRecord"
+        },
+        "op": {
+          "const": "create",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "body"
+      ],
+      "title": "CreateMachineOp",
       "type": "object"
     },
     "CreateRequest": {
@@ -5716,7 +5754,7 @@
       "type": "object"
     },
     "MachineAccepted": {
-      "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.",
+      "description": "`POST /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.",
       "properties": {
         "accepted": {
           "type": "boolean"
@@ -5732,16 +5770,39 @@
       "title": "MachineAccepted",
       "type": "object"
     },
-    "MachineFilter": {
+    "MachineBatchRequest": {
       "additionalProperties": false,
-      "description": "The `filter` of `POST /api/machines`: `name` keeps the one machine of that name.",
+      "description": "`POST /api/machines/batch`: the machine writes to apply, in order.",
       "properties": {
-        "name": {
-          "default": null,
-          "type": "string"
+        "ops": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "archive": "#/$defs/ArchiveMachineOp",
+                "create": "#/$defs/CreateMachineOp",
+                "put": "#/$defs/PutMachineOp"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CreateMachineOp"
+              },
+              {
+                "$ref": "#/$defs/PutMachineOp"
+              },
+              {
+                "$ref": "#/$defs/ArchiveMachineOp"
+              }
+            ]
+          },
+          "type": "array"
         }
       },
-      "title": "MachineFilter",
+      "required": [
+        "ops"
+      ],
+      "title": "MachineBatchRequest",
       "type": "object"
     },
     "MachineLink": {
@@ -5784,27 +5845,6 @@
       "title": "MachineLink",
       "type": "object"
     },
-    "MachineListRequest": {
-      "additionalProperties": false,
-      "description": "`POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.",
-      "properties": {
-        "filter": {
-          "$ref": "#/$defs/MachineFilter"
-        },
-        "limit": {
-          "default": 50,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "title": "MachineListRequest",
-      "type": "object"
-    },
     "MachineNext": {
       "additionalProperties": false,
       "properties": {
@@ -5828,7 +5868,7 @@
       "type": "object"
     },
     "MachinePage": {
-      "description": "`POST /api/machines`: one page of the declared machines by name, and how many the filter keeps.",
+      "description": "`GET /api/machines`: one page of the declared machines by name, and how many the filter keeps.",
       "properties": {
         "items": {
           "items": {
@@ -6002,7 +6042,7 @@
       "type": "object"
     },
     "MachineRow": {
-      "description": "A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under.",
+      "description": "A machine of `GET /api/machines`: its name, its declared `type` and the links of the machines it runs under.",
       "properties": {
         "name": {
           "type": "string"
@@ -6146,6 +6186,38 @@
         "trail"
       ],
       "title": "MachineTask",
+      "type": "object"
+    },
+    "MachinesBatched": {
+      "description": "A machine batch's answer: for each op, in order, what its single route would answer.",
+      "properties": {
+        "results": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MachineAccepted"
+              },
+              {
+                "$ref": "#/$defs/MachineRetired"
+              },
+              {
+                "$ref": "#/$defs/NotFound"
+              },
+              {
+                "$ref": "#/$defs/Conflict"
+              },
+              {
+                "$ref": "#/$defs/Unprocessable"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "title": "MachinesBatched",
       "type": "object"
     },
     "MemberKindSize": {
@@ -7339,6 +7411,29 @@
         "fetchedAt"
       ],
       "title": "PullRequest",
+      "type": "object"
+    },
+    "PutMachineOp": {
+      "additionalProperties": false,
+      "description": "A batch op doing what `PUT /api/machines/{name}` does with `body`.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/MachineRecord"
+        },
+        "name": {
+          "type": "string"
+        },
+        "op": {
+          "const": "put",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "name",
+        "body"
+      ],
+      "title": "PutMachineOp",
       "type": "object"
     },
     "QuietHours": {
@@ -11772,6 +11867,9 @@
             "$ref": "#/$defs/MachineRetired"
           },
           {
+            "$ref": "#/$defs/MachinesBatched"
+          },
+          {
             "$ref": "#/$defs/Started"
           },
           {
@@ -11917,7 +12015,7 @@
             "$ref": "#/$defs/JobListRequest"
           },
           {
-            "$ref": "#/$defs/MachineListRequest"
+            "$ref": "#/$defs/MachineBatchRequest"
           },
           {
             "$ref": "#/$defs/MilestoneListRequest"

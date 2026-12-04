@@ -16,6 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import Changes, DocLink, EditBase, Title
 from starpulse.contracts.classification import Kind, Mode, Size, refuse_shape
 from starpulse.contracts.task_events import MemberKindSize
@@ -302,18 +303,41 @@ class MilestoneListRequest(_Request):
     filter: Annotated[NoFilter, Field(default_factory=NoFilter)]
 
 
-class MachineFilter(_Request):
-    """The `filter` of `POST /api/machines`: `name` keeps the one machine of that name."""
-
-    name: str | SkipJsonSchema[None] = None
-
-
 class MachineListRequest(_Request):
-    """`POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them."""
+    """The query of `GET /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of
+    them; `name` keeps the one machine of that name."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1)] = 50
-    filter: Annotated[MachineFilter, Field(default_factory=MachineFilter)]
+    name: str | SkipJsonSchema[None] = None
+
+
+class CreateMachineOp(_Request):
+    """A batch op doing what `POST /api/machines` does with `body`."""
+
+    op: Literal["create"]
+    body: MachineRecord
+
+
+class PutMachineOp(_Request):
+    """A batch op doing what `PUT /api/machines/{name}` does with `body`."""
+
+    op: Literal["put"]
+    name: str
+    body: MachineRecord
+
+
+class ArchiveMachineOp(_Request):
+    """A batch op doing what `DELETE /api/machines/{name}` does."""
+
+    op: Literal["archive"]
+    name: str
+
+
+class MachineBatchRequest(_Request):
+    """`POST /api/machines/batch`: the machine writes to apply, in order."""
+
+    ops: list[Annotated[CreateMachineOp | PutMachineOp | ArchiveMachineOp, Field(discriminator="op")]]
 
 
 class DailyReportFilter(_Request):

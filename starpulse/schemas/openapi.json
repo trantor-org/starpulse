@@ -538,8 +538,63 @@
       }
     },
     "/api/machines": {
-      "post": {
+      "get": {
         "summary": "A page of the declared machines by name",
+        "tags": [
+          "board"
+        ],
+        "operationId": "get_api_machines",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachinePage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a machine to the store",
         "tags": [
           "board"
         ],
@@ -549,18 +604,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MachineListRequest"
+                "$ref": "#/components/schemas/MachineRecord"
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachinePage"
+                  "$ref": "#/components/schemas/MachineAccepted"
                 }
               }
             }
@@ -709,30 +764,32 @@
             }
           }
         }
-      },
-      "put": {
-        "summary": "Add a machine to the store",
+      }
+    },
+    "/api/machines/batch": {
+      "post": {
+        "summary": "Apply many machine writes in order",
         "tags": [
           "board"
         ],
-        "operationId": "put_api_machines",
+        "operationId": "post_api_machines_batch",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MachineRecord"
+                "$ref": "#/components/schemas/MachineBatchRequest"
               }
             }
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineAccepted"
+                  "$ref": "#/components/schemas/MachinesBatched"
                 }
               }
             }
@@ -5589,6 +5646,25 @@
         "title": "ApiError",
         "type": "object"
       },
+      "ArchiveMachineOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `DELETE /api/machines/{name}` does.",
+        "properties": {
+          "op": {
+            "const": "archive",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "name"
+        ],
+        "title": "ArchiveMachineOp",
+        "type": "object"
+      },
       "Archived": {
         "description": "A task archive's answer: `requested` when an agent's archive of an open task only recorded the request.",
         "properties": {
@@ -6250,6 +6326,25 @@
           "checks"
         ],
         "title": "ContractReport",
+        "type": "object"
+      },
+      "CreateMachineOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `POST /api/machines` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "create",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/MachineRecord"
+          }
+        },
+        "required": [
+          "op",
+          "body"
+        ],
+        "title": "CreateMachineOp",
         "type": "object"
       },
       "CreateRequest": {
@@ -10154,7 +10249,7 @@
         "type": "object"
       },
       "MachineAccepted": {
-        "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.",
+        "description": "`POST /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.",
         "properties": {
           "accepted": {
             "type": "boolean"
@@ -10170,16 +10265,39 @@
         "title": "MachineAccepted",
         "type": "object"
       },
-      "MachineFilter": {
+      "MachineBatchRequest": {
         "additionalProperties": false,
-        "description": "The `filter` of `POST /api/machines`: `name` keeps the one machine of that name.",
+        "description": "`POST /api/machines/batch`: the machine writes to apply, in order.",
         "properties": {
-          "name": {
-            "default": null,
-            "type": "string"
+          "ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "archive": "#/components/schemas/ArchiveMachineOp",
+                  "create": "#/components/schemas/CreateMachineOp",
+                  "put": "#/components/schemas/PutMachineOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CreateMachineOp"
+                },
+                {
+                  "$ref": "#/components/schemas/PutMachineOp"
+                },
+                {
+                  "$ref": "#/components/schemas/ArchiveMachineOp"
+                }
+              ]
+            },
+            "type": "array"
           }
         },
-        "title": "MachineFilter",
+        "required": [
+          "ops"
+        ],
+        "title": "MachineBatchRequest",
         "type": "object"
       },
       "MachineLink": {
@@ -10222,27 +10340,6 @@
         "title": "MachineLink",
         "type": "object"
       },
-      "MachineListRequest": {
-        "additionalProperties": false,
-        "description": "`POST /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of them.",
-        "properties": {
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "limit": {
-            "default": 50,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "filter": {
-            "$ref": "#/components/schemas/MachineFilter"
-          }
-        },
-        "title": "MachineListRequest",
-        "type": "object"
-      },
       "MachineNext": {
         "additionalProperties": false,
         "properties": {
@@ -10266,7 +10363,7 @@
         "type": "object"
       },
       "MachinePage": {
-        "description": "`POST /api/machines`: one page of the declared machines by name, and how many the filter keeps.",
+        "description": "`GET /api/machines`: one page of the declared machines by name, and how many the filter keeps.",
         "properties": {
           "items": {
             "items": {
@@ -10440,7 +10537,7 @@
         "type": "object"
       },
       "MachineRow": {
-        "description": "A machine of `POST /api/machines`: its name, its declared `type` and the links of the machines it runs under.",
+        "description": "A machine of `GET /api/machines`: its name, its declared `type` and the links of the machines it runs under.",
         "properties": {
           "name": {
             "type": "string"
@@ -10584,6 +10681,38 @@
           "trail"
         ],
         "title": "MachineTask",
+        "type": "object"
+      },
+      "MachinesBatched": {
+        "description": "A machine batch's answer: for each op, in order, what its single route would answer.",
+        "properties": {
+          "results": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MachineAccepted"
+                },
+                {
+                  "$ref": "#/components/schemas/MachineRetired"
+                },
+                {
+                  "$ref": "#/components/schemas/NotFound"
+                },
+                {
+                  "$ref": "#/components/schemas/Conflict"
+                },
+                {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "MachinesBatched",
         "type": "object"
       },
       "MemberKindSize": {
@@ -11585,6 +11714,29 @@
           "fetchedAt"
         ],
         "title": "PullRequest",
+        "type": "object"
+      },
+      "PutMachineOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `PUT /api/machines/{name}` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "put",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/MachineRecord"
+          }
+        },
+        "required": [
+          "op",
+          "name",
+          "body"
+        ],
+        "title": "PutMachineOp",
         "type": "object"
       },
       "QuietHours": {

@@ -25,6 +25,7 @@ from starpulse.board.model.seam import (
     ANONYMOUS,
     Written,
 )
+from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
@@ -66,6 +67,14 @@ def held_task(feed: BoardFeed, task: str) -> dict | None:
     if (agent := feed.held(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
         agent = feed.held(task)
     return agent
+
+
+def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
+    """What `validate` reads as the `model` a route takes; raises its 422 `Refusal`."""
+    try:
+        return validate()
+    except ValidationError as error:
+        raise refusal(*_invalid(error, model)) from error
 
 
 def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:
