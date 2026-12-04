@@ -1,5 +1,6 @@
 """The event store's envelope, its append and its read."""
 
+import json
 import re
 import time
 import uuid
@@ -35,6 +36,11 @@ _OF_STREAM = (
 _STREAM = (
     f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
     'WHERE "subject_kind" = :kind AND "subject_id" = :subject AND "version" > :after ORDER BY "version"'
+)
+#: `_STREAM` of many streams at once, each past its own version, bound as one JSON object of version by stream.
+_STREAMS = (
+    f"SELECT {fixed_sql.columns(stream_events)} FROM (SELECT key AS stream, value AS held FROM json_each(:after)) "
+    f'CROSS JOIN {_EVENTS} ON "subject_kind" = :kind AND "subject_id" = stream AND "version" > held ORDER BY "version"'
 )
 _HEAD = f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = :subject'
 _OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
@@ -312,6 +318,22 @@ class EventStore:
         subject = stream_of(db, subject_kind, subject_id)
         found = db.exec_driver_sql(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
         return [self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row))) for row in found]
+
+    def read_each(self, subject_kind: str, after: Mapping[str, int]) -> dict[str, list[StoredEvent]]:
+        """`read` of each stream `after` names past the version it gives, in one query however many (after the one that
+        finds the task streams); a stream with none answers an empty list."""
+        with self._engine.connect() as db:
+            keyed = streams_keyed(db, after) if subject_kind == "task" else {}
+            streams = {subject_id: keyed.get(subject_id, subject_id) for subject_id in after}
+            bound: dict[str, int] = {}  # a stream asked for under two names is read from the older version
+            for subject_id, version in after.items():
+                bound[streams[subject_id]] = min(version, bound.get(streams[subject_id], version))
+            held: dict[str, list[StoredEvent]] = {stream: [] for stream in bound}
+            asked = {"kind": subject_kind, "after": json.dumps(bound)}
+            for row in db.exec_driver_sql(_STREAMS, asked).mappings():
+                event = self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row)))
+                held[event.subject_id].append(event)
+        return {name: [event for event in held[streams[name]] if event.version > after[name]] for name in streams}
 
     def read_type(self, subject_kind: str, subject_ids: Collection[str], type: str) -> dict[str, list[StoredEvent]]:
         """The Events of `type` each of `subject_ids` holds, in order and as `read` answers them, read for all the streams

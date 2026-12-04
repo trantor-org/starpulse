@@ -1,8 +1,9 @@
 """The pull requests StarPulse keeps in its own store, projected from lifecycle events, and serves through the GraphQL `task.prs` and `pull` queries."""
 
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from typing import Any
 
 from sqlalchemy import Engine, or_, select, tuple_
@@ -49,6 +50,8 @@ LISTING_ROWS = 2000
 BODILESS_ROWS = 10 * LISTING_ROWS
 #: The most records (or absences) of point lookups of what only the database holds that a store keeps.
 LOOKUPS_KEPT = 1000
+#: The most pull requests one `cited` statement names, within SQLite's bound on a statement's variables.
+_KEYS_A_READ = 500
 
 
 class PullStore:
@@ -286,6 +289,20 @@ class PullStore:
             }
             for record in sorted(found, key=lambda record: (record["repo"], record["number"]))
         ]
+
+    def cited(self, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], dict[str, Any]]:
+        """The record of each (repository, number) of `keys` the store has, without its `body` and `detail`; those memory
+        lacks are read together."""
+        with self._lock:
+            found = {key: self._held[key] for key in keys if key in self._held}
+        columns = [column for column in pull_requests.c if column.name not in ("body", "detail")]
+        for missing in batched(set(keys) - found.keys(), _KEYS_A_READ, strict=False):
+            query = select(*columns).where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(missing))
+            found |= {(record["repo"], record["number"]): record for record in self._read(query)}
+        return {
+            key: {name: value for name, value in record.items() if name not in ("body", "detail")}
+            for key, record in found.items()
+        }
 
     def _stored(
         self,

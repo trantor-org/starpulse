@@ -4,7 +4,8 @@ and the dependency graph. A task is held nowhere else: no file of it is written 
 import copy
 import re
 import threading
-from collections.abc import Collection
+from collections.abc import Collection, Generator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from sqlalchemy import Engine
@@ -13,7 +14,7 @@ from starpulse.board.adapters.task_history import KIND
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row, apply
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
+from starpulse.event_log.store import EventStore, StoredEvent
 
 #: How many replayed rows are kept, the least recently read dropped first.
 _KEPT = 2048
@@ -34,6 +35,8 @@ class TaskView:
         #: By prefix, the highest number found and the newest Event id it was read through.
         self._highest: dict[str, tuple[int, int]] = {}
         self._lock = threading.Lock()
+        #: The rows this thread's `reading` holds, by the name asked for.
+        self._block = threading.local()
 
     def attach(self, engine: Engine) -> None:
         self._engine, self._store, self._model = engine, EventStore(engine), ReadModel(engine)
@@ -90,6 +93,8 @@ class TaskView:
     def row(self, task: str) -> Row | None:
         """`task`'s row at its History's head, found by its id, then an alias, then its id in any case; None for a task with
         no History. The row is shared: a reader copies what it keeps."""
+        if (row := getattr(self._block, "rows", {}).get(task)) is not None:
+            return row
         store = self._store
         if store is None or (key := self._key(task)) is None:
             return None
@@ -100,7 +105,36 @@ class TaskView:
             with self._engine.connect() as db:  # the stored row and the Events past it, never the whole stream
                 held = rows.load_at(db, key)[0]
             stored = held is not None
-        if not (events := store.read(KIND, key, held["version"] if held else 0)) and not stored:
+        return self._folded(key, held, stored, store.read(KIND, key, held["version"] if held else 0))
+
+    @contextmanager
+    def reading(self, tasks: Collection[str]) -> Generator[None]:
+        """Within the block this thread's `row` answers each of `tasks` stored under that name from one read of them all,
+        made on entry; any other name is read as `row` reads it."""
+        self._block.rows = self._rows_of(tasks)
+        try:
+            yield
+        finally:
+            self._block.rows = {}
+
+    def _rows_of(self, tasks: Collection[str]) -> dict[str, Row]:
+        store, engine = self._store, self._engine
+        if store is None or engine is None:
+            return {}
+        with self._lock:
+            held = {task: self._rows[task] for task in tasks if task in self._rows}
+            # an alias another task answers to is left to `row`, which resolves it
+            unread = [task for task in tasks if task not in held and task.casefold() not in self._aliases]
+        with engine.connect() as db:
+            stored = rows.load_many(db, unread)
+        known = held | stored
+        events = store.read_each(KIND, {task: row["version"] for task, row in known.items()})
+        folded = {task: self._folded(task, row, task in stored, events[task]) for task, row in known.items()}
+        return {task: row for task, row in folded.items() if row is not None}
+
+    def _folded(self, key: str, held: Row | None, stored: bool, events: Sequence[StoredEvent]) -> Row | None:
+        # `stored` says `held` was just read, so it is no one else's and is folded onto in place
+        if not events and not stored:
             return held
         row = held if stored else copy.deepcopy(held) if held else None
         for event in events:

@@ -56,6 +56,11 @@ class ReadModel:
             ).scalar()
             return None if named is None else rows.load(db, named)
 
+    def tasks(self, ids: Collection[str]) -> dict[str, Row]:
+        """`task` of each of `ids` a Task is stored under, spelled as stored, read together (`rows.load_many`)."""
+        with self._reading() as db:
+            return rows.load_many(db, ids)
+
     def stub(self, task_id: str) -> Mapping[str, Any] | None:
         """The id, archived flag and state of the Task `task` finds, without the criteria, comments and links of its whole row."""
         with self._reading() as db:

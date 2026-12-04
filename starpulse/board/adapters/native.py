@@ -1800,6 +1800,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "prime": lambda: _next_id(view, config.prefix, retired),
             "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, spelled, roles.done, archived=True),
+            "reading": view.reading,
             "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
             "unfinished": _holds(settings.get("unfinished"), base),
             "unpublished": _reason(_holds(settings.get("unpublished"), base)),

@@ -4,6 +4,7 @@
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
@@ -334,6 +335,8 @@ class Board:
     wrote it; a raise is logged and the move stands."""
     attach: Attacher
     """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index, docs=True)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction. `docs` imports the doc files on disk into the index and warms the parsed-doc cache, so only the child that serves doc reads sets it."""
+    reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext
+    """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all; the default reads each on its own."""
     faulted: Callable[[str, str], str] | None = None
     """The open task that owns a fault the task actor met working a task, given the task's id and the fault, filed when
     none does, so the task parks in Waiting on it; a raise leaves the task with the operator. None when the config sets

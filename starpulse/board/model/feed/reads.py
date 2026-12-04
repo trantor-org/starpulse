@@ -45,15 +45,16 @@ class ReadMethods:
         return rows[key]
 
     @contextmanager
-    def pinned_rows(self) -> Iterator[None]:
+    def pinned_rows(self, ids: Collection[str] = ()) -> Iterator[None]:
         """Within the block this thread loads each task's row from the read model once, for a pass that asks for the same
         rows again and again, and its reads share one connection. `repin` drops them when the read model moved, so a row
-        is never older than the position the pass last saw."""
+        is never older than the position the pass last saw. The rows of `ids` stored under those names are loaded
+        together on entry."""
         if getattr(self._rows, "held", None) is not None:
             yield
             return
         with self._read_model.pinned():
-            self._rows.held = (self._read_model.position(), {})
+            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {})
             try:
                 yield
             finally:
@@ -195,6 +196,10 @@ class ReadMethods:
         """The pages of the pull requests the task has a `delivers` or `cites` link to, open or settled; none for a task the Board does not hold."""
         return [url for _, url in self._links(task_id)]
 
+    def cited_each(self, ids: Collection[str]) -> dict[str, list[str]]:
+        """`cited` of each of `ids`, their links read together."""
+        return {task_id: [url for _, url in links] for task_id, links in self._links_of(ids).items()}
+
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each task's row holds: the scalar fields its card draws, as the pull store held them when its saves or the task's links last moved them."""
         return self._read_model.stored_prs(ids)
@@ -209,8 +214,12 @@ class ReadMethods:
         return [] if row is None else self._read_model.links(row["uuid"])
 
     def _links(self, task_id: str) -> list[tuple[str, str]]:
-        row = self._found(task_id)[1]
-        return [] if row is None else self._pull_links([row]).get(str(row["id"]), [])
+        return self._links_of([task_id])[task_id]
+
+    def _links_of(self, ids: Collection[str]) -> dict[str, list[tuple[str, str]]]:
+        found = {task_id: row for task_id in ids if (row := self._found(task_id)[1]) is not None}
+        links = self._pull_links(list(found.values())) if found else {}
+        return {task_id: links.get(str(found[task_id]["id"]), []) if task_id in found else [] for task_id in ids}
 
     def turned(self, task_id: str) -> None:
         """Tell the feed the session holding the task moved, which moves no task row: the page gets the task again when

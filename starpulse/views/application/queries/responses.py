@@ -1,7 +1,7 @@
 """The read routes' bodies and statuses: each takes the stores it reads and answers `(bytes, status)`."""
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.flow_metrics.model.level_metrics import WindowPastHistory
@@ -25,16 +25,14 @@ def _cited(links: list[str]) -> list[tuple[str, int]]:
     return [(pull.repo, pull.number) for pull in map(pull_at, links) if pull]
 
 
-def _without_bodies(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{key: value for key, value in record.items() if key != "body"} for record in records]
-
-
-def cited_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, without their bodies: each one's state and checks, so a task
-    record shows them as the pull requests page does."""
+def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict[str, list[dict[str, Any]]]:
+    """By task, the stored pull requests its `links` name, without their bodies: each one's state and checks, so a task
+    record shows them as the pull requests page does. All the tasks' are read together."""
     if not pulls:
-        return []
-    return _without_bodies(record for repo, number in _cited(links) for record in pulls.find(repo, number))
+        return {}
+    named = {task: _cited(urls) for task, urls in links.items()}
+    stored = pulls.cited([key for keys in named.values() for key in keys])
+    return {task: [stored[key] for key in keys if key in stored] for task, keys in named.items()}
 
 
 def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
