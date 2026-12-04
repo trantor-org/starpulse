@@ -26,11 +26,13 @@ class FrozenEdit(TypedDict, total=False):
 
 
 class MemberKindSize(TypedDict):
-    """One batch member's kind and size, each without its label prefix."""
+    """One batch member's kind and size, each without its label prefix. A member split out of the umbrella stays under
+    the task it became, `split` naming the member key it had."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     kind: str
     size: str
+    split: NotRequired[str]
 
 
 class Meta(TypedDict, total=False):

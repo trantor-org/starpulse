@@ -11,10 +11,20 @@ from typing import Any
 
 from starpulse.contracts.task_keys import TaskKeys
 
-__all__ = ["CLAUDE_CODE", "Signal", "claim_key", "claimed", "main_thread_source", "signal_of"]
+__all__ = ["CLAUDE_CODE", "QUIETED", "Signal", "claim_key", "claimed", "main_thread_source", "signal_of", "trails"]
 
 CLAUDE_CODE = "claude-code"
 _MAIN_THREAD = "repl_main_thread"
+#: The harness events that say a session's turn is over.
+QUIETED = frozenset({"SESSION_STOPPED", "SESSION_SETTLED"})
+#: The harness events its telemetry exports late, so one can arrive after the turn end that followed it.
+_TRAILING = frozenset({"SKILL_USED", "TOOL_USED"})
+
+
+def trails(event: str, at: float, quieted: float | None) -> bool:
+    """Whether a harness `event` that happened at `at` is older than the session's newest turn end, `quieted`: it was
+    exported late, so it wakes nothing."""
+    return event in _TRAILING and quieted is not None and at < quieted
 
 
 def main_thread_source(query_source: str) -> str:

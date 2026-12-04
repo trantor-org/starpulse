@@ -119,7 +119,9 @@ no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label l
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's
 2.72 M). Its own norm is per phase the sum of its members' kind × size phase norms, read from the kind and size its
 `members` record keeps for each; one member whose cell has no norm leaves it null (`no_norm_reason` "a member has no
-norm").
+norm"). A split-out member stays in the record under the id of the task it became, `split` naming its member key, and
+takes no part in that sum.
+
 ## Group recurring work
 
 The same signals say what each session did, not only how long it took. A tool call is lifted to *activities* with no

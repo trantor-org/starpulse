@@ -1024,7 +1024,7 @@ def milestone_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> d
 
 def doc_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/docs"
-    status, reply = agent_wire.get_whole(base, path, {"type": args.type})
+    status, reply = agent_wire.get_pages(base, path, {"type": args.type})
     return {"docs": record_call(base, path, status, reply)["items"]}
 
 

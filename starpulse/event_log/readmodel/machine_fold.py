@@ -7,6 +7,7 @@ from functools import cached_property
 from pydantic import ValidationError
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
+from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log.store.event_store import UUID
 from starpulse.machine_engine.model.transitions import Table, tables
 
@@ -44,12 +45,17 @@ class Placer:
         return tables(self._drawn)
 
     def place(self, before: dict | None, event: MachineEvent) -> tuple[str, str, dict] | None:
-        """The (machine, task, agent) the event leaves, or None when it places nothing."""
+        """The (machine, task, agent) the event leaves, or None when it places nothing, as a tool or skill event older
+        than the harness session's newest turn end does."""
         flow, run = event.machine, event.run
         task = event.task or run
         table = self._tables.get(flow)
         if task is None or table is None or run is None and self._keys is not None and not self._keys.matches(task):
             return None
+        if flow == "harness" and before:
+            quieted = max((step["at"] for step in before["trail"] if step["event"] in QUIETED), default=None)
+            if trails(event.event, event.time, quieted):
+                return None
         state = table.target(before["state"] if before else None, event.event)
         if state is None:
             return None

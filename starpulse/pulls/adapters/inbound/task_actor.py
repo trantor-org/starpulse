@@ -83,6 +83,7 @@ from starpulse.board.model.seam import (
     TaskRememberer,
     Written,
 )
+from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, start_requests
 from starpulse.event_log.deadlines import Deadlines
@@ -153,13 +154,12 @@ _RELEASE_REPLY = (
 )
 #: The deliver states after its pull request opened.
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
-#: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention.
+#: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
+#: idle holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1
 RESTART_CHECKPOINT = (
     "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
 )
-#: Nudges an idle holder with an open criterion gets before the next idle moves its task to Needs attention.
-_NUDGES = 3
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
 _BLOCKED_STOPS = 5
 #: Seconds between two progress lines of the start recovery.
@@ -291,7 +291,7 @@ _UNGATED_ENTRIES = frozenset(
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _ENTER = "enter"
 _START = "start"  # the operator moved an unheld task in: the scheduler launches its session
-#: The clock a freeze's `at` is written on, the operator's.
+#: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
 
 
@@ -590,6 +590,8 @@ class TaskActor:
         self._nudged: dict[str, float] = {}
         #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
         self._awake: set[str] = set()
+        #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
+        self._quiet: dict[str, float] = {}
         #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
         self._settles: dict[str, int] = {}
         #: Each holder's prompts, session starts and ends so far: a queued blocked-Stop check parks only its own turn.
@@ -2386,10 +2388,16 @@ class TaskActor:
         with self._lock:
             return max(self._nudged.get(name, 0.0), self._ended.get(name, 0.0)) >= at
 
-    def session_moved(self, name: str, event: str) -> None:
-        """The tail read harness `event` for `name`'s session: it is at work after a wake and until it stops, settles or ends.
-        A start answers the task's resume, so the next end is a loss of its own."""
+    def session_moved(self, name: str, event: str, at: float | None = None) -> None:
+        """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
+        wake and until it stops, settles or ends. A tool or skill event older than its newest stop or settle was exported
+        late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
+        at = self._wall() if at is None else at
         with self._lock:
+            if trails(event, at, self._quiet.get(name)):
+                return
+            if event in QUIETED:
+                self._quiet[name] = max(at, self._quiet.get(name, at))
             if event in WOKE and name not in self._awake:
                 self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
             (self._awake.add if event in WOKE else self._awake.discard)(name)
@@ -2424,18 +2432,19 @@ class TaskActor:
 
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
         """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by
-        `_nudge`, pull request or not. Any other In Progress task, a no-pull-request one included, whose holder is not busy (`confirm`) and that no event is awaited on
-        has work left, so the `idle` hook nudges the same session with its phase machine's next step; the task stays In
-        Progress and no clock runs. A settle an awaited event held runs again from the derivation that finds the wait
-        ended, as the session that settled may never settle again, unless its holder is at work by then (a lens's end woke it): that
-        holder settles anew. So does a settle the board could not read the task for, from the next derivation of it. The
-        one nudge is the only one: a settle after it with no progress (a phase or
-        submachine event, a new head) restarts the holder once through the scheduler's admission (`_restarted`), and the
-        next moves the task to Needs attention with its session kept and its profile unchanged,
-        except a settle that an ended wait on checks or an awaited machine queued, which resets the count. The settle that
-        would park first reads a ready open pull request of the task from GitHub and applies a merge (`_apply_unseen_merge`). A task whose own pull requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's
-        earlier merge is no such rule, so its holder is nudged to deliver the reopened work on a new pull request. A `confirm` that
-        raises (the holder is busy) holds the task: the next move of a machine other than the harness settles it again, and the
+        `_nudge`, pull request or not. Any other In Progress task, a no-pull-request one included, whose holder is not busy
+        (`confirm`) and that no event is awaited on has work left, so the `idle` hook nudges the same session with its
+        phase machine's next step; the task stays In Progress and no clock runs. A settle an awaited event held runs again
+        from the derivation that finds the wait ended, as the session that settled may never settle again, unless its holder
+        is at work by then (a lens's end woke it): that holder settles anew. So does a settle the board could not read the
+        task for, from the next derivation of it. The one nudge is the only one: a settle after it with no progress (a
+        criterion checked or struck through, a phase or submachine event, a new head) moves the task to Needs attention
+        naming the stall (`_stalled`), with its session kept, its profile unchanged and no restart, except a settle that an
+        ended wait on checks or an awaited machine queued, which resets the count. The settle that would park first reads a
+        ready open pull request of the task from GitHub and applies a merge (`_apply_unseen_merge`). A task whose own pull
+        requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's earlier merge is no such
+        rule, so its holder is nudged to deliver the reopened work on a new pull request. A `confirm` that raises (the
+        holder is busy) holds the task: the next move of a machine other than the harness settles it again, and the
         session's own activity ends the hold. A `nudge` that fails moves the task to Needs attention with the reason, as a
         holder whose nudge was lost settles no more; a holder no session can reach is resumed once as `holder_ended`
         resumes one."""
@@ -2449,7 +2458,7 @@ class TaskActor:
             else:
                 self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
-                self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None)
+                self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None, nudged=None)
                 self._nudged.pop(name, None)
                 self._unwant(name)
                 self._end_closed(name)
@@ -2478,22 +2487,20 @@ class TaskActor:
             # on its next read; a reopened task's earlier merge leaves its holder the reopened work to deliver anew
             if self._ended_unproved(agent) is False:
                 return
-            items = agent.get("criteria", ())
-            if opened := open_criteria(items):
-                ticks = tuple(resolved(item) for item in items)
-            else:
-                progress = self._progress(agent)
-                same, count = self._memory.resumes(name, progress)
+            opened = open_criteria(agent.get("criteria", ()))
+            key = self._nudge_key(agent)
+            if not opened:
+                same, count = self._memory.resumes(name, key)
                 if not same or wait_ended:  # an awaited CI result is the wake, not a settle with no progress
                     count = 0
                     # kept even when `confirm` finds the holder busy
-                    self._memory.keep(name, resumes=self._memory.tally(progress, 0))
+                    self._memory.keep(name, resumes=self._memory.tally(key, 0))
         if answered and not opened and (agent.get("final_summary") or "").strip():
             return  # the answer and the final summary end a decide task whose criteria are all met; else its holder records it
         if opened:
-            self._nudge(name, opened, ticks, wait_ended)
+            self._nudge(name, opened, key, wait_ended)
         else:
-            self._nudge_step(name, progress, count)
+            self._nudge_step(name, key, count)
 
     def lane_entered(self, name: str, lane: str) -> None:
         """A task entered `lane`: its holder's session ends when the lane is one of `end_lanes`, which the reaper does once
@@ -2739,27 +2746,18 @@ class TaskActor:
         self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
         return True
 
-    def _restarted(self, name: str, agent: dict[str, Any], before: str = "") -> bool:
-        """Whether the board's one restart of a holder it gave up on (a dispatch that never started, a settle after its
-        last nudge) is spent at `agent`'s progress and criteria, one key for every path, so the caller moves the task to
-        Needs attention. Otherwise, or while a restart still waits for its admission, the restart is kept for the caller
-        to send once it releases the lock (`_send_restart`): a `resume` through the scheduler's admission, whose park on
-        a failure names why after `before`."""
-        if self._restart_spent(name, agent):
+    def _restarted(self, name: str, agent: dict[str, Any], before: str) -> bool:
+        """Whether the board's one restart of a dispatch that never started is spent at `agent`'s progress and criteria, so
+        the caller moves the task to Needs attention. Otherwise, or while a restart still waits for its admission, the
+        restart is kept for the caller to send once it releases the lock (`_send_restart`): a `resume` through the
+        scheduler's admission, whose park on a failure names why after `before`."""
+        memory = self._memory.of(name)
+        key = digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
+        if memory.get("restart") is None and memory.get("restarted") == key:
             self._memory.keep(name, restarted=None)
             return True
-        self._memory.keep(
-            name, restarted=self._restart_key(agent), restart=self._memory.of(name).get("restart") or before
-        )
+        self._memory.keep(name, restarted=key, restart=memory.get("restart") or before)
         return False
-
-    def _restart_key(self, agent: dict[str, Any]) -> str:
-        return digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
-
-    def _restart_spent(self, name: str, agent: dict[str, Any]) -> bool:
-        """Whether the next give-up on `name`'s holder moves it to Needs attention (`_restarted`), changing nothing."""
-        memory = self._memory.of(name)
-        return memory.get("restart") is None and memory.get("restarted") == self._restart_key(agent)
 
     def _send_restart(self, name: str) -> None:
         if not self._admitted(name, "restart"):
@@ -3219,7 +3217,10 @@ class TaskActor:
         own, as GitHub can first send the `closed` delivery minutes after the merge. A failed read says nothing."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if self._live_pull is None or not agent or not self._restart_spent(name, agent):
+            if self._live_pull is None or not agent:
+                return
+            _, count = self._memory.resumes(name, self._nudge_key(agent))
+            if count < _ONE_TRY:
                 return
             records = [self._record(url) for url in self._own_prs(agent)]
         for record in records:
@@ -3245,28 +3246,41 @@ class TaskActor:
                 now = self._feed.task(name, lean=True)
                 if not now or now["state"] != self._feed.roles.working or asking or name in self._awake:
                     return
-                if self._restarted(name, now):
-                    self._memory.keep(name, resumes=None)
-                    if not self._own_prs(now) and self._branch_pull(name):
-                        self._attend(
-                            name,
-                            "its branch has a pull request no delivers link names, so none is its own",
-                            ask=DELIVERS_LINK_ASK,
-                            options=("resume it to re-run deliver", "link the pull request by hand"),
-                        )
-                    else:
-                        self._attend(
-                            name,
-                            f"it settled idle again after its one nudge with no progress: {self._fault_seen(name, now)}",
-                        )
-                    return
-            self._send_restart(name)
+                self._memory.keep(name, resumes=None)
+                stalled = self._stalled(name, "no phase event or new head followed")
+                if not self._own_prs(now) and self._branch_pull(name):
+                    self._attend(
+                        name,
+                        f"{stalled}; its branch has a pull request no delivers link names, so none is its own",
+                        "was nudged with no progress",
+                        ask=DELIVERS_LINK_ASK,
+                        options=("resume it to re-run deliver", "link the pull request by hand"),
+                    )
+                else:
+                    self._attend(name, f"{stalled}; {self._fault_seen(name, now)}", "was nudged with no progress")
             return
         if refusal:
             latest = (self._comments({"id": name}) or [""])[-1].strip()
             if latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
-        self._send_nudge(name, lambda: self._memory.keep(name, resumes=self._memory.tally(progress, _ONE_TRY)))
+        self._send_nudge(name, lambda: self._count_nudge(name, progress))
+
+    def _nudge_key(self, agent: dict[str, Any]) -> tuple[Any, ...]:
+        """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.
+        While a criterion is open the key also names the nudge and which criteria are resolved, so the nudge and the
+        resume (`holder_ended`) each keep their own one try."""
+        progress = self._progress(agent)
+        items = agent.get("criteria", ())
+        return ("nudge", tuple(resolved(item) for item in items), progress) if open_criteria(items) else progress
+
+    def _count_nudge(self, name: str, key: tuple[Any, ...]) -> None:
+        self._memory.keep(name, resumes=self._memory.tally(key, _ONE_TRY), nudged=self._wall())
+
+    def _stalled(self, name: str, since: str) -> str:
+        """The stall a park after a spent nudge names: the nudge, when it was sent, and `since`, what never followed it."""
+        at = self._memory.of(name).get("nudged")
+        sent = f", sent {datetime.fromtimestamp(at, _FREEZE_ZONE):%Y-%m-%d %H:%M %Z}" if at else ""
+        return f"it settled idle again after its one nudge{sent}: {since}"
 
     def _branch_pull(self, name: str) -> bool:
         """Whether a pull request, in any state, is headed by the branch `name` names."""
@@ -3327,34 +3341,31 @@ class TaskActor:
             count()
         self._unwant(name)
 
-    def _nudge(self, name: str, opened: list[tuple[int, str]], ticks: tuple[bool, ...], wait_ended: bool) -> None:
-        """Nudge an idle holder whose criteria are open; its hook's message names them. The `_NUDGES + 1`th idle with no
-        criterion checked or struck through in between restarts the holder once (`_restarted`), and the idle after that
-        moves the task to Needs attention with them as the question. A holder
-        still busy (`confirm` raises) settles again and costs no nudge, and the wake of an ended wait restarts the count."""
+    def _nudge(self, name: str, opened: list[tuple[int, str]], key: tuple[Any, ...], wait_ended: bool) -> None:
+        """Nudge an idle holder whose criteria are open; its hook's message names them. The next idle with no progress
+        (`_nudge_key`) moves the task to Needs attention with them as the question. A holder still busy (`confirm` raises)
+        settles again and costs no nudge, and the wake of an ended wait restarts the count."""
         if not self._confirmed(name):
             return
         asking = self._asking(name)
         with self._lock:
-            _, count = self._memory.resumes(name, ticks)
+            _, count = self._memory.resumes(name, key)
             if wait_ended:  # an awaited CI result is the wake, not a settle with no progress
                 count = 0
-            if count >= _NUDGES and (asking or name in self._awake):  # parking itself, or woke since its confirm
-                return
-            if count >= _NUDGES and (now := self._feed.task(name, lean=True)) and self._restarted(name, now):
+            if count >= _ONE_TRY:
+                now = self._feed.task(name, lean=True)
+                if not now or asking or name in self._awake:  # parking itself, or woke since its confirm
+                    return
                 self._memory.keep(name, resumes=None)
                 listing = "; ".join(f"#{number} {text}" for number, text in opened)
                 self._attend(
                     name,
-                    f"it settled idle after {_NUDGES} nudges with no criterion checked or struck through",
+                    self._stalled(name, "no criterion checked or struck through, phase event or new head followed"),
                     "has open criteria",
                     ask=f"Open: {listing}. Which will you resolve, strike through or rescope?",
                 )
                 return
-        if count >= _NUDGES:
-            self._send_restart(name)
-            return
-        self._send_nudge(name, lambda: self._memory.count(name, ticks, count + 1))
+        self._send_nudge(name, lambda: self._count_nudge(name, key))
 
     def _nudge_failed(self, name: str, error: Exception) -> None:
         """A holder no session can reach is resumed once, as `holder_ended` resumes one, which parks the task only when no
@@ -4023,18 +4034,18 @@ class TaskActor:
         try:
             written = self._edit(name, changes, comment, actor=ACTOR, over=over)
         except Exception as error:  # a board that raises refuses like one that answers no
-            if "database is locked" not in str(error):
-                self._lock_tries.pop(name, None)
-                return Written(False, str(error))
-            tries = self._lock_tries.get(name, 0)
-            self._lock_tries[name] = tries + 1
-            if tries < len(LOCK_BACKOFF_S):
-                _later(LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
-            else:
-                self._lock_tries.pop(name, None)
-            return Written(False, str(error), transient=True)
-        self._lock_tries.pop(name, None)
-        return written
+            written = Written(False, str(error))
+        # a lock arrives raised, or as the refusal of the History append that met it
+        if written.ok or "database is locked" not in written.output:
+            self._lock_tries.pop(name, None)
+            return written
+        tries = self._lock_tries.get(name, 0)
+        self._lock_tries[name] = tries + 1
+        if tries < len(LOCK_BACKOFF_S):
+            _later(LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
+        else:
+            self._lock_tries.pop(name, None)
+        return written._replace(transient=True)
 
     def _landed(self, seconds: float) -> None:
         with self._metrics:

@@ -157,23 +157,26 @@ def get_machine(base: str, name: str) -> dict[str, Any] | None:
     return board_read.read_machine(base, name)
 
 
-def _whole(send: Callable[[dict[str, Any]], tuple[int, Any]], params: dict[str, Any]) -> tuple[int, Any]:
-    """What `send` answers `params` with, every item on one page: a first page that holds fewer than its `total` is asked
-    again for that many."""
-    status, document = send(params)
+def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The status and JSON body of the whole list `path` answers a POST of `body` with, every item on one page: a first
+    page that holds fewer than its `total` is asked again for that many."""
+    status, document = post(base, path, body)
     if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
-        return send({**params, "limit": document["total"]})
+        return post(base, path, {**body, "limit": document["total"]})
     return status, document
 
 
-def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The status and JSON body of the whole list `path` answers a POST of `body` with."""
-    return _whole(lambda params: post(base, path, params), body)
-
-
-def get_whole(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
-    """`post_whole` for a list `path` answers a GET of `query` with."""
-    return _whole(lambda params: get(base, f"{path}?{urllib.parse.urlencode(params)}"), query)
+def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
+    """Every item of the list `path` answers a GET of `query` with, read one default-size page per request, so no single
+    read grows with the list; the first refusal as answered."""
+    items: list[Any] = []
+    while True:
+        status, document = get(base, f"{path}?{urllib.parse.urlencode({**query, 'offset': len(items)})}")
+        if status != 200 or not isinstance(document, dict) or "items" not in document:
+            return status, document
+        items += document["items"]
+        if not document["items"] or len(items) >= document.get("total", 0):
+            return status, {**document, "items": items}
 
 
 def get_runs(base: str) -> dict[str, Any]:

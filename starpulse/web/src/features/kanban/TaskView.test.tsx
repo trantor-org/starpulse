@@ -672,7 +672,7 @@ describe("the task view's Pull requests rail", () => {
     forgetSpend();
     const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => JSON.parse(init.body).variables.id === task.id
-      ? ({ ok: true, json: async () => ({ data: { task: { spend: rows } } }) })
+      ? ({ ok: true, json: async () => ({ data: { task: { spend: rows, spendSplits: [] } } }) })
       : new Promise(() => {})));
     const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
     try {

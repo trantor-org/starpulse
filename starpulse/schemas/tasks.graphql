@@ -1077,6 +1077,20 @@ type SpendPhase {
 }
 
 """
+One member split out of a batch umbrella, whose spend up to the split stays billed to the umbrella.
+"""
+type SpendSplit {
+  """The batch umbrella that was billed."""
+  umbrella: ID!
+
+  """The key the member had in the umbrella, such as `M1`."""
+  member: String!
+
+  """The task the member became."""
+  task: ID!
+}
+
+"""
 Which of the board's States play which part, as its machine declares them: a client reads these and never a
 State's name.
 """
@@ -1446,6 +1460,11 @@ type Task {
   The sessions pinned to the task, each once, in the order they were first pinned.
   """
   sessions: [TaskSession!]!
+
+  """
+  The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split.
+  """
+  spendSplits: [SpendSplit!]!
 
   """
   Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.
