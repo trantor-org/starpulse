@@ -1,7 +1,10 @@
 """The spend report: per task and phase, the tokens a task burned and what they weigh against the task's cell.
 
 A phase is a task's stretch of steps (`ledger.spend_of`, a subagent's counted to its task). A step under
-`qa`, `deliver` or `review-fix` (`cr-triage` too) is that phase. A step of a session the board dispatched bills to its task from the session's first request; a session it never dispatched bills to no task. Every other step is `claim` until the step that
+`qa`, `deliver` or `review-fix` (`cr-triage` too) is that phase, with two exceptions: a step under `deliver` that edits
+a file is `implement`; and a main-thread edit under `qa` starts a rebuild, whose main-thread `qa` steps are `implement`
+until the session launches a subagent (an `Agent` call, as a lens round does) or loads another skill, so `qa` is the
+lens rounds, their subagents' steps included. A step of a session the board dispatched bills to its task from the session's first request; a session it never dispatched bills to no task. Every other step is `claim` until the step that
 carries the task's claim, or the first step that edits a file when no claim is in the window, and `implement` after
 it, over all the task's sessions in the window; a task with no edit and no claim in the window is all `implement`.
 Loading `starting-task` stays in force through the build, so that skill alone cannot split the two.
@@ -48,9 +51,9 @@ def wte(tokens: Mapping[str, int]) -> float:
     return tokens["input"] + 1.25 * tokens["cache_write"] + 0.1 * tokens["cache_read"] + 5 * tokens["output"]
 
 
-def _phase(step: Mapping[str, Any], editing: bool) -> str:
+def _phase(step: Mapping[str, Any], editing: bool, rebuilding: bool) -> str:
     skill = step["skill"]
-    if skill == "deliver" and step["edits"]:
+    if (skill == "deliver" and step["edits"]) or (rebuilding and step["origin"] != "side"):
         return "implement"
     return _SKILL_PHASE.get(skill) or ("implement" if editing else "claim")
 
@@ -97,9 +100,17 @@ def phase_rows(folds: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], dict
             first_edit[step["task"]] = step["at"]
     rows: dict[tuple[str, str], dict[str, Any]] = {}
     main_profiled: set[tuple[str, str]] = set()
+    rebuilding: set[tuple[str, str]] = set()
     for step in steps:
         task, at, tokens = step["task"], step["at"], step["tokens"]
-        key = (task, _phase(step, at > claims[task] if task in claims else at >= first_edit.get(task, 0)))
+        session = (step["harness"], step["session"])
+        # A side step's edit may be the main thread's (`steps.owned_of`), so it starts a rebuild; none ends one.
+        if step["skill"] == "qa" and step["edits"]:
+            rebuilding.add(session)
+        elif step["origin"] != "side" and (step["skill"] != "qa" or "Agent" in step["keys"]):
+            rebuilding.discard(session)
+        editing = at > claims[task] if task in claims else at >= first_edit.get(task, 0)
+        key = (task, _phase(step, editing, session in rebuilding))
         row = rows.get(key)
         if row is None:
             row = rows[key] = _row(task, key[1], at)

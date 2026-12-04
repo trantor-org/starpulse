@@ -2023,7 +2023,7 @@ export interface SpendPhase {
    */
   peak_context: number;
   /**
-   * `claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.
+   * `claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`.
    */
   phase: string;
   /**

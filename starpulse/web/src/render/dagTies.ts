@@ -203,8 +203,8 @@ export function obstacles(sc: Scene, placed: Pivot[], u: number, ts: number, sta
 }
 
 /** A state's DAGs orbit it just outside its ring, each turned toward the transition it docks by and spread so no two touch, clear of every name
- *  the ring crosses; then the hangar's name goes beside them, off the Board's `paths`, and the group turns round the ring (up to 90°) until the
- *  name fits, or up to 180° to the nearest spot off every path when a path crosses each nearer one. */
+ *  the ring crosses; then the hangar's name goes beside them, off every sun and the Board's `paths`, and the group turns round the ring (up to 90°)
+ *  until the name fits, or up to 180° when a path crosses it at each nearer spot. */
 function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: number, ts: number, paths: Pt[]): Pivot {
   const g = sc.galaxies[state], gs = Object.values(sc.galaxies), R0 = Math.max(g.R, g.visR), name = widest(orbs), tall = (nameLines(orbs).length - 1) * 13 * u * ts;
   const c: Pt = { x: g.x, y: g.y }, orbit = Math.max(R0, g.moonR) + 16 * u;
@@ -242,11 +242,13 @@ function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: nu
     order.forEach((t) => (t.a = snap(t.a)));
     if (pass < 5) spread();
   }
+  /** How many suns, each out to its hub ring, a name's box prints across. */
+  const across = ([ax, ay, bx, by]: Pivot["box"]) => gs.filter((s) => Math.hypot(s.x - Math.max(ax, Math.min(s.x, bx)), s.y - Math.max(ay, Math.min(s.y, by))) < Math.max(s.r, s.edge) + 3 * u).length;
   // the name right beside its orbiters, past them on the far side from the state first, then any other side of them; where no side has room,
   // the group turns a little round the ring (6° at a time, up to 90°) until one does, so the name never drifts off its DAGs; a name still
-  // under a path there turns on (up to 180°) to the first better spot that is off every path
+  // under a path there turns on (up to 180°) to a better spot that is off every path or across fewer suns. A sun outweighs every other overlap
   const base = orbs.map((t) => t.a), g8 = 9 * u, g3 = 3 * u;
-  let pick: { s: number; lines: number; as: number[]; lab: Pt; align: CanvasTextAlign; box: Pivot["box"] } | null = null;
+  let pick: { s: number; lines: number; suns: number; as: number[]; lab: Pt; align: CanvasTextAlign; box: Pivot["box"] } | null = null;
   for (let k = 0; k <= 30 && pick?.s !== 0 && (k <= 15 || pick!.lines > 0); k++)
     for (const sg of k ? [-1, 1] : [1]) {
       const as = base.map((a) => a + (sg * k * 6 * Math.PI) / 180);
@@ -260,8 +262,9 @@ function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: nu
         const [lab, align] = at[dir], box = boxOf(lab, align, name, u, ts, tall);
         // a point of a path under the name counts as the 4 px of a 6 px line it stands for
         const lines = paths.filter((p) => p.x > box[0] - g3 && p.x < box[2] + g3 && p.y > box[1] - g3 && p.y < box[3] + g3).length * 24 * u * u;
-        const s = [...bare, ...own].reduce((n, o) => n + over([...box, 1], o), 0) + lines + (box[0] < x0 || box[2] > x1 ? 1e9 : 0);
-        if (!pick || (s < pick.s && (k <= 15 || lines === 0))) pick = { s, lines, as, lab, align, box };
+        const suns = across(box);
+        const s = [...bare, ...own].reduce((n, o) => n + over([...box, 1], o), 0) + lines + suns * 1e8 + (box[0] < x0 || box[2] > x1 ? 1e9 : 0);
+        if (!pick || (s < pick.s && (k <= 15 || lines === 0 || suns < pick.suns))) pick = { s, lines, suns, as, lab, align, box };
         if (s === 0) break;
       }
       if (pick?.s === 0) break;
@@ -279,7 +282,7 @@ function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: nu
   for (let a = Math.min(...as) - pad; a <= Math.max(...as) + pad + 1e-9; a += step / 2) {
     if (clear(a)) run ??= a;
     else if (run !== null) {
-      arcs.push([run, a]);
+      arcs.push([run, Math.max(run, a - step / 2)]); // the last clear angle: this one is on a name or a neighbour
       run = null;
     }
   }
