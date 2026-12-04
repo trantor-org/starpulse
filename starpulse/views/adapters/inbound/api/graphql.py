@@ -82,7 +82,7 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.task_graphql import SDL
 from starpulse.event_log.readmodel.hot_sql import Shape
-from starpulse.github.model.pulls import pull_url
+from starpulse.github.model.pulls import cited_pull, pull_url
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.graphql_types import Types, default_resolver
@@ -172,7 +172,7 @@ _FILTER_READS = {
     "finishedWithinDays": ("entered_at",),
 }
 #: The `TaskFilter` fields a subscription refuses, as no change carries what they narrow on.
-_UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo")
+_UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo", "pull")
 #: The `TaskFilter` fields that only narrow the board's live tasks, so SQL writes the cards of a read naming these.
 _WRITABLE = frozenset({"status", "q", "label", "type", "profile", "source", "milestone", "assignee"})
 #: The most tasks a `similarTo` filter ranks.
@@ -230,6 +230,10 @@ class TaskFilter:
     )
     machineState: str | None = strawberry.field(
         default=None, description="With `machine`: the tasks in this state of it."
+    )
+    pull: str | None = strawberry.field(
+        default=None,
+        description="The tasks with a `delivers` or `cites` link to this pull request (`owner/name#7`).",
     )
 
 
@@ -292,6 +296,12 @@ def _placed(feed: Any, narrowing: Mapping[str, Any], cards: list[dict]) -> dict[
     return {agent["id"]: lane_id(agent["state"]) for agent in placed}
 
 
+def _linked(feed: Any, pull: str) -> list[str]:
+    if not (named := cited_pull(pull)):
+        raise GraphQLError(f"pull takes `owner/name#N`, not {pull!r}")
+    return feed.citing(f"change:github:{named.repo}:{named.number}", any_case=True)
+
+
 def _similar(info: strawberry.Info, text: str) -> list[str]:
     index = info.context["api"].services.search
     if index is None:
@@ -326,6 +336,9 @@ async def _tasks(
         return {"position": position, "items": _splice(info, array), "total": total}
     feed = info.context["feed"]
     ranked = None
+    if "pull" in narrowing:
+        linked = await _worker(info, _linked, feed, narrowing["pull"])
+        narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
     if "similarTo" in narrowing:
         ranked = await _worker(info, _similar, info, narrowing["similarTo"])
         narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]

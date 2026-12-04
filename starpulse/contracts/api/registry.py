@@ -265,7 +265,7 @@ ROUTES: dict[tuple[str, str], Op] = {
             (
                 "200",
                 _STREAM,
-                "A `tasks` subscription: one `next` event, holding a GraphQL result, for each task change after `from`, a move on a machine other than the board included, a change its `filter` drops sent with null cards (a filter naming `archived`, `finishedWithinDays` or `similarTo` is refused with 400); an `occurrences` subscription: the ledger's newest page first (`head`), then one for each change to its rows, the merge ledger's strip and pins included",
+                "A `tasks` subscription: one `next` event, holding a GraphQL result, for each task change after `from`, a move on a machine other than the board included, a change its `filter` drops sent with null cards (a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400); an `occurrences` subscription: the ledger's newest page first (`head`), then one for each change to its rows, the merge ledger's strip and pins included",
             ),
             (
                 "404",
