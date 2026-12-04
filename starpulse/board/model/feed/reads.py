@@ -10,12 +10,15 @@ from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
+from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
 
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 class ReadMethods:
+    _read_model: ReadModel
+
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
         """The open Board task as the page draws it, or None when the Board holds no open task by that id, spelled as
         the board or its key scheme spells it. A `lean` read of the read model leaves out the verdicts of the board's
@@ -183,6 +186,10 @@ class ReadMethods:
         """The ids of the Done tasks filed under `source`, archived or not, in id order: where a failure's owner, done,
         is found once the board lists no Done task."""
         return self._read_model.done_with_source(source, self._roles.done)
+
+    def citing(self, ref: str, any_case: bool = False) -> list[str]:
+        """The ids of unarchived tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
+        return self._read_model.citing(ref, any_case)
 
     def cited(self, task_id: str) -> list[str]:
         """The pages of the pull requests the task has a `delivers` or `cites` link to, open or settled; none for a task the Board does not hold."""

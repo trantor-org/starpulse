@@ -83,7 +83,13 @@ _CHECKLIST_DESTS = ("{}", "reword_{}", "remove_{}", "check_{}", "uncheck_{}")
 def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     legacy = (args.assignee or "").startswith("@")  # `--assignee` named the profile before it named the session
     profile, session = args.profile or (args.assignee if legacy else None), None if legacy else args.assignee
-    fields = {"milestone": args.milestone, "type": args.type, "label": args.label, "profile": profile}
+    fields = {
+        "milestone": args.milestone,
+        "type": args.type,
+        "label": args.label,
+        "profile": profile,
+        "pull": args.pull,
+    }
     named = {name: value for name, value in fields.items() if value}
     narrowing = named | ({"status": lanes_read_in(args.state)} if args.state else {})
     holds = (lambda assignee: same_session(assignee, session)) if session else None
@@ -100,8 +106,14 @@ def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
         column["tasks"] = [next(settled) for _ in column["tasks"]]
     finished = roles_of(snapshot).done
     # an unfiltered board skips the cold pages (a request per hundred Done tasks); a milestone or the done state asks for them, unless `--no-cold`
-    # a cold card names no session, so a session's board holds none
-    if finished and args.state in (None, finished) and (args.state or args.milestone) and not (args.no_cold or session):
+    # a cold card names no session or pull request link, so a board narrowed by either holds none
+    narrowed = session or args.pull
+    if (
+        finished
+        and args.state in (None, finished)
+        and (args.state or args.milestone)
+        and not (args.no_cold or narrowed)
+    ):
         done = done_ids(snapshot)
         column = next(column for column in board["columns"] if column["state"] == finished)
         bare = {"milestone": "", "labels": [], "dependencies": [], "prs": []}

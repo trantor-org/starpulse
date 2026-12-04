@@ -1507,6 +1507,11 @@ input TaskFilter {
 
   """With `machine`: the tasks in this state of it."""
   machineState: String = null
+
+  """
+  The tasks with a `delivers` or `cites` link to this pull request (`owner/name#7`).
+  """
+  pull: String = null
 }
 
 """One link a task holds to a change, as stored."""

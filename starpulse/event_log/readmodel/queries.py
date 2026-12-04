@@ -140,9 +140,12 @@ def cited() -> Select[Any]:
     )
 
 
-def citing(ref: str) -> Select[Any]:
-    """The unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order: a seek of the links' reference."""
-    return cited().where(task_links.c.ref == ref)
+def citing(ref: str, any_case: bool = False) -> Select[Any]:
+    """The unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order: a seek of the links' reference.
+
+    `any_case` matches a `ref` someone typed, in either case, by reading every link instead.
+    """
+    return cited().where(func.lower(task_links.c.ref) == ref.lower() if any_case else task_links.c.ref == ref)
 
 
 def _cold(done: str, since: float) -> ColumnElement[bool]:

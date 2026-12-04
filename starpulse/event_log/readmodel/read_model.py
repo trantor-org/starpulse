@@ -192,9 +192,9 @@ class ReadModel:
             found = db.execute(query.where(task_links.c.task == uuid).order_by(task_links.c.at, task_links.c.ref))
             return [{"role": role, "ref": ref, "requestedBy": by, "at": at} for role, ref, by, at in found]
 
-    def citing(self, ref: str) -> list[str]:
+    def citing(self, ref: str, any_case: bool = False) -> list[str]:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
-        return self._ids(queries.citing(ref))
+        return self._ids(queries.citing(ref, any_case))
 
     def cited(self) -> list[str]:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
