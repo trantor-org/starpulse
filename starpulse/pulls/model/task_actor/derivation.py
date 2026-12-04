@@ -64,6 +64,8 @@ ADDRESSED = "Feedback addressed:"
 SEND_BACK_HOLD = "held after a send-back until the holder replies"
 #: The opening of a reply that says the feedback needs no new commit: it releases a send-back with the head unchanged.
 UNCHANGED = "Feedback addressed: no change"
+#: The reply a send-back still waits on, as the task publishes it (`reply_owed`) while the hold stands.
+REPLY_OWED = f"`{ADDRESSED} WHAT` after a new head, or `{UNCHANGED}`"  # short: a holder's wake line is cut
 #: The `sent_back` memory of a send-back whose reply count could not be read: held until the actor reads it.
 UNREAD = "unread"
 #: The memory naming the pull request heads a dead holder's task was last restarted at, so each head is restarted once.
@@ -480,7 +482,9 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
         statement = None if keeps else answer
     if statement is None:
         return None
-    return closed[0], f"Every pull request it cites closed unmerged, every criterion is checked: {closed[0]}. {statement}"
+    return closed[
+        0
+    ], f"Every pull request it cites closed unmerged, every criterion is checked: {closed[0]}. {statement}"
 
 
 def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -517,9 +521,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
         # handed-off one a follow-up task delivers
         return None
-    if (ships_pr or not ticks) and (
-        facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()
-    ):
+    if (ships_pr or not ticks) and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
@@ -538,7 +540,11 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     answer's resume moves it to In Progress, and a bounce to Review would race it),
     unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
     reason = needs_attention_reason(agent["description"])
-    if agent["state"] == facts.roles.attention and reason and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION)):
+    if (
+        agent["state"] == facts.roles.attention
+        and reason
+        and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
+    ):
         return None
     parts = []
     held = feedback_held(facts, agent)
@@ -800,7 +806,9 @@ def move_requested(facts: TaskFacts, agent: Agent) -> Held:
     held = _requested(MOVE_REQUEST)(facts, agent)
     if held is None:
         return None
-    return held[0], held[0].partition(".")[2].strip() or f"Moved to {requested_lane(held[0])} at the operator's request."
+    return held[0], held[0].partition(".")[
+        2
+    ].strip() or f"Moved to {requested_lane(held[0])} at the operator's request."
 
 
 def deps_done(facts: TaskFacts, agent: Agent) -> Held:
@@ -917,7 +925,9 @@ def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     and no open task lists it as a dependency; a red main names no signature, so it closes nothing."""
     if not facts.owns_failure(agent["id"]):
         return None
-    waited_on = any(agent["id"] in (name.split("#")[0] for name in each["dependencies"]) for each in facts.open_dependencies())
+    waited_on = any(
+        agent["id"] in (name.split("#")[0] for name in each["dependencies"]) for each in facts.open_dependencies()
+    )
     sha = None if waited_on else facts.main_green()
     if not sha:
         return None

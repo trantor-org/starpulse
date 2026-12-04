@@ -49,6 +49,7 @@ TASK_KEYS = (
     "frozen",
     "holds",
     "resume_held",
+    "reply_owed",
     "updated_at",
     "members",
     "documentation",

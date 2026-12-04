@@ -1355,6 +1355,11 @@ type Task {
   """
   resumeHeld: Boolean!
 
+  """
+  The reply a send-back hold still waits on from the task's holder; null when none holds it.
+  """
+  replyOwed: String
+
   """Seconds since the epoch of the task's last write of any kind."""
   updatedAt: Float!
 

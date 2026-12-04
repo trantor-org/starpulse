@@ -200,6 +200,13 @@ def start_delivery(
                     caller="task_actor_head",
                 )
             ).head,
+            live_pull=GitHubReader(
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_merge",
+                )
+            ).pull,
             closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
             checks=_stranded_checks(pulls, log.engine if log is not None else None),
             advance=lambda machine, task, event: machine_events.publish(

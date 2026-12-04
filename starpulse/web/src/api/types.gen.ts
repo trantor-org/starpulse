@@ -1579,6 +1579,10 @@ export interface GraphTask {
     [k: string]: unknown;
   } | null;
   /**
+   * The reply a send-back hold still waits on from the task's holder; null when none holds it.
+   */
+  replyOwed?: string | null;
+  /**
    * The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.
    */
   resumeHeld: boolean;
@@ -3328,6 +3332,10 @@ export interface RawTask {
    * The claim-TTL release a Board task's claim ended in; null when none ended it.
    */
   released?: ClaimRelease | null;
+  /**
+   * The reply a send-back hold still waits on from an In Progress task's holder; null when none holds it.
+   */
+  reply_owed?: string | null;
   /**
    * The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; null when it holds none.
    */

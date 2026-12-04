@@ -16,7 +16,7 @@ _TASK = (
     "id uuid key aliases title state model impact urgency tier source assignee labels milestone { key } type kind size "
     "dependencies { kind task { key } criterion } workable created entered "
     "prs { repo number state isDraft mergeable checks threads mergedAt mergeSha files } "
-    "interactive awaiting { event pr } frozen { by at reason } resumeHeld updatedAt startCriteria ask follows released pauseReason"
+    "interactive awaiting { event pr } frozen { by at reason } resumeHeld replyOwed updatedAt startCriteria ask follows released pauseReason"
 )
 _ROLES = "roles { initial final done working ready waiting review verifying attention startable lanes }"
 _MOVES = "moves { to allowed reason skill writers actors { actor allowed reason skill } }"
@@ -214,6 +214,8 @@ def _agent(task: dict[str, Any]) -> dict[str, Any]:
     agent.update({key: task[key] for key in ("kind", "size") if task[key] is not None})
     if task["resumeHeld"]:
         agent["resume_held"] = True
+    if task["replyOwed"]:
+        agent["reply_owed"] = task["replyOwed"]
     return agent
 
 

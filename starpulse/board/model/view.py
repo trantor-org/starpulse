@@ -179,6 +179,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "frozen": agent.get("frozen"),
         "holds": list(agent.get("holds", [])),  # why the holds hook withholds it, as the hook printed them
         "resume_held": bool(agent.get("resume_held")),  # its holder is gone and the task actor holds its resume
+        "reply_owed": agent.get("reply_owed"),  # the reply a send-back hold still waits on
         "updated_at": agent.get("updated_at", entered),  # a Done task's slim dot keeps only when it entered Done
     }
 

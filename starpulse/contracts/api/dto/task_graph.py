@@ -361,6 +361,9 @@ class GraphTask(_Api):
     resumeHeld: bool = Field(
         ..., description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor."
     )
+    replyOwed: str | None = Field(
+        None, description="The reply a send-back hold still waits on from the task's holder; null when none holds it."
+    )
     updatedAt: float = Field(..., description="Seconds since the epoch of the task's last write of any kind.")
     startCriteria: list[dict[str, Any]] = Field(
         ..., description="The events a Waiting task waits on, or an operator answer; empty for none."

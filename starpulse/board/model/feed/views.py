@@ -178,6 +178,7 @@ def summary_agent(
         "workable": workable,
         "workable_since": summary["entered_at"] if workable else None,
         **({"holds": list(holds)} if (holds := summary["actor_memory"].get("holds")) else {}),
+        **({"reply_owed": owed} if (owed := summary["actor_memory"].get("reply_owed")) else {}),
         **({"slot_wanted": True} if summary["actor_memory"].get("slot_wanted") else {}),
         **(
             {"resume_held": True} if summary["actor_memory"].get("resume_held") else {}
@@ -240,13 +241,18 @@ def read_model_detail(
 
 class ViewMethods:
     def archived_cards(
-        self, ids: Collection[str] | None = None, since: float | None = None, milestone: str | None = None, limit: int | None = None
+        self,
+        ids: Collection[str] | None = None,
+        since: float | None = None,
+        milestone: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> list[dict]:
         """The archived Tasks as cards, newest first: those `ids` names and changed at or after `since` and of `milestone`,
-        when given, and only the newest `limit` of them."""
+        when given, and only the `limit` of them after the newest `offset`."""
         return [
             summary_agent(summary, defaults=self._default_profiles)
-            for summary in self._read_model.archived(None, limit, milestone, ids, since)
+            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset)
         ]
 
     def archived_count(self, milestone: str | None = None) -> int:
