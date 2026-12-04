@@ -398,6 +398,7 @@ class Loop:
             for agent in open_tasks
             if wants.get(agent["id"], {}).get("verb") == ("revive" if agent["id"] in working else "enter")
         }
+        entering -= working.keys() & (self._running.keys() | self._live())  # the cap already counts these: no draw
         parked = {task for task in attention if wants.get(task, {}).get("verb") in ("resume", "revive")}
         asked = {task: row for task, row in wants.items() if task in working.keys() | entering | parked}
         grants = {
