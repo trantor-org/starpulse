@@ -890,7 +890,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 
 
 #efa { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--scrim) 55%, transparent); animation: kb-scrim .15s; }
-#efa .box { box-sizing: border-box; width: min(520px, calc(100vw - 40px)); padding: 20px 22px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 99%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+#efa .box { box-sizing: border-box; width: min(520px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); padding: 20px 22px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 99%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   box-shadow: 0 30px 80px color-mix(in srgb, var(--shadow) 60%, transparent); font-size: calc(12.5px * var(--fs)); line-height: 1.6; color: var(--ink); animation: kb-modal .15s ease-out; display: flex; flex-direction: column; gap: 12px; }
 #efa h3 { margin: 0; font-size: calc(15px * var(--fs)); font-weight: 500; }
 #efa .k { color: var(--muted); font-size: calc(11px * var(--fs)); margin-top: -10px; }
@@ -899,10 +899,15 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #efa .warn a { color: var(--agent); text-decoration: none; }
 #efa label { display: flex; flex-direction: column; gap: 4px; font-size: calc(10px * var(--fs)); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 #efa label i { letter-spacing: 0; text-transform: none; font-style: normal; }
-#efa textarea { box-sizing: border-box; width: 100%; min-height: 64px; resize: vertical; font: calc(12.5px * var(--fs))/1.5 Inter, system-ui, sans-serif; color: var(--ink); background: color-mix(in srgb, var(--slate) 6%, transparent);
+#efa textarea { box-sizing: border-box; width: 100%; min-height: calc(66px * var(--fs)); resize: vertical; font: calc(12.5px * var(--fs))/1.5 Inter, system-ui, sans-serif; color: var(--ink); background: color-mix(in srgb, var(--slate) 6%, transparent);
   border: 1px solid color-mix(in srgb, var(--slate) 22%, transparent); border-radius: 6px; padding: 6px 9px; outline: none; letter-spacing: 0; text-transform: none; }
 #efa textarea:focus { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 15%, transparent); }
 #efa .row { display: flex; gap: 10px; align-items: center; }
+
+#efa .row:has(.acts) { flex-wrap: wrap; }
+#efa .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-left: auto; }
+#efa .acts button { white-space: nowrap; }
+#efa .box:not(:has(.rules)) .k { overflow-wrap: anywhere; }
 #efa .row .sp { margin-left: auto; }
 #efa .row .hint { color: var(--muted); font-size: calc(11px * var(--fs)); }
 #efa button { all: unset; padding: 5px 14px; border-radius: 6px; font-size: calc(12px * var(--fs)); border: 1px solid color-mix(in srgb, var(--slate) 25%, transparent); color: var(--slate); }
@@ -1063,7 +1068,7 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 #dg a.runin.edge:hover, #dg a.runin.edge:focus-visible { background: color-mix(in srgb, var(--agent) 12%, transparent); color: var(--ink); border-left-color: color-mix(in srgb, var(--agent) 45%, transparent); }
 
 
-#nav .matches, #nav .outline, #nav .leaderboard, #nav .drill-tasks, #nav .card .body, #panel, :is(#kb, #nav, #dg) .menu, #kb .col .body, #kbm .modal, #kbm .tvbody, #kbm .tv .md.desc, #kbm .tvcol, #kbm .tvrail .box, #kbm .tv textarea.fv.long, #dg #stage, #admin, #sd .sd-details, #efa .rules {
+#nav .matches, #nav .outline, #nav .leaderboard, #nav .drill-tasks, #nav .card .body, #panel, :is(#kb, #nav, #dg) .menu, #kb .col .body, #kbm .modal, #kbm .tvbody, #kbm .tv .md.desc, #kbm .tvcol, #kbm .tvrail .box, #kbm .tv textarea.fv.long, #dg #stage, #admin, #sd .sd-details, #efa .rules, #efa .box:not(:has(.rules)) {
   overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--slate) 25%, transparent) transparent; }
 
 .src::after { content: attr(data-src); margin-left: .45em; color: color-mix(in srgb, var(--mapped) 70%, transparent); }
