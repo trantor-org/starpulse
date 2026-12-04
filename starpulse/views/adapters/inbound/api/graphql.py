@@ -136,7 +136,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
-    **dict.fromkeys(("moves", "spend", "interactive", "runs", "matches"), ()),
+    **dict.fromkeys(("moves", "spend", "interactive", "runs", "matches", "links"), ()),
     **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
     "created": ("created_at",),
     "entered": ("entered_at",),
@@ -1104,7 +1104,13 @@ async def _stays(agent: strawberry.Parent[dict], info: strawberry.Info, machine:
 
 @task("links")
 async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return await _worker(info, info.context["feed"].links, agent["id"])
+    feed = info.context["feed"]
+
+    def read(cards: list[dict]) -> dict[str, list]:
+        with feed.pinned_rows():
+            return {card["id"]: feed.links(card["id"]) for card in cards}
+
+    return await _listed(agent, info, "links", read)
 
 
 @task("traces")

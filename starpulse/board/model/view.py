@@ -123,12 +123,16 @@ def lanes_read_in(column: str) -> list[str]:
 _OPENED = ("pr_opened", "ci_green", "pr_ready")
 
 
+def ran_deliver(phase: str | None, substate: str | None) -> bool:
+    """Whether the holder's deliver run is at or past an open pull request, so the task owes a `delivers` link."""
+    return phase == "review_fix" or (phase == "deliver" and substate in _OPENED)
+
+
 def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) -> str:
     """What a task read says of an In Progress task whose holder ran deliver and that has no `delivers` link: its pull request is on no task read."""
-    ran = phase == "review_fix" or (phase == "deliver" and substate in _OPENED)
     return (
         ""
-        if not ran or agent.get("delivered")
+        if not ran_deliver(phase, substate) or agent.get("delivered")
         else f'{agent["id"]} ran deliver and has no `delivers` link: its pull request is on no task until its holder writes the link: PUT /api/tasks/{agent["id"]}/links with {{"role": "delivers", "url": <pull request url>, "session": <holder session>, "harness": <holder harness>}}.'
     )
 

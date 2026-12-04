@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from starpulse.board.model.feed.shared import DELIVERS
+from starpulse.board.model.view import ran_deliver
 from starpulse.cli import agent_wire
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_url
@@ -48,6 +49,7 @@ _ONE = (
 _ONE_MACHINE = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} "
 _BOARD_HELD = "tasks { items { id state } }"
 _MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state } }"
+_LINKS = "query Links($filter: TaskFilter) { tasks(filter: $filter) { items { id links { role ref } } } }"
 _ACTIVE_ROLES = ("ready", "working", "review", "attention", "verifying")
 
 
@@ -75,8 +77,9 @@ def read_board(
     base: str, narrowing: dict[str, Any], holds: Callable[[str | None], bool] | None = None
 ) -> dict[str, Any]:
     """The board as the `board` verb prints it: the board machine's lanes, the cards the `TaskFilter` `narrowing` keeps
-    and the settled tasks a dependency no longer waits on. Unfiltered, it is one read the server has stored. `holds`
-    keeps the tasks whose assignee it accepts, found by a read of the assignees alone."""
+    and the settled tasks a dependency no longer waits on. Unfiltered, the cards are one read the server has stored,
+    followed by a links read when a card owes a `delivers` link. `holds` keeps the tasks whose assignee it accepts, found
+    by a read of the assignees alone."""
     if holds is not None:
         listed = agent_wire.graphql(base, _HOLDERS, {"filter": narrowing or None}, whole=True)["tasks"]["items"]
         narrowing = {"ids": [task["id"] for task in listed if holds(task["assignee"])]}
@@ -93,6 +96,7 @@ def read_board(
         }
         for task in tasks["items"]
     ]
+    _add_delivered(base, agents)
     return {
         "flows": [_flow(board["machines"][0], agents, [])],
         "roles": roles,
@@ -159,7 +163,7 @@ def read_task(base: str, task_id: str) -> dict[str, Any]:
             "moves": read_moves(task["moves"]),
             **{key: task[key] for key in ("criteria", "readable", "phase", "substate")},
             "skill": _present(task["skill"]),
-            "delivered": [link["ref"] for link in task["links"] if link["role"] in DELIVERS],
+            "delivered": _delivered(task["links"]),
         }
         for task in items
     ]
@@ -169,6 +173,19 @@ def read_task(base: str, task_id: str) -> dict[str, Any]:
         "settled": {},
         **_beside(items),
     }
+
+
+def _add_delivered(base: str, agents: list[dict[str, Any]]) -> None:
+    """The `delivers` links of each card that owes one. A link read costs the server a store read a task, so the stored
+    cards select none and no other task's are asked for."""
+    if owing := {agent["id"]: agent for agent in agents if ran_deliver(agent["phase"], agent["substate"])}:
+        data = agent_wire.graphql(base, _LINKS, {"filter": {"ids": list(owing)}}, whole=True)
+        for task in data["tasks"]["items"]:
+            owing[task["id"]]["delivered"] = _delivered(task["links"])
+
+
+def _delivered(links: list[dict[str, str]]) -> list[str]:
+    return [link["ref"] for link in links if link["role"] in DELIVERS]
 
 
 def read_moves(listed: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
