@@ -52,8 +52,6 @@ class Record:
     dependencies_of: Callable[[Collection[str]], Mapping[str, Sequence[str]]] = lambda _ids: {}
     #: The board's `default_profiles` (kind, then size, to a profile); the `matrix_profile` primitive reads it.
     matrix: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    #: The lenses whose verdict the task's latest qa round recorded; the `qa_verdict` primitive reads it.
-    qa_lenses: Callable[[str], frozenset[str]] = lambda _task: frozenset()
     #: The pull requests the task of a UUID has links to, as `(role, repository, number)`: `delivers` the one it ships
     #: through, `cites` any other it names. The `pull_proof` and `pulls_*` primitives find a task's pull requests only here.
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
@@ -621,12 +619,9 @@ def _checklist(spec: Mapping[str, Any], where: str) -> Primitive:
     return holds
 
 
-def _qa_verdict(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"lens"}, where, "qa_verdict")
-    lens = spec.get("lens")
-    if not isinstance(lens, str) or not lens:
-        raise ValueError(f"{where}: qa_verdict needs `lens`, the qa lens whose verdict the latest round recorded")
-    return lambda record: bool(task := str(record.front.get("id") or "")) and lens in record.qa_lenses(task)
+# Retired: loads so a policy chain that once named it replays, and never holds.
+def _retired(_spec: Mapping[str, Any], _where: str) -> Primitive:
+    return lambda _record: False
 
 
 def _linked(record: Record, roles: Collection[str] = ("delivers", "cites")) -> list[tuple[str, str, int]]:
@@ -832,8 +827,8 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "pull_proof": _pull_proof,
     "matrix_profile": _matrix_profile,
     "readable": _readable,
-    "qa_verdict": _qa_verdict,
     "archive_cited": _archive_cited,
+    "qa_verdict": _retired,
     "pulls_ready": _pulls_ready,
     "pulls_linked": _pulls_linked,
     "pulls_failing": _pulls_failing,
@@ -980,14 +975,8 @@ def standing_verdict(
         read.append(uuid)
         return []
 
-    def unread_qa(task: str) -> frozenset[str]:
-        read.append(task)
-        return frozenset()
-
-    before = Record(front, body, unread, pull_of=unread_pull, qa_lenses=unread_qa, linked=unread_links)
-    after = Record(
-        enter({**front, "status": lane}), body, unread, before, unread_pull, qa_lenses=unread_qa, linked=unread_links
-    )
+    before = Record(front, body, unread, pull_of=unread_pull, linked=unread_links)
+    after = Record(enter({**front, "status": lane}), body, unread, before, unread_pull, linked=unread_links)
     broken = []
     for rule in rules:
         read.clear()
