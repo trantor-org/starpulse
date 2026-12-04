@@ -137,9 +137,11 @@ class ReadModel:
 
     def alias_names(self) -> list[str]:
         """Every alias a Task lists, archived Tasks included, from the narrow key table: reading them off the wide
-        task rows scanned every one of them, minutes when the pages were not cached."""
+        task rows scanned every one of them, minutes when the pages were not cached. They come back as one row: sqlite3
+        retakes the GIL for each row it hands over."""
+        joined = select(func.group_concat(board_keys.c.token, "\n")).where(board_keys.c.kind == "alias")
         with self._reading() as db:
-            return list(db.execute(select(board_keys.c.token).where(board_keys.c.kind == "alias")).scalars())
+            return str(db.execute(joined).scalar() or "").splitlines()
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
         """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` and `members` by id, archived Tasks

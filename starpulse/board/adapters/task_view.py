@@ -31,10 +31,13 @@ class TaskView:
         self._model: ReadModel | None = None
         self._rows: dict[str, Row] = {}
         self._aliases: dict[str, str] = {}
+        #: By prefix, the highest number found and the newest Event id it was read through.
+        self._highest: dict[str, tuple[int, int]] = {}
         self._lock = threading.Lock()
 
     def attach(self, engine: Engine) -> None:
         self._engine, self._store, self._model = engine, EventStore(engine), ReadModel(engine)
+        self._highest = {}
         self.listed()
 
     def listed(self) -> list[tuple[str, list[str]]]:
@@ -74,8 +77,12 @@ class TaskView:
         number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.I)
         with self._lock:
             aliases = list(self._aliases)
+            held, after = self._highest.get(prefix, (0, 0))
         found = (number.fullmatch(alias) for alias in [*aliases, *model.alias_names()])
-        return max([store.highest_numbered(KIND, prefix), *(int(match[1]) for match in found if match)])
+        numbered, last = store.highest_numbered(KIND, prefix, after)
+        with self._lock:
+            self._highest[prefix] = (max(held, numbered), last)
+        return max([held, numbered, *(int(match[1]) for match in found if match)])
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}
