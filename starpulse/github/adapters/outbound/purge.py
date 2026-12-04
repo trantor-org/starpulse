@@ -38,13 +38,13 @@ def _has(*status: str):  # noqa: ANN202
 
 
 def _newest_held():  # noqa: ANN202
-    """The newest inbox id some consumer holds a row for: a consumer seeds only past its own newest row, so a rowless
+    """The newest inbox `seq` some consumer holds a row for: a consumer seeds only past its own newest row, so a rowless
     delivery at or below it was seen and is not owed a body."""
     other = inbox.alias()
     return (
-        select(other.c.id)
+        select(other.c.seq)
         .where(exists().where(state.delivery_id == other.c.delivery_id))
-        .order_by(other.c.id.desc())
+        .order_by(other.c.seq.desc())
         .limit(1)
         .scalar_subquery()
     )
@@ -53,8 +53,8 @@ def _newest_held():  # noqa: ANN202
 def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
     """Empty the bodies every consumer finished or skipped, then delete the deliveries past `RETENTION` that none has pending.
 
-    The newest inbox row stays: SQLite hands the next save `max(id) + 1`, so a purge that emptied the table would
-    reuse ids below a claim's cursor, in any process, and that claim would never seed the new deliveries.
+    The newest inbox row stays: the next save takes `max(seq) + 1`, so a purge that emptied the table would
+    reuse positions below a claim's cursor, in any process, and that claim would never seed the new deliveries.
     """
     now = clock()
     skipped = and_(
@@ -62,25 +62,25 @@ def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
         inbox.c.event.not_in(_READ),
         func.length(inbox.c.body) > 0,
         ~_has("pending", "dead"),
-        inbox.c.id <= _newest_held(),
+        inbox.c.seq <= _newest_held(),
     )
     old = and_(
         inbox.c.received_at < now - RETENTION,
         ~_has("pending"),
-        inbox.c.id < select(func.max(inbox.c.id)).scalar_subquery(),
+        inbox.c.seq < select(func.max(inbox.c.seq)).scalar_subquery(),
     )
     last = 0
-    while ids := _ids(engine, skipped, last):
+    while seqs := _seqs(engine, skipped, last):
         with engine.begin() as db:
-            db.execute(update(inbox).where(inbox.c.id.in_(ids), skipped).values(body=b""))
-        last = ids[-1]
+            db.execute(update(inbox).where(inbox.c.seq.in_(seqs), skipped).values(body=b""))
+        last = seqs[-1]
     last = 0
     while True:
         with engine.connect() as db:
             rows = db.execute(
                 select(inbox, _has("dead").label("dead"))
-                .where(old, inbox.c.id > last)
-                .order_by(inbox.c.id)
+                .where(old, inbox.c.seq > last)
+                .order_by(inbox.c.seq)
                 .limit(_BATCH)
             ).all()
         if not rows:
@@ -89,7 +89,7 @@ def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
             _archive(archive, dead)
         with engine.begin() as db:
             # a dead row requeued since the read is pending now: its body stays
-            db.execute(delete(inbox).where(inbox.c.id.in_([row.id for row in rows]), ~_has("pending")))
+            db.execute(delete(inbox).where(inbox.c.seq.in_([row.seq for row in rows]), ~_has("pending")))
             gone = ~exists().where(inbox.c.delivery_id == state.delivery_id)
             db.execute(
                 delete(github_inbox_state).where(
@@ -98,12 +98,13 @@ def purge(engine: Engine, archive: Path, clock: Callable[[], float]) -> None:
                     gone,
                 )
             )
-        last = rows[-1].id
+        last = rows[-1].seq
 
 
-def _ids(engine: Engine, where: Any, after: int) -> list[int]:
+def _seqs(engine: Engine, where: Any, after: int) -> list[int]:
     with engine.connect() as db:
-        return list(db.scalars(select(inbox.c.id).where(where, inbox.c.id > after).order_by(inbox.c.id).limit(_BATCH)))
+        query = select(inbox.c.seq).where(where, inbox.c.seq > after).order_by(inbox.c.seq).limit(_BATCH)
+        return list(db.scalars(query))
 
 
 def _archive(directory: Path, rows: list[Any]) -> None:
@@ -132,7 +133,7 @@ def _archive(directory: Path, rows: list[Any]) -> None:
 
 
 def restore(engine: Engine, archive: Path, delivery_id: str) -> bool:
-    """Put an archived delivery back into the live inbox under a new id; `False` when no archive file holds it."""
+    """Put an archived delivery back into the live inbox at a new `seq`; `False` when no archive file holds it."""
     for path in sorted(archive.glob("*.jsonl.gz")):
         with gzip.open(path, "rt") as lines:
             for line in lines:
@@ -141,13 +142,18 @@ def restore(engine: Engine, archive: Path, delivery_id: str) -> bool:
                 entry = json.loads(line)
                 if entry["delivery_id"] != delivery_id:
                     continue
-                entry.pop("id")
+                if isinstance(entry["id"], int):  # archived while the id was the inbox position
+                    del entry["id"]
                 entry["body"] = base64.b64decode(entry["body"])
                 with engine.begin() as db:
                     db.execute(
                         INSERTS[engine.dialect.name](inbox)
                         .values(**entry)
                         .on_conflict_do_nothing(index_elements=["delivery_id"])
+                    )
+                    held = select(inbox.c.id).where(inbox.c.delivery_id == delivery_id).scalar_subquery()
+                    db.execute(
+                        update(github_inbox_state).where(state.delivery_id == delivery_id).values(github_inbox_id=held)
                     )
                 return True
     return False

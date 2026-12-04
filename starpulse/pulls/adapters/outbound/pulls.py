@@ -5,11 +5,12 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, delete, insert, or_, select, tuple_
+from sqlalchemy import Engine, or_, select, tuple_
 
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.tables import pull_requests
+from starpulse.github.adapters.outbound.inbox import INSERTS
 from starpulse.pulls.model.histogram import Timings
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
@@ -135,15 +136,10 @@ class PullStore:
                 ]
                 rows = [row for row in rows if not self._same(db, row)]
                 if rows:
+                    upsert = INSERTS[db.dialect.name](pull_requests)
+                    values = {name: upsert.excluded[name] for name in rows[0] if name not in ("repo", "number")}
                     with self.timings.time("lock"):
-                        db.execute(
-                            delete(pull_requests).where(
-                                tuple_(pull_requests.c.repo, pull_requests.c.number).in_(
-                                    [(row["repo"], row["number"]) for row in rows]
-                                )
-                            )
-                        )
-                    db.execute(insert(pull_requests), rows)
+                        db.execute(upsert.on_conflict_do_update(index_elements=["repo", "number"], set_=values), rows)
             keys = [(row["repo"], row["number"]) for row in rows]
             if keys:
                 self._take(keys)  # inside the lock, so `amend` never reads the record from before this save

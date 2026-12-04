@@ -8,6 +8,7 @@ row as its anchor, or at the newest `backfill` deliveries when it declares a cap
 
 import json
 import time
+import uuid
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
@@ -19,7 +20,9 @@ from sqlalchemy import (
     Integer,
     String,
     Table,
+    UniqueConstraint,
     and_,
+    bindparam,
     exists,
     func,
     literal,
@@ -29,7 +32,7 @@ from sqlalchemy import (
     true,
     update,
 )
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, Row
 
 from starpulse.github.adapters.outbound.inbox import INSERTS
 from starpulse.github.adapters.outbound.inbox import github_inbox as inbox
@@ -40,23 +43,25 @@ from starpulse.github.ports.events import Entry
 
 __all__ = ["Backlog", "SqlQueue", "backlogs", "github_inbox_state"]
 
-#: Inbox ids one seeding transaction covers.
+#: Inbox positions one seeding transaction covers.
 _SEED_WINDOW = 500
 
 github_inbox_state = Table(
     "github_inbox_state",
     metadata,
-    Column("delivery_id", String, primary_key=True),
-    Column("consumer", String, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("github_inbox_id", String),  # no foreign key: a dead row outlives the delivery the purge archived
+    Column("delivery_id", String, nullable=False),
+    Column("consumer", String, nullable=False),
     Column("status", String, nullable=False),
     Column("attempts", Integer, nullable=False),
     Column("next_attempt_at", Float, nullable=False),
     Column("last_error", String),
     Column("updated_at", Float, nullable=False),
     Index("ix_github_inbox_state_due", "consumer", "status", "next_attempt_at"),
+    UniqueConstraint("delivery_id", "consumer"),
 )
 state = github_inbox_state.c
-_SEED = ["delivery_id", "consumer", "status", "attempts", "next_attempt_at", "updated_at"]
 
 
 #: The deliveries that move a head's `pr-checks` rollup.
@@ -127,8 +132,10 @@ class SqlQueue:
         self._engine, self._consumer, self._clock, self._backfill = engine, consumer, clock, backfill
         self._insert = INSERTS[engine.dialect.name]
         self._sqlite = engine.dialect.name == "sqlite"
-        self._seeded = 0  # the newest inbox id this queue has seeded: a claim looks only past it
-        self._floor: int | None = None  # the newest inbox id the consumer holds a row for: a claim seeds only past it
+        self._seeded = 0  # the newest inbox `seq` this queue has seeded: a claim looks only past it
+        self._floor: int | None = (
+            None  # the newest inbox `seq` the consumer holds a row for: a claim seeds only past it
+        )
         self._urgent = (
             or_(*(and_(inbox.c.event == event, inbox.c.action == action) for event, action in urgent))
             if urgent
@@ -163,35 +170,49 @@ class SqlQueue:
                 == 1
             )
 
+    def _seed(self, deliveries: Collection[Row], status: str, now: float) -> None:
+        """A `status` row of this consumer for each of `deliveries` (inbox `delivery_id`) it holds none for."""
+        if not deliveries:
+            return
+        row = {
+            "consumer": self._consumer,
+            "status": status,
+            "attempts": 0,
+            "next_attempt_at": now,
+            "updated_at": now,
+        }
+        # Read from the inbox by the insert itself: a delivery purged since the caller's read gets no row.
+        found = select(
+            bindparam("new_id", type_=String), inbox.c.id, inbox.c.delivery_id, *(literal(v) for v in row.values())
+        ).where(inbox.c.delivery_id == bindparam("delivery"))
+        insert = self._insert(github_inbox_state).from_select(["id", "github_inbox_id", "delivery_id", *row], found)
+        with self._engine.begin() as db:
+            db.execute(
+                insert.on_conflict_do_nothing(),
+                [{"new_id": str(uuid.uuid7()), "delivery": delivery.delivery_id} for delivery in deliveries],
+            )
+
     def _start(self, now: float) -> int:
-        """The inbox id a claim seeds past: the newest delivery the consumer holds a row for, which is the newest delivery
+        """The inbox `seq` a claim seeds past: the newest delivery the consumer holds a row for, which is the newest delivery
         (or the newest `backfill`) for a consumer with no row: the empty inbox starts it at 0. Every older delivery was
-        seeded or never will be, and a walk from the oldest row after each restart held the lock for minutes. A Postgres
-        sequence commits out of order, so there it is the oldest row: a lower id can still land after a higher one."""
-        newest_first = inbox.c.id.desc() if self._sqlite else inbox.c.id
+        seeded or never will be, and a walk from the oldest row after each restart held the lock for minutes. Postgres
+        commits positions out of order, so there it is the oldest row: a lower one can still land after a higher one."""
+        newest_first = inbox.c.seq.desc() if self._sqlite else inbox.c.seq
         with self._engine.connect() as db:
             floor = db.execute(
-                select(inbox.c.id)
-                .where(exists().where(state.consumer == self._consumer), self._held)  # no row of its own: no walk of the inbox
+                select(inbox.c.seq)
+                .where(
+                    exists().where(state.consumer == self._consumer), self._held
+                )  # no row of its own: no walk of the inbox
                 .order_by(newest_first)
                 .limit(1)
             ).scalar_one_or_none()
         if floor is None and self._floor is None:
-            newest = (
-                select(inbox.c.id, inbox.c.delivery_id)
-                .order_by(inbox.c.id.desc())
-                .limit(self._backfill or 1)
-                .subquery()
-            )
-            status = "pending" if self._backfill else "skipped"
-            head = select(
-                newest.c.delivery_id, literal(self._consumer), literal(status), literal(0), literal(now), literal(now)
-            ).where(
-                newest.c.id > 0  # SQLite reads `ON CONFLICT` after a bare `FROM` as a join
-            )
-            with self._engine.begin() as db:
-                db.execute(self._insert(github_inbox_state).from_select(_SEED, head).on_conflict_do_nothing())
-                floor = db.execute(select(func.coalesce(func.min(newest.c.id), 0))).scalar_one()
+            newest = select(inbox.c.seq, inbox.c.delivery_id).order_by(inbox.c.seq.desc()).limit(self._backfill or 1)
+            with self._engine.connect() as db:
+                anchors = db.execute(newest).all()
+            self._seed(anchors, "pending" if self._backfill else "skipped", now)
+            floor = min((anchor.seq for anchor in anchors), default=0)
         self._floor = self._floor if floor is None else floor
         return self._floor or 0
 
@@ -210,39 +231,38 @@ class SqlQueue:
         if self._narrowed:
             self._skip_unclaimable()
         now = self._clock()
-        newest = select(func.coalesce(func.max(inbox.c.id), 0))
+        newest = select(func.coalesce(func.max(inbox.c.seq), 0))
         due = (
             select(inbox, state.attempts)
             .join(github_inbox_state, state.delivery_id == inbox.c.delivery_id)
             .where(
                 state.consumer == self._consumer, state.status == "pending", state.next_attempt_at <= now, self._only
             )
-            .order_by(inbox.c.id)
+            .order_by(inbox.c.seq)
             .limit(limit)
         )
         with self._engine.connect() as db:
             seeded = db.execute(newest).scalar_one()
-        # SQLite has one writer, so ids commit in order; a Postgres sequence does not, and always looks from the start.
-        # An inbox that lost its newest rows reuses their ids.
+        # SQLite has one writer, so positions commit in order; Postgres does not, and always looks from the start.
+        # An inbox that lost its newest rows reuses their positions.
         after = self._seeded if self._sqlite and self._seeded <= seeded else 0
         after = max(after, self._start(now) if after == 0 else self._floor or 0)
         # A delivery older than `RETENTION` is never seeded: `purge` dropped its row once it was done, and a restart that
         # seeded it again replayed a week of deliveries ahead of the fresh ones.
-        # A seed holds SQLite's one write lock while it scans: a first claim over a multi-GB inbox took over a minute and
-        # dropped the listener's saves, so a window of ids is one transaction and the listener writes between windows.
+        # A first claim over a multi-GB inbox in one transaction held SQLite's one write lock for over a minute and dropped
+        # the listener's saves, so each window of positions is its own transaction and the listener writes between them.
         window = _SEED_WINDOW if self._sqlite else max(seeded - after, 1)
         for start in range(after, seeded, window):
-            unseen = select(
-                inbox.c.delivery_id, literal(self._consumer), literal("pending"), literal(0), literal(now), literal(now)
-            ).where(
-                inbox.c.id > start,
-                inbox.c.id <= min(start + window, seeded),
+            unseen = select(inbox.c.delivery_id).where(
+                inbox.c.seq > start,
+                inbox.c.seq <= min(start + window, seeded),
                 inbox.c.received_at >= now - RETENTION,
                 ~self._held,
                 self._only,
             )
-            with self._engine.begin() as db:
-                db.execute(self._insert(github_inbox_state).from_select(_SEED, unseen).on_conflict_do_nothing())
+            with self._engine.connect() as db:
+                found = db.execute(unseen).all()
+            self._seed(found, "pending", now)
         with self._engine.connect() as db:
             # an urgent delivery waits behind no backlog: the batch holds it alone, and the next claim the older ones
             rows = db.execute(due.where(self._urgent)).all() if self._urgent is not None else []
@@ -262,14 +282,14 @@ class SqlQueue:
         """A statement whose value moves when `look` may have: a new inbox row, or a pending row's due time."""
         consumer = self._consumer.replace("'", "''")
         return (
-            f"SELECT (SELECT coalesce(max(id), 0) FROM {inbox.name}), "
+            f"SELECT (SELECT coalesce(max(seq), 0) FROM {inbox.name}), "
             f"(SELECT min(next_attempt_at) FROM {github_inbox_state.name} WHERE consumer = '{consumer}' AND status = 'pending')"
         )
 
     def look(self) -> tuple[int, float | None]:
-        """The newest inbox id and `due_in`, in one read: a consumer whose last look saw neither move has nothing to claim."""
+        """The newest inbox `seq` and `due_in`, in one read: a consumer whose last look saw neither move has nothing to claim."""
         with self._engine.connect() as db:
-            head = db.execute(select(func.coalesce(func.max(inbox.c.id), 0))).scalar_one()
+            head = db.execute(select(func.coalesce(func.max(inbox.c.seq), 0))).scalar_one()
             earliest = db.execute(
                 select(func.min(state.next_attempt_at)).where(
                     state.consumer == self._consumer, state.status == "pending"
@@ -366,7 +386,7 @@ class SqlQueue:
         )
         found: list[str] = []
         with self._engine.begin() as db:
-            for row in db.execute(select(inbox.c.delivery_id, inbox.c.body).where(*names).order_by(inbox.c.id.desc())):
+            for row in db.execute(select(inbox.c.delivery_id, inbox.c.body).where(*names).order_by(inbox.c.seq.desc())):
                 if len(found) == 20:
                     break
                 payload = json.loads(row.body)
