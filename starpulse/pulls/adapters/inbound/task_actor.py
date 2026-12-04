@@ -2337,6 +2337,16 @@ class TaskActor:
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
         return open_ + self._feed.settled_ids()
 
+    def parked_since(self) -> dict[str, float]:
+        """The tasks in the attention lane, with when each entered it: `follow_holder_idle` reads a dispatch published since
+        as one the actor may not have heard."""
+        feed = self._feed
+        return {
+            agent["id"]: agent["entered"]
+            for agent in feed.open_tasks(("entered_at",))
+            if agent["state"] == feed.roles.attention
+        }
+
     def entered_parked(self) -> dict[str, float]:
         """The In Progress tasks whose last lane change came from the attention or done lane, with when it came: a holder not
         heard since that move was never woken by it when the move landed while the server restarted, since no lane event
@@ -3806,15 +3816,19 @@ class TaskActor:
         )
 
     def _release(self, name: str) -> None:
-        # The hook's return does not prove a session started (it may stop waiting on a start that later fails), so the
-        # release stays owed until one is heard, and `holder_ended` resumes it once the start bound has passed.
+        # The hook's return does not prove a session started (it may stop waiting on a start that later fails), and a
+        # hook killed at its timeout does not prove none did (its start goes on without it), so the release stays owed
+        # until one is heard, and `holder_ended` resumes it once the start bound has passed. Parking on a timeout
+        # would leave that session running on a Waiting task.
         try:
-            self._released(name, self._feed.roles.working)
-        except Exception:
-            with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
-                self._memory.keep(name, release_due=None)
-            raise
-        else:
+            try:
+                self._released(name, self._feed.roles.working)
+            except Exception as error:
+                if not start_requests.transient(str(error)):
+                    with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
+                        self._memory.keep(name, release_due=None)
+                    raise
+                logger.warning("task actor: the release of %s is unanswered, not failed: %s", name, error)
             with self._lock:
                 if self._memory.has(name, "release_due"):  # no SESSION_STARTED yet
                     self._retrying[name] = lambda: self._release_unheard(name)
