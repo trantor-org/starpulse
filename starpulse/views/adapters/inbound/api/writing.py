@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
 from starpulse.contracts.api.dto.errors import Refusal, refusal
-from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker
+from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker, operation_key
 from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import RETRY_AFTER_S, checked, may_write, source_refusal, write_refusal
 from starpulse.views.model.encoding import encode
@@ -61,7 +61,9 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
                     except ClientDisconnect:
                         return Response(status_code=400)  # the client left mid-body; nobody reads this
             finally:
-                write_durations.observe(request.scope.get(ROUTE, "other"), arrived, steps)
+                template = request.scope.get(ROUTE)
+                label = operation_key(request.method, template) if template else "other"
+                write_durations.observe(label, arrived, steps)
             if response is None:
                 return PlainTextResponse("Not Found", 404)
             return response

@@ -577,7 +577,9 @@ async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: 
             return _splice(info, *await _worker(info, _machine_array, info.context["feed"], shape, only))
     placed = await _worker(info, info.context["feed"].machine_agents, only)
     if trail is not None:
-        placed = [(name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed]
+        placed = [
+            (name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed
+        ]
     return [{"machine": name, **agent} for name, agent in placed]
 
 
@@ -1479,19 +1481,22 @@ def _kept(feed: Any, change: dict, narrowing: Mapping[str, Any]) -> dict:
     return change if kept else {**change, "task": None, "settled": None, "machineTask": None}
 
 
-def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str]) -> str:
-    """The metric's `operation`: the name a view declares, else the schema's `root.child` fields the operation selects
-    (`task.spend`), never a client-chosen name; more than `_LABEL_FIELDS` of them name only the root fields, and an
-    operation that selects none is `other`."""
+def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str]) -> tuple[str, str]:
+    """The metric's `operation` and `root`, never a client-chosen name. `root` is the root fields the operation selects
+    (`board+tasks`). `operation` is the name a view declares, else the schema's `root.child` fields selected
+    (`task.spend`); more than `_LABEL_FIELDS` of them name only the root fields. `root` is `other` when the operation
+    selects none, and so is an `operation` no view declares."""
     name = payload.get("operationName")
-    if isinstance(name, str) and any(name in task_graphql.operations(view) for view in views.values()):
-        return name
+    named = isinstance(name, str) and any(name in task_graphql.operations(view) for view in views.values())
     operation = get_operation_ast(document, name if isinstance(name, str) else None) if document else None
     if operation is None:
-        return "other"
+        return (name if named else "other"), "other"
     root_type = SCHEMA.subscription_type if operation.operation is OperationType.SUBSCRIPTION else SCHEMA.query_type
     roots = root_type.fields  # type: ignore[union-attr]
     selected = [s for s in operation.selection_set.selections if isinstance(s, FieldNode) and s.name.value in roots]
+    root_names = "+".join(sorted({root.name.value for root in selected})) or "other"
+    if named:
+        return name, root_names
     parts = []
     for root in selected:
         fields = getattr(get_named_type(roots[root.name.value].type), "fields", {})
@@ -1499,8 +1504,8 @@ def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str
         names = [c.name.value for c in children if isinstance(c, FieldNode) and c.name.value in fields]
         parts += [f"{root.name.value}.{c}" for c in names] or [root.name.value]
     if len(parts) > _LABEL_FIELDS:
-        parts = [root.name.value for root in selected]
-    return "+".join(sorted(set(parts))) or "other"
+        return root_names, root_names
+    return "+".join(sorted(set(parts))) or "other", root_names
 
 
 @lru_cache(maxsize=64)  # a client picks the query, so the memo is bounded
@@ -1588,7 +1593,7 @@ def _row_count(data: Any, spliced: Mapping[str, tuple[str, int]]) -> int:
     return total
 
 
-async def _run(request: Request, operation: list[str], client: str) -> Response:
+async def _run(request: Request, labels: list[str], client: str) -> Response:
     api = seams(request)
     refusal = refused(request)
     if refusal is not None:
@@ -1606,7 +1611,7 @@ async def _run(request: Request, operation: list[str], client: str) -> Response:
             document, errors = _checked(payload["query"])
         except GraphQLError as error:  # a parse error, answered as a validation one
             errors = [error]
-        operation[:] = [_label(payload, document, api.services.views)]
+        labels[:] = _label(payload, document, api.services.views)
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.resolvers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, context)
@@ -1621,7 +1626,7 @@ async def _run(request: Request, operation: list[str], client: str) -> Response:
     for token in list(spliced):
         body = body.replace(f'["{token}"]'.encode(), spliced.pop(token)[0].encode(), 1)
     if succeeded:
-        request_durations.observe_response(client, operation[0], rows, len(body))
+        request_durations.observe_response(client, labels[0], rows, len(body))
     response = answer(request, body, 200 if succeeded else 400)
     if spans:
         response.headers["server-timing"] = _server_timing(
@@ -1632,12 +1637,12 @@ async def _run(request: Request, operation: list[str], client: str) -> Response:
 
 async def serve(request: Request) -> Response:
     started = time.monotonic()
-    operation = ["none"]
+    labels = ["none", "other"]
     client = request.headers.get("x-starpulse-client", "")
     try:
-        return await _run(request, operation, client)
+        return await _run(request, labels, client)
     finally:
-        request_durations.observe("/graphql", frozenset(), b"", client, time.monotonic() - started, operation[0])
+        request_durations.observe("/graphql", frozenset(), b"", client, time.monotonic() - started, *labels)
 
 
 routes: list[ApiRoute] = [WriteRoute("/graphql", ("POST",), serve)]

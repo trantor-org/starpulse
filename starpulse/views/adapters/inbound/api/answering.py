@@ -12,6 +12,7 @@ from anyio import to_thread
 from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.routing import compile_path
 
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.model.encoding import encode
@@ -26,6 +27,11 @@ WORKERS = "starpulse.workers"  # in a request's scope: the limiter of the thread
 CAUGHT_UP_S = "starpulse.caught_up_s"  # in a request's scope: the seconds it waited to apply what the workers keep
 ROUTE = "starpulse.route"  # in a traced request's scope: its route template, the label a metric may carry
 RAN = "starpulse.ran"  # in a traced request's scope: what its worker thread calls once it has the request
+
+
+def operation_key(method: str, template: str) -> str:
+    """The route as the OpenAPI document names it, `METHOD /path`: `template` without its converters."""
+    return f"{method} {compile_path(template)[1]}"
 
 
 def _nothing() -> None:

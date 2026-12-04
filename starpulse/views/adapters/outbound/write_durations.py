@@ -2,7 +2,7 @@
 
 `starpulse_write_duration_seconds{route,step}` holds, for every write, the seconds each of its `write_steps` took
 (`queue`, the steps the board code marks, `answer`) and, as `step="total"`, the seconds from its arrival to its answer.
-`route` is the route template, never the path, so a task id never becomes a label; a write served outside a traced
+`route` is the OpenAPI operation (`PUT /api/tasks/{id}`), never the path, so a task id never becomes a label; a write served outside a traced
 route (a bare test app) reads `other`.
 """
 
@@ -16,7 +16,7 @@ BUCKETS = (0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300)
 _registry = CollectorRegistry()
 _durations = Histogram(
     "starpulse_write_duration_seconds",
-    "Seconds each step of a board write took, and its total from arrival to answer, by route template",
+    "Seconds each step of a board write took, and its total from arrival to answer, by OpenAPI operation",
     ["route", "step"],
     buckets=BUCKETS,
     registry=_registry,
