@@ -347,7 +347,7 @@ class BridgeFile(_Table):
             "The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the "
             "task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the "
             "task id. It ends the task's idle session, so it should return at once rather than wait on the end. "
-            "Empty runs none."
+            "Up to four of these run at once, and one task's run in turn. Empty runs none."
         ),
     )
     end_lanes: list[str] = Field(

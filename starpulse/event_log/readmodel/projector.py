@@ -1,5 +1,6 @@
 """The projector: folds Task Events into the read model and remembers how far it got."""
 
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -28,6 +29,9 @@ MACHINE_CHECKPOINT = "read-model:machine-tasks"
 #: holding the index writes its search row. The name carries the lane rule, so a rule change reindexes every row.
 SEARCH_CHECKPOINT = "read-model:search-comments"
 BATCH = 500
+#: How long a pass over every task leaves the write lock free between batches: longer than SQLite's longest busy-retry
+#: sleep, so a waiting writer takes it. With no gap, a writer retrying on a timer meets the next batch every time.
+YIELD = 0.2
 
 
 class Projector:
@@ -101,12 +105,14 @@ class Projector:
     def restate_all(self) -> None:
         """Restate every task's card fields: what a store folded before they were kept holds none until its task changes.
 
-        Each batch commits on its own, so the pulls consumer or a fold waits one batch for the write lock, never the whole
-        store's restate past its busy wait. A restate rereads the rows it derives from, so a fold between batches loses nothing.
+        Each batch commits on its own and the lock is left free between them, so a live writer waits one batch for it, never
+        the whole store's restate past its busy wait. A restate rereads the rows it derives from, so a fold between batches loses nothing.
         """
         with self._engine.connect() as db:
             ids = list(db.execute(select(tasks.c.id)).scalars())
         for start in range(0, len(ids), BATCH):
+            if start:
+                time.sleep(YIELD)
             with self._engine.begin() as db:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
                 self._restate(db, ids[start : start + BATCH])
