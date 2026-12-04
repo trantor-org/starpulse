@@ -290,8 +290,8 @@ doc_index = Table(
 )
 
 #: One view's fold of one harness session, as plain JSON: the persisted result the analytics views combine, and no
-#: signal behind it. A session has a `ledger` row (the state its next export folds from), the `steps`, `cost` and
-#: `spend` results, and the skill-cost worker's `counted` row. `folded_through` is the revision of the write that made
+#: signal behind it. A session has a `ledger` row (the state its next export folds from), the `calls`, `cost` and
+#: `spend` results, and the skill-cost worker's `counted` and `counted_calls` rows. `folded_through` is the revision of the write that made
 #: the row, taken from the `signal_folds_revision` setting. `basis` is dead, written as empty: the baseline squash drops
 #: the column. `first_at` and `last_at` are the times of the session's first and last signal.
 signal_folds = Table(

@@ -51,10 +51,10 @@ session's first claim or task-naming switch, when its launch branch names no tas
 What the server keeps of a session is three folds, advanced as each batch of its signals arrives and stored in
 `starpulse_signal_folds` beside the session's `ledger` row (the settled tail and the state the folds resume from):
 
-- `steps`: one row per model request, with its model, effort, token counts, the activities and shell commands of the
-  tool calls it owns, the skill in force and whether it is an eval step.
-- `cost`: one row per task and skill of those steps: the steps, a subagent's, the wasted ones, the seconds and the
-  peak context.
+- `calls`: what the session series count: the main thread's tool calls per activity and the prompt tokens of its first
+  main request that held any.
+- `cost`: one row per task and skill of its model requests: the requests, a subagent's, the wasted ones, the seconds and
+  the peak context.
 - `spend`: the captured, non-auxiliary steps that belong to a task, with whether each edits, each task's first claim
   time and its compactions; the task detail's `spend` field combines them.
 
@@ -129,7 +129,7 @@ as its tool name. Claude Code caps each `tool_input` string over 512 characters,
 including the directory after `--project` or `--directory`. The path a file tool read or wrote is kept raw and cut at read time to an *area*, its first two
 components below an `[analytics]` root. A session no branch or claim ever ties to a task has steps with no task.
 
-Nothing in the server groups those activities now: the offload and correction reports read the stored `steps` rows in
+Nothing in the server groups those activities now: the offload and correction reports read the stored Traces in
 process and group them themselves.
 
 ## Save GitHub webhook deliveries

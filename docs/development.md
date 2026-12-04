@@ -26,7 +26,8 @@ rules (an unused import or an undefined name fails) and the format, lint and typ
 The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
 Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
 grew (a format finding by one line a file); the tree predates these checks, so it ratchets rather than requiring zero.
-Run with no pull request base, it passes and says so. With `--local` it takes the work tree, untracked files included, as
+Run with no pull request base, it passes and says so; a pull request whose target branch the mirror lacks fails, as
+does a tool a signal kills. With `--local` it takes the work tree, untracked files included, as
 the head and the commit it left `origin/main` at (`LINT_DIFF_BASE` overrides it) as the base, which suits a commit
 hook. The `python` pipeline's status, the ruleset's required check, passes when the selected run did, including
 when `scope` chose no test.

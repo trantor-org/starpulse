@@ -1,4 +1,4 @@
-"""The per-session ledger: a session's `steps`, `cost` and `spend` folds, advanced one export at a time.
+"""The per-session ledger: a session's step rows and its `cost` and `spend` folds, advanced one export at a time.
 
 A session's folds are pure functions of its signals, and StarPulse keeps no signal past its fold. The ledger is the
 state that lets an export be folded without the signals before it: the step rows already settled, the raw signals of
@@ -187,7 +187,7 @@ def last_claim(state: dict[str, Any] | None) -> tuple[str, float] | None:
 
 
 def steps_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The `steps` fold of a session: its step rows as plain JSON data."""
+    """The step rows of a session as plain JSON data; no fold of them is stored."""
     return [row["step"] for row in rows]
 
 

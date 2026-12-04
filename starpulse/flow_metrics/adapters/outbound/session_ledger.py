@@ -1,8 +1,9 @@
 """The sessions' folds as the event log keeps them: `starpulse_signal_folds`, advanced one export at a time.
 
-A session has four rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads) and the
-`steps`, `cost` and `spend` results the views combine, rewritten together with each export that touches it. Each
-rewrite carries a new revision in `folded_through`, taken from one counter in the settings under the same write lock
+A session has four rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads), the
+`cost` and `spend` results the views combine, and `calls`, the totals the session series count
+(`flow_metrics.model.steps.session_totals`), rewritten together with each export that touches it. No per-step result is
+stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the settings under the same write lock
 (`BEGIN IMMEDIATE`, which also orders two receivers that name one session), so a reader holding the revision it last saw
 finds every session an export advanced since.
 
@@ -39,6 +40,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.tables import settings, signal_fold_parts, signal_folds
 from starpulse.flow_metrics.adapters.outbound import stays, traces
 from starpulse.flow_metrics.model import ledger
+from starpulse.flow_metrics.model.steps import session_totals
 from starpulse.flow_metrics.model.traces import cases_of
 
 __all__ = ["LEDGER", "REVISION", "VIEWS", "SessionLedger", "folded_past", "whole_spend"]
@@ -49,7 +51,7 @@ log = logging.getLogger(__name__)
 REVISION = "signal_folds_revision"
 #: The view that holds a session's ledger state, and the views its results are kept under.
 LEDGER = "ledger"
-VIEWS = ("steps", "cost", "spend")
+VIEWS = ("calls", "cost", "spend")
 #: The parts view holding the ledger's signals not yet settled.
 TAIL = "tail"
 _KEYS: dict[str, Callable[[dict[str, Any]], str]] = {
@@ -196,7 +198,7 @@ class SessionLedger:
             }
             results: dict[str, Any] = {
                 LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
-                "steps": ledger.steps_of(folded.rows),
+                "calls": session_totals(ledger.steps_of(folded.rows)),
                 "cost": ledger.cost_of(folded.rows),
                 "spend": ledger.spend_of(folded._replace(rows=folded.rows[len(settled) :]), harness, session),
             }

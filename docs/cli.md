@@ -443,7 +443,7 @@ is not SQLite, which its own backup tool owns. The read lock is held only for th
 
 ## Session folds in the history database
 
-The adapters send each harness signal to the server, which folds it into the session's `ledger`, `spend`, `steps` and `cost` rows in `starpulse_signal_folds` and keeps no signal row. No verb fills or reads them: the `signal-folds` follower and a task's GraphQL `spend` field read the fold rows, and no prune deletes them.
+The adapters send each harness signal to the server, which folds it into the session's `ledger`, `spend`, `calls` and `cost` rows in `starpulse_signal_folds` and keeps no signal row. No verb fills or reads them: the `signal-folds` follower and a task's GraphQL `spend` field read the fold rows, and no prune deletes them.
 
 ## Reloading a running serve
 
