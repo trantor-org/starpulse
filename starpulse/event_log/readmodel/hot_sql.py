@@ -188,12 +188,12 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 
 
 @lru_cache(maxsize=32)  # a string per selection; a client picks the selection, so the memo is bounded
-def cards(shape: Shape, parts: bool = False) -> str:
+def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
     """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`), in id order, each as its card's JSON
     text `card`, an object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of
     its row the fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `kind`, `size`, its `profile` and
     `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the bound
-    `attention` lane as `waiting`."""
+    `attention` lane as `waiting`. With `only`, just those whose id the bound JSON array `only` holds."""
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ") AS card"
     columns = [card]
@@ -212,7 +212,8 @@ def cards(shape: Shape, parts: bool = False) -> str:
             _column("skill"),
             _column("substate"),
         ]
-    return f"SELECT {', '.join(columns)} FROM {_T} WHERE {_LIVE} ORDER BY {_column('id')}"
+    where = f"{_LIVE} AND {_column('id')} IN (SELECT value FROM json_each(:only))" if only else _LIVE
+    return f"SELECT {', '.join(columns)} FROM {_T} WHERE {where} ORDER BY {_column('id')}"
 
 
 #: A criterion whole, as `listed` reads it.

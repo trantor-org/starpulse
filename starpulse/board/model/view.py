@@ -114,6 +114,11 @@ def _lane(agent: dict[str, Any], phase: str | None) -> str:
     return "waiting" if agent["state"] == "in_progress" and phase == "parked" else agent["state"]
 
 
+def lanes_read_in(column: str) -> list[str]:
+    """The lanes whose tasks may read in `column`, the reverse of `_lane`."""
+    return [column, "in_progress"] if column == "waiting" else [column]
+
+
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
 _OPENED = ("pr_opened", "ci_green", "pr_ready")
 

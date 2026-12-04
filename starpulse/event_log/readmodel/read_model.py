@@ -5,7 +5,7 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from pydantic_core import from_json
+from pydantic_core import from_json, to_json
 from sqlalchemy import Connection, Engine, Select, func, or_, select, union_all
 
 from starpulse.event_log import fixed_sql
@@ -95,14 +95,21 @@ class ReadModel:
             return from_json(db.exec_driver_sql(sql, params).scalar_one())
 
     def cards(
-        self, done: str, since: float, shape: hot_sql.Shape, *, parts: bool = False, attention: str = ""
+        self,
+        done: str,
+        since: float,
+        shape: hot_sql.Shape,
+        *,
+        parts: bool = False,
+        attention: str = "",
+        only: Collection[str] | None = None,
     ) -> list[Any]:
         """The live Tasks as `hot_sql.cards` has them: each card's JSON text of `shape`, and with `parts` the row
-        parts the feed draws the rest of its fields from."""
+        parts the feed draws the rest of its fields from; with `only`, just those of that id set."""
+        named = {} if only is None else {"only": to_json(list(only)).decode()}
         with self._reading() as db:
-            return db.exec_driver_sql(
-                hot_sql.cards(shape, parts), {"since": since, "attention": attention, **hot_sql.done_params(done)}
-            ).all()
+            params = {**named, "since": since, "attention": attention, **hot_sql.done_params(done)}
+            return db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).all()
 
     def archived(
         self,

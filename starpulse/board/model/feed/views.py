@@ -323,14 +323,16 @@ class ViewMethods:
         ]
         return [self._active(agent) for agent in agents] if "active" in reads else agents
 
-    def cards(self, shape: Shape) -> tuple[str, int]:
-        """The live Tasks' cards of `shape` (`CARD_FIELDS`) as one JSON array, in id order, and how many: SQL writes
+    def cards(self, shape: Shape, only: Collection[str] | None = None) -> tuple[str, int]:
+        """The live Tasks' cards (with `only`, just those ids) of `shape` (`CARD_FIELDS`) as one JSON array, in id order, and how many: SQL writes
         each card's JSON, and the feed adds only the fields it alone holds, so no card is decoded, built or encoded."""
         written = tuple(field for field in shape if field[1] in CARD_JSON)
         added = [field for field in shape if field[1] not in CARD_JSON]
         roles = self._roles
         attention = lane_id(roles.attention or "")
-        rows = self._read_model.cards(roles.done, self.done_since(), written, parts=bool(added), attention=attention)
+        rows = self._read_model.cards(
+            roles.done, self.done_since(), written, parts=bool(added), attention=attention, only=only
+        )
         if not added:
             return "[" + ",".join(row.card for row in rows) + "]", len(rows)
         # each card's object less its `}`, then the added fields' object less its `{`
