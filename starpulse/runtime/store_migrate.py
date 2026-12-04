@@ -4,6 +4,8 @@ Opening a store runs none of this (`HistoryStore` refuses one the chain has not 
 migrated here before `serve` opens it. Besides the schema and the summaries it moves the operator state once kept in
 files (the scheduler switch, the run ledger) into the store, each once: the file is logged as
 imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at the chain's head and nothing to import.
+With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
+drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
 not allow, a config that cannot be read, or a board the config does not assemble.
 """
@@ -25,7 +27,7 @@ lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import migrate, revision, settled as at_head
+lazy from starpulse.event_log.migrate import downgrade, migrate, revision, settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
@@ -63,13 +65,16 @@ _REFOLD = "refold"
 def main(argv: Sequence[str] | None = None) -> int:
     """Migrate the store the config names, import its old files and build its summaries; 0 once it is at the head.
 
-    With `--check` it migrates nothing and exits 0 when `settled`, else 1.
+    With `--check` it migrates nothing and exits 0 when `settled`, else 1. With `--downgrade` it takes the store back to
+    that revision instead, and raises, the store unchanged, when a revision cannot go back.
     """
     parser = argparse.ArgumentParser(prog="starpulse migrate", description="bring the store to its current schema")
     parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--check", action="store_true", help="migrate nothing: exit 0 when the store needs no migrate, else 1"
     )
+    mode.add_argument("--downgrade", metavar="REV", help="take the store back to revision REV, for a rollback")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
@@ -79,12 +84,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ConfigError, OSError, ValueError) as exc:
         parser.error(f"{path}: {exc}")
     base = path.parent if path else Path.cwd()
+    url = database_url(config.database_url, base)
+    shown = make_url(url).render_as_string(hide_password=True)
+    if args.downgrade:
+        _take_back(url, args.downgrade)
+        print(json.dumps({"store": shown, "revision": args.downgrade}))
+        return 0
     try:
         board, machines, *_ = declared(config, base)
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
-    url = database_url(config.database_url, base)
-    shown = make_url(url).render_as_string(hide_password=True)
     if args.check:
         done = settled(url)
         print(json.dumps({"store": shown, "settled": done}))
@@ -101,6 +110,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(json.dumps({"store": shown}))
     return 0
+
+
+def _take_back(url: str, to: str) -> None:
+    engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
+    try:
+        downgrade(engine, to)
+    finally:
+        engine.dispose()
 
 
 def settled(url: str) -> bool:

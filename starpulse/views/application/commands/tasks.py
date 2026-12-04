@@ -83,12 +83,12 @@ _BOARD_SECTIONS = ("Needs attention", "Operator decision", "Start Criteria", "Re
 _SECTION_HEADING = re.compile(r"^## +(.*?)[ \r]*$", re.M)
 
 
-def _board_sections(description: str) -> str:
+def _board_sections(description: str, names: tuple[str, ...] = _BOARD_SECTIONS) -> str:
     found = list(_SECTION_HEADING.finditer(description))
     kept = [
         description[match.start() : found[i + 1].start() if i + 1 < len(found) else len(description)].strip()
         for i, match in enumerate(found)
-        if match[1] in _BOARD_SECTIONS
+        if match[1] in names
     ]
     return "\n\n".join(kept)
 
@@ -204,7 +204,11 @@ def _edited(
         if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
             todo["startCriteria"] = stops
         if "description" in todo and lane == feed.roles.attention:
-            written = todo["description"]
+            written = str(todo["description"])
+            in_lane = agent["state"] == lane  # a move in drops an old section; a rewrite in the lane keeps it
+            if in_lane and "Needs attention" not in _SECTION_HEADING.findall(written):
+                held_ask = _board_sections(current.get("description") or "", ("Needs attention",))
+                written = todo["description"] = f"{written}\n\n{held_ask}".strip()
             asked = in_description(written) or (fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None)
             if asked != current.get("ask"):
                 todo["ask"] = asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
