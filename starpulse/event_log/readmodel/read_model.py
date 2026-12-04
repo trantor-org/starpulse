@@ -8,14 +8,14 @@ from typing import Any
 from pydantic_core import from_json, to_json
 from sqlalchemy import Connection, Engine, Select, Text, func, or_, select, type_coerce, union_all
 
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
-from starpulse.event_log.tables import task_links
 
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
-_STUB = "SELECT id, archived, state FROM starpulse_tasks WHERE id = ? OR uuid = ?"
+_STUB = "SELECT id, uuid, archived, state, updated_at FROM starpulse_tasks WHERE id = ? OR uuid = ?"
 
 
 class ReadModel:
@@ -62,10 +62,13 @@ class ReadModel:
             return rows.load_many(db, ids)
 
     def stub(self, task_id: str) -> Mapping[str, Any] | None:
-        """The id, archived flag and state of the Task `task` finds, without the criteria, comments and links of its whole row."""
+        """The id, UUID, archived flag, state and last change of the Task `task` finds, without the criteria, comments and
+        links of its whole row."""
         with self._reading() as db:
             found = db.exec_driver_sql(_STUB, (task_id, task_id)).mappings().first()
-        return found if found is not None else self.task(task_id)
+        if found is None:
+            return self.task(task_id)
+        return dict(found) | {"uuid": found["uuid"] if rows.UUID.fullmatch(found["uuid"]) else ""}  # as `task` gives it
 
     def resolve(self, token: str) -> str | None:
         """The id of the Task that `token` names, as its id in any case, its UUID or an alias; None when it names none."""
@@ -191,9 +194,8 @@ class ReadModel:
 
     def links(self, uuid: str) -> list[dict[str, Any]]:
         """Every link of the task with UUID `uuid`, of any role, oldest first, as stored."""
-        query = select(task_links.c.role, task_links.c.ref, task_links.c.requested_by, task_links.c.at)
         with self._reading() as db:
-            found = db.execute(query.where(task_links.c.task == uuid).order_by(task_links.c.at, task_links.c.ref))
+            found = db.exec_driver_sql(hot_sql.LINKS, (uuid,))
             return [{"role": role, "ref": ref, "requestedBy": by, "at": at} for role, ref, by, at in found]
 
     def citing(self, ref: str, any_case: bool = False) -> list[str]:
@@ -209,7 +211,8 @@ class ReadModel:
         if not ids:
             return {}
         with self._reading() as db:
-            return {task: found or [] for task, found in db.execute(select(tasks.c.id, tasks.c.prs).where(tasks.c.id.in_(list(ids))))}
+            found = db.exec_driver_sql(*hot_sql.stored_prs(ids)).mappings()
+            return {row["id"]: row["prs"] or [] for row in (fixed_sql.decode(tasks, row) for row in found)}
 
     def store_prs(self, prs: Mapping[str, list[dict[str, Any]]]) -> None:
         """Set the pull requests each task's row holds (`prs`, by task id): the card's scalar fields of each, so a list
@@ -232,7 +235,8 @@ class ReadModel:
 
     def finished(self, ids: Collection[str], done: str) -> set[str]:
         """The ids among `ids` of Tasks a dependency no longer waits on: archived, or Done of any age."""
-        return set(self._ids(queries.finished(ids, done)))
+        with self._reading() as db:
+            return set(db.exec_driver_sql(*hot_sql.finished(ids, done)).scalars())
 
     def done_with_source(self, source: str, done: str) -> list[str]:
         """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
@@ -283,7 +287,7 @@ class ReadModel:
     def position(self) -> int:
         """The stream position of the newest change; 0 when no Task has one."""
         with self._reading() as db:
-            return db.execute(queries.POSITION).scalar() or 0
+            return db.exec_driver_sql(hot_sql.POSITION).scalar() or 0
 
     def machine_tasks(self, machine: str, since: float | None = None) -> list[dict[str, Any]]:
         """Each agent `machine` holds that it placed at or after `since` (None: every one), as the page draws it."""

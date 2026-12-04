@@ -147,9 +147,9 @@ def get_checked(base: str) -> dict[str, Any]:
     return board_read.read_checked(base)
 
 
-def get_task(base: str, task_id: str) -> dict[str, Any]:
-    """The board the server at `base` answers narrowed to `task_id` (`board_read.read_task`): what a one-task verb reads."""
-    return board_read.read_task(base, task_id)
+def get_shown(base: str, task_id: str) -> board_read.Shown:
+    """Everything `task show` prints of `task_id`, in one read (`board_read.read_shown`)."""
+    return board_read.read_shown(base, task_id)
 
 
 def get_machine(base: str, name: str) -> dict[str, Any] | None:

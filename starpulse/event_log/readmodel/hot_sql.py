@@ -13,7 +13,7 @@ from sqlalchemy import JSON, Boolean, Column, Float
 from starpulse.contracts.tiers import DEFAULT_TIER
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY
 from starpulse.event_log.readmodel.tables import criteria, tasks
-from starpulse.event_log.tables import pull_requests
+from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.board_lanes import done_lanes
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
@@ -57,6 +57,25 @@ def ready(only: bool = False) -> str:
     """The ids of unarchived Tasks in the bound `state` that are unblocked by the done lanes (`done_params`), in id order;
     with `only`, just the bound `only` Task's id when it is one."""
     return _READY_ONE if only else _READY_ALL
+
+
+#: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
+POSITION = f'SELECT max({_column("seq")}) FROM {_T}'
+#: Every link of the Task with the bound UUID, of any role, oldest first.
+LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WHERE "task" = ? ORDER BY "at", "ref"'
+
+
+def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
+    """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek: the SQL and its parameters."""
+    params: dict[str, Any] = done_params(done)
+    settled = f"{_column('archived')} = 1 OR {_LANE.format(_column('state'))} IN {_DONE}"
+    return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
+
+
+def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
+    """The id and `prs` of each of the Tasks `ids`: the SQL and its parameters."""
+    params: dict[str, Any] = {}
+    return f"SELECT {_column('id')}, {_column('prs')} FROM {_T} WHERE {_in_ids(ids, params)}", params
 
 
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:

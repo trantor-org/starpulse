@@ -1504,6 +1504,10 @@ export interface GraphTask {
    */
   events: GraphMachineEvent[];
   /**
+   * The `dependencies` of `record` a dependency no longer waits on: each task archived or Done of any age, as `finished` answers.
+   */
+  finishedDependencies: string[];
+  /**
    * The key of the finished task this one follows up; empty when none.
    */
   follows: string;
@@ -1592,7 +1596,7 @@ export interface GraphTask {
   readable: string;
   /**
    * Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an
-   * edit names. A query selecting only `id`, `record`, `archived` and `entered` reaches an archived task too.
+   * edit names. A query selecting only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches an archived task too.
    */
   record: {
     [k: string]: unknown;

@@ -550,11 +550,10 @@ class HistoryStore:
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's `TaskCreated` Event, `by` the session its `created_by` names, else the Event's
         actor; None for a task whose History holds none, as an imported one."""
-        for event in EventStore(self.engine).read("task", task):
-            if event.type == "TaskCreated":  # after the TaskKeyed Event that names the stream
-                session = fold.apply(None, event, strict=False)["created_by"]
-                return {"at": event.at, "by": session or event.actor}
-        return None
+        if (event := EventStore(self.engine).first("task", task, "TaskCreated")) is None:
+            return None
+        session = fold.apply(None, event, strict=False)["created_by"]
+        return {"at": event.at, "by": session or event.actor}
 
     def plan_revisions(self, task: str) -> int:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""

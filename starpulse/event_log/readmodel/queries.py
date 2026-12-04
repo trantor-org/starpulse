@@ -105,12 +105,6 @@ def held_done(done: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.archived == false(), lane.in_(done_lanes(done))).order_by(tasks.c.id)
 
 
-def finished(ids: Collection[str], done: str) -> Select[Any]:
-    """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek."""
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return select(tasks.c.id).where(tasks.c.id.in_(ids), or_(tasks.c.archived == true(), lane.in_(done_lanes(done))))
-
-
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
@@ -289,7 +283,3 @@ def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
     """The id and dependencies of each Task `ids` names, archived ones included, each one a primary-key seek."""
     return select(tasks.c.id, tasks.c.dependencies).where(tasks.c.id.in_(ids))
-
-
-#: The stream position of the newest change: one seek on the `seq` index.
-POSITION = select(func.max(tasks.c.seq))

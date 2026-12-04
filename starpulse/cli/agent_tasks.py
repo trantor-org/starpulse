@@ -229,32 +229,7 @@ def _described(view: dict[str, Any], description: str, base: str, prefix: str) -
     return {**view, "description": linkify(description, base, prefix, view["prs"])}
 
 
-_RECORD = "query($id: ID!) { task(id: $id) { record archived entered } board { taskPrefix roles { done } } }"
-
-
-def _document(base: str, task_id: str) -> dict[str, Any] | None:
-    """The task query's answer for `task_id`: its stored `record`, whether it is `archived`, when it `entered` its lane,
-    its UUID as `id`, the board's `done` lane and task `prefix`; None when the board holds no record of it."""
-    data = agent_wire.graphql(base, _RECORD, {"id": task_id}, whole=True)
-    if (task := data.get("task")) is None:
-        return None
-    return {**task, "id": task["record"].get("uuid") or "", "done": data["board"]["roles"]["done"], "prefix": data["board"]["taskPrefix"]}
-
-
-_CREATION = "query($id: ID!) { task(id: $id) { creation { at by } } }"
-
-
-def _prefix(base: str) -> str:
-    """The prefix of the board's task keys, which its tasks' ids in text carry."""
-    return agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
-
-
-def _carrier(base: str, task_id: str) -> str | None:
-    """The id of the task whose file lists `task_id` as an alias (an id it was renamed from);
-    None when `task_id` is a task's own id or no task carries it."""
-    document = _document(base, task_id)
-    held = str(document["record"].get("id") or "") if document else ""
-    return None if held.casefold() in {"", task_id.casefold()} else held
+_RECORD = "query($id: ID!) { task(id: $id) { record archived } board { roles { done } } }"
 
 
 _MOVES = "query($id: ID!) { task(id: $id) { moves { to allowed reason skill writers actors { actor allowed reason skill } } } }"
@@ -277,16 +252,18 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
             record = {**record, "status": "Archived", "assignee": ""}
         return {"task": args.task, "text": render_text(record, done=done)}
     base = agent_wire.server_url(args.server, environ)
-    snapshot = agent_wire.get_task(base, args.task)  # the one task, never the whole board: a show is the commonest read
+    snapshot, prefix, document, creation = agent_wire.get_shown(base, args.task)  # one request, never the whole board
     if (agent := next(iter(board_flow(snapshot)["agents"]), None)) is None:
-        if carrier := _carrier(base, args.task):
+        if document is None:
+            raise agent_wire.CliError("not_found", f"{args.task} is not on the board")
+        carrier = str(document["record"].get("id") or "")  # another id than asked when the task was renamed from it
+        if carrier.casefold() not in {"", args.task.casefold()}:
             return show(argparse.Namespace(**{**vars(args), "task": carrier}), environ)
-        return _show_cold(base, args.task, snapshot)
+        return _show_cold(base, args.task, snapshot, prefix, document, creation)
     if agent["state"] == roles_of(snapshot).done and "description" not in agent:
-        return _show_cold(base, agent["id"], snapshot)
+        return _show_cold(base, agent["id"], snapshot, prefix, document, creation)
     # a task only the snapshot holds has no record, so no plan; any other failure is the caller's to see
-    document = _document(base, agent["id"]) or {}
-    record = document.get("record", {})
+    record = (document or {}).get("record", {})
     if record:  # the file holds an edit before the snapshot does, and a follow-up edit takes its base from this read
         agent = {
             **agent,
@@ -303,26 +280,27 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
                 {"text": item["text"], "checked": item["checked"]} for item in record.get("acceptanceCriteria") or []
             ],
         }
-    (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
-    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document), agent["description"], base, document.get("prefix") or _prefix(base))
-    return {**shown, "members": record.get("members") or {}, **_links(record), **_created(base, args.task)}
+    view = _unblocked(base, task_view(agent, snapshot), document)
+    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document or {}), agent["description"], base, prefix)
+    return {**shown, "members": record.get("members") or {}, **_links(record), **_created(creation)}
 
 
-def creation_of(base: str, task_id: str) -> dict[str, Any] | None:
-    """`{at, by}` of the task's creation; None when its History records none, or when the server refuses the field, as
-    one a release behind does, which is named on stderr."""
-    try:
-        found = agent_wire.graphql(base, _CREATION, {"id": task_id}).get("task")
-    except agent_wire.CliError as refused:
-        print(f"starpulse: creation left unread: {refused}", file=sys.stderr)
-        return None
-    return (found or {}).get("creation")
-
-
-def _created(base: str, task_id: str) -> dict[str, str | None]:
-    if (made := creation_of(base, task_id)) is None:
+def _created(made: dict[str, Any] | None) -> dict[str, str | None]:
+    if made is None:
         return {"created_at": None, "created_by": None}
     return {"created_at": datetime.fromtimestamp(made["at"], UTC).isoformat(), "created_by": made["by"]}
+
+
+def _unblocked(base: str, view: dict[str, Any], document: dict[str, Any] | None) -> dict[str, Any]:
+    """`view` waiting on its unfinished dependencies alone, which the read of its record names; a task with no record, or
+    read from a server too old to name them, takes a query of its own."""
+    if document is None or "finishedDependencies" not in document:
+        return _without_done_dependencies(base, [view])[0]
+    return _struck(view, document["finishedDependencies"])
+
+
+def _struck(view: dict[str, Any], finished: Sequence[str]) -> dict[str, Any]:
+    return {**view, "waiting_on": [dependency for dependency in view["waiting_on"] if dependency not in finished]}
 
 
 def _without_done_dependencies(base: str, views: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -333,20 +311,24 @@ def _without_done_dependencies(base: str, views: list[dict[str, Any]]) -> list[d
     if not unmet:
         return views
     try:
-        finished = set(agent_wire.graphql(base, _FINISHED, {"ids": unmet}).get("finished") or [])
+        finished = agent_wire.graphql(base, _FINISHED, {"ids": unmet}).get("finished") or []
     except agent_wire.CliError as refused:
         print(f"starpulse: dependencies left unsettled: {refused}", file=sys.stderr)
         return views
-    return [
-        {**view, "waiting_on": [dependency for dependency in view["waiting_on"] if dependency not in finished]}
-        for view in views
-    ]
+    return [_struck(view, finished) for view in views]
 
 
-def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
-    """A closed task, whole: a done task past its hot day or one off the snapshot, Done or archived, whose record is
-    read from the board; a task the board has no record of is not on it."""
-    if (document := _document(base, task_id)) is None:
+def _show_cold(
+    base: str,
+    task_id: str,
+    snapshot: dict[str, Any],
+    prefix: str,
+    document: dict[str, Any] | None,
+    creation: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """A closed task, whole: a done task past its hot day or one off the snapshot, Done or archived, read from its
+    record; a task the board has no record of is not on it."""
+    if document is None:
         raise agent_wire.CliError("not_found", f"{task_id} is not on the board")
     record = document["record"]
     lane = lane_id(record["status"])
@@ -354,14 +336,14 @@ def _show_cold(base: str, task_id: str, snapshot: dict[str, Any]) -> dict[str, A
     # settled rows read archived whatever their file says: a Done file is Done, only another status is truly archived
     state = lane if lane == done or not document.get("archived") else ARCHIVED
     agent = cold_agent(record["id"], record, state, document.get("entered"))
-    (view,) = _without_done_dependencies(base, [task_view(agent, snapshot)])
-    described = _described(_keyed(view, document), agent["description"], base, document["prefix"])
+    view = _unblocked(base, task_view(agent, snapshot), document)
+    described = _described(_keyed(view, document), agent["description"], base, prefix)
     return {
         **described,
-        "final_summary": linkify(record.get("finalSummary", ""), base, document["prefix"], view["prs"]),
+        "final_summary": linkify(record.get("finalSummary", ""), base, prefix, view["prs"]),
         "members": record.get("members") or {},
         **_links(record),
-        **_created(base, task_id),
+        **_created(creation),
     }
 
 
@@ -740,10 +722,11 @@ def _task_edit_call(
 
 
 def _read_document(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The board's answer for the task `args.task`: its `record`, and whether it is `archived`."""
-    if (document := _document(agent_wire.server_url(args.server, environ), args.task)) is None:
+    """The board's answer for the task `args.task`: its `record`, whether it is `archived`, and the board's `done` lane."""
+    data = agent_wire.graphql(agent_wire.server_url(args.server, environ), _RECORD, {"id": args.task}, whole=True)
+    if (task := data.get("task")) is None:
         raise agent_wire.CliError("not_found", f"{args.task} is not on the board")
-    return document
+    return {**task, "done": data["board"]["roles"]["done"]}
 
 
 def _read_record(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

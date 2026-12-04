@@ -226,9 +226,9 @@ def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
         found = found.get("machinePath") or {"path": [], "steps": 0}
         return {"task": args.task, "machine": args.machine, "path": found["path"], "steps": found["steps"]}
     path = found.get("path", [])
-    from starpulse.cli import agent_tasks  # as `_later` does: only the verb that runs pays for the module
+    from starpulse.cli import board_read  # as `_later` does: only the verb that runs pays for the module
 
-    if made := agent_tasks.creation_of(base, args.task):
+    if made := board_read.creation_of(base, args.task):
         path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
     return {
         "task": args.task,
