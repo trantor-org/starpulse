@@ -106,6 +106,7 @@ _TRAIL = (
         _HARNESS,
         latest_events.c.event.in_((DISPATCHED, ENDED)),
         latest_events.c.occurred_at <= bindparam("until"),
+        latest_events.c.occurred_at > bindparam("since"),
     )
     .order_by(latest_events.c.occurred_at.desc(), latest_events.c.id.desc())
 )
@@ -146,12 +147,12 @@ def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str
     return found
 
 
-def _unended_dispatch(engine: Engine, task: str, until: float) -> dict[str, str] | None:
-    """The data of the newest dispatch of `task` up to `until` whose session no later end names, whatever harness events
-    its session sent since: one indexed lookup."""
+def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, str] | None:
+    """The data of the newest dispatch of `task` after `since` and up to `until` whose session no later end names,
+    whatever harness events its session sent since: one indexed lookup."""
     ends: list[str] = []
     with engine.connect() as db:
-        for event, fields in db.execute(_TRAIL, {"task": task, "until": until}):
+        for event, fields in db.execute(_TRAIL, {"task": task, "until": until, "since": since}):
             session = str(((fields or {}).get("data") or {}).get("session") or "")
             if event == ENDED:
                 ends.append(session)
@@ -175,6 +176,7 @@ def follow_holder_idle(
     closed: Callable[[], list[str]] = list,
     covered: Callable[[str, float], bool] = lambda _task, _at: False,
     parked: Callable[[], list[str]] = list,
+    parked_since: Callable[[], dict[str, float]] = dict,
     moved_in: Callable[[], dict[str, float]] = dict,
     session: Callable[[str, str], None] = lambda _task, _event: None,
     gone: Callable[[str], str] = lambda _task: "",
@@ -200,7 +202,9 @@ def follow_holder_idle(
     been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
     `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
     dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
-    no session since, and a re-pin of the session that holds the task changes nothing. These calls come before any `settled`. A task of `moved_in` (In Progress, its last lane change from a parked lane, and when) whose newest such
+    no session since, and a re-pin of the session that holds the task changes nothing. So does a task `parked_since` names
+    (a Needs attention one, and when it entered) for a dispatch published since then: the one that carried its answer,
+    unheard if the actor was replaced. These calls come before any `settled`. A task of `moved_in` (In Progress, its last lane change from a parked lane, and when) whose newest such
     event is older than the move is woken through `entered`, which a live tail never reads for a move made while the actor was down: its holder, not heard since, is woken once the actor is indexed, again at each start until it is. A task of
     `working` whose newest such event is a session's own (no end or dispatch, and not none), and whose holder `gone` names (its process died
     while the actor was down, so no exit watch saw it end), gets a `SESSION_ENDED` for that holder, logged, in place of
@@ -276,13 +280,15 @@ def follow_holder_idle(
                 session(task, event)  # a session at work before this call reads awake until its next harness event
             # pinned before any settle, so the settle is judged against the holder the dispatch named
             in_progress = set(tasks) - set(attention)  # a Ready task may be one released with its session alive: no pin
+            # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard
+            since = parked_since()
             for task, (event, newest_data, _at) in newest.items():
                 if event == DISPATCHED:
                     data: dict[str, str] | None = newest_data
+                elif event != ENDED and (task in in_progress or task in since):
+                    data = _unended_dispatch(log.engine, task, started, since.get(task, 0.0))
                 else:
-                    data = (
-                        _unended_dispatch(log.engine, task, started) if task in in_progress and event != ENDED else None
-                    )
+                    data = None
                 if data is not None:
                     dispatch(task, data)
             holders = {
