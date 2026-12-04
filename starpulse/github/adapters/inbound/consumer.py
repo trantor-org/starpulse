@@ -12,6 +12,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from itertools import batched
 from typing import Any
 
 from sqlalchemy.engine import Engine
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 RETRY_S = 1.0
 FALLBACK_S = 3600.0
+#: How many deliveries' outcomes one transaction records: a worker replaced mid-pass replays at most these.
+RECORD_EVERY = 10
 
 def _post(queue: Queue, ingest: Ingest, delivery_id: str, events: list[dict[str, Any]]) -> bool:
     for event in events:
@@ -82,15 +85,15 @@ def _one(
 def consume(
     queue: Queue, ingest: Ingest, links: Links, checks: HeadChecks | None = None, resync: Callable[[str, bytes], None] | None = None
 ) -> None:
-    """Try each delivery due now once, then return; the pass records its outcomes in one transaction."""
-    entries = queue.claim()
-    with queue.batch():
-        for entry in entries:
-            try:
-                _one(queue, ingest, links, entry, checks, resync)
-            except Exception:
-                logger.exception("github events: %s", entry.delivery.delivery_id)
-                queue.fail(entry.delivery.delivery_id, "consumer error")
+    """Try each delivery due now once, then return; the pass records its outcomes `RECORD_EVERY` deliveries to a transaction."""
+    for entries in batched(queue.claim(), RECORD_EVERY, strict=False):
+        with queue.batch():
+            for entry in entries:
+                try:
+                    _one(queue, ingest, links, entry, checks, resync)
+                except Exception:
+                    logger.exception("github events: %s", entry.delivery.delivery_id)
+                    queue.fail(entry.delivery.delivery_id, "consumer error")
 
 
 def run(

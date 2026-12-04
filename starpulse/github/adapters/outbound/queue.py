@@ -118,7 +118,7 @@ class SqlQueue:
     """The deliveries of `consumer`: claim the due ones, then complete, skip or fail each. `backfill` is the most
     earlier deliveries its first claim takes; none by default. A due delivery whose `(event, action)` is in `urgent` is
     claimed ahead of every older one. With `only`, the consumer holds a row for the deliveries of those events, or of those
-    `(event, action)` pairs, alone: any other costs it no write. `batch` records a pass's outcomes in one transaction."""
+    `(event, action)` pairs, alone: any other costs it no write. `batch` records its block's outcomes in one transaction."""
 
     def __init__(
         self,

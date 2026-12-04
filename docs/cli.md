@@ -412,11 +412,16 @@ only in a lane a session works a task in (`ready`, `waiting`, `in_progress`, `re
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
 them back into path, query and body, and a call that breaks the schema is refused before it is sent. Every request carries
 `X-StarPulse-Session` and `X-StarPulse-Harness` from `STARPULSE_SESSION` and `STARPULSE_HARNESS`, one the environment lacks left
-out, and the bearer token.
+out, and the bearer token. The server reads the writer from the body, so a write also fills the `session` and `harness`
+fields its operation declares (on each op of a batch) from the same variables when the call leaves them out.
 
 The server is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
 sees no change. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
 fetches a schema on first use.
+
+Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the launch command exports it as
+`STARPULSE_SESSION`, with `STARPULSE_HARNESS=claude`. An `env` entry or a `${...}` reference in `.mcp.json` is expanded from
+the harness's own environment instead, which does not hold the session's ID.
 
 ## Migrating the store
 
