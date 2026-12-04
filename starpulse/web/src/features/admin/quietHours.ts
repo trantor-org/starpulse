@@ -89,11 +89,11 @@ export class QuietHoursStore {
     return current ? !draft.on || draft.start !== current.start || draft.end !== current.end : draft.on;
   };
 
-  /** Keep the controls as the window, read in this browser's zone, or clear it when they are off. */
+  /** Keep the controls as the window, in the zone the card shows, or clear it when they are off. */
   async save(): Promise<void> {
     if (this.view.phase.kind === "saving") return;
     const { on, start, end } = this.view.draft;
-    const quietHours = on ? { start, end, timezone: this.localZone() } : null;
+    const quietHours = on ? { start, end, timezone: this.zone() } : null;
     this.set({ phase: { kind: "saving" } });
     const answer = await ask(this.fetcher, { method: "PUT", body: JSON.stringify({ quietHours }) }, "the change did not reach the server");
     if (answer.ok) this.set({ current: answer.window, draft: drafted(answer.window), phase: { kind: "saved", at: this.clock() } });

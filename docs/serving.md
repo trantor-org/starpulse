@@ -375,12 +375,13 @@ GET /api/machines/{name}
                    transitions, writers, launches, policies, parents, children, layout, next, hash}`, each state, event
                    row, writer and launch a row with its `id`, `event` or `name`, and `parents` and `children` the links
                    both ways. `skill` is the one its first parent link runs it with (empty when none names one). The
-                   Board's `policies` are the governing policy's table rows, read on each request; `hash` is the store's
-                   active version, the `base` of a write (null when the store holds none). An unknown name is 404
+                   Board's `policies` are the governing policy's table rows, read on each request; `hash` is the `base` of a
+                   write, an opaque token for the store's active version (null when the store holds none), on the Board
+                   covering its stored policy rows too. An unknown name is 404
 PUT /api/machines, PUT /api/machines/{name}
                    Write a machine in that same shape: `PUT /api/machines` creates it (201; 409 when the name is taken),
-                   `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base` or a stranded
-                   live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
+                   `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base`, which on the
+                   Board a policy-row change alone makes, or a stranded live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
                    schema refuses, a parent link its parent does not hold, or `policies` on a machine other than the
                    Board is 422
 POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
@@ -791,7 +792,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
 - `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled `[bridge]` listener on the same host and port is refused at load.
 - `reload_port` (whole number, 1 or more, default `8768`): The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same config. Give each config on one machine its own; a port another listener holds stops `serve` at start.
-- `writers` (list of text, default `['127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
+- `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: nothing can be started.

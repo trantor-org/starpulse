@@ -212,3 +212,21 @@ describe("the sidebars at large text (TASK-15344)", () => {
     expect(rule("#rail .recent")).not.toMatch(/(^|[\s{;])height:/);
   });
 });
+
+describe("the archive confirm on a narrow screen at large text (TASK-18868)", () => {
+  it("keeps the task id whole by moving both buttons to their own line together", () => {
+    expect(rule("#efa .acts button")).toContain("white-space: nowrap");
+    expect(rule("#efa .row:has(.acts)")).toContain("flex-wrap: wrap");
+    expect(rule("#efa .acts")).toContain("justify-content: flex-end");
+  });
+
+  it("breaks a long unbroken title instead of cutting it", () => {
+    expect(rule("#efa .box:not(:has(.rules)) .k")).toContain("overflow-wrap: anywhere");
+  });
+
+  it("stays within the viewport and scrolls, with a reason field that grows with the text", () => {
+    expect(rule("#efa .box")).toContain("max-height: calc(100dvh - 40px)");
+    expect(css).toMatch(/, #efa \.box:not\(:has\(\.rules\)\) \{[^}]*overflow-y: auto/);
+    expect(rule("#efa textarea")).toContain("min-height: calc(66px * var(--fs))");
+  });
+});

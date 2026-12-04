@@ -4,6 +4,7 @@ an older one, so no saved delivery moves the start of that window. Only a pass t
 start reads back to the last finished pass's start, so a reload that kills a pass costs the next one nothing it had."""
 
 import logging
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 from starpulse.github.adapters.outbound.cursors import Cursor, SqlCursors
@@ -11,7 +12,7 @@ from starpulse.github.adapters.outbound.rest import Client, GitHubError
 from starpulse.github.model.reconcile import epoch, redeliveries
 from starpulse.github.ports.inbox import Inbox
 
-__all__ = ["WINDOW_S", "redeliver", "redeliver_on_start"]
+__all__ = ["WINDOW_S", "attempts_at", "redeliver", "redeliver_on_start"]
 
 log = logging.getLogger("starpulse.github")
 
@@ -23,6 +24,16 @@ _PASS = "redelivery"
 _DELIVERIES = "/app/hook/deliveries?per_page=100"
 
 
+def _pages(client: Client) -> Iterator[list[dict]]:
+    path: str | None = _DELIVERIES
+    while path:
+        reply = client("GET", path, None)
+        if reply.status != 200:
+            raise GitHubError(reply.status, path)
+        yield reply.body.get("items", [])
+        path = reply.next
+
+
 def redeliver(client: Client, inbox: Inbox, cursors: SqlCursors, now: float) -> int:
     """Asks GitHub to redeliver each GUID whose attempts since the floor were all refused and the inbox lacks, and
     returns how many it asked for. The floor is `MARGIN_S` before the last finished pass's `now`, never earlier than
@@ -32,15 +43,11 @@ def redeliver(client: Client, inbox: Inbox, cursors: SqlCursors, now: float) -> 
     if last := cursors.get(_PASS):
         floor = max(floor, epoch(last.value) - MARGIN_S)
     attempts: list[dict] = []
-    path: str | None = _DELIVERIES
-    while path:
-        reply = client("GET", path, None)
-        if reply.status != 200:
-            raise GitHubError(reply.status, path)
-        page = reply.body.get("items", [])
+    for page in _pages(client):
         fresh = [attempt for attempt in page if epoch(attempt["delivered_at"]) > floor]
         attempts += fresh
-        path = reply.next if len(fresh) == len(page) else None
+        if len(fresh) < len(page):
+            break
     lost = redeliveries(attempts, inbox.known({attempt["guid"] for attempt in attempts}))
     refused = False
     for attempt in lost:
@@ -51,6 +58,17 @@ def redeliver(client: Client, inbox: Inbox, cursors: SqlCursors, now: float) -> 
     if not refused:
         cursors.put(_PASS, Cursor(datetime.fromtimestamp(now, UTC).isoformat()))
     return len(lost)
+
+
+def attempts_at(client: Client, guid: str, made_at: float) -> list[dict]:
+    """GitHub's listed attempts at delivery `guid`, which it made at `made_at`: the log is newest first, so the read stops at
+    the first page that reaches back past it. Raises `GitHubError` when a page cannot be read."""
+    found: list[dict] = []
+    for page in _pages(client):
+        found += [attempt for attempt in page if attempt["guid"] == guid]
+        if not page or epoch(page[-1]["delivered_at"]) <= made_at:
+            break
+    return found
 
 
 def redeliver_on_start(client: Client, inbox: Inbox, cursors: SqlCursors, now: float) -> None:

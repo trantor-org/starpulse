@@ -1,7 +1,10 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's."""
 
 from collections.abc import Callable, Mapping
+from hashlib import sha256
 from typing import Any
+
+from sqlalchemy import Connection
 
 from starpulse.board.adapters import policy_store
 from starpulse.board.model.policy_diff import policy_of
@@ -29,6 +32,21 @@ def _stored(name: str, known: Documents) -> str:
     return str(known[name].get("name", name)) if name in known else name
 
 
+def _policy_version(db: Connection, machine: str) -> str | None:
+    """The policy version `machine`'s rows are at: only the Board's machine holds rows."""
+    return policy_store.version(db) if machine == TASK_MACHINE else None
+
+
+def _revision(definition: str | None, policy: str | None) -> str | None:
+    """The `hash` a record answers and a save names as its `base`: the definition's, or over a stored policy, one of both."""
+    return sha256(f"{definition} {policy}".encode()).hexdigest() if definition and policy else definition
+
+
+def _revising(machine: str) -> Callable[[Connection, str | None], str | None]:
+    """`_revision` of a definition hash and the policy rows `db`'s transaction sees for `machine`."""
+    return lambda db, definition: _revision(definition, _policy_version(db, machine))
+
+
 @with_request(MachineListRequest, "Listing machines")
 def machines_list(
     request: MachineListRequest, documents: Callable[[], Documents] | None, store: MachineStore | None
@@ -53,16 +71,18 @@ def machine_record(
     store: MachineStore | None,
 ) -> tuple[int, dict[str, Any]]:
     """`name`'s definition in the structured shape, the Board's with the governing `policies` rows, and the `hash` of
-    the version the store runs it under: the HTTP status and JSON body."""
+    what the store runs it under, definition and rows: the HTTP status and JSON body."""
     known = _known(documents, store)
     if name not in known:
         return 404, {"error": f"{name} is not a machine here"}
     stored = _stored(name, known)
+    # Read before the rows: a policy written between the two makes this base stale, never one that covers unseen rows.
+    policy = store.read(lambda db: _policy_version(db, stored)) if store else None
     rows = policies() if policies and stored == TASK_MACHINE else {}
     digest = store.active_hash(stored) if store else None
     if store and digest:
         known = {**known, name: store.definition(digest)}  # the version the hash names, not one a write since replaced
-    return 200, record(name, known, rows) | {"hash": digest}
+    return 200, record(name, known, rows) | {"hash": _revision(digest, policy)}
 
 
 def _refusal(error: Exception) -> tuple[int, dict[str, str]]:
@@ -96,10 +116,10 @@ def create_machine(
         return _NO_STORE
     try:
         doc, within = _written(request, _known(documents, store))
-        digest = store.create(doc, within)
+        revision = store.create(doc, within, _revising(doc["name"]))
     except (MachineDefinitionError, StaleVersion, ValueError) as error:
         return _refusal(error)
-    return 201, {"accepted": True, "hash": digest}
+    return 201, {"accepted": True, "hash": revision}
 
 
 @with_request(MachineRecord, "Changing a machine")
@@ -107,17 +127,19 @@ def put_machine(
     request: MachineRecord, name: str, documents: Callable[[], Documents] | None, store: MachineStore | None
 ) -> tuple[int, dict[str, Any]]:
     """Make the machine `request` holds the version of `name` that follows `base`, with its policy rows written in the
-    same transaction: 200 with the new `hash`, 404 for a machine the store lacks, 409 for a stale `base` or a change
-    that strands a live task, 422 for a definition or rows that do not validate."""
+    same transaction: 200 with the new `hash`, 404 for a machine the store lacks, 409 for a stale `base` (the Board's
+    also once its policy rows changed) or a change that strands a live task, 422 for a definition or rows that do not validate."""
     if store is None:
         return _NO_STORE
     try:
         known = _known(documents, store)
         doc, within = _written(request, known, name)
-        digest = store.put(_stored(name, known), doc | {"name": _stored(request.name, known)}, request.base, within)
+        stored = _stored(name, known)
+        doc |= {"name": _stored(request.name, known)}
+        revision = store.put(stored, doc, request.base, within, _revising(stored))
     except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         return _refusal(error)
-    return 200, {"accepted": True, "hash": digest}
+    return 200, {"accepted": True, "hash": revision}
 
 
 def delete_machine(source: str, name: str, store: MachineStore | None) -> tuple[int, dict[str, Any]]:

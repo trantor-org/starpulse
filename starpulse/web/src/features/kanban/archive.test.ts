@@ -64,6 +64,13 @@ describe("the archive confirm's warnings", () => {
     expect(archiveWarnings(task("TASK-1", "review", { prs: [pull({ merged: true })] }), LIFECYCLE_ROLES).pull).toBeNull();
   });
 
+  it("ignores a pull request closed without merging, and still warns about an open one beside it", () => {
+    const closed = pull({ number: 8, closed: true });
+
+    expect(archiveWarnings(task("TASK-1", "review", { prs: [closed] }), LIFECYCLE_ROLES).pull).toBeNull();
+    expect(archiveWarnings(task("TASK-1", "review", { prs: [closed, pull()] }), LIFECYCLE_ROLES).pull?.number).toBe(7);
+  });
+
   it("warns about a live agent session only while the task is in progress on a machine", () => {
     const live = { machine: "in-progress", state: "implementing", at: 100 };
 

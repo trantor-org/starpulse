@@ -89,7 +89,7 @@ class CreatedEach(_Api):
 
 
 class MachineAccepted(_Api):
-    """`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active."""
+    """`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`."""
 
     accepted: bool
     hash: str

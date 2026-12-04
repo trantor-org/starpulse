@@ -50,6 +50,17 @@ describe("the Autopilot card's quiet hours", () => {
     expect(store.get()).toMatchObject({ loaded: false, unavailable: "this instance runs no scheduler" });
   });
 
+  it("saves an edited window in the zone it is shown in, not the browser's", async () => {
+    const { fetcher, sent } = server({ window: NIGHT });
+    const store = new QuietHoursStore(fetcher, () => "Europe/Berlin");
+    await store.load();
+
+    store.edit({ start: "21:30" });
+    await store.save();
+
+    expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Phoenix" } }]);
+  });
+
   it("saves a window turned on in the browser's zone, and the server's answer becomes the window", async () => {
     const { fetcher, sent } = server();
     const store = new QuietHoursStore(fetcher, () => "America/Phoenix", () => 1000);

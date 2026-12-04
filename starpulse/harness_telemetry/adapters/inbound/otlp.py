@@ -21,6 +21,7 @@ GET  /healthz   200 `ok`
 import gzip
 import json
 import logging
+import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -220,7 +221,7 @@ def receiver(
                     raw = gzip.decompress(raw)
                 payload: Any = json.loads(raw)
                 events = parse(payload) if isinstance(payload, dict) else []
-            except OSError, ValueError:
+            except OSError, EOFError, zlib.error, ValueError:
                 self._reply(400)
                 return
             if on_export is not None and isinstance(payload, dict):

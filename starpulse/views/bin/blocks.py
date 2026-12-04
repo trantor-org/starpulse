@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from starpulse.harness_telemetry.model.harnesses import Harnesses
     from starpulse.pulls.model.pins import Repo
     from starpulse.runs.model.config import Producer
+    from starpulse.scheduler.model.config import Scheduler
     from starpulse.sessions.ports.harness import SessionHarness
 
 
@@ -28,6 +29,7 @@ class ApiConfig(Protocol):
     producers: tuple[Producer, ...]
     repos: tuple[Repo, ...]
     search: Search
+    scheduler: Scheduler
     session_start_url: str | None
     task_actor: bool
     take_over_command: tuple[str, ...] | None

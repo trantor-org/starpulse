@@ -967,7 +967,7 @@ def _doc_fields(args: argparse.Namespace) -> dict[str, Any]:
 def doc_create(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/docs"
     body = {"title": args.title, **_doc_fields(args), **({"folder": args.folder} if args.folder is not None else {})}
-    status, reply = agent_wire.put(base, path, body)
+    status, reply = agent_wire.put_keyed(base, path, body)
     doc = record_call(base, path, status, reply, ok=(201,), noun="doc")["key"]
     if args.task is None:
         return {"doc": doc}

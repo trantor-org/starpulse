@@ -10,29 +10,52 @@ deliveries past their retention that none has pending and archives the ones a de
 record that missed one is written from it; the record's own newer fields win (an older delivery writes nothing), and the
 command prints who asked to stderr.
 `restore <delivery_id>` puts an archived delivery back so `requeue` can retry it.
+`blame <delivery_id>` reads GitHub's log of attempts at a delivery against the inbox's row for it and prints one line, `us:`
+or `them:` and the numbers: a late first attempt or none is GitHub's, one the listener refused, answered with no row or
+saved late is ours. It reads the log back to the delivery's stamp, a page per 100 attempts, so name one recent delivery.
 `starpulse github retire --before <epoch seconds>` skips the consumer's pending deliveries never tried and saved before
 then, but a `pulls` merge: a backlog it would only claim to re-read pull requests.
 """
 
 import argparse
 import getpass
+import os
 import re
 import sys
 import time
 from pathlib import Path
 
 lazy from starpulse.event_log.opening import open_event_log
+lazy from starpulse.github.adapters.inbound.redeliver import attempts_at
+lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
+lazy from starpulse.github.adapters.outbound.inbox import SqlInbox
 lazy from starpulse.github.adapters.outbound.purge import purge, restore
 lazy from starpulse.github.adapters.outbound.queue import SqlQueue
+lazy from starpulse.github.adapters.outbound.rest import GitHubError, connect_client
+lazy from starpulse.github.model.blame import blame, stamped
 lazy from starpulse.pulls.adapters.inbound.pull_deliveries import CONSUMER, URGENT
 lazy from starpulse.runtime.config import discover, load
 
 __all__ = ["main"]
 
 
+def _blame(token_env: str | None, inbox: SqlInbox, guid: str) -> int:
+    if not token_env:
+        print("github: no reconcile_token_env, so GitHub's log cannot be read", file=sys.stderr)
+        return 1
+    try:
+        made_at = stamped(guid)
+        client = connect_client(lambda: os.environ.get(token_env), app_jwt, caller="blame")
+        print(blame(attempts_at(client, guid, made_at), inbox.received_at(guid), made_at))
+    except (GitHubError, ValueError) as exc:
+        print(f"github: {guid}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="starpulse github", description=__doc__)
-    parser.add_argument("action", choices=["requeue", "dismiss", "restore", "purge", "retire", "replay"])
+    parser.add_argument("action", choices=["requeue", "dismiss", "restore", "purge", "retire", "replay", "blame"])
     parser.add_argument("delivery_id", nargs="?", help="the X-GitHub-Delivery id of the dead delivery")
     parser.add_argument("--config", type=Path, help="the starpulse.toml with the [github] table, as `serve` reads it")
     parser.add_argument(
@@ -49,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("replay needs a pull request as owner/name#N")
     whole = args.action in ("purge", "retire")
     if whole == bool(args.delivery_id):
-        parser.error("purge and retire take no delivery_id; requeue, dismiss and restore need one")
+        parser.error("purge and retire take no delivery_id; requeue, dismiss, restore and blame need one")
     if (args.action == "retire") != (args.before is not None):
         parser.error("--before goes with retire alone, which needs it")
 
@@ -79,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "retire":
             print(f"retire: {queue.retire(args.before)} deliveries of {args.consumer}")
             return 0
+        if args.action == "blame":
+            return _blame(config.github.reconcile_token_env, SqlInbox(log.engine), args.delivery_id)
         if pull:
             replayed = queue.replay(pull[1], int(pull[2]))
             print(f"replay: {getpass.getuser()} asked for {args.delivery_id} on {args.consumer}", file=sys.stderr)

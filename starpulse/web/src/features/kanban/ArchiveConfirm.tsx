@@ -39,9 +39,10 @@ export function ArchiveConfirm({ task, roles, lane, reason, busy, refused, onRea
         {refused && <div className="refused" role="alert">Not archived: {refused}</div>}
         <div className="row">
           <span className="hint">Esc cancels · Ctrl+Enter archives</span>
-          <span className="sp" />
-          <button onClick={cancel} disabled={busy}>Cancel</button>
-          <button className="danger" disabled={busy} onClick={confirm}>{busy ? "Archiving…" : refused ? "Try again" : `Archive ${task.id}`}</button>
+          <span className="acts">
+            <button onClick={cancel} disabled={busy}>Cancel</button>
+            <button className="danger" disabled={busy} onClick={confirm}>{busy ? "Archiving…" : refused ? "Try again" : `Archive ${task.id}`}</button>
+          </span>
         </div>
       </div>
     </div>

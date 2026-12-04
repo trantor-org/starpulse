@@ -45,6 +45,8 @@ def _literal(value: object) -> str:
     """A default as TOML spells it."""
     if isinstance(value, bool):
         return str(value).lower()
+    if isinstance(value, list):
+        return f"[{', '.join(_literal(item) for item in value)}]"
     return f'"{value}"' if isinstance(value, str) else str(value)
 
 

@@ -4,6 +4,7 @@ import { Md } from "./Markdown";
 import { docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, type DocLink, type DocSummary, type MilestoneDoc, type TaskRecord } from "./taskViewModel";
 
 type Loaded = { milestone: MilestoneDoc | null; docs: DocSummary[] };
+const NOTHING: Loaded = { milestone: null, docs: [] };
 
 /**
  * The Docs rows for `record` and the milestone they open, read once the task has a milestone or a linked doc and `settled` says its own
@@ -11,10 +12,11 @@ type Loaded = { milestone: MilestoneDoc | null; docs: DocSummary[] };
  * refuses leaves its rows closed.
  */
 export function useDocs(record: Pick<TaskRecord, "milestone" | "documentation">, settled: boolean): { links: DocLink[]; milestone: MilestoneDoc | null } {
-  const [loaded, setLoaded] = useState<Loaded>({ milestone: null, docs: [] });
+  const [loaded, setLoaded] = useState<Loaded>(NOTHING);
   const { milestone } = record;
   const entries = (record.documentation ?? []).join("\n"); // a new record with the same links reads nothing again
   const linked = entries !== "";
+  const shown = milestone || linked ? loaded : NOTHING; // with nothing to load, what an earlier record loaded is not this one's
   useEffect(() => {
     if (!settled || (!milestone && !linked)) return;
     let live = true;
@@ -25,7 +27,7 @@ export function useDocs(record: Pick<TaskRecord, "milestone" | "documentation">,
     })();
     return () => { live = false; };
   }, [milestone, entries, linked, settled]);
-  return { links: docLinks(record, loaded.milestone, loaded.docs), milestone: loaded.milestone };
+  return { links: docLinks(record, shown.milestone, shown.docs), milestone: shown.milestone };
 }
 
 /** One row per link; an openable row opens its doc in the reader and the open one is marked current. */

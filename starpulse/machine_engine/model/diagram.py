@@ -13,7 +13,7 @@ def dot(name: str, machine: dict[str, Any]) -> str:
     """
     lines = [f"digraph {_quote(name)} {{", "  rankdir=LR;"]
     for state in machine["states"]:
-        style = ", penwidth=2" if state["initial"] else ", peripheries=2" if state["final"] else ""
+        style = (", penwidth=2" if state["initial"] else "") + (", peripheries=2" if state["final"] else "")
         lines.append(f"  {_quote(state['id'])} [label={_quote(state['name'])}{style}];")
     for transition in machine["transitions"]:
         attributes = f"label={_quote(transition['event'])}"

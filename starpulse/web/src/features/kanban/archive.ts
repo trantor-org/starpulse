@@ -12,7 +12,7 @@ export type ArchiveResult = { ok: true } | { ok: false; reason: string; skill: s
 export type ArchiveAction = "cancel" | "confirm";
 
 export const archiveWarnings = (task: KanbanTask, roles: Roles): ArchiveWarnings => ({
-  pull: task.prs.find((pr) => !pr.merged) ?? null,
+  pull: task.prs.find((pr) => !pr.merged && !pr.closed) ?? null,
   session: task.lane === roles.working ? task.live : null,
 });
 

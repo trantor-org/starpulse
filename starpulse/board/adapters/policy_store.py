@@ -35,7 +35,7 @@ from starpulse.board.model.policy_diff import Rows, policy_of, rows
 from starpulse.board.model.rules import load as load_rules
 from starpulse.event_log.tables import metadata
 
-__all__ = ["active", "held", "load", "stored", "stored_rows", "versions", "write"]
+__all__ = ["active", "held", "load", "stored", "stored_rows", "version", "versions", "write"]
 
 #: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
 versions = Table(
@@ -69,6 +69,11 @@ def stored_rows(db: Connection) -> Rows:
     """The table rows of the active version, as `write` stored them; empty when none is active."""
     document = db.exec_driver_sql(_STORED).scalar()  # fixed SQL: a cold worker compiles no statement (`fixed_sql`)
     return json.loads(document) if document is not None else {}
+
+
+def version(db: Connection) -> str | None:
+    """The hash of the active version, None when none is active."""
+    return db.execute(select(active.c.hash)).scalar()
 
 
 def write(db: Connection, policy: Policy) -> str:

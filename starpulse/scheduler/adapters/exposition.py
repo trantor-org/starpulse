@@ -1,16 +1,17 @@
-"""The autopilot's switch, run ledger, admission tally and per-gate tally as Prometheus series on the server's `/metrics`.
+"""The autopilot's switch, ledger and tallies, and the incidents holding Ready work, as series on the server's `/metrics`.
 
-Each is read from the store on every scrape, so a server that does not run the loop shows the same counts the loop
+Each is read from the store or the board feed on every scrape, so a server that does not run the loop shows the same counts the loop
 wrote there.
 """
 
 from sqlalchemy import func, select
 
+from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.tables import scheduler_runs
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
-from starpulse.scheduler.model.admission import GATES
+from starpulse.scheduler.model.admission import GATES, holding
 from starpulse.scheduler.model.toggle import KEY as SWITCH_KEY
 
 
@@ -59,6 +60,23 @@ def autopilot_exposition(log: EventLog) -> str:
             *(
                 f'starpulse_autopilot_held_start_since_timestamp_seconds{{task="{task}",verb="{row["verb"]}"}} {int(row["at"])}'
                 for task, row in held.items()
+            ),
+            "",
+        ]
+    )
+
+
+def incident_hold_exposition(feed: BoardFeed, lane: str) -> str:
+    """When each open incident that holds work of `lane` opened, as exposition text; one holding none has no series."""
+    owners = feed.open_incidents()
+    held = holding(feed.scheduled_tasks(), lane, owners)
+    return "\n".join(
+        [
+            "# HELP starpulse_incident_hold_since_timestamp_seconds When each open incident now holding Ready work opened.",
+            "# TYPE starpulse_incident_hold_since_timestamp_seconds gauge",
+            *(
+                f'starpulse_incident_hold_since_timestamp_seconds{{owner="{owner["id"]}"}} {int(owner["incident"]["at"])}'
+                for owner in held
             ),
             "",
         ]

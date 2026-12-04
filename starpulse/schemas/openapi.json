@@ -7673,6 +7673,20 @@
               }
             ],
             "default": null
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: a create sent again with it answers the first send's doc."
           }
         },
         "required": [
@@ -10089,7 +10103,7 @@
         "type": "object"
       },
       "MachineAccepted": {
-        "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active.",
+        "description": "`PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.",
         "properties": {
           "accepted": {
             "type": "boolean"

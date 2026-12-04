@@ -54,8 +54,13 @@ class SqlInbox:
         statement = (
             self._insert(github_inbox)
             .values(
-                delivery_id=delivery.delivery_id, source=source, event=delivery.event, action=delivery.action,
-                repository=delivery.repository, body=delivery.body, received_at=self._clock(),
+                delivery_id=delivery.delivery_id,
+                source=source,
+                event=delivery.event,
+                action=delivery.action,
+                repository=delivery.repository,
+                body=delivery.body,
+                received_at=self._clock(),
             )  # fmt: skip
             .on_conflict_do_nothing(index_elements=["delivery_id"])
         )
@@ -76,12 +81,21 @@ class SqlInbox:
                 found.update(rows.scalars())
         return found
 
+    def received_at(self, delivery_id: str) -> float | None:
+        """When the inbox saved `delivery_id`, None for no row."""
+        with self.engine.connect() as db:
+            return db.execute(
+                select(github_inbox.c.received_at).where(github_inbox.c.delivery_id == delivery_id)
+            ).scalar()
+
     def bodies(self, delivery: Delivery, start: float, end: float) -> list[bytes]:
         c = github_inbox.c
         with self.engine.connect() as db:
             rows = db.execute(
                 select(c.body).where(
-                    c.event == delivery.event, c.action == delivery.action, c.repository == delivery.repository,
+                    c.event == delivery.event,
+                    c.action == delivery.action,
+                    c.repository == delivery.repository,
                     c.received_at.between(start, end),
                 )  # fmt: skip
             )

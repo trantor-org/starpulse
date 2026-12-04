@@ -102,10 +102,10 @@ def fallback_ask(paragraph: str) -> OperatorAsk:
         "options": ["Resume the work", "Close the task"],
         "question": "Which should it be?",
     }
+    found = {key: value for key, value in from_text(paragraph).items() if value}
+    ask = default | found | {"happened": found.get("happened", default["happened"]).rstrip(".")}
     try:
-        found = {key: value for key, value in from_text(paragraph).items() if value}
-        return ASK.validate_python(
-            default | found | {"happened": found.get("happened", default["happened"]).rstrip(".")}
-        )
-    except ValueError:
-        return default
+        return ASK.validate_python(ask)
+    except ValidationError as refused:
+        bad = {error["loc"][0] for error in refused.errors()}
+        return ASK.validate_python(ask | {key: value for key, value in default.items() if key in bad})

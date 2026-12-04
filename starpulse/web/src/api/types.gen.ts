@@ -348,7 +348,7 @@ export interface ApiError {
   [k: string]: unknown;
 }
 /**
- * `PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` of the version now active.
+ * `PUT /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`.
  */
 export interface MachineAccepted {
   accepted: boolean;
@@ -2986,6 +2986,10 @@ export interface DocCreateRequest {
   body?: string | null;
   extension?: string | null;
   folder?: string | null;
+  /**
+   * The client's key for this send: a create sent again with it answers the first send's doc.
+   */
+  request_key?: string | null;
   title: string;
   type?: string | null;
 }

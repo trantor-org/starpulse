@@ -25,7 +25,6 @@ from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
-from starpulse.contracts import task_graphql
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
@@ -33,6 +32,7 @@ from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge.metrics import metrics_of as bridge_metrics_of
 from starpulse.bridge.subjects import CHECKPOINT, STREAMS
+from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.event_log.child_cpu import STATES as CHILDREN
@@ -42,6 +42,7 @@ from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metri
 from starpulse.event_log.recorder_lag import metrics_of as history_lag_metrics_of
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.machine_engine.model.replay import initial
 from starpulse.pulls.adapters.inbound.delivery import (
     PROJECTION as PULLS_PROJECTION,
 )
@@ -56,7 +57,7 @@ from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
 from starpulse.runs.application.queries import projection as runs_projection
 from starpulse.runs.model import opt_in
-from starpulse.scheduler.adapters.exposition import autopilot_exposition
+from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.adapters.outbound.session_start import starter
@@ -66,8 +67,8 @@ from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import skill_cost
-from starpulse.views.adapters.outbound.machine_metrics import latest_only_exposition
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_collections
+from starpulse.views.adapters.outbound.machine_metrics import latest_only_exposition
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
 from starpulse.views.adapters.outbound.storage_metrics import (
     SCRAPE_CACHE_S,
@@ -83,11 +84,11 @@ lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
-lazy from starpulse.event_log.readmodel.projector import Projector
-lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.opening import database_url
+lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
+lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
 
@@ -170,6 +171,7 @@ def serve_page(
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
     board.attach(log, drawn=feed.machines, search=search)
+    ready_lane = config.scheduler.eligible_lane(initial(feed.machines["board"]))
     feed.ready.set()
     # no follower runs in this process: what the workers keep in the log is applied when a request reads it (`CaughtUp`)
     caught_up = CaughtUp(log)
@@ -179,7 +181,9 @@ def serve_page(
     # `starpulse worker board` keeps the claim refusals and verdicts as the deltas a stream replays
     saved_after = log.head() or 0  # before the store loads: a save between the two is announced past it
     pulls = PullStore(log.engine)
-    feed.on_relinked(lambda task: restater(model, pulls, feed.cited)([task]))  # a link moves the pull requests its row holds
+    feed.on_relinked(
+        lambda task: restater(model, pulls, feed.cited)([task])
+    )  # a link moves the pull requests its row holds
     caught_up.entries(SAVED_STREAM, refresh_on_save(pulls), saved_after)
     actor_metrics = None
     # `starpulse worker pulls` runs the context, as a child of this process or beside it; this process reads its
@@ -206,7 +210,9 @@ def serve_page(
             producer_tokens,
             log,
             {**feed.machines, **GITHUB_MACHINES},
-            placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys).place_through,
+            placed=Projector(
+                log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys
+            ).place_through,
             situations=config.bridge.situations,
         )
         if producer_tokens
@@ -242,7 +248,7 @@ def serve_page(
         actor_metrics=actor_metrics,
         # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep
         lane_metrics=lane_metrics_of(log),
-        autopilot_metrics=lambda: autopilot_exposition(log),
+        autopilot_metrics=lambda: autopilot_exposition(log) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(
             lambda: (
                 storage_exposition(
