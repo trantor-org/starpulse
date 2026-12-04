@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, select
 
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
+from starpulse.event_log.readmodel.projector import YIELD
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
@@ -23,9 +24,6 @@ __all__ = ["restore", "restored"]
 _FAMILY, _STAMP = "lost-criteria", stamp_of("0113")
 #: Tasks read and written under one hold of the write lock, so a live writer waits for one batch, never the whole store.
 _BATCH = 100
-#: How long the lock stays free between batches: longer than SQLite's longest busy-retry sleep, so a waiting writer
-#: takes it.
-_YIELD = 0.2
 
 
 def restored(engine: Engine) -> bool:
@@ -45,7 +43,7 @@ def restore(engine: Engine, search: SearchIndex | None) -> int:
     given = 0
     for start in range(0, len(uuids), _BATCH):
         if start:
-            time.sleep(_YIELD)
+            time.sleep(YIELD)
         with engine.begin() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")  # no Event lands between a Task's read and its write
             given += sum(_restore(db, store, uuid, search) for uuid in uuids[start : start + _BATCH])

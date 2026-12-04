@@ -46,7 +46,7 @@ import re
 import subprocess
 import threading
 import time
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -244,6 +244,9 @@ _NOTICE_JOIN_S = 10.0
 #: Most notifier threads running board hooks at once: a released hook waits up to a minute on a session start, so a
 #: start recovery releasing many tasks serves this many of them at a time.
 _NOTIFIERS = 8
+#: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
+#: caps its hook runs under.
+_ENDERS = 4
 #: The notice lane every task's `faulted` hook shares: it finds or files the fault's owner, so it runs one at a time.
 _FAULT_LANE = "faulted"
 #: The bounds of the projection and handoff histograms: a pin walk takes seconds, and the 10 s bound is the measure.
@@ -552,10 +555,11 @@ class TaskActor:
         self._end_retries: dict[str, int] = {}
         #: Per task, how often it left its closed lane: an end queued before one is skipped when it runs.
         self._end_cancelled: Counter[str] = Counter()
-        #: The ends waiting for the one thread that runs them: an end waits for its reap, which holds the host's reap lock
-        #: for seconds to minutes, so it never holds a hook thread, and a burst of ends queues here rather than in processes.
+        #: The ends waiting for a thread that runs them: an end waits for its reap for seconds to minutes, so it never
+        #: holds a hook thread, and a burst of ends queues here rather than in processes. One task's ends run in turn.
         self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
-        self._ender: threading.Thread | None = None
+        self._enders: list[threading.Thread] = []
+        self._end_turns: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
         self._memories = memories
         self._memory = TaskMemory(
             read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""), remember
@@ -899,8 +903,9 @@ class TaskActor:
         if self._timed_lanes or self._idle is not None or self._end is not None:
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
         if self._end is not None:
-            self._ender = threading.Thread(target=self._run_ends, name="task-actor-ends", daemon=True)
-            self._ender.start()
+            for _ in range(_ENDERS):
+                self._enders.append(threading.Thread(target=self._run_ends, name="task-actor-ends", daemon=True))
+                self._enders[-1].start()
         return thread
 
     def store_changed(self) -> None:
@@ -2515,6 +2520,12 @@ class TaskActor:
 
         def run() -> None:
             with self._lock:
+                turn = self._end_turns[name]
+            with turn:
+                launch()
+
+        def launch() -> None:
+            with self._lock:
                 if self._end_cancelled[name] != cancelled:
                     return  # the task left its closed lane since this end was queued: its session is not the lane's to end
             at = time.time()  # a settle after the launch is the kept session's next one, which ends it then
@@ -3890,9 +3901,10 @@ class TaskActor:
         deadline = time.monotonic() + _NOTICE_JOIN_S
         for notifier in notifiers:
             notifier.join(timeout=max(0.0, deadline - time.monotonic()))
-        self._ends.put(None)  # after the notifiers, which queue ends
-        if self._ender is not None:
-            self._ender.join(timeout=max(0.0, deadline - time.monotonic()))
+        for _ in self._enders:
+            self._ends.put(None)  # after the notifiers, which queue ends
+        for ender in self._enders:
+            ender.join(timeout=max(0.0, deadline - time.monotonic()))
         self._reads.put(None)
 
     def _holds_of(self, name: str) -> tuple[str, ...] | None:

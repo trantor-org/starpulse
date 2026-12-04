@@ -116,6 +116,10 @@ is public for the names listed here:
 - `starpulse.cli.lane_mcp`: `lane_argv(tool, task, arguments)`, the `starpulse` argv a lane tool runs, for a test that checks each names a command the project defines.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume.
+- `starpulse.bridge.worker`: `run(log, publisher, board, subscriber, stop)`, the bridge loop, and `CHECKPOINT`, the name its log checkpoint is saved under, for a test that drives the bridge against its own server.
+- `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
+- `starpulse.bridge.subscriber`: `Subscriber(board, rules, store, feed)`, which keeps each holding session's subscription from the log, for that test.
+- `starpulse.pulls.model.task_actor.derivation`: `REPLY_OWED`, the reply a holder owes after a review comment, for a test that checks the holder's wake line carries it.
 - `starpulse.testing`: `until(condition, within=)`, the one bounded wait a test makes on a condition, returning as soon as it holds.
 
 ### Moved in 0.y
