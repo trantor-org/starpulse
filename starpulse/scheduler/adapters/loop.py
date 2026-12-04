@@ -191,6 +191,7 @@ class Loop:
         self._blocked = False  # the last pass was refused for capacity: only a capacity event retries it
         self._refused = False  # a resume or nudge want the last grant pass left pending for headroom: the next fresh sample retries it
         self._sampled_at: float | None = None  # the sample of the last `scheduler` status the loop was offered
+        self._ticked = 0.0  # when the last tick began: a start cooling then may still be waiting on that end
         self._restore()
 
     def selected_harness(self) -> str:
@@ -356,6 +357,7 @@ class Loop:
 
     def _tick(self, admit: bool) -> list[str]:
         now = self._clock()
+        self._ticked = now
         agents = self._open_agents()
         self._observe()
         self._finish(now, agents)
@@ -535,12 +537,12 @@ class Loop:
         due += [row["until"] for row in self._paused.values() if row["until"] > now]
         if (
             self._log is not None
-        ):  # a start still cooling is not pending until its cooldown ends, so that end wakes the loop
+        ):  # a start cooling at the last tick was not pending then: its end wakes the loop, at once if it has passed
             wants, granted = start_requests.wanted(self._log), start_requests.admitted(self._log)
             due += [
                 self._starts[task] + START_COOLDOWN
                 for task, row in wants.items()
-                if row["verb"] == "start" and row["at"] != granted.get(task) and self._cooling(task, now)
+                if row["verb"] == "start" and row["at"] != granted.get(task) and self._cooling(task, self._ticked)
             ]
         for task, run in list(self._running.items()):
             if not run.claimed:
