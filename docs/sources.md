@@ -92,7 +92,9 @@ folded history or the instance receives no telemetry. Its columns:
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `claim`, `implement`, `qa`, `deliver` or `review_fix`. The skills `qa`, `deliver`, `review-fix` and
-  `cr-triage` set their phase. A step before its session's first naming signal (claim or task branch) bills to no
+  `cr-triage` set their phase, with two exceptions. A step under `deliver` that edits a file is `implement`. A main-thread step
+  under `qa` that edits a file is `implement`, as are the session's later main-thread `qa` steps until it launches a
+  subagent (an `Agent` call, as a lens round does) or loads another skill; subagent `qa` steps stay `qa`. A step before its session's first naming signal (claim or task branch) bills to no
   task. Every other step is `claim` until the step that carries the task's claim, or the first
   step of the task that edits a file (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `StrReplace`) when no claim is in
   the window, across all its sessions in the window, and `implement` after it; a task with no edit and no claim in the

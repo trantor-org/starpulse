@@ -9,7 +9,11 @@ class SpendPhase(_Api):
     """One phase of one task: the tokens its steps burned, and the task's total against its cell's norm."""
 
     task: str
-    phase: str = Field(description="`claim`, `implement`, `qa`, `deliver` or `review_fix`; see `docs/sources.md`.")
+    phase: str = Field(
+        description="`claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a "
+        "file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads "
+        "another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`."
+    )
     kind: str | None = Field(description="The task's `kind-*` label, without the prefix; null when it has none.")
     size: int | None = Field(description="The task's `size-*` label; null when it has none.")
     steps: int = Field(description="Model requests, a subagent's included.")

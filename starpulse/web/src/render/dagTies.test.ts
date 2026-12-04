@@ -132,6 +132,22 @@ describe("the hangar names beside the Board's paths", () => {
       for (const h of boardTies(sc, ctx.S, u, ts * (sc.labelScale ?? 1)).pivots) expect(crossed(sc, h), `${h.state} name at ${ts}`).toEqual([]);
   });
 
+  it("keep every name off every sun and its hub ring", () => {
+    // 460x1080 is the map's canvas in a 960 px window; the others are full screens
+    const covered: string[] = [];
+    for (const [W, H] of [[460, 1080], [640, 800], [1420, 1080], [1920, 1080], [2560, 1440]])
+      for (const [tiers, sky] of [["tiered", tiered()], ["plain", liveSky()]] as const) {
+        const ctx = { ...sky, W, H }, sc = build(ctx, { kind: "board" }), u = 1 / fitLevel(sc, W, H).k;
+        for (const ts of [1, 1.25, 1.5])
+          for (const h of boardTies(sc, ctx.S, u, ts * (sc.labelScale ?? 1)).pivots)
+            for (const g of Object.values(sc.galaxies)) {
+              const [x0, y0, x1, y1] = h.box, d = Math.hypot(g.x - Math.max(x0, Math.min(g.x, x1)), g.y - Math.max(y0, Math.min(g.y, y1)));
+              if (d < Math.max(g.r, g.edge)) covered.push(`${h.state} name on ${g.id} at ${W}x${H} ${tiers} ${ts}`);
+            }
+      }
+    expect(covered).toEqual([]);
+  });
+
   it("turn a hangar past a quarter turn when every nearer spot for its name is under a path", () => {
     // on a 1920x1080 screen Ready's paths to In Progress run under every spot within a quarter turn of its DAG's transition
     const ctx = tiered(), sc = build(ctx, { kind: "board" }), u = 1 / fitLevel(sc, 1920, 1080).k;
