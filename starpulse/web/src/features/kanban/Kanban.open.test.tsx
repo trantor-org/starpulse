@@ -24,11 +24,11 @@ vi.mock("./TaskView", async (actual) => {
 });
 
 const card = (id: string): KanbanTask => ({
-  id, title: `title ${id}`, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id, title: `title ${id}`, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
 });
 const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {
-  title: "title TASK-1", profile: "", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "1. Write the test", notes: "the full record's notes",
+  title: "title TASK-1", profile: "", priority: "High", labels: [], milestone: "", dependencies: [], description: "the full record's description", plan: "1. Write the test", notes: "the full record's notes",
   acceptanceCriteria: [], definitionOfDone: [], session: "",
 };
 
@@ -214,6 +214,15 @@ describe("opening a task's modal", () => {
     } finally {
       fresh.mockRestore();
     }
+  });
+
+  it("shows the task's description once the opened drawer's read lands, with a placeholder until then", async () => {
+    act(() => cardOf("TASK-2").click());
+
+    expect(dialog()?.querySelector('.skel[aria-label="Description"]')).not.toBeNull();
+    await settle();
+    expect(dialog()?.querySelector('.skel[aria-label="Description"]')).toBeNull();
+    expect(dialog()?.textContent).toContain("the full record's description");
   });
 
   it("shows a failed record read, with a retry that draws the record, instead of staying busy", async () => {

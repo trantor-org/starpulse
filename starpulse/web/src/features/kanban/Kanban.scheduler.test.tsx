@@ -11,7 +11,7 @@ import { StartStore } from "./start";
 import type { TaskRecord } from "./taskViewModel";
 
 const card = (id: string): KanbanTask => ({
-  id, title: `title ${id}`, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id, title: `title ${id}`, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
 });
 const hud = { cards: [card("TASK-1"), card("TASK-2")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {

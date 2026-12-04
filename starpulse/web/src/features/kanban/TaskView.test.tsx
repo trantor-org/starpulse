@@ -58,7 +58,7 @@ describe("the task view in read mode", () => {
   it("falls back to the snapshot's fields until the record arrives", () => {
     const html = draw({ record: null });
 
-    expect(html).toContain("from the snapshot");
+    expect(html).toContain('<section class="sec skel" aria-label="Description">');
     expect(html).toContain('<section class="sec skel" aria-label="Implementation plan">');
   });
 });

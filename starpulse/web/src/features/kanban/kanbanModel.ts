@@ -23,10 +23,8 @@ export const boardCount = (tasks: KanbanTask[], roles: Roles): number => {
   return tasks.filter((t) => lanes.includes(t.lane)).length;
 };
 
-const ACTOR_FAULT = /^## Needs attention[ \t]*\n\s*(Task actor fault:[^\n]*)/m;
-
-/** The reason the task actor parked the task with, empty when its Needs attention section does not open with a fault: the card draws the actor-error chip for a non-empty one. */
-export const actorFault = (description: string): string => ACTOR_FAULT.exec(description)?.[1].trim() ?? "";
+/** The reason the task actor parked the task with, empty when the pause reason is not a fault: the card draws the actor-error chip for a non-empty one. */
+export const actorFault = (pauseReason: string): string => pauseReason.startsWith("Task actor fault:") ? pauseReason : "";
 
 export interface KanbanTask {
   id: string;
@@ -43,7 +41,8 @@ export interface KanbanTask {
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
   prs: Pull[];
-  description: string;
+  /** Why a task in the Needs attention lane waits for a person; empty otherwise. */
+  pauseReason: string;
   /** The task's acceptance criteria and Definition of Done as the snapshot carries them; absent when the snapshot slims them off. */
   acceptanceCriteria?: { n: number; text: string; checked: boolean }[];
   definitionOfDone?: { n: number; text: string; checked: boolean }[];
@@ -81,7 +80,6 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   labels: record.labels,
   milestone: record.milestone,
   dependencies: record.dependencies,
-  description: record.description,
 });
 
 /** What the operator chose to filter, fold or hide; each change returns a new value. */
@@ -387,7 +385,7 @@ export function offBoardTask(id: string, record: TaskRecord, roles: Roles): Kanb
   const lane = (record.status ?? "").toLowerCase().replace(/ /g, "_");
   if (lane !== roles.done && lane !== "completed") return null;
   const prs = cited(pullUrls(record), []);
-  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs, description: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
+  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs, pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
 }
 
 /** The Board's tasks as cards: its own fields, the pull requests the server read for it and the machine that last placed it. */
@@ -410,7 +408,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,
-      openDeps: dependencies.filter((d) => open.has(d)).length, prs, description: a.description ?? "",
+      openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, slotHeld: a.slot_held ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],

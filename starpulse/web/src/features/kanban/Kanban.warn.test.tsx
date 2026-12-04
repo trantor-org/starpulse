@@ -12,7 +12,7 @@ import type { TaskRecord } from "./taskViewModel";
 
 const WARNINGS = [{ reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" }, { reason: "Review needs every Acceptance Criterion checked", skill: "" }];
 const task: KanbanTask = {
-  id: "TASK-1", title: "title TASK-1", lane: "in_progress", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: null, released: false,
+  id: "TASK-1", title: "title TASK-1", lane: "in_progress", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false,
   moves: { review: { allowed: false, reason: WARNINGS[0].reason, skill: "deliver", actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } } } },
   entered: 0, created: null, workableSince: null, machines: [],
 };

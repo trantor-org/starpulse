@@ -5,7 +5,7 @@ import { age, leaderboard } from "./leaderboardModel";
 
 const NOW = 1_000_000;
 const task = (id: string, lane: string, workableSince: number | null): KanbanTask => ({
-  id, title: `title of ${id}`, lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: null, released: false, moves: {}, entered: 0, created: null, machines: [], workableSince,
+  id, title: `title of ${id}`, lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, machines: [], workableSince,
 });
 const ago = (seconds: number) => NOW - seconds;
 

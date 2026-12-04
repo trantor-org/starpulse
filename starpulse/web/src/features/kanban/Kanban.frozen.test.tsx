@@ -13,7 +13,7 @@ import { StartStore } from "./start";
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 merged mid-rework" };
 const card = (id: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
   id, title: `title ${id}`, lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], description: "", live: null, released: false, moves: { review: { allowed: true } }, entered: 100, created: null,
+  prs: [], pauseReason: "", live: null, released: false, moves: { review: { allowed: true } }, entered: 100, created: null,
   workableSince: null, machines: [], ...extra,
 });
 

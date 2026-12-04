@@ -12,7 +12,7 @@ import type { Pull, RawTask, Snapshot } from "../../api";
 
 const NAMES = { ready: "Ready", waiting: "Waiting", in_progress: "In progress", review: "Review", verifying: "Verifying", needs_attention: "Needs attention", done: "Done" };
 const task = (id: string, lane: string, milestone = "", at = 0, entered = 0): KanbanTask => ({
-  id, title: id, lane, milestone, labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", live: at ? { machine: "m", state: "s", at } : null, released: false, moves: {}, entered, created: null, workableSince: null, machines: [],
+  id, title: id, lane, milestone, labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: at ? { machine: "m", state: "s", at } : null, released: false, moves: {}, entered, created: null, workableSince: null, machines: [],
 });
 const view = (tasks: KanbanTask[], prefs = NO_PREFS) => layout(tasks, NAMES, LIFECYCLE_ROLES, prefs);
 const column = (v: ReturnType<typeof view>, id: string) => v.columns.find((c) => c.id === id)!;
@@ -209,6 +209,15 @@ describe("the cards drawn from a snapshot", () => {
     expect(cards).toMatchObject({ "PROJ-2": guarded, "PROJ-3": {} });
   });
 
+  it("carry the reason a paused task waits for a person, empty when it has none", () => {
+    const snap = snapshot();
+    snap.flows[0].agents[0] = { ...snap.flows[0].agents[0], pause_reason: "Task actor fault: x" };
+
+    const [paused, other] = kanbanTasks(merge(snap));
+
+    expect([paused.pauseReason, other.pauseReason]).toEqual(["Task actor fault: x", ""]);
+  });
+
   it("carry the numbered criteria and Definition of Done a snapshot entry keeps, and none it slimmed off", () => {
     const snap = snapshot();
     const [first] = snap.flows[0].agents;
@@ -363,7 +372,7 @@ describe("the cards drawn from a snapshot", () => {
     };
 
     expect(applyTaskRecord(before, record)).toMatchObject({
-      title: "Saved title", profile: "@bob", assignee: before.assignee, labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"], description: "Saved description",
+      title: "Saved title", profile: "@bob", assignee: before.assignee, labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"],
     });
   });
 });

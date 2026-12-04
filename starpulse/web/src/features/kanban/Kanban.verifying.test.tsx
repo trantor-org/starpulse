@@ -14,7 +14,7 @@ import { StartStore } from "./start";
 const NOW = Date.now() / 1000;
 const merged = { number: 7, url: "https://github.com/o/r/pull/7", merged: true, closed: false, checks: "pass", threads: 0 } as never;
 const card = (id: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
-  id, title: id, lane: "verifying", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "", released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id, title: id, lane: "verifying", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
   live: { machine: "verify", state: "applied", at: NOW - 600 }, ...extra,
 });
 

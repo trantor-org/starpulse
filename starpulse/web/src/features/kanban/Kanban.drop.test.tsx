@@ -12,7 +12,7 @@ import { StartStore } from "./start";
 
 const card: KanbanTask = {
   id: "T-1", title: "title T-1", lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], description: "", live: null, released: false, moves: {}, entered: 100, created: null, workableSince: null, machines: [],
+  prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 100, created: null, workableSince: null, machines: [],
 };
 
 let host: HTMLDivElement, root: Root;

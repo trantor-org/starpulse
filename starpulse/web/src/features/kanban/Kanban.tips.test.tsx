@@ -6,7 +6,7 @@ import type { Pull } from "../../api/types.gen";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const base: KanbanTask = {
-  id: "PROJ-1", title: "T", lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], description: "",
+  id: "PROJ-1", title: "T", lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "",
   live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
 };
 const draw = (over: Partial<KanbanTask> = {}, holds = 0, now = 1000, chain?: "self" | "holds" | "waits") =>
