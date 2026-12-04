@@ -120,6 +120,10 @@ class RawTask(_Api):
         description="The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; "
         "null when it holds none.",
     )
+    reply_owed: str | None = Field(
+        default=None,
+        description="The reply a send-back hold still waits on from an In Progress task's holder; null when none holds it.",
+    )
     slot_held: bool | None = Field(
         default=None,
         description="A card whose start or resume the task actor holds until a session slot is free; null otherwise.",

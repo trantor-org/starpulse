@@ -94,6 +94,14 @@ tasks = Table(
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
 Index("ix_starpulse_tasks_archived_updated", tasks.c.updated_at.desc(), tasks.c.id, sqlite_where=text("archived = 1"))
+#: The same order within each milestone, for one milestone's pages and count.
+Index(
+    "ix_starpulse_tasks_archived_milestone",
+    tasks.c.milestone,
+    tasks.c.updated_at.desc(),
+    tasks.c.id,
+    sqlite_where=text("archived = 1"),
+)
 
 #: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
 board_keys = Table(

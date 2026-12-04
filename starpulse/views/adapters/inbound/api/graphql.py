@@ -151,6 +151,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "sessionActivity": ("assignee", "active"),
     "awaiting": ("actor_memory", "assignee", "active"),
     "resumeHeld": ("actor_memory",),
+    "replyOwed": ("actor_memory",),
     "slotHeld": ("actor_memory",),
     "updatedAt": ("updated_at",),
     "startCriteria": ("start_criteria",),
@@ -313,7 +314,7 @@ async def _tasks(
         milestone = narrowing.get(
             "milestone"
         )  # a page of the archive reads that many rows of one index range, never every archived task
-        items = (await _worker(info, feed.archived_cards, None, None, milestone, offset + limit))[offset:]
+        items = await _worker(info, feed.archived_cards, None, None, milestone, limit, offset)
         total = await _worker(info, feed.archived_count, milestone)
         listed = {agent["id"]: agent for agent in items}
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
@@ -541,20 +542,37 @@ async def _file(task_id: str, info: strawberry.Info) -> dict | None:
 
 
 async def _read_file(task_id: str, info: strawberry.Info) -> dict | None:
-    status, body = await _worker(info, stored_record, info.context["api"], task_id)
-    if status == 404:
+    if (body := _answered(*await _worker(info, stored_record, info.context["api"], task_id))) is None:
         return None
-    if status != 200:
-        raise GraphQLError(body["error"])
     files = info.context["files"]
     files[body["key"]] = files[task_id]  # an alias or UUID read is the task's own key's read
     return body
 
 
 async def _held_file(agent: dict, info: strawberry.Info) -> dict:
-    if (file := await _file(agent["id"], info)) is None:
+    """The file of a card: a list's are all read together, on one thread and each row loaded once."""
+    if id(agent) not in info.context.get("lists", {}):
+        file = await _file(agent["id"], info)
+    else:
+        api = info.context["api"]
+
+        def read(cards: list[dict]) -> dict[str, tuple[int, dict]]:
+            with api.feed.pinned_rows():
+                return {card["id"]: stored_record(api, card["id"]) for card in cards}
+
+        file = _answered(*await _listed(agent, info, "files", read))
+    if file is None:
         raise GraphQLError(f"{agent['id']} has no record to read")
     return file
+
+
+def _answered(status: int, body: dict) -> dict | None:
+    """`stored_record`'s answer: the file, None when the board holds none, else its error raised."""
+    if status == 404:
+        return None
+    if status != 200:
+        raise GraphQLError(body["error"])
+    return body
 
 
 @_reads_record("record")
@@ -829,6 +847,11 @@ async def _recorded(agent: dict, info: strawberry.Info, key: str, empty: Any, le
 @task("resumeHeld")
 def _resume_held(agent: strawberry.Parent[dict]) -> bool:
     return bool(agent.get("resume_held"))
+
+
+@task("replyOwed")
+def _reply_owed(agent: strawberry.Parent[dict]) -> str | None:
+    return agent.get("reply_owed")
 
 
 @task("updatedAt")

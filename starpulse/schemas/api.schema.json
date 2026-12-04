@@ -4167,6 +4167,18 @@
           "default": null,
           "description": "The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it."
         },
+        "replyOwed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The reply a send-back hold still waits on from the task's holder; null when none holds it."
+        },
         "resumeHeld": {
           "description": "The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.",
           "type": "boolean"
@@ -7738,6 +7750,18 @@
           ],
           "default": null,
           "description": "The claim-TTL release a Board task's claim ended in; null when none ended it."
+        },
+        "reply_owed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The reply a send-back hold still waits on from an In Progress task's holder; null when none holds it."
         },
         "resume_held": {
           "anyOf": [

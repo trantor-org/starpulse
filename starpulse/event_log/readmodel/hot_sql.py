@@ -173,6 +173,7 @@ _PLAIN: dict[str, str] = {
     "resumeHeld": (
         f"json(CASE WHEN ({_at(_column('actor_memory'), '$.resume_held', text=True)}) THEN 'true' ELSE 'false' END)"
     ),
+    "replyOwed": f"json({_at(_column('actor_memory'), '$.reply_owed')})",
     "updatedAt": _float(_column("updated_at")),
 }
 #: The SQL of each object card field as JSON, from the selection of it.
@@ -265,11 +266,12 @@ def archived(
     milestone: str | None = None,
     ids: Collection[str] | None = None,
     since: float | None = None,
+    offset: int = 0,
 ) -> tuple[str, dict[str, Any]]:
     """The archived Tasks changed before `before` (None: any time), with their meta, newest first: one range of the
     archive index; `milestone` keeps those of that milestone, `ids` those it names and `since` those changed at or after
-    it. A page (`limit`) orders by the index alone, so it reads that many rows and sorts none; a read of every one breaks
-    a tie by id."""
+    it. A page (`limit` after `offset`) orders by the index alone, so it steps over the earlier index entries, reads that
+    many rows and sorts none; a read of every one breaks a tie by id."""
     params: dict[str, Any] = {}
     where = [f"{_column('archived')} = 1"]
     if milestone is not None:
@@ -287,7 +289,7 @@ def archived(
     if limit is None:
         order += f", {_column('id')}"
     else:
-        params["limit"] = limit
+        params["limit"], params["offset"] = limit, offset
     selected = ", ".join(_column(column.name) for column in (*SUMMARY, tasks.c.meta))
     sql = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}"
-    return sql if limit is None else f"{sql} LIMIT :limit", params
+    return sql if limit is None else f"{sql} LIMIT :limit OFFSET :offset", params

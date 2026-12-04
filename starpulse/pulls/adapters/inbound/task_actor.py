@@ -91,7 +91,7 @@ from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
 from starpulse.machine_engine.model.board_lanes import lane_id
-from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
+from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge, head_moved
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
@@ -459,6 +459,7 @@ class TaskActor:
         hold: Callable[[str, str | None], None] = _unheld,
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         head: Callable[[str, int], str | None] | None = None,
+        live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         faulted: Callable[[str, str], str] | None = None,
         closing: Callable[[str, int], Sequence[str] | None] | None = None,
@@ -499,6 +500,8 @@ class TaskActor:
         #: GitHub's head commit for a pull request now: a push whose delivery never arrived leaves the stored head, and the
         #: conflict recorded for it, behind.
         self._live_head = head
+        #: GitHub's pull request now, read once before an idle settle parks a task on one the store still holds open.
+        self._live_pull = live_pull
         #: The pull request versions whose stored conflict GitHub's head still matches: a conflict is acted on only then.
         self._head_read: set[tuple[str, tuple[str, str | None]]] = set()
         #: Per pull request, the stored record's version, what `mergeable` answered for it and when it is read next: an answer
@@ -1339,7 +1342,7 @@ class TaskActor:
                     self._unwant(
                         name
                     )  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
-                kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None}
+                kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None, "reply_owed": None}
                 answered = (  # an answer rejects an open or unread pull request; with none it holds no later one
                     before
                     and before[0] == self._feed.roles.attention
@@ -2162,6 +2165,8 @@ class TaskActor:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
+            held = derivation.feedback_held(self._port, agent)
+            self._memory.keep(agent["id"], reply_owed=derivation.REPLY_OWED if held else None)
         return False
 
     def _release_dead(self, agent: dict[str, Any], digest: str) -> bool | None:
@@ -2266,8 +2271,7 @@ class TaskActor:
             self._note_hold(
                 agent,
                 (
-                    f"its pull request is ready, but the send-back waits on a `{derivation.ADDRESSED} <what changed>` "
-                    f"comment after a new head, or `{derivation.UNCHANGED}` when it needs none",
+                    f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",
                 ),
             )
 
@@ -2372,12 +2376,15 @@ class TaskActor:
         one nudge is the only one: a settle after it with no progress (a phase or
         submachine event, a new head) restarts the holder once through the scheduler's admission (`_restarted`), and the
         next moves the task to Needs attention with its session kept and its profile unchanged,
-        except a settle that an ended wait on checks or an awaited machine queued, which resets the count. A task whose own pull requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's
+        except a settle that an ended wait on checks or an awaited machine queued, which resets the count. The settle that
+        would park first reads a ready open pull request of the task from GitHub and applies a merge (`_apply_unseen_merge`). A task whose own pull requests have all ended is never nudged while a lifecycle rule takes it; a reopened task's
         earlier merge is no such rule, so its holder is nudged to deliver the reopened work on a new pull request. A `confirm` that
         raises (the holder is busy) holds the task: the next move of a machine other than the harness settles it again, and the
         session's own activity ends the hold. A `nudge` that fails moves the task to Needs attention with the reason, as a
         holder whose nudge was lost settles no more; a holder no session can reach is resumed once as `holder_ended`
         resumes one."""
+        if not wait_ended:
+            self._apply_unseen_merge(name)  # the derivation below then reads the merge, and no park follows
         with self._lock:
             agent = self._feed.task(name, lean=True)
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
@@ -2675,13 +2682,21 @@ class TaskActor:
         Needs attention. Otherwise, or while a restart still waits for its admission, the restart is kept for the caller
         to send once it releases the lock (`_send_restart`): a `resume` through the scheduler's admission, whose park on
         a failure names why after `before`."""
-        key = digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
-        memory = self._memory.of(name)
-        if memory.get("restart") is None and memory.get("restarted") == key:
+        if self._restart_spent(name, agent):
             self._memory.keep(name, restarted=None)
             return True
-        self._memory.keep(name, restarted=key, restart=memory.get("restart") or before)
+        self._memory.keep(
+            name, restarted=self._restart_key(agent), restart=self._memory.of(name).get("restart") or before
+        )
         return False
+
+    def _restart_key(self, agent: dict[str, Any]) -> str:
+        return digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
+
+    def _restart_spent(self, name: str, agent: dict[str, Any]) -> bool:
+        """Whether the next give-up on `name`'s holder moves it to Needs attention (`_restarted`), changing nothing."""
+        memory = self._memory.of(name)
+        return memory.get("restart") is None and memory.get("restarted") == self._restart_key(agent)
 
     def _send_restart(self, name: str) -> None:
         if not self._admitted(name, "restart"):
@@ -3103,6 +3118,25 @@ class TaskActor:
             self.holder_settled(name)
         if start_requests.wanted(self._log).get(name) == row:
             self._unwant(name)
+
+    def _apply_unseen_merge(self, name: str) -> None:
+        """Before the settle that would park `name`, store the merge GitHub reports now for a ready pull request of its
+        own, as GitHub can first send the `closed` delivery minutes after the merge. A failed read says nothing."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if self._live_pull is None or not agent or not self._restart_spent(name, agent):
+                return
+            records = [self._record(url) for url in self._own_prs(agent)]
+        for record in records:
+            if not record or record["state"] != "OPEN" or record["isDraft"]:
+                continue
+            repo, number = record["repo"], record["number"]
+            try:
+                pull = self._live_pull(repo, number)
+                if pull.get("merged"):
+                    apply_merge(self._store, repo, number, pull, self._wall())
+            except Exception as error:
+                logger.warning("task actor: cannot read whether %s#%s merged: %s", repo, number, error)
 
     def _nudge_step(self, name: str, progress: tuple[Any, ...], count: int) -> None:
         if not self._confirmed(name):

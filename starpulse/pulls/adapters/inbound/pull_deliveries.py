@@ -5,12 +5,15 @@ A `pull_request` delivery carries the whole pull request, but each action writes
 names for it. Each row ends in the head, so a `synchronize` delivery lost or late leaves the record at the head the next
 delivery carries, and the lost one's redelivery, older than it, writes nothing. An action with no row (`labeled`,
 `assigned`) leaves the record alone. A pull request the store lacks is made from the whole payload first, as the machine
-events make one. The other events (`pull_facts`) write the checks, threads and CI trail.
+events make one. A `push` of GitHub's own merge commit to a base branch marks the pull request it names merged,
+since GitHub can first send the `closed` delivery minutes after it. The other events (`pull_facts`) write the checks,
+threads and CI trail.
 """
 
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -19,6 +22,7 @@ from typing import Any
 
 from sqlalchemy.engine import Engine
 
+from starpulse.contracts.stamps import iso_utc
 from starpulse.github.adapters.inbound.consumer import follow
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.cursors import SqlCursors
@@ -32,7 +36,19 @@ from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, o
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, kept_required, refresh
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
-__all__ = ["CONSUMER", "HANDLED", "READS", "SETTLE_S", "URGENT", "apply", "consume", "consume_reads", "head_moved", "start"]
+__all__ = [
+    "CONSUMER",
+    "HANDLED",
+    "READS",
+    "SETTLE_S",
+    "URGENT",
+    "apply",
+    "apply_merge",
+    "consume",
+    "consume_reads",
+    "head_moved",
+    "start",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +62,9 @@ READS = "pull-reads"
 SETTLE_S = 300.0
 #: The `(event, action)` deliveries claimed ahead of every older one: a merge moves its task at once.
 URGENT = (("pull_request", "closed"),)
+#: The login GitHub commits its own merges under, and the number a merge commit's subject ends in.
+_MERGER = "web-flow"
+_NAMED = re.compile(r"\(#(\d+)\)$")
 
 Delta = Callable[[Record, Mapping[str, Any], float], Record]
 
@@ -96,19 +115,41 @@ def head_moved(record: Record, pull: Mapping[str, Any], at: float) -> Record:
         return {"headRefOid": sha}  # a resent head keeps its stamp, so it hides no later push
     # `headAt` is when a delivery named a new head: a push's `PUSHED` from before it, projected after it, leaves it alone
     named = {"headRefOid": sha, "detail": _detail(record, at) | {"headAt": at}}
-    forgotten = [{"name": check["name"], "result": "pending"} for check in record["requiredChecks"]]  # the old head's verdicts
+    forgotten = [
+        {"name": check["name"], "result": "pending"} for check in record["requiredChecks"]
+    ]  # the old head's verdicts
     return named | {"requiredChecks": forgotten} | unjudged(record)
 
 
 def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     merged = bool(pull.get("merged"))
     # A reduced reconcile body may name no merge time: the stored one stands.
-    stamp, sha = (pull.get("merged_at", record["mergedAt"]), pull.get("merge_commit_sha", record["mergeSha"])) if merged else (None, None)
+    stamp, sha = (
+        (pull.get("merged_at", record["mergedAt"]), pull.get("merge_commit_sha", record["mergeSha"]))
+        if merged
+        else (None, None)
+    )
     detail = _detail(record, at)
     shut = record["state"] == "CLOSED"  # `_state` ran first; an open pull request is not closed
     closed = {"closed": shut, "closedAt": pull["closed_at"] if shut else None}
     ci = detail["ci"] | {"merged": merged, "mergedAt": stamp} | closed
     return {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
+
+
+def apply_merge(
+    store: PullStore, repo: str, number: int, pull: Mapping[str, Any], at: float, base: str | None = None
+) -> bool:
+    """Write the merge `pull` reports, learned somewhere other than its `closed` delivery, to the record if it is open
+    (on `base`, when given), and say whether it wrote."""
+
+    def change(found: Record | None) -> Record | None:
+        if not found or found["state"] != "OPEN" or base not in (None, found["baseRefName"]):
+            return None
+        for delta in (_state, _merge, _stamped):
+            found = found | delta(found, pull, at)
+        return found
+
+    return store.amend(repo, number, change)
 
 
 _OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, head_moved)
@@ -122,7 +163,15 @@ _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "ready_for_review": (_draft, head_moved),
     "converted_to_draft": (_draft, head_moved),
     "closed": (_state, _merge, _stamped, head_moved),
-    "reconciled": (_state, _draft, _text, _base, _head_ref, head_moved, _merge),  # a reconcile row: the whole listing, not one action
+    "reconciled": (
+        _state,
+        _draft,
+        _text,
+        _base,
+        _head_ref,
+        head_moved,
+        _merge,
+    ),  # a reconcile row: the whole listing, not one action
 }
 
 #: The deliveries the consumer holds a row for: a `push` (its force push), each fact event and each `pull_request` action
@@ -141,9 +190,11 @@ def _outdated(record: Record, pull: Mapping[str, Any]) -> bool:
 def _branch(delivery: Delivery) -> tuple[str, str]:
     try:
         ref = json.loads(delivery.body)["ref"]
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         ref = None
-    return delivery.repository, ref if isinstance(ref, str) else delivery.delivery_id  # `refresh` fails an unreadable one alone
+    return delivery.repository, ref if isinstance(
+        ref, str
+    ) else delivery.delivery_id  # `refresh` fails an unreadable one alone
 
 
 def _main_checked(delivery: Delivery) -> bool:
@@ -155,6 +206,20 @@ def _main_checked(delivery: Delivery) -> bool:
         return body[delivery.event]["head_branch"] == body["repository"]["default_branch"]
     except KeyError, TypeError, ValueError:
         return False
+
+
+def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+    """Mark merged each open pull request that GitHub's own commit, pushed to its base branch, names."""
+    ref, pushed = str(payload.get("ref")), (payload.get("repository") or {}).get("pushed_at")
+    if not ref.startswith("refs/heads/") or not isinstance(pushed, int | float):
+        return False
+    base, wrote = ref.removeprefix("refs/heads/"), False
+    for commit in payload.get("commits", ()):
+        named = _NAMED.search(commit["message"].partition("\n")[0])
+        if named and commit["committer"].get("username") == _MERGER:
+            pull = {"merged": True, "merged_at": iso_utc(pushed), "merge_commit_sha": commit["id"]}
+            wrote |= apply_merge(store, delivery.repository, int(named[1]), pull, now, base)
+    return wrote
 
 
 def apply(
@@ -170,7 +235,14 @@ def apply(
     if delivery.event == "repository_ruleset":
         return False
     if delivery.event == "push":
-        return forced_push(store, delivery, json.loads(delivery.body), now)
+        payload = json.loads(delivery.body)
+        if payload.get("forced"):
+            return forced_push(store, delivery, payload, now)
+        if not _pushed_merges(store, delivery, payload, now):
+            return False
+        if amended is not None:
+            amended()
+        return True
     if (fact := FACTS.get(delivery.event)) is not None:
         return fact(store, delivery, json.loads(delivery.body), now, kept)
     deltas = _ACTIONS.get(delivery.action)
@@ -187,9 +259,13 @@ def apply(
         if found and delivery.action == "reconciled" and _outdated(found, pull):
             return None  # a listing read before the close, applied after it: only a later snapshot reopens
         stamp = pull.get("updated_at")
-        seen = _detail(found, now).get("deliveredAt") if found else None  # GitHub's clock only: `updatedAt` also takes machine events' own
+        seen = (
+            _detail(found, now).get("deliveredAt") if found else None
+        )  # GitHub's clock only: `updatedAt` also takes machine events' own
         if stamp and seen and epoch(stamp) < epoch(seen):
-            return None  # a delivery older than the last one applied, arriving late: it must not roll a newer field back
+            return (
+                None  # a delivery older than the last one applied, arriving late: it must not roll a newer field back
+            )
         record = found or opened(delivery.repository, pull["number"], pull["body"] or "", now)
         for delta in deltas if found else (*_OPENED, *deltas):
             record = record | delta(record, pull, now)
@@ -214,16 +290,16 @@ def consume(
 ) -> None:
     """Apply each delivery due now once, then return: a delivery that applies is done, one that writes nothing is skipped,
     one that cannot be read is retried and then dead, and the pass records the done and skipped in one transaction. An
-    `URGENT` delivery's write is handed to `merged` with the time it was received, before the next delivery. A
-    finished checks run on the default branch calls `checked`. No delivery makes a read here (`consume_reads` does);
-    `apply` writes a push only for its force push."""
+    `URGENT` delivery's write, and a push's merge, is handed to `merged` with the time it was received, before the next
+    delivery. A finished checks run on the default branch calls `checked`. No delivery makes a read here (`consume_reads`
+    does)."""
     entries = queue.claim()
     with queue.batch():
         for entry in entries:
             delivery = entry.delivery
             delivery_id = delivery.delivery_id
-            urgent = (delivery.event, delivery.action) in URGENT
-            handover = partial(merged, entry.received_at) if merged is not None and urgent else None
+            merges = delivery.event == "push" or (delivery.event, delivery.action) in URGENT
+            handover = partial(merged, entry.received_at) if merged is not None and merges else None
             try:
                 if checked is not None and _main_checked(delivery):
                     checked()
@@ -247,7 +323,9 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
     `SETTLE_S` window, when every push of the window comes due in one claim: a merge burst costs one compare per open pull
     request, and one or two mergeable reads per open pull request whose files it changed, per window, not per merge."""
     entries = queue.claim()
-    newest = {_branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"}
+    newest = {
+        _branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"
+    }
     older: dict[tuple[str, str], list[str]] = {}  # per branch, the pushes the newest push supersedes
     for entry in entries:
         if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
@@ -284,7 +362,9 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                 if entry.delivery.event == "pull_request" and not store.find(
                     entry.delivery.repository, json.loads(entry.delivery.body)["pull_request"]["number"]
                 ):
-                    apply(store, entry.delivery, now)  # the write that opens the record never landed: this delivery opens it
+                    apply(
+                        store, entry.delivery, now
+                    )  # the write that opens the record never landed: this delivery opens it
                 refresh(store, reads, entry.delivery, clock(), burst)
             except Exception:
                 logger.exception("github pull reads: %s", entry.delivery.delivery_id)
@@ -316,7 +396,10 @@ def start(
         ).start()
 
     def connected() -> PullReads:
-        return PullReads(connect_client(lambda: os.environ.get(token_env or ""), app_jwt, caller="pull_deliveries"), SqlCursors(engine))
+        return PullReads(
+            connect_client(lambda: os.environ.get(token_env or ""), app_jwt, caller="pull_deliveries"),
+            SqlCursors(engine),
+        )
 
     reads = connected() if token_env else None
     queue = SqlQueue(engine, CONSUMER, urgent=URGENT, only=HANDLED)

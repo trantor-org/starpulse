@@ -114,12 +114,18 @@ def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
 
 _FINISHED = "query Finished($ids: [ID!]!) { finished(ids: $ids) }"
 
-#: Archived tasks one page of the task query asks for.
-_COLD_PAGE = 100
+#: Archived tasks one page of the task query asks for, few enough to answer within the 50 ms budget over a large archive.
+_COLD_PAGE = 50
+#: A page of texts reads each task's whole record, a few ms apiece, so it asks for fewer.
+_TEXT_PAGE = 5
 _ARCHIVE = (
     "query Archive($filter: TaskFilter!, $limit: Int!, $offset: Int!) { board { roles { done } } "
     "tasks(filter: $filter, limit: $limit, offset: $offset) { total items { %s } } }"
 )
+
+
+def _page_size(fields: str) -> int:
+    return _TEXT_PAGE if fields == _RETIRED_TEXT else _COLD_PAGE
 
 
 def _archived(base: str, fields: str, filters: dict[str, Any], *, finished: bool | None = None) -> Iterator[dict[str, Any]]:
@@ -130,7 +136,7 @@ def _archived(base: str, fields: str, filters: dict[str, Any], *, finished: bool
         data = agent_wire.graphql(
             base,
             _ARCHIVE % f"id state {fields}",
-            {"filter": {"archived": True, **filters}, "limit": _COLD_PAGE, "offset": offset},
+            {"filter": {"archived": True, **filters}, "limit": _page_size(fields), "offset": offset},
             whole=True,
         )
         page = data["tasks"]["items"]

@@ -111,11 +111,12 @@ class ReadModel:
         milestone: str | None = None,
         ids: Collection[str] | None = None,
         since: float | None = None,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
         """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
-        `milestone`, of `ids` and changed at or after `since` when given."""
+        `milestone`, of `ids` and changed at or after `since` when given; a limited read skips the newest `offset`."""
         with self._reading() as db:
-            found = db.exec_driver_sql(*hot_sql.archived(before, limit, milestone, ids, since)).mappings()
+            found = db.exec_driver_sql(*hot_sql.archived(before, limit, milestone, ids, since, offset)).mappings()
             return [fixed_sql.decode(tasks, item) for item in found]
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
