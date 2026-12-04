@@ -6,6 +6,7 @@ import type { Snapshot } from "../api";
 import type { Galaxy, Pt, Scene } from "./scene";
 import type { Drawing, Hover } from "./draw";
 import { fitLevel } from "./zoom";
+import { hits } from "../features/level/machineLedger";
 
 // transit.ts keeps its branches and dots between frames, so each case loads it afresh
 let T: typeof import("./transit"), sc: typeof import("./scene"), sky: typeof import("./sky");
@@ -42,8 +43,8 @@ const live = () => {
 };
 /** The preview's `?mock=1&extra=8&sim=3` at `scale`% on a `W`-wide canvas: phase tasks on build, deliver and review_fix, and the pair walked from Deliver into the
  *  CI it opens, which branches off Deliver's station. */
-function mock(scale = 100, W = 1920, H = 1080, snap: Snapshot = live()): Scene {
-  vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
+function mock(scale = 100, W = 1920, H = 1080, snap: Snapshot = live(), search = "?mock=1&extra=8&sim=3"): Scene {
+  vi.stubGlobal("location", { search });
   const clock = vi.spyOn(performance, "now").mockReturnValue(0);
   board(snap, { scale, W, H });
   clock.mockReturnValue(60_000);
@@ -64,6 +65,11 @@ function printedBy(scene: Scene, hover: Hover | null = null, at: Pt | null = nul
   const d = { circle: noop, dot: noop, text, labPx: (n: number) => (n * scale) / 100 / K } as unknown as Drawing;
   T.drawBranches({ cx, K, ZS: 1, clock: 0, scale, hover } as never, d, scene, at);
   return text.mock.calls as [string, number, number, number, string, CanvasTextAlign][];
+}
+/** The box a printed name covers, in the scene's units, at a canvas zoomed `K` times. */
+function boxOf([name, x, y, h, , align]: ReturnType<typeof printedBy>[number], K: number, scale = 100) {
+  const px = (h * K * 100) / scale, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+  return { x0, y0: y - h / 2, x1: x0 + w, y1: y + h / 2 };
 }
 const nameOf = (l: ReturnType<typeof T.branchLines>[number]) => (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
 
@@ -113,8 +119,38 @@ describe("placeBranches", () => {
     expect(moved.map(([name]) => name)).toEqual([]);
   });
 
+  it.each([[460, 1080], [1420, 1080]])("prints no name under the hover ring of a task on a station, on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k, under: string[] = [];
+    for (const k of scene.tasks.filter((t) => t.h && !t.moving && t.alpha !== 0))
+      for (const l of printedBy(scene, { kind: "task", o: k }, null, K))
+        if (hits(boxOf(l, K), { x: k.x, y: k.y, r: (T.HOVER_RING.r + T.HOVER_RING.w / 2) / K })) under.push(`${l[0]} @ ${k.id}`);
+    expect(under).toEqual([]);
+  });
+
+  it.each([[460, 1080], [1420, 1080], [1920, 1080]])("prints no name over a sun or its hub ring, on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k;
+    const names = printedBy(scene, null, null, K).filter(([s]) => !s.startsWith("+"));
+    const across = names.flatMap((l) => Object.values(scene.galaxies).filter((g) => hits(boxOf(l, K), { x: g.x, y: g.y, r: g.edge })).map((g) => `${l[0]} @ ${g.id}`));
+    expect(names.length).toBeGreaterThan(0);
+    expect(across).toEqual([]);
+  });
+
+  it.each([[460, 1080], [1420, 1080], [1920, 1080]])("prints no stacked count over a name, on a %ix%i canvas", (W, H) => {
+    // enough simulated tasks that a station holds more than it can stack
+    const scene = mock(100, W, H, live(), "?mock=1&extra=24"), K = fitLevel(scene, W, H).k;
+    const all = printedBy(scene, null, null, K), counts = all.filter(([s]) => s.startsWith("+"));
+    const over = counts.flatMap((c) => all.filter((l) => l !== c && hits(boxOf(c, K), boxOf(l, K))).map((l) => `${c[0]} ~ ${l[0]}`));
+    expect(counts.length).toBeGreaterThan(0);
+    expect(over).toEqual([]);
+  });
+
+  it.each([[1160, 653, 150], [460, 1080, 150], [460, 1080, 100]])("moves a branch name a line aside before further from its branch, on a %ix%i canvas at text size %i", (W, H, scale) => {
+    const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
+    const [, x, y] = printedBy(scene, null, null, K, scale).find(([s]) => s === "deliver")!;
+    expect(Math.min(...scene.tasks.map((t) => Math.hypot(t.x - x, t.y - y))) * K).toBeLessThan(40);
+  });
   // layouts where a skill name printed first leaves a step's name no clear side
-  it.each([[1160, 653, 100], [1400, 788, 125]])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
+  it.each([[1160, 653, 100], [1400, 788, 125], [460, 1080, 100], [1420, 1080, 100], [1366, 768, 150]])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
     const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
     const boxes = printedBy(scene, null, null, K, scale).map(([name, x, y, h, , align]) => {
       const px = (h * K * 100) / scale, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;

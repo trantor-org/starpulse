@@ -6,7 +6,7 @@ import { EXT, MACHINE, MOON, OFF, REVIEW, TRACE, rgba, tierColor, type Drawing, 
 import type { Level } from "./levels";
 import { bez, curveOf, stateR, type Curve, type Pt, type Scene } from "./scene";
 import type { Sky } from "./sky";
-import { mix, routeOf, type RouteOf } from "./transit";
+import { HOVER_RING, mix, routeOf, type RouteOf } from "./transit";
 import type { Target } from "../features/level/search";
 import { draws, layout as traceLayout, sessionRings, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
 
@@ -201,7 +201,7 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
       const n = trail.pts.length, a = trail.pts[n - 2], b = trail.pts[n - 1], l = Math.hypot(b.x - a.x, b.y - a.y);
       if (l > 10 / K) arrow(a, { x: b.x - ((b.x - a.x) / l) * (9 / K), y: b.y - ((b.y - a.y) / l) * (9 / K) }, rgba(b.c, 0.95), 9);
     }
-    circle(body.x, body.y, 9 / K, rgba(TRACE, 0.9), 1.6 / K);
+    circle(body.x, body.y, HOVER_RING.r / K, rgba(TRACE, 0.9), HOVER_RING.w / K);
     dot(body.x, body.y, 4.5 / K, rgba(tierColor(body.model), 1));
   }
   /** A mapped machine's level names, above its states and in its colour, whose events move it. */

@@ -1,5 +1,6 @@
 // The Star Map's phase machines (Round 22, concept H): a machine is drawn only while a task uses it, as a branch that grows out of its sun's hub ring,
 // takes the first free arc and retracts once no task needs it. A task rides the lines: hub, branch, station, and the Board's curves between suns.
+import { hits as overlaps, type Block } from "../features/level/machineLedger";
 import { bez, dotR, textW, type BEdge, type Body, type Galaxy, type Pt, type Scene } from "./scene";
 import { LABEL, MACHINE, MOON, MUTED, PHASE, SUBM, rgba, tierColor, type DrawCtx, type Drawing } from "./draw";
 import { glideTime } from "./sky";
@@ -88,6 +89,9 @@ const STEP1 = 0.236, D1 = 20, LANE = 14, PAD = 0.06, TAIL = 0.25, GAP = 0.12, CL
 const OPEN = 0.6;
 /** Dots a station shows stacked out from it; any further one sits under the last of them, hidden once it arrives, so it never glides out past the branch. */
 const STACK = 3;
+/** The ring drawn round a hovered or pinned task, in screen px: no name prints inside it. */
+export const HOVER_RING = { r: 9, w: 1.6 };
+const HALO = Math.ceil(HOVER_RING.r + HOVER_RING.w / 2);
 const ease = (u: number) => u * u * (3 - 2 * u);
 const TAU = Math.PI * 2;
 /** A ring-1 branch is a phase machine, drawn blue; a ring-2 branch is a sub-machine, drawn teal. */
@@ -662,7 +666,8 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
   for (const m of mems.values()) if (m.node.includes("#")) occ.set(m.node, (occ.get(m.node) ?? 0) + 1);
   const hover = dc.hover?.kind === "task" ? mems.get(dc.hover.o.id)?.bks : undefined, reach = 10 / dc.K;
   const labs: { s: string; ts: Spot[]; px: number; rank: number; n: number; a: number; e: number; pin?: Pt }[] = [], pins: Pt[] = [];
-  // the task dots standing on a station: a step's name prints clear of them, its own station's included, while a dot orbiting or gliding past moves none
+  // the task dots standing on a station, a step's own station's included: a name prints clear of each and of the ring a hover draws round it, while a dot
+  // orbiting or gliding past moves no name
   const heads = [...sc.tasks, ...twins].filter((k) => mems.get(k.id)?.node.includes("#") && !k.moving && !k.gone && k.alpha !== 0);
   for (const b of branches.values()) {
     const g = sc.galaxies[b.sun], own = b.route.slice(b.own), cum = lengths(own), tip = b.ext * cum.at(-1)!;
@@ -687,7 +692,7 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
       // a step's name prints square off its line: outward from an arc, to the branch's side of a ray, else on the line's far side
       const i = b.st[s], u = b.route[Math.min(i + 1, b.route.length - 1)], v = b.route[Math.max(i - 1, b.own)], r = angle(g, p);
       const a = Math.abs(Math.sin(Math.atan2(u.y - v.y, u.x - v.x) - r)) > 0.7 ? r : r + (b.dir * Math.PI) / 2;
-      labs.push({ s: name.replace(/_/g, " "), ts: [0, OFF, 2 * OFF, 3 * OFF].flatMap((out) => [stepSpot(p, a, d.labPx(5) + out), stepSpot(p, a + Math.PI, d.labPx(5) + out)]), pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
+      labs.push({ s: name.replace(/_/g, " "), ts: Array.from({ length: 13 }, (_, i) => (i * OFF) / 2).flatMap((out) => [stepSpot(p, a, d.labPx(5) + out), stepSpot(p, a + Math.PI, d.labPx(5) + out)]), pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
     });
     if (!out) continue;
     // a name centred above or below the sun would sit on its own arc, so it moves a line further out;
@@ -697,22 +702,43 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
     labs.push({ s: (b.skill ?? b.machine).replace(/_/g, " "), ts, px: 9.5, rank: 1, n: 0, a, e: full(b) });
   }
   // names print occupied steps first, so each stays by its station, then skill names, which step out past them, then hovered empty steps, each
-  // where it clears every name and every station but its own; a skill or occupied step with no clear spot takes the one it covers least, so a
+  // where it clears every name, every station but its own, every sun inside its hub ring and the ring a hover draws round any task on a station; a skill or occupied step with no clear spot takes the one it covers least, so a
   // running branch is never unnamed
-  const taken: Box[] = [];
+  // every name and count printed joins the discs of the station dots and suns, so a later one clears them all
+  const solid: (Block | { x: number; y: number; r: number })[] = [
+    ...heads.map((k) => ({ x: k.x, y: k.y, r: Math.max(dotR(k), HALO / dc.K) })),
+    ...Object.values(sc.galaxies).map((g) => ({ x: g.x, y: g.y, r: g.edge })),
+  ];
   for (const l of labs.sort((x, y) => x.rank - y.rank)) {
     const h = d.labPx(l.px), w = (textW(l.s, l.px) * h) / l.px;
-    const boxOf = (t: Spot) => {
-      const x0 = t.align === "left" ? t.x : t.align === "right" ? t.x - w : t.x - w / 2;
-      return { x0, y0: t.y - h / 2, x1: x0 + w, y1: t.y + h / 2 };
+    const more = l.n > STACK ? `+${l.n - STACK}` : "", mh = d.labPx(8), mw = (textW(more, 8) * mh) / 8;
+    const boxAt = (x: number, y: number, bw: number, bh: number, align: CanvasTextAlign): Block => {
+      const x0 = align === "left" ? x : align === "right" ? x - bw : x - bw / 2;
+      return { x0, y0: y - bh / 2, x1: x0 + bw, y1: y + bh / 2 };
     };
-    const hits = (box: Box) => taken.filter((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1).length + pins.filter((p) => p !== l.pin && inBox(p, box, h / 4)).length + (l.pin ? heads.filter((k) => inBox(k, box, dotR(k))).length : 0);
-    const scored = l.ts.map((o) => ({ o, n: hits(boxOf(o)) })), best = scored.reduce((x, y) => (y.n < x.n ? y : x));
-    const t = best.n === 0 || l.rank < 2 ? best.o : undefined;
-    if (!t) continue;
-    taken.push(boxOf(t));
+    const countAt = (t: Spot) => ({ x: t.x + Math.cos(l.a) * h * 4, y: t.y + Math.sin(l.a) * h * 4 });
+    const hits = (box: Block) => solid.filter((o) => overlaps(box, o)).length + pins.filter((p) => p !== l.pin && inBox(p, box, h / 4)).length;
+    // a station's stacked count prints with its name, so a spot is clear only where both are, and apart
+    const score = (t: Spot) => {
+      const name = boxAt(t.x, t.y, w, h, t.align);
+      if (!more) return hits(name);
+      const c = countAt(t), count = boxAt(c.x, c.y, mw, mh, "center");
+      return hits(name) + hits(count) + (overlaps(name, count) ? 1 : 0);
+    };
+    // at each distance a name may also move a line up or down, before it moves further out; scoring stops at the first clear spot, since this runs every frame
+    let t = l.ts[0], least = Infinity;
+    for (const o of l.ts.flatMap((o) => [0, -h, h].map((dy) => ({ ...o, y: o.y + dy })))) {
+      const n = score(o);
+      if (n < least) [t, least] = [o, n];
+      if (!least) break;
+    }
+    if (least && l.rank >= 2) continue;
+    solid.push(boxAt(t.x, t.y, w, h, t.align));
     d.text(l.s, t.x, t.y, h, rgba(LABEL, 0.85 * l.e), t.align, 300);
-    if (l.n > STACK) d.text(`+${l.n - STACK}`, t.x + Math.cos(l.a) * h * 4, t.y + Math.sin(l.a) * h * 4, d.labPx(8), rgba(LABEL, 0.6 * l.e));
+    if (!more) continue;
+    const c = countAt(t);
+    solid.push(boxAt(c.x, c.y, mw, mh, "center"));
+    d.text(more, c.x, c.y, mh, rgba(LABEL, 0.6 * l.e));
   }
   for (const k of twins) if (k.alpha !== 0) d.dot(k.x, k.y, dotR(k), rgba(tierColor(k.model), 0.8 * (k.alpha ?? 1)));
   for (const k of [...sc.tasks, ...twins]) {
