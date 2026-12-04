@@ -389,8 +389,8 @@ body.drilling #crumb { visibility: hidden; }
 #kb .card.chain-waits { box-shadow: 0 0 0 1px var(--waits), 0 0 12px color-mix(in srgb, var(--waits) 25%, transparent); }
 
 /* The task modal: centred over a dimmed board. */
-/* a modal drawn ahead of its click waits laid out, painted and rastered but transparent, its entrance held until the
-   click shows it: the click changes one element's opacity, which neither restyles the modal's subtree nor rasters it */
+/* a modal drawn ahead of its click waits laid out but transparent, its entrance held until the click shows it: the click
+   builds no DOM, though lifting `inert` restyles the subtree and Chromium may raster it only then */
 .mh { display: contents; }
 .mh #kbm { will-change: opacity; }
 .mh[inert] #kbm { opacity: 0; pointer-events: none; }

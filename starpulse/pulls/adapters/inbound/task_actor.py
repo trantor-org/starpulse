@@ -3710,12 +3710,28 @@ class TaskActor:
         )
 
     def _release(self, name: str) -> None:
+        # The hook's return does not prove a session started (it may stop waiting on a start that later fails), so the
+        # release stays owed until one is heard, and `holder_ended` resumes it once the start bound has passed.
         try:
             self._released(name, self._feed.roles.working)
-        finally:
+        except Exception:
             with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
                 self._memory.keep(name, release_due=None)
+            raise
+        else:
+            with self._lock:
+                if self._memory.has(name, "release_due"):  # no SESSION_STARTED yet
+                    self._retrying[name] = lambda: self._release_unheard(name)
+                    self._deadlines.arm(_RETRY + name, self._wall() + _START_BOUND_S)
+        finally:
             self._unwant(name)
+
+    def _release_unheard(self, name: str) -> None:
+        with self._lock:
+            if name in self._awake:  # a session at work answers the release, though it took no new prompt
+                self._memory.keep(name, release_due=None)
+                return
+        self.holder_ended(name)
 
     def _attend_unstarted(self, name: str) -> None:
         with self._lock:

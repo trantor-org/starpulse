@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import DOMPurify from "dompurify";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,6 +36,27 @@ describe("Md", () => {
     expect(texts(host, "a.tl")).toEqual(["TASK-12", "PROP-4"]);
     expect(click.defaultPrevented).toBe(true);
     expect(open).toHaveBeenCalledWith("TASK-12");
+  });
+
+  it("sanitizes a task's text once however often the dialog holding it draws again", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const open = vi.fn();
+    const draw = (text: string, base: string | null = null) => act(async () => root.render(<RepoBase.Provider value={base}><Md text={text} folds open={open} /></RepoBase.Provider>));
+    await draw("see TASK-12\n\n## Plan\n\n- one step");
+    const sanitize = vi.spyOn(DOMPurify, "sanitize");
+
+    await draw("see TASK-12\n\n## Plan\n\n- one step");
+    expect(sanitize).not.toHaveBeenCalled();
+
+    await draw("see TASK-13\n\n## Plan\n\n- one step");
+    expect(sanitize).toHaveBeenCalled();
+    expect(host.querySelector("a.tl")!.textContent).toBe("TASK-13");
+    sanitize.mockClear();
+
+    await draw("see TASK-13\n\n## Plan\n\n- one step", "https://github.com/o/r");
+    expect(sanitize).toHaveBeenCalled();
+    sanitize.mockRestore();
   });
 
   it("links the id of the board's own task prefix and none of another's", () => {

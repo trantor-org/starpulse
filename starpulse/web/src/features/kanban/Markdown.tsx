@@ -1,7 +1,7 @@
 // The task dialog's Markdown: a task's sections and a doc's body, drawn from the blocks `markdown` reads.
 import DOMPurify from "dompurify";
 import { Marked, type Token } from "marked";
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { taskIdPattern } from "../../api/taskPrefix";
 import { Diagram } from "./Diagram";
 import { CRITERIA_POINTER, opensByDefault, repoPath } from "./taskViewModel";
@@ -92,7 +92,8 @@ const converter = (base: string | null) => new Marked({
 const textOf = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
 /** A section's description, plan or notes as Markdown; with `diagrams`, a mermaid fence draws as the diagram it describes (a task's own text keeps it as code); with `folds`, each `##` heading is a collapsible section in a capped pane; with `drawn`, the `start_criteria` block is a pointer to the rail. */
-export function Md({ text, className = "md", drawn = false, diagrams = false, folds = false, open }: { text: string; className?: string; drawn?: boolean; diagrams?: boolean; folds?: boolean; open: (id: string) => void }) {
+// memo: the dialog draws again with every board read, and its text is parsed and sanitized only when what this draws changes
+export const Md = memo(function Md({ text, className = "md", drawn = false, diagrams = false, folds = false, open }: { text: string; className?: string; drawn?: boolean; diagrams?: boolean; folds?: boolean; open: (id: string) => void }) {
   const marked = converter(useContext(RepoBase));
   const html = (tokens: Token[]) => DOMPurify.sanitize(marked.parser(tokens), { ADD_ATTR: ["target"] }).replace(/<table>[\s\S]*?<\/table>/g, '<div class="tbl">$&</div>').replace(/ align="right"/g, ' class="r"');
   const draw = (tokens: Token[]) => {
@@ -125,4 +126,4 @@ export function Md({ text, className = "md", drawn = false, diagrams = false, fo
   return <div className={className + " desc"} onClick={click}>{parts.filter((s) => s.name !== null || s.tokens.length).map((s, i) => s.name === null
     ? <div key={i}>{draw(s.tokens)}</div>
     : <Section key={i + s.name} name={s.name} gist={gist(s.tokens)} open={open}>{draw(s.tokens)}</Section>)}</div>;
-}
+});
