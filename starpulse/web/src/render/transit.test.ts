@@ -58,11 +58,11 @@ const upTo = (l: ReturnType<typeof T.branchLines>[number], s: number, fork?: (ty
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const stationsOf = (l: ReturnType<typeof T.branchLines>[number]) => l.pts.filter((p) => new RegExp(`^${l.key.replace(/[|]/g, "\\|")}:\\d+$`).test(p.k));
 /** What drawBranches prints over `scene` with `hover` under the pointer at `at`, each as [text, x, y, height, colour, align]. */
-function printedBy(scene: Scene, hover: Hover | null = null, at: Pt | null = null) {
+function printedBy(scene: Scene, hover: Hover | null = null, at: Pt | null = null, K = 1, scale = 100) {
   const text = vi.fn(), noop = () => {};
   const cx = new Proxy({}, { get: (_, p) => (p === "createRadialGradient" ? () => ({ addColorStop: noop }) : noop), set: () => true }) as unknown as CanvasRenderingContext2D;
-  const d = { circle: noop, dot: noop, text, labPx: (n: number) => n } as unknown as Drawing;
-  T.drawBranches({ cx, K: 1, ZS: 1, clock: 0, scale: 100, hover } as never, d, scene, at);
+  const d = { circle: noop, dot: noop, text, labPx: (n: number) => (n * scale) / 100 / K } as unknown as Drawing;
+  T.drawBranches({ cx, K, ZS: 1, clock: 0, scale, hover } as never, d, scene, at);
   return text.mock.calls as [string, number, number, number, string, CanvasTextAlign][];
 }
 const nameOf = (l: ReturnType<typeof T.branchLines>[number]) => (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
@@ -85,6 +85,18 @@ describe("placeBranches", () => {
         const gap = Math.min(...a.pts.flatMap((p) => b.pts.map((q) => dist(p, q))));
         expect(gap, `${a.key} ~ ${b.key}`).toBeGreaterThan(8);
       }
+  });
+
+  // layouts where a skill name printed first leaves a step's name no clear side
+  it.each([[1160, 653, 100], [1400, 788, 125]])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
+    const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
+    const boxes = printedBy(scene, null, null, K, scale).map(([name, x, y, h, , align]) => {
+      const px = (h * K * 100) / scale, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+      return { name, x0, x1: x0 + w, y0: y - h / 2, y1: y + h / 2 };
+    });
+    const over = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1).map((b) => `${a.name} ~ ${b.name}`));
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(over).toEqual([]);
   });
 
   it("labels each phase branch, a side branch too, with the skill its submachine link declares, as the kanban card does", () => {
