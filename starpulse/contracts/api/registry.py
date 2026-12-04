@@ -166,7 +166,7 @@ BODIES: dict[str, Any] = {
 
 class Op(NamedTuple):
     """One method of one route: what it does, the model of the request body (a media type for a body no model
-    describes), the models of its answer and its query names; `media` is the type of the answer, `headers` the request
+    describes), the models of its answer and its query names; `headers` the request
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
     success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
     `description` what the route's document shows beyond its summary."""
@@ -175,7 +175,6 @@ class Op(NamedTuple):
     body: Any = None
     request: Any = None
     query: tuple[str, ...] = ()
-    media: str = "application/json"
     headers: tuple[str, ...] = ()
     required: tuple[str, ...] = ()
     status: tuple[str, ...] = ("200",)
@@ -183,8 +182,8 @@ class Op(NamedTuple):
     description: str = ""
 
 
-def _read(summary: str, kind: str | None = None, *query: str, media: str = "application/json") -> Op:
-    return Op(summary, None if kind is None else BODIES[kind], None, query, media)
+def _read(summary: str, kind: str | None = None, *query: str) -> Op:
+    return Op(summary, None if kind is None else BODIES[kind], None, query)
 
 
 def _write(summary: str, kind: str, request: Any = None, *status: str) -> Op:
@@ -193,8 +192,11 @@ def _write(summary: str, kind: str, request: Any = None, *status: str) -> Op:
 
 _STREAM = "text/event-stream"
 
-#: Every route the app serves outside the page's own files, by method and path: the model of each body it takes and
-#: answers with. `tests/unit/contracts/test_openapi.py` fails when the app mounts a route this table lacks.
+#: The routes the app serves that are no JSON API route, so no OpenAPI document names them.
+EXCLUDED = frozenset({("GET", "/api/openapi"), ("GET", "/metrics"), ("GET", "/swagger")})
+
+#: Every JSON route the app serves, by method and path: the model of each body it takes and answers with.
+#: `tests/unit/contracts/test_openapi.py` fails when the app mounts a route that neither this table nor `EXCLUDED` holds.
 ROUTES: dict[tuple[str, str], Op] = {
     ("GET", "/api/doctor"): _read("The contract report", "doctor"),
     ("GET", "/api/health"): Op(
@@ -255,7 +257,6 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("GET", "/api/admin"): _read("Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"),
     ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those; it answers them all", "admin", Admin),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),
-    ("GET", "/api/openapi"): Op("This document"),
     ("POST", "/graphql"): Op(
         "Run a GraphQL query over the tasks (open, settled, per-milestone done counts and every machine's, each with its phase, substate, skill, criteria, pause reason, readable verdict, release and interactive mark), the board (columns, state roles, machines, dags) and a ledger's occurrences, a `TaskFilter` narrowing the tasks, or follow their changes with a subscription (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`)",
         BODIES["graphql"],
@@ -281,7 +282,6 @@ ROUTES: dict[tuple[str, str], Op] = {
         ),
         description=f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```",
     ),
-    ("GET", "/metrics"): _read("Prometheus metrics", media="text/plain"),
     ("POST", "/intake/grafana"): _write("Ingest a Grafana alert", "ingest", "application/json", "202"),
     ("POST", "/intake/temporal-completion"): Op(
         "Ingest a Temporal completion",
@@ -291,5 +291,4 @@ ROUTES: dict[tuple[str, str], Op] = {
         required=("workflow",),
         status=("201",),
     ),
-    ("GET", "/swagger"): Op("The Swagger page of this document", media="text/html"),
 }

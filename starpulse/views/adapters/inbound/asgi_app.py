@@ -40,6 +40,7 @@ from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
+from starpulse.contracts.api.registry import EXCLUDED
 from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS
 from starpulse.views.adapters.inbound.api.fast_route import FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
@@ -327,7 +328,11 @@ class _Traced:
                 await self.app(scope, receive, answering)
             finally:  # a write that fails on a closed socket is the slow one most worth the span
                 ran, computed, ended = marks.get("ran"), marks.get("computed"), time.time_ns()
-                for phase, began, finished in (("queue", arrived, ran), ("compute", ran, computed), ("write", computed, ended)):
+                for phase, began, finished in (
+                    ("queue", arrived, ran),
+                    ("compute", ran, computed),
+                    ("write", computed, ended),
+                ):
                     if began is not None and finished is not None:
                         _tracer.start_span(phase, start_time=began).end(end_time=finished)
 
@@ -407,7 +412,11 @@ class PageApp:
             openapi_url=None,
             docs_url=None,
             redoc_url=None,
-            telemetry={"tracing": False, "metrics": False, "logs": False},  # `_Traced` and `_Observed` are the page's own
+            telemetry={
+                "tracing": False,
+                "metrics": False,
+                "logs": False,
+            },  # `_Traced` and `_Observed` are the page's own
         )
         self._app.add_exception_handler(Refusal, refuse)
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
@@ -526,9 +535,14 @@ class PageApp:
         match route:
             case ReadRoute(_, handler, params):
                 observed = Middleware(_Observed, route=prefix + at, params=params)
-                return FastRoute(prefix + at, handler, methods=["GET"], middleware=[observed, traced])
+                listed = ("GET", prefix + at) not in EXCLUDED
+                return FastRoute(
+                    prefix + at, handler, methods=["GET"], middleware=[observed, traced], include_in_schema=listed
+                )
             case WriteRoute(_, methods, handler):
-                guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake and `/graphql` answer to their own
+                guard = (
+                    [Depends(write_guard)] if prefix else []
+                )  # `prefix` is `/api`: the intake and `/graphql` answer to their own
                 return FastRoute(prefix + at, handler, methods=list(methods), dependencies=guard, middleware=[traced])
 
     async def _page(self, request: Incoming) -> Reply:
