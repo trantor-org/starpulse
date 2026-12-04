@@ -183,6 +183,11 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
     }
 
 
+def listed_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
+    """A task as `board` lists it: `task_view` without the moves and `readable` verdict, which `task show` reads."""
+    return {key: value for key, value in task_view(agent, snapshot, done).items() if key not in ("moves", "readable")}
+
+
 def board_columns(
     snapshot: dict[str, Any], kept: Callable[[dict[str, Any]], bool], state: str | None = None
 ) -> dict[str, Any]:
@@ -198,7 +203,7 @@ def board_columns(
                     view
                     for a in board["agents"]
                     if kept(a)
-                    for view in [task_view(a, snapshot, done)]
+                    for view in [listed_view(a, snapshot, done)]
                     if view["lane"] == column["id"]
                 ],
             }

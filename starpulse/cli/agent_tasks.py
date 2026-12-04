@@ -19,7 +19,16 @@ from typing import Any
 
 from starpulse.board.model.plain_text import render as render_text
 from starpulse.board.model.seam import OPERATOR
-from starpulse.board.model.view import AGENT, board_columns, board_flow, cold_agent, done_ids, roles_of, task_view
+from starpulse.board.model.view import (
+    AGENT,
+    board_columns,
+    board_flow,
+    cold_agent,
+    done_ids,
+    listed_view,
+    roles_of,
+    task_view,
+)
 from starpulse.cli import agent_wire, board_read, step_times
 from starpulse.cli.agent_keys import LIFECYCLE_KEYS
 from starpulse.contracts.classification import ALLOWED
@@ -69,7 +78,7 @@ _CHECKLIST_DESTS = ("{}", "reword_{}", "remove_{}", "check_{}", "uncheck_{}")
 
 
 def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    snapshot = agent_wire.flows(args, environ, detail=True)
+    snapshot = agent_wire.get_board(agent_wire.server_url(args.server, environ))
     states = board_flow(snapshot)["machine"]["states"]
     if args.state and args.state not in (ids := [s["id"] for s in states]):
         raise agent_wire.CliError("usage", f"unknown state {args.state}; the board has {', '.join(ids)}")
@@ -97,9 +106,9 @@ def board(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
     if finished and args.state in (None, finished) and (args.state or args.milestone) and not args.no_cold:
         done = done_ids(snapshot)
         column = next(column for column in board["columns"] if column["state"] == finished)
-        bare = {"milestone": "", "labels": [], "dependencies": [], "prs": [], "moves": {}}
+        bare = {"milestone": "", "labels": [], "dependencies": [], "prs": []}
         cards = [bare | card for card in _cold_done(agent_wire.server_url(args.server, environ), args.milestone, args.limit)]
-        column["tasks"] += [task_view(card, snapshot, done) for card in cards if kept(card)]
+        column["tasks"] += [listed_view(card, snapshot, done) for card in cards if kept(card)]
     return board
 
 

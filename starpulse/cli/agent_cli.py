@@ -234,13 +234,7 @@ def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
 
 
 def _machines(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    flows = agent_wire.flows(args, environ)["flows"]
-    return {
-        "machines": [
-            {"name": f["name"], "states": [s["id"] for s in f["machine"]["states"]], "tasks": len(f["agents"])}
-            for f in flows
-        ]
-    }
+    return {"machines": agent_wire.get_counts(agent_wire.server_url(args.server, environ))}
 
 
 def _machine(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -403,7 +397,7 @@ def _doctor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
         config = f"{path}: {exc}"
     ready = None
     try:
-        snapshot: dict[str, Any] | str = agent_wire.get_flows(base)
+        snapshot: dict[str, Any] | str = agent_wire.get_checked(base)
         ready = agent_wire.get(base, "/api/health")
     except agent_wire.CliError as exc:
         snapshot = str(exc)

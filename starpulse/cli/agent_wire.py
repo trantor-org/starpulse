@@ -124,10 +124,24 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
 
 
-def get_flows(base: str, *, detail: bool = False) -> dict[str, Any]:
-    """The board the server at `base` answers, built from its task query: each flow whole with the roles, settled tasks and pull
-    requests a verb reads; `detail` adds each active task's moves, criteria and verdict."""
-    return board_read.read_flows(base, detail=detail)
+def get_flows(base: str) -> dict[str, Any]:
+    """The whole board the server at `base` answers (`board_read.read_flows`): what the `snapshot` verb prints."""
+    return board_read.read_flows(base)
+
+
+def get_board(base: str) -> dict[str, Any]:
+    """The server's board as the `board` verb reads it (`board_read.read_board`)."""
+    return board_read.read_board(base)
+
+
+def get_counts(base: str) -> list[dict[str, Any]]:
+    """Each machine of the server with its task count (`board_read.read_counts`): what `machine list` prints."""
+    return board_read.read_counts(base)
+
+
+def get_checked(base: str) -> dict[str, Any]:
+    """What `doctor` checks of the server (`board_read.read_checked`)."""
+    return board_read.read_checked(base)
 
 
 def get_task(base: str, task_id: str) -> dict[str, Any]:
@@ -157,13 +171,9 @@ def get_runs(base: str) -> dict[str, Any]:
     return document
 
 
-def flows(args: argparse.Namespace, environ: Mapping[str, str], *, detail: bool = False) -> dict[str, Any]:
-    return get_flows(server_url(args.server, environ), detail=detail)
-
-
 def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The `snapshot` verb's document: the whole board, with every active task's moves."""
-    return flows(args, environ, detail=True)
+    return get_flows(server_url(args.server, environ))
 
 
 def graphql(base: str, query: str, variables: dict[str, Any], *, whole: bool = False) -> dict[str, Any]:
