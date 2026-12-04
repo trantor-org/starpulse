@@ -242,6 +242,7 @@ def start_delivery(
             session=actor.session_moved,
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),
+            queue=actor.queued,
         )
         follow_admitted(actor.admitted, log, stop)
         follow_failed(actor.start_failed, log, stop)

@@ -3867,6 +3867,23 @@ class TaskActor:
 
         self._queue(name, run)
 
+    def queued(self, name: str, run: Callable[[], None]) -> None:
+        """`_queue` for a caller off the actor, which sees no failure to retry: a `run` the locked database refused runs
+        again after each of `LOCK_BACKOFF_S`, ahead of the task's later calls."""
+
+        def retrying() -> None:
+            for delay in LOCK_BACKOFF_S:
+                try:
+                    return run()
+                except Exception as error:
+                    if "database is locked" not in str(error):
+                        raise
+                    # adr-exempt: retry
+                    time.sleep(delay)
+            run()
+
+        self._queue(name, retrying)
+
     def _queue(self, name: str, run: Callable[[], None]) -> None:
         """Run `run` on a notifier thread, after the actor's lock is released: after the task's notices queued before
         it, and alongside other tasks' notices, so a batch of releases does not wait one hook timeout per task."""
