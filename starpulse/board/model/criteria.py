@@ -47,16 +47,19 @@ def authored(entries: _Entries) -> list[dict[str, Any]]:
 
 
 def written(held: _Entries, entries: _Entries | None, question: str | None) -> list[dict[str, Any]]:
-    """What a write stores over `held`. `entries` replace the held ones of their own kinds, `[]` the event waits; a
-    `question` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
-    entries = None if entries is None else list(entries)
+    """What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event
+    waits; a `question` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
+    replaced = set() if entries is None else {_scope(each) for each in entries} or {(EVENT, "start")}
+    added = list(entries or [])
     if question and not any(_unmet_answer(each) and each["subject"] == question for each in held):
         entry = {"id": "operator-answer", "kind": OPERATOR_ANSWER, "gate": "start", "subject": question, "met": False}
-        entries = [*(each for each in entries or [] if each["kind"] != OPERATOR_ANSWER), entry]
-    if entries is None:
-        return list(held)
-    kinds = {each["kind"] for each in entries} or {EVENT}
-    return [*(each for each in held if each["kind"] not in kinds), *entries]
+        added = [*(each for each in added if each["kind"] != OPERATOR_ANSWER), entry]
+        replaced.add(_scope(entry))
+    return [*(each for each in held if _scope(each) not in replaced), *added]
+
+
+def _scope(entry: dict[str, Any]) -> tuple[str, str]:
+    return entry["kind"], entry.get("gate", "start")
 
 
 def questions(entries: _Entries) -> list[str]:
