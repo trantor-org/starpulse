@@ -41,7 +41,7 @@ from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.contracts.api.registry import EXCLUDED
-from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS
+from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
@@ -534,8 +534,10 @@ class PageApp:
         traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
         match route:
             case ReadRoute(_, handler, params):
-                observed = Middleware(_Observed, route=prefix + at, params=params)
                 listed = ("GET", prefix + at) not in EXCLUDED
+                # a route the OpenAPI document leaves out keeps its bare path, so the latency table drops it
+                label = operation_key("GET", prefix + at) if listed else prefix + at
+                observed = Middleware(_Observed, route=label, params=params)
                 return FastRoute(
                     prefix + at, handler, methods=["GET"], middleware=[observed, traced], include_in_schema=listed
                 )
