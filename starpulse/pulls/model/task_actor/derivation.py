@@ -503,7 +503,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
     sequence has no `deliver`, or it delivers none and its final summary is recorded. A delivered pull request
     that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
-    A task citing none whose board reports work unfinished (`unfinished`: a built branch not on main) is held from Done
+    A task citing none whose board reports work unfinished (`unfinished`: an uncommitted change or a built branch not on main) is held from Done
     under `DONE_HELD`."""
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
     if not all(ticks):
@@ -522,7 +522,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     ):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
-        facts.note_hold(agent, tuple(left), DONE_HELD)  # a built branch not on main is delivered first, never closed
+        facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."

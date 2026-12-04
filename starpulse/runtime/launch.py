@@ -20,9 +20,15 @@ def interpreter(argv0: str | None = None, executable: str | None = None) -> str:
 
 
 def workdir(python: str) -> Path | None:
-    """The directory holding the virtual environment `python` lives in, or None outside one."""
+    """The release directory to run `python` from: the one holding its virtual environment, else None.
+
+    Only a `serve` already in a release, a directory holding a venv of that name, moves: one started elsewhere (a tool
+    install, `init` in a directory of its own) keeps its directory, where its relative config and history are."""
     path = Path(python)
-    return path.parents[1].parent if path.parent.name == "bin" and (path.parents[1] / "pyvenv.cfg").is_file() else None
+    venv = path.parents[1] if path.parent.name == "bin" else None
+    if venv is None or not (venv / "pyvenv.cfg").is_file() or not Path(venv.name, "pyvenv.cfg").is_file():
+        return None
+    return venv.parent
 
 
 def exec_self() -> None:
