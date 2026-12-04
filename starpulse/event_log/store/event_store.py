@@ -99,12 +99,11 @@ def stream_of(db: Connection, subject_kind: str, subject_id: str) -> str:
 
 
 def _minted(subject_kind: str, subject_id: str, rows: list[dict[str, Any]]) -> str | None:
-    """The UUID a new task stream is stored under: the one its first Event's `meta` holds, none for another kind, a
+    """The UUID a new task stream is stored under: the one its first Event's `uuid` holds, none for another kind, a
     stream already named by a UUID or one whose first Event holds none."""
     if subject_kind != "task" or UUID.fullmatch(subject_id) or not rows:
         return None
-    meta = rows[0]["payload"].get("meta")
-    minted = meta.get("uuid") if isinstance(meta, dict) else None
+    minted = rows[0]["payload"].get("uuid")
     return minted if isinstance(minted, str) and UUID.fullmatch(minted) else None
 
 

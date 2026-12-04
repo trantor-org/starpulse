@@ -50,7 +50,9 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     row = {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "criteria": [{key: value for key, value in item.items() if key != "task_uuid"} for item in items],
-        "comments": [{key: value for key, value in note.items() if value is not None} for note in notes],
+        "comments": [
+            {key: value for key, value in fixed_sql.decode(comments, note).items() if value is not None} for note in notes
+        ],
     }
     return row, found["seq"]
 
@@ -116,4 +118,4 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
 
 def _uuid(row: Row, stream: str) -> str:
     # A stream stored under a UUID is the Task's, stamped or not yet; a stream stored under its key holds the stamp.
-    return stream if UUID.fullmatch(stream) else row["uuid"] or (row["meta"] or {}).get("uuid") or stream
+    return stream if UUID.fullmatch(stream) else row["uuid"] or stream

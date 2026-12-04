@@ -16,16 +16,18 @@ makes from transcripts, and `none` before any load.
 """
 
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal
 
-__all__ = ["NO_SKILL", "Owned", "combine_steps", "owned_of"]
+__all__ = ["NO_SKILL", "Owned", "combine_steps", "owned_of", "session_increase"]
 
 #: The skill of a step taken before the session loaded any.
 NO_SKILL = "none"
 _TOKENS = ("input", "output", "cache_read", "cache_write", "reasoning")
+_PROMPT = ("input", "cache_read", "cache_write")
 
 
 class Owned(NamedTuple):
@@ -93,3 +95,20 @@ def owned_of(pairs: list[tuple[str | None, Signal]], skill: str = NO_SKILL) -> l
 def combine_steps(folds: Iterable[list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """The step rows of the sessions' `ledger.steps_of` results as one list, oldest first."""
     return sorted((row for rows in folds for row in rows), key=lambda r: (r["at"], r["harness"], r["session"]))
+
+
+def _prompts(steps: list[dict[str, Any]]) -> list[int]:
+    return [
+        prompt for step in steps if step["origin"] == "main" and (prompt := sum(step["tokens"][n] for n in _PROMPT))
+    ]
+
+
+def session_increase(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> tuple[dict[str, int], int | None]:
+    """The main-thread calls per activity that `after`, a session's step rows, adds to `before`, its rows when last
+    counted, and the prompt tokens of its first main request that held any input when `before` had none."""
+    held = {step["key"] for step in before}
+    calls = Counter(
+        name for step in after if step["origin"] == "main" and step["key"] not in held for name in step["activities"]
+    )
+    first = _prompts(after)[:1]
+    return dict(calls), None if _prompts(before) or not first else first[0]

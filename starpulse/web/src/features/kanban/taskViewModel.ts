@@ -4,6 +4,7 @@ import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { pageBuild } from "../../api/pageBuild";
 import { taskQuery } from "../../api/taskQuery";
 import type { KanbanTask } from "./kanbanModel";
+import type { RawTask } from "../../api/types.gen";
 
 export interface Item { n: number; text: string; checked: boolean }
 
@@ -27,6 +28,10 @@ export interface TaskRecord {
   priority: string;
   /** The board's tier (`regression` … `decide`); empty when the task names none, which the view draws as `standard`. */
   tier?: string;
+  /** The fields a task holds beside its labels, each null when it names none. */
+  kind?: RawTask["kind"];
+  size?: RawTask["size"];
+  mode?: RawTask["mode"];
   labels: string[];
   milestone: string;
   /** The files of the docs the task links, as the board writes them. Read-only: an edit never carries it. */
@@ -195,7 +200,7 @@ export async function saveTask(
 export type Section = "title" | "description" | "acceptanceCriteria" | "definitionOfDone" | "plan" | "notes" | "details";
 export const SECTION_FIELDS: Record<Section, TaskField[]> = {
   title: ["title"], description: ["description"], acceptanceCriteria: ["acceptanceCriteria"], definitionOfDone: ["definitionOfDone"],
-  plan: ["plan"], notes: ["notes"], details: ["profile", "tier", "labels", "milestone"],
+  plan: ["plan"], notes: ["notes"], details: ["kind", "size", "mode", "profile", "tier", "labels", "milestone"],
 };
 
 /** How a section is named in its ✎ label and in the toast that confirms its save. */
@@ -234,29 +239,27 @@ export const PRIORITIES = ["High", "Medium", "Low"];
 /** The tiers a task takes, highest first, each with the label its Select draws. */
 export const TIERS: [string, string][] = [["regression", "regression"], ["bug", "bug"], ["leverage", "leverage"], ["standard", "standard"], ["decide", "decide (leftover only)"]];
 
-/** The first-class fields the board stores as a `<field>-<value>` label, with the values the Details select offers (doc-993 D10). */
-export const LABEL_FIELDS = { kind: ["execute", "decide", "investigate", "verify"], size: ["1", "2", "3", "5", "8"], area: [] as string[], mode: ["attended", "unattended"] };
-export type LabelField = keyof typeof LABEL_FIELDS;
-const LABEL_FIELD_NAMES = Object.keys(LABEL_FIELDS) as LabelField[];
+/** The values the Details selects offer for the kind, size and mode fields (doc-3051 D4). */
+export const FIELD_VALUES: { [F in "kind" | "size" | "mode"]: NonNullable<RawTask[F]>[] } = {
+  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off"], size: [1, 2, 3, 5, 8], mode: ["attended", "unattended"],
+};
 /** The label rule as the Add label control states it before anything is typed (doc-993 D11). */
 export const LABEL_RULE = "kebab-case · 3 words · 24 chars · no dates or ids";
 
-const fieldOf = (label: string) => LABEL_FIELD_NAMES.find((field) => label.startsWith(`${field}-`));
+/** The prefixes a free-form label cannot take: each names a field Details draws above the labels. */
+const LABEL_FIELD_NAMES = ["kind", "size", "area", "mode"];
+const isArea = (label: string) => label.startsWith("area-");
 
-/** A record's labels as Details draws them: each field's value (the first label of its prefix, "" when none) and the free-form labels as chips. */
-export function detailFields(labels: string[]): Record<LabelField, string> & { chips: string[] } {
-  const value = (field: LabelField) => labels.find((label) => fieldOf(label) === field)?.slice(field.length + 1) ?? "";
-  return {
-    kind: value("kind"), size: value("size"), area: value("area"), mode: value("mode"),
-    chips: labels.filter((label) => !fieldOf(label)),
-  };
+/** A record's labels as Details draws them: the area (the first `area-` label, "" when none) and the free-form labels as chips. */
+export function detailFields(labels: string[]): { area: string; chips: string[] } {
+  return { area: labels.find(isArea)?.slice("area-".length) ?? "", chips: labels.filter((label) => !isArea(label)) };
 }
 
-/** The labels with `field` set to `value`: its label replaced in place, any second label of its prefix dropped, and none left for an empty value. */
-export function setDetailField(labels: string[], field: LabelField, value: string): string[] {
-  const first = labels.findIndex((label) => fieldOf(label) === field);
-  const next = value ? `${field}-${value}` : null;
-  const rest = labels.map((label, i) => fieldOf(label) === field ? (i === first ? next : null) : label);
+/** The labels with the area set to `value`: its label replaced in place, any second one dropped, and none left for an empty value. */
+export function setArea(labels: string[], value: string): string[] {
+  const first = labels.findIndex(isArea);
+  const next = value ? `area-${value}` : null;
+  const rest = labels.map((label, i) => isArea(label) ? (i === first ? next : null) : label);
   return (first < 0 && next ? [...rest, next] : rest).filter((label): label is string => label !== null);
 }
 
@@ -265,9 +268,9 @@ export function labelRuleError(label: string): string {
   const field = LABEL_FIELD_NAMES.find((name) => label.startsWith(`${name}-`));
   if (field) return `${field}- is a field; set ${field} above.`;
   const words = label.split("-").length;
-  const dated = /\d{3,}/.test(label) ? " Dates and ids go in meta." : "";
-  if (label.length > 24 || words > 3) return `"${label}" is ${label.length} chars, ${words} words; labels are 3 words, 24 chars at most.${dated}`;
-  if (dated) return `"${label}" carries a date or id.${dated}`;
+  const dated = /\d{3,}/.test(label);
+  if (label.length > 24 || words > 3) return `"${label}" is ${label.length} chars, ${words} words; labels are 3 words, 24 chars at most.`;
+  if (dated) return `"${label}" carries a date or id.`;
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(label)) return `"${label}" is not kebab-case: lowercase words joined by hyphens.`;
   return "";
 }

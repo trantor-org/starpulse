@@ -53,7 +53,7 @@ class TaskView:
 
     def open(self, done: str | None) -> list[dict[str, Any]]:
         """The unarchived tasks not in the `done` lane, as the read model has folded them: each one's id, milestone, labels,
-        dependencies, references and meta."""
+        dependencies and references."""
         return [] if self._model is None else self._model.snapshot(done or "", _FOREVER)
 
     def holding(self, done: str | None, milestone: Collection[str]) -> list[str] | None:

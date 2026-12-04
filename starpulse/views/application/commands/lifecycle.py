@@ -301,7 +301,7 @@ def _without_question(current: dict[str, Any]) -> dict[str, Any]:
 def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
     """The edit that empties the `## Needs attention` section the actor wrote, so a request that leaves the task in that
     lane for the actor to move does not leave a reason the board's question rule reads and refuses."""
-    return {"needsAttention": ""} if str(current.get("needsAttention") or "").strip() else {}
+    return {"needsAttention": "", "ask": None} if str(current.get("needsAttention") or "").strip() else {}
 
 
 def _wait_on_operator(reason: Any, *, parked: bool) -> tuple[str, OperatorAsk]:

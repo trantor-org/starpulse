@@ -1,7 +1,7 @@
 """How a Task's Events fold into its read-model row.
 
-The row's keys are the read model's columns: StarPulse's own Task fields, a flat `meta` map, the claim, the archive
-marker and time, and the Criteria. `version` is the stream version folded last.
+The row's keys are the read model's columns: StarPulse's own Task fields, the claim, the archive marker and time, and
+the Criteria. `version` is the stream version folded last.
 """
 
 import copy
@@ -9,8 +9,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
+from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.routing import FIELDS as ROUTING
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
 
@@ -20,9 +20,9 @@ TEXT_FIELDS = ("title", "type", "state", "priority", "milestone", "description",
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
 #: The fields held as the value they name, or None while unset: the classification and the routing data, `frozen` among
 #: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
-VALUE_FIELDS = (*ALLOWED, *ROUTING)
+VALUE_FIELDS = (*ALLOWED, *routing.FIELDS)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
-#: The identity and actor fields, each by the `meta` key that still carries it until that bag is dropped.
+#: The identity and actor fields, each by the record key it is read under.
 IDENTITY_KEYS = {
     "adrNeeded": "adr_needed",
     "duplicateSearch": "duplicate_search",
@@ -40,8 +40,10 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
     "members": {},
     "aliases": [],
 }
+#: The keys an older Event's `meta` bag held that are fields now, each with its field.
+_LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "archived", "start_criteria", "ask", "meta", "criteria", "comments")
+_COPIED = ("assignee", "archived", "start_criteria", "ask", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS))
 
 
@@ -73,7 +75,6 @@ def _blank(event: StoredEvent) -> Row:
         "archived_at": None,
         "start_criteria": [],
         "ask": None,
-        "meta": {},
         "criteria": [],
         "comments": [],
     }
@@ -93,22 +94,29 @@ def _held(values: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in values.items() if name in _HELD}
 
 
-def _known(event: StoredEvent) -> StoredEvent:
-    """`event` without the Task fields this release does not hold: a newer release's, written while this one still serves."""
+def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any]:
+    """`fields` with each field an older Event recorded only as a key of its `meta` bag; the bag itself is gone, and the
+    stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none."""
+    held, routed = {name: value for name, value in fields.items() if name != "meta"}, routing.held(meta)
+    for key, name in _LEGACY_META.items():
+        if key in meta and name not in held:
+            held[name] = routed[name] if name in routed else meta[key]
+            if held[name] is None:
+                held[name] = IDENTITY_FIELDS.get(name)
+    return held
+
+
+def _known(event: StoredEvent, *, strict: bool) -> StoredEvent:
+    """`event` as this release folds it: with the fields an older Event kept in `meta` and, unless `strict`, without the
+    Task fields it does not hold (a newer release's, written while this one still serves)."""
     rule, payload = _RULES[event.type], event.payload
+    keep = (lambda values: values) if strict else _held
     if rule is _created:
-        return replace(event, payload=_held(payload))
+        return replace(event, payload=keep(_upcast(payload, payload.get("meta") or {})))
     if rule is _edited:
-        return replace(event, payload={**payload, "changes": _held(payload.get("changes", {}))})
+        changes = _upcast(payload.get("changes", {}), payload.get("meta") or {})
+        return replace(event, payload={**payload, "changes": keep(changes)})
     return event
-
-
-def _merge(target: dict[str, Any], changes: dict[str, Any]) -> None:
-    for key, value in changes.items():
-        if value is None:
-            target.pop(key, None)
-        else:
-            target[key] = value
 
 
 def _created(row: Row, event: StoredEvent) -> None:
@@ -118,7 +126,6 @@ def _created(row: Row, event: StoredEvent) -> None:
 def _edited(row: Row, event: StoredEvent) -> None:
     payload = event.payload
     _set(row, dict(payload.get("changes", {})))
-    _merge(row["meta"], payload.get("meta", {}))
 
 
 def _keyed(row: Row, event: StoredEvent) -> None:
@@ -184,12 +191,7 @@ def _moved(row: Row, event: StoredEvent) -> None:
 
 
 def _freeze(row: Row, frozen: dict[str, Any] | None) -> None:
-    """Hold the freeze `frozen` names, or none, as the `frozen` field and as the `meta` key it is also kept under."""
     row["frozen"] = frozen
-    if frozen is None:
-        row["meta"].pop("frozen", None)
-    else:
-        row["meta"]["frozen"] = dict(frozen)
 
 
 def _frozen(row: Row, event: StoredEvent) -> None:
@@ -238,7 +240,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
     row = _blank(event) if row is None else row
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
-        applied = event if strict else _known(event)
+        applied = _known(event, strict=strict)
         if row["legacy"]:  # a skipped legacy event may have held what this one refers to
             trial = copy.deepcopy(row)
             try:
@@ -302,9 +304,17 @@ def fold(row: Row | None, event: StoredEvent) -> Row:
     return apply(copy.deepcopy(row), event)
 
 
+class _Replayed(Row):
+    """A replayed row. Revision 0074 reads its UUID as `meta.uuid`, and a revision on main is never changed: `get`
+    answers that one read, and the row holds no such key."""
+
+    def get(self, key: object, default: Any = None, /) -> Any:
+        return {"uuid": self["uuid"]} if key == "meta" else super().get(key, default)
+
+
 def replay(events: Iterable[StoredEvent], *, strict: bool = True) -> Row:
     """The row a Task's whole History folds into; empty for no Events. `strict` as `apply` takes it."""
     row: Row | None = None
     for event in events:
         row = apply(row, event, strict=strict)
-    return row or {}
+    return _Replayed(row) if row else {}

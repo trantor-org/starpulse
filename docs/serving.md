@@ -88,7 +88,7 @@ requests it took and closes.
 
 ### Worker processes
 
-`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `flow-metrics`, `signal-folds` (the per-session folds of the harness signals the per-task spend route and the sessions sink read), `lane-metrics` (the unattributed-lane count, the conformance monitor and the lane sweep, whose metrics text the Page API relays), `search` (with an `[search] embeddings_url`) and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
+`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `flow-metrics`, `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `lane-metrics` (the unattributed-lane count, the conformance monitor and the lane sweep, whose metrics text the Page API relays), `search` (with an `[search] embeddings_url`) and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
 
 The `api` child serves the page and the HTTP API. `serve` binds `--host` and `--port` once (or adopts the socket the service manager passes in), keeps that listening socket for the life of the process and starts `starpulse worker api` with it on the descriptor named by `STARPULSE_LISTEN_FD`. `serve` first builds the page's machines and board from the config and exits 1 with the reason when it cannot, so a bad `starpulse.toml` or `board.yaml` stops `serve` rather than a child that exits at every start; the child serves the page build of the release it runs from (`STARPULSE_STATIC` names another directory, as a test's stub page), so a reload after a merge that rebuilds the page serves the new build. The child reads the Board from the read model the `contexts` child folds and starts no adapter watcher. A reload of the child starts the new one on the same socket, waits until it reports (`STARPULSE_READY_FD`) it is about to serve, or 30 s (`warm`) at most, then stops the old: the old one stops accepting, finishes its in-flight requests (up to 8 s) and exits, so a connection made meanwhile queues in the backlog and none is refused. The child serves the snapshot the Board writer stored and builds none, so a connection that queued across a restart or a reload is answered from the store, never by a build in its request (a 503 with `Retry-After: 1` before the writer has stored one); an agent client (`starpulse` verbs) sends a GET once more when the server answered it with an empty reply.
 
@@ -202,14 +202,16 @@ of the reach.
 A CI producer opens one through the CloudEvents ingest (`IncidentOpen`) for a situation `[bridge.situations.<name>]` names, with that table's `type` and optional `kinds`/`areas` in place of the type's reach (Sources).
 
 The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
-`kinds` (`kind-*` label) and any listed `areas` (`area-*` label), in the working lane, the only one a task can wait from.
+`kinds` (`kind-*` label) and any listed `areas` (`area-*` label).
 A table must name at least one selector. The open's own `--kinds` and `--areas` (comma-separated) replace the table as
 the incident's scope when either is passed, so a fault in one area holds only that area; the actor records the scope on
 the owner, a join keeps the first open's, and an open whose scope selects nothing (no flag and no table for its type) is
-refused with exit 1 before any owner is filed. A board-wide incident passes every kind. The actor parks each held task in reach
-on the owner (adding it to the task's dependencies), with a comment naming the incident, so the session is told by the
-task's move on its consumer and by the comment; the actor releases it when the owner task is Done, as for any
-dependency. The owner, a task the owner depends on, a task a finder holds, a task no session holds and a task in Review
+refused with exit 1 before any owner is filed. A board-wide incident passes every kind. The actor parks each task in reach
+in the Ready, Waiting or In Progress lane on the owner (adding it to the task's dependencies), with a comment naming the
+incident: a holder is told by the task's move on its consumer and by the comment, and a Ready or Waiting task learns of
+the incident without being dispatched. A Waiting task in reach that enters after the open is given the owner when its own
+wait clears, before it moves to In Progress. The actor releases each when the owner task is Done, as for any dependency.
+The owner, a task the owner depends on, a task a finder holds, an In Progress task no session holds and a task in Review
 or Needs attention never wait. The actor's `covering(task)` read answers the owners of the open incidents whose scope
 selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
@@ -442,11 +444,8 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   so a migration never reads as the Task entering its lane. `starpulse migrate` runs every step over the unarchived
   Tasks after its fold and folds what they append. `kind-size-mode-fields` edits each open Task to hold the `kind`, `size` and `mode`
   (`starpulse/contracts/classification.py`) its `kind-*`, `size-*` and `mode-*` labels name, when exactly one label
-  names an allowed value and the field is unset. `routing-fields` edits each open Task to hold the `profile`, `impact`,
-  `urgency`, `tier`, `source`, `follows`, `created_by` and `frozen` its `meta` names (`starpulse/contracts/routing.py`),
-  when the value is in the field's vocabulary and the field is unset; `meta` keeps every key until its removal slice. The
-  `Report` counts each field's open Tasks before (named in `meta`) and after (held by the row), and `starpulse migrate`
-  logs both, so a value a field refuses shows as counts that differ. A retired task reads legacy in `starpulse task retired` (`legacy` is
+  names an allowed value and the field is unset. A `FieldsEdited` from before a field replaced its `meta` key folds that key into the field
+  (`event_log/readmodel/fold.py`); the stored Event is unchanged. A retired task reads legacy in `starpulse task retired` (`legacy` is
   `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events
@@ -496,7 +495,7 @@ same rows. Consumer cursors in
 `starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
 
-- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, JSON `meta`, and
+- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
   reader folding from a stale checkpoint adds no Criterion twice. `starpulse_task_criteria` holds one row per Criterion.
   `starpulse_task_comments` (migration 0092) holds one row per comment, keyed by task UUID and position, so a new comment
@@ -536,7 +535,7 @@ The native board appends every Task write to the Task's `task` stream (`board/ta
 `complete`, `retire` and `create` covers every entry path: the `starpulse task` verbs, `PUT /api/tasks`, `PUT /api/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 
-- The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns and `meta`),
+- The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns),
   `Transitioned` (both states), `CriterionAdded`, `CriterionChecked`, `CommentAdded`, `Claimed`/`Released`, `Archived` and
   `Rehydrated`. A refused write appends nothing.
 - A plan rewrite on a started task also appends `PlanRevised` (`ordinal`, `reason`, counted per task from 1), after the
@@ -1223,11 +1222,12 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   A task whose comments show an `Operator answer` after the last comment carrying an ask's question is not parked on it
   again (`overdue`, `pr_failing`, `pr_closed_unmerged`); a different question parks it.
 - `pr_closed_unmerged_complete`: `pr_closed_unmerged` holds, every acceptance criterion and Definition of Done item is
-  checked, and a task comment opens `No merge needed:` (the work landed elsewhere or needed no merge), so a no-op task
-  has nothing to ask. At the task's session settle the newest `Operator answer` after the last ask is that statement too: a
-  session that ended its turn on the answer redelivered nothing. An answer that chooses to archive, redeliver or wait
-  (its words open with that choice, or name it `Chosen:`) is not that statement. A checked task with neither is a rejected change and keeps the `pr_closed_unmerged` ask. A
-  state that waits on it may declare an event that closes the task.
+  checked or struck through, and a task comment opens `No merge needed:` (the work landed elsewhere or needed no merge)
+  or a final summary is recorded, so a finished task has nothing to ask. An `Operator answer` after the last ask outranks
+  the summary: at the task's session settle the newest one is the statement too, since a session that ended its turn on
+  the answer redelivered nothing. An answer that chooses to archive, redeliver or wait (its words open with that choice,
+  or name it `Chosen:`) is not that statement. A checked task with none of these is a rejected change and keeps the
+  `pr_closed_unmerged` ask. A state that waits on it may declare an event that closes the task.
 - `pr_merged_unfinished`: `pr_merged` holds and the board's `unfinished` command prints a non-empty JSON array of the
   work the merge leaves, so a task whose planned pull request in another repo never opened does not close. The edit's
   comment names the merge proof and the work left. A state lists it before `pr_merged` and maps it to a move into
@@ -1266,7 +1266,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   two days past the latest `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).
   A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
   lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
-  `## Needs attention` section to the age, the SLE and the gate, then `Blocker:`, `Options:` and the question the operator answers. A lane that waits on it also gets
+  `## Needs attention` section to the age, the SLE and the gate, then `Blocker:`, `Options:` and the question the operator answers. The gate names the open
+  dependencies and Start Criteria, else the pin or the board's holds; a task nothing gates is not parked, as `deps_done`
+  releases it, and one whose holds hook still runs is judged on its answer. A lane that waits on it also gets
   a deadline thread: each derivation arms the task's deadline, and the thread derives the task again when it falls, so
   no event has to wake it. A re-park, a new `expect_by` or a dependency's lane change re-arms it. 
 A lifecycle machine whose phase state links a skill machine with `exits` (`submachines[].exits`, [Public surface](public-surface.md))

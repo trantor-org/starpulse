@@ -206,7 +206,8 @@ _MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePa
 
 
 def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The task's Board lane changes, or with `--machine` its events on that machine, both as the server's history has them."""
+    """The task's creation and Board lane changes, or with `--machine` its events on that machine, both as the server's
+    history has them."""
     base = agent_wire.server_url(args.server, environ)
     query, variables = (
         (_MACHINE_TRACE, {"id": args.task, "machine": args.machine})
@@ -224,6 +225,10 @@ def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
         found = found.get("machinePath") or {"path": [], "steps": 0}
         return {"task": args.task, "machine": args.machine, "path": found["path"], "steps": found["steps"]}
     path = found.get("path", [])
+    from starpulse.cli import agent_tasks  # as `_later` does: only the verb that runs pays for the module
+
+    if made := agent_tasks.creation_of(base, args.task):
+        path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
     return {
         "task": args.task,
         "machine": None,
@@ -828,7 +833,7 @@ def _parser() -> argparse.ArgumentParser:
     trace = leaf(
         task_verbs,
         "trace",
-        "a task's path: its Board lane changes, or with --machine its events on that machine, oldest first",
+        "a task's path: its creation and Board lane changes, or with --machine its events on that machine, oldest first",
         _trace,
         ("task", "machine", "path", "steps"),
         (0, 2, 3, 4),

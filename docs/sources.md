@@ -41,7 +41,7 @@ reply and tool text is never stored.
 ## Fold what each session did
 
 The same receiver also reads each Claude Code export for what a session did, and the server folds each batch into
-per-session rows as it arrives (the sessions sink reads those rows; no route serves them).
+per-session rows as it arrives (the `skill_cost` follower counts them into the session series on `/metrics`; no route serves them).
 
 A session is one harness session id; it has one row per task it worked, found from the branch the export names
 (`vcs.ref.head.name`), or a command or `Skill` call that matches an `[analytics]` `claims` pattern claims

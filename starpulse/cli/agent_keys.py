@@ -24,6 +24,8 @@ TASK_KEYS = (
     "skill",
     "interactive",
     "done_at",
+    "created_at",
+    "created_by",
     "profile",
     "assignee",
     "milestone",

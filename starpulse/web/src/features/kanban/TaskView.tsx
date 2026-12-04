@@ -13,8 +13,8 @@ import { asOperator, warnsOf } from "./move";
 import { SpendRail } from "./spend";
 import type { Pull, Roles } from "../../api";
 import {
-  LABEL_FIELDS, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setDetailField, taskActivity, taskBody, toggleItem, unlistedPulls,
-  type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type LabelField, type MenuState, type Section, type TaskField, type TaskRecord,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
 export interface TaskViewProps {
@@ -649,21 +649,22 @@ export function TaskView(p: TaskViewProps) {
             </RailSection>}
             {sec("details", "Details", (() => {
               const live = editing === "details";
-              const { chips, ...fields } = detailFields(draft.labels);
+              const { area, chips } = detailFields(draft.labels);
               const labelFp = { ...fp("labels", "details"), bad: false };
               // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
-              const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), fields.area])].filter(Boolean).sort() : [];
-              const field = (name: LabelField, options: string[]) => (
-                <Select {...labelFp} label={name[0].toUpperCase() + name.slice(1)} value={fields[name]}
-                  options={[["", "—"], ...options.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setDetailField(draft.labels, name, value))} />
+              const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
+              const pick = (name: "kind" | "size" | "mode") => (
+                <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
+                  options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
+                  onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
               );
               const note = typedError || labelRefusal;
               return (
                 <table className="props"><tbody>
-                  {row("kind", live ? field("kind", LABEL_FIELDS.kind) : fields.kind || "—")}
-                  {row("size", live ? field("size", LABEL_FIELDS.size) : fields.size ? <span className="sz">{fields.size}</span> : "—")}
-                  {row("area", live ? field("area", areas) : fields.area || "—")}
-                  {(live || fields.mode) && row("mode", live ? field("mode", LABEL_FIELDS.mode) : fields.mode)}
+                  {row("kind", live ? pick("kind") : draft.kind || "—")}
+                  {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
+                  {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
+                  {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
                   {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier || "standard"} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
                   {row("profile", live ? <Select {...fp("profile", "details")} label="Profile" value={draft.profile} options={[["", "unassigned"], ...(draft.profile && !p.profiles.includes(draft.profile) ? [...p.profiles, draft.profile] : p.profiles).map((v): [string, string] => [v, v])]} onChange={(value) => change("profile", value)} /> : draft.profile || "—")}
                   {!live && draft.type && row("type", draft.type)}

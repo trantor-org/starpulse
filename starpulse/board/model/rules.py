@@ -25,6 +25,7 @@ from typing import Any, NamedTuple
 
 from starpulse.board.model import entry, readable
 from starpulse.board.model.sections import fenced_list, under
+from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
 from starpulse.machine_engine.model.board_lanes import lane_id
 
@@ -489,11 +490,13 @@ def _no_added_dependency(spec: Mapping[str, Any], where: str) -> Primitive:
     label = spec.get("labelled")
     if not isinstance(label, str) or not label:
         raise ValueError(f"{where}: no_added_dependency needs `labelled`, the label no added dependency may carry")
+    # A label that names a field, as `kind-decide` does, is held by that field.
+    name, value = next(iter(from_labels([label]).items()), ("labels", label))
 
     def holds(record: Record) -> bool:
         held = [_node(value) for value in _values(record.front.get("dependencies"))]
         added = set(_added_dependencies(record, held))
-        return not added or not added & {task.casefold() for task in record.holders("labels", label)}
+        return not added or not added & {task.casefold() for task in record.holders(name, str(value))}
 
     return holds
 

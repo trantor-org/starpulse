@@ -157,7 +157,7 @@ def deliver_by_branch(
     `STREAM_TRIES` tries or a pull request another task delivers is logged and skipped."""
 
     def link(name: str, url: str) -> None:
-        if not (uuid := str(((tasks.task(name) or {}).get("meta") or {}).get("uuid") or "")):
+        if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
             logger.warning("no delivers link for %s: the task has no uuid", name)
             return
         for attempt in range(STREAM_TRIES):

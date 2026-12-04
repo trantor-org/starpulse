@@ -547,6 +547,16 @@ class HistoryStore:
         """The task's Traces, oldest first, from their stored rows alone."""
         return task_traces(self.engine, task)
 
+    def creation(self, task: str) -> dict | None:
+        """`{at, by}` of the task's `TaskCreated` Event, `by` the session its `created_by` names, else the Event's
+        actor; None for a task whose History holds none, as an imported one."""
+        for event in EventStore(self.engine).read("task", task):
+            if event.type == "TaskCreated":  # after the TaskKeyed Event that names the stream
+                meta = event.payload.get("meta")
+                session = meta.get("createdBy") if isinstance(meta, dict) else None
+                return {"at": event.at, "by": session or event.actor}
+        return None
+
     def plan_revisions(self, task: str) -> int:
         """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""
         return EventStore(self.engine).count("task", task, "PlanRevised")

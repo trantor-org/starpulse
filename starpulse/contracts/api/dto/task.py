@@ -92,7 +92,6 @@ class RawTask(_Api):
     id: str = Field(description="The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.")
     uuid: str = Field(default="", description="The task's stored UUID; empty for a task with none yet.")
     aliases: list[str] = Field(default_factory=list, description="The keys the task answered to before a rename: each still resolves.")
-    uuids: dict[str, str] = Field(default_factory=dict, description="The stored UUID of each board item the task names (its milestone, the tasks it waits on), by key.")
     title: str
     state: str
     model: str

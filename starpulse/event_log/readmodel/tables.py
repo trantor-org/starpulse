@@ -5,7 +5,7 @@ from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer,
 
 metadata = MetaData()
 
-#: One row per Task: StarPulse's own fields as typed columns, anything else in `meta`. `seq` is the position of the
+#: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
 #: last Event folded in, which is the cursor a delta read resumes from.
 tasks = Table(
     "starpulse_tasks",
@@ -37,7 +37,7 @@ tasks = Table(
     Column("start_criteria", JSON, nullable=False, server_default="[]"),
     #: What the Task's park for the operator asks (`starpulse.contracts.operator_ask.OperatorAsk`); null until one does.
     Column("ask", JSON, nullable=True),
-    #: The Task's routing data (`starpulse.contracts.routing`), beside the same keys of `meta`; null until a create, an edit or
+    #: The Task's routing data (`starpulse.contracts.routing`), null until a create, an edit or
     #: a migration step sets it. `frozen` is set by the freeze Events alone.
     Column("profile", String, nullable=True),
     Column("impact", String, nullable=True),
@@ -48,8 +48,7 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
-    #: A Task's creation answers, the dependencies it needs, its actor's memory, its batch members and its other keys: each
-    #: a typed field beside the `meta` key that carries it until that bag is dropped.
+    #: A Task's creation answers, the dependencies it needs, its actor's memory, its batch members and its aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
     Column("duplicate_resolution", Text, nullable=False, server_default=""),
@@ -69,8 +68,7 @@ tasks = Table(
     Column("modified_files", JSON, nullable=False),
     #: Frozen since revision 0092, which carried it into `comments`: kept only for the release before it, so a new row holds [].
     Column("comments", JSON, nullable=False),
-    Column("meta", JSON, nullable=False),
-    #: The item's stored UUID, copied from its `meta` (the key for a stream that has none): the stream's `subject_id`.
+    #: The item's stored UUID (the key for a stream that has none): the stream's `subject_id`.
     Column("uuid", String, primary_key=True),
     #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
     #: and skill flow a working task holds in the machines (null off the working lane), its pull requests as `[{repo, number,
@@ -90,7 +88,7 @@ tasks = Table(
     Index("ix_starpulse_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
     #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
     Index("ix_starpulse_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
-    Index("ix_starpulse_tasks_source", text("json_extract(meta, '$.source')")),
+    Index("ix_starpulse_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
 Index("ix_starpulse_tasks_archived_updated", tasks.c.updated_at.desc(), tasks.c.id, sqlite_where=text("archived = 1"))

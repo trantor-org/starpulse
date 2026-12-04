@@ -15,7 +15,7 @@ from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 
-__all__ = ["ALIASES", "EXTRA", "FORMS", "META", "Comment", "Task"]
+__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task"]
 
 
 class Comment(TypedDict):
@@ -114,13 +114,13 @@ EXTRA: dict[str, frozenset[str]] = {
         {
             "model", "session_activity", "prs", "delivered", "runs", "task", "steps", "trail", "active", "pause_reason",
             "readable", "skill", "interactive", "previous", "moves", "entered", "workable", "workable_since", "stored",
-            "awaiting", "uuids", "resume_held", "slot_wanted", "slot_held", "holds",
+            "awaiting", "resume_held", "slot_wanted", "slot_held", "holds",
             "reply_owed",
         }
     ),
     "column": frozenset(
         {
-            "seq", "version", "meta", "phase", "substate", "skill", "prs", "legacy", "previous",
+            "seq", "version", "phase", "substate", "skill", "prs", "legacy", "previous",
             "entered_at",
         }
     ),
@@ -135,27 +135,4 @@ FORMS: dict[str, frozenset[str]] = {
     "create": frozenset({"brief", "acceptanceCriteria", "definitionOfDone"}),
     "edit": frozenset({"brief"}),
     "event": frozenset({"criteria", "comments"}),
-}
-
-#: The keys of the read model's `meta` column, each with the canonical field it carries, or None while its field is
-#: pending: no field slice has added it to `Task` yet. A key leaves this map when its field becomes a column.
-META: dict[str, str | None] = {
-    "profile": "profile",
-    "impact": "impact",
-    "urgency": "urgency",
-    "tier": "tier",
-    "source": "source",
-    "needsAttention": "needs_attention",
-    "follows": "follows",
-    "adrNeeded": "adr_needed",
-    "duplicateSearch": "duplicate_search",
-    "duplicateResolution": "duplicate_resolution",
-    "dependencyNeeds": "dependency_needs",
-    "actorMemory": "actor_memory",
-    "members": "members",
-    "frozen": "frozen",
-    "uuid": "uuid",
-    "createdBy": "created_by",
-    "aliases": "aliases",
-    "uuids": None,
 }

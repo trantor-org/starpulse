@@ -16,6 +16,7 @@ from typing import Any
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
+from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, from_labels
 from starpulse.contracts.task_keys import TaskKeys
@@ -34,7 +35,7 @@ from starpulse.runtime.config import Config
 __all__ = ["Placed", "assembled"]
 
 KIND = "task"
-_META = ("profile", "impact", "urgency", "tier")
+_ROUTED = ("profile", "impact", "urgency", "tier")
 
 
 def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple[str, dict[str, Any]]]:
@@ -55,19 +56,15 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
     # field as an edit set it.
     if criteria := block_criteria(task.description)[0]:
         columns["start_criteria"] = criteria
-    meta = {key: value for key in _META if (value := getattr(task, key))}
+    columns |= {
+        name: value for name, value in routing.held({key: getattr(task, key) for key in _ROUTED}).items() if name in _ROUTED
+    }
     if held is None:
         stamp = str(uuid.uuid5(uuid.NAMESPACE_URL, f"starpulse:placed:{task.id.upper()}"))  # the board stamps each task it creates
-        events = [("TaskCreated", {**columns, "meta": {**meta, "uuid": stamp}, "assignee": task.assignee})]
+        events = [("TaskCreated", {**columns, "uuid": stamp, "assignee": task.assignee})]
     else:
         changes = {name: value for name, value in columns.items() if name != "state" and held[name] != value}
-        edited: dict[str, Any] = {}
-        if changes:
-            edited["changes"] = changes
-        kept = {key: value for key, value in held["meta"].items() if key != "uuid"}  # a stamp the record never carries
-        if changed := {key: meta.get(key) for key in (*meta.keys(), *kept) if kept.get(key) != meta.get(key)}:
-            edited["meta"] = changed
-        events = [("FieldsEdited", edited)] if edited else []
+        events = [("FieldsEdited", {"changes": changes})] if changes else []
         if held["state"] != task.lane:
             events.append(("Transitioned", {"from": held["state"], "to": task.lane}))
         if held["archived"] and task.settled != "archived":
@@ -143,7 +140,7 @@ class Placed:
             if events := placed_events(task, replay(stream) if stream else None):
                 self.events.append(KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at)
         if self.feed is not None:
-            for alias in task.aliases:  # a scanned task names them: the read model holds them as meta `aliases`
+            for alias in task.aliases:  # a scanned task names them: the read model holds them as `aliases`
                 self.feed.alias(alias, task.id)
         self.fold()
 

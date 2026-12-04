@@ -66,32 +66,11 @@ _OWN = {
     "ask": "ask",
     **{field: field for field in ALLOWED},
 }
-#: The creation answers a task's History holds as fields and, until the `meta` bag goes, in `meta`.
+#: The creation answers a task's History holds as fields.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
 _OWN |= IDENTITY
 _LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "startCriteria", "dependencyNeeds", "aliases")
 _MAPS = ("actorMemory", "members")
-#: The record's keys the fold keeps in `meta`.
-_META = (
-    "profile",
-    "impact",
-    "urgency",
-    "tier",
-    "source",
-    "needsAttention",
-    "follows",
-    *ANSWERS,
-    "dependencyNeeds",
-    "actorMemory",
-    "members",
-    "createdBy",
-    "aliases",
-    "uuid",
-    "uuids",
-    "frozen",
-)
-#: The meta keys a dedicated Event records, so a `FieldsEdited` never carries them.
-_EVENTED = ("frozen",)
 #: The record's criteria lists, by the kind the fold keeps them under.
 _KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
 
@@ -129,7 +108,6 @@ def seed(record: Record, at: float) -> dict[str, Any]:
     seed: dict[str, Any] = {}
     for key, name in _OWN.items():
         seed[name] = _column(record, key)
-    seed["meta"] = {key: record[key] for key in _META if record.get(key)}
     seed |= routing.held(record)
     seed["assignee"] = record.get("assignee") or ""
     seed["criteria"] = _fold_criteria(record)
@@ -143,7 +121,7 @@ def seed(record: Record, at: float) -> dict[str, Any]:
 def _replayed(row: Record) -> dict[str, Any]:
     """The record a replayed `row` draws, in the shape of a task file's record."""
     record: dict[str, Any] = {key: row[name] for key, name in _OWN.items()}
-    record |= {key: row["meta"].get(key) for key in _META if key not in IDENTITY}
+    record |= {key: row[name] for key, name in (*routing.ROUTED.items(), ("frozen", "frozen"))}
     for kind, key in _KINDS.items():
         record[key] = [item for item in row["criteria"] if item["kind"] == kind]
     record["assignee"] = row["assignee"]
@@ -173,14 +151,6 @@ def _field_changes(before: Record, after: Record) -> dict[str, Any]:
 def _routed_changes(before: Record, after: Record) -> dict[str, Any]:
     was, now = routing.held(before), routing.held(after)
     return {name: now[name] for name in routing.ROUTED.values() if now[name] != was[name]}
-
-
-def _meta_changes(before: Record, after: Record) -> dict[str, Any]:
-    return {
-        key: after.get(key) or None
-        for key in _META
-        if key not in _EVENTED and (before.get(key) or None) != (after.get(key) or None)
-    }
 
 
 def _freeze_events(before: Record, after: Record) -> list[Event]:
@@ -239,14 +209,8 @@ def _events(before: Record, after: Record | None, note: str) -> list[Event]:
     if after is None:
         return ([("CommentAdded", {"text": f"Archived: {note}"})] if note else []) + [("Archived", {})]
     events: list[Event] = []
-    edited: dict[str, Any] = {}
-    changes, meta = _field_changes(before, after) | _routed_changes(before, after), _meta_changes(before, after)
-    if changes:
-        edited["changes"] = changes
-    if meta:
-        edited["meta"] = meta
-    if edited:
-        events.append(("FieldsEdited", edited))
+    if changes := _field_changes(before, after) | _routed_changes(before, after):
+        events.append(("FieldsEdited", {"changes": changes}))
     events += _freeze_events(before, after)
     if before.get("status") != after.get("status"):
         events.append(("Transitioned", {"from": before.get("status"), "to": after.get("status")}))
@@ -373,7 +337,7 @@ class TaskHistory:
         return run
 
     def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
-        """Append to each task's History a `FieldsEdited` of its `actorMemory`, every one in one transaction, and the rows
+        """Append to each task's History a `FieldsEdited` of its `actor_memory`, every one in one transaction, and the rows
         with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (the
         projector has not folded it) or all of them when the append fails."""
         store, engine = self._store, self._engine
@@ -391,11 +355,11 @@ class TaskHistory:
                     if row is None or row["version"] != head:
                         left.add(task)
                         continue
-                    new = self._new("FieldsEdited", {"meta": {"actorMemory": dict(memory) or None}}, actor)
+                    new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
                     written = store.append(KIND, task, head, [new], connection=db, legacy=row["legacy"])
                     appended += written
                     held[written[0].subject_id] = (row, seq)
-                self._writer.write_meta(db, appended, held)
+                self._writer.write_memories(db, appended, held)
         except (OSError, SQLAlchemyError, InvalidPayload, LegacyStream):
             return set(memories)
         return left
@@ -418,10 +382,9 @@ class TaskHistory:
         if store is None or not head:
             return False
         held = replay(store.read(KIND, task), strict=False)
-        if not (meta := {key: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}):
+        if not (changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}):
             return False
-        changes = {IDENTITY[key]: value for key, value in meta.items()}
-        store.append(KIND, task, head, [self._new("FieldsEdited", {"changes": changes, "meta": meta}, OPERATOR)])
+        store.append(KIND, task, head, [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
         return True
 
     def settle(self, task: str, archived: bool) -> bool:

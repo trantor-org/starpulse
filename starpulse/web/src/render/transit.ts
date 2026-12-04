@@ -537,9 +537,11 @@ export function placeBranches(sc: Scene, now: number): boolean {
     if (b.ext <= 0 && b.to <= 0 && !b.alive) branches.delete(b.key);
     else if (b.p < 1) busy = true;
   }
-  // the nodes of each branch's own line its growing tip has not reached yet: a dot rides up to the tip and waits there
+  // the nodes of each branch's own line its growing tip has not reached yet: a dot rides up to the tip and waits there. A line leaving the sky
+  // holds no dot: a new shape can put its station past the held tip, and the dot and the line would wait on each other for good
   const ahead = new Set<string>();
   for (const b of branches.values()) {
+    if (b.leaving) continue;
     const own = b.route.slice(b.own), cum = lengths(own), reach = b.ext * (cum.at(-1) ?? 0);
     own.forEach((p, i) => i && cum[i] > reach + 0.01 && ahead.add(p.k));
   }

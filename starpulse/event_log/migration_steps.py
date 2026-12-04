@@ -6,16 +6,14 @@ leaves a `Migrated` Event naming it, so a run twice appends nothing the second t
 stays legacy and is reported by id."""
 
 import re
-from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import yaml
 
-from starpulse.contracts import routing
-from starpulse.contracts.classification import from_labels
-from starpulse.event_log.readmodel.fold import IDENTITY_KEYS, Row, replay
+from starpulse.contracts.classification import from_labels, shape_of
+from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -48,13 +46,6 @@ class Report:
     """The Events appended, the `Migrated` markers included."""
     legacy: list[str] = field(default_factory=list)
     """The tasks still legacy after the run, or that a step could not migrate, by id."""
-    before: Counter[str] = field(default_factory=Counter)
-    """Per routing field, the open tasks whose `meta` named it before the run."""
-    after: Counter[str] = field(default_factory=Counter)
-    """Per routing field, the open tasks whose row held it after the run; a field short of its `before` count is a value its
-    field refuses."""
-    keys: dict[str, tuple[int, int]] = field(default_factory=dict)
-    """Each identity and actor key by the tasks whose `meta` held it before the run and whose field holds it after."""
 
 
 def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | None = None) -> Report:
@@ -62,32 +53,16 @@ def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
     step and task, and report the tasks that still read legacy. A task with no History is skipped; a `StaleVersion`
     from a write racing the run propagates, and a rerun resumes, since a step that ran is recorded in the stream."""
     report = Report()
-    keys = {key: [0, 0] for key in IDENTITY_KEYS}
     for task in tasks:
-        report.before.update(_named(store, task))
-        _count(keys, store, task, 0)
         stuck = False
         for name, run in (STEPS if steps is None else steps).items():
             try:
                 report.appended += _run(store, task, name, run)
             except CannotUpcast:
                 stuck = True
-        report.after.update(_held(store, task))
-        _count(keys, store, task, 1)
         if stuck or store.legacy("task", task):
             report.legacy.append(task)
-    report.keys = {key: (before, after) for key, (before, after) in keys.items()}
     return report
-
-
-def _count(keys: dict[str, list[int]], store: EventStore, task: str, side: int) -> None:
-    # side 0 counts the keys `task` holds in its `meta` before the run, side 1 the keys it holds as fields after
-    stored = store.read("task", task)
-    if not stored or store.legacy("task", task):
-        return
-    row = replay(stored)
-    for key, name in IDENTITY_KEYS.items():
-        keys[key][side] += bool(row["meta"].get(key) if side == 0 else row[name])
 
 
 def _run(store: EventStore, task: str, name: str, run: Step) -> int:
@@ -97,24 +72,6 @@ def _run(store: EventStore, task: str, name: str, run: Step) -> int:
     batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, MIGRATION, MIGRATION)]
     store.append("task", task, stored[-1].version, batch)
     return len(batch)
-
-
-def _named(store: EventStore, task: str) -> list[str]:
-    """The routing fields a task's `meta` names, none for a legacy task, which no step gives a field."""
-    row = _open(store, task)
-    return [name for key, name in (*routing.ROUTED.items(), ("frozen", "frozen")) if row and row["meta"].get(key)]
-
-
-def _held(store: EventStore, task: str) -> list[str]:
-    """The routing fields a task's row holds, none for a legacy task."""
-    row = _open(store, task)
-    return [name for name in routing.FIELDS if row and row.get(name)]
-
-
-def _open(store: EventStore, task: str) -> Row | None:
-    stored = store.read("task", task)
-    row = replay(stored) if stored else None
-    return None if row is None or row["legacy"] else row
 
 
 @step("kind-size-mode-fields")
@@ -131,26 +88,16 @@ def classified(row: Row) -> list[NewEvent]:
 step("shape-fields-from-edited-labels")(classified)
 
 
-@step("routing-fields")
-def routed(row: Row) -> list[NewEvent]:
-    """The edit that gives a Task each routing field its `meta` holds and it does not hold yet; a legacy Task stays
-    legacy. A value its field refuses stays in `meta` alone, and the report's counts show the gap."""
+@step("strip-shape-labels")
+def stripped(row: Row) -> list[NewEvent]:
+    """The edit that takes the `kind-`, `size-` and `mode-` labels off an open Task, whose fields hold what they named
+    (`kind-size-mode-fields` runs first); a legacy Task stays legacy."""
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
-    changes = {
-        name: value for name, value in routing.held(row["meta"]).items() if value is not None and row.get(name) is None
-    }
-    return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
-
-
-@step("identity-actor-fields")
-def identified(row: Row) -> list[NewEvent]:
-    """The edit that gives a Task each identity and actor field its `meta` key holds and it does not hold yet; a legacy Task
-    stays legacy."""
-    if row["legacy"]:
-        raise CannotUpcast(row["legacy"])
-    changes = {name: row["meta"][key] for key, name in IDENTITY_KEYS.items() if row["meta"].get(key) and not row[name]}
-    return [NewEvent("FieldsEdited", {"changes": changes}, MIGRATION, MIGRATION)] if changes else []
+    if row["archived"] or lane_id(row["state"]) == "done":
+        return []
+    labels = [label for label in row["labels"] if shape_of(label) is None]
+    return [NewEvent("FieldsEdited", {"changes": {"labels": labels}}, MIGRATION, MIGRATION)] if labels != row["labels"] else []
 
 
 @step("start-criteria-field")
