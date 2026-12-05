@@ -19,8 +19,8 @@ list or to change what a fold changed in place, as a session naming its first ta
 
 The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
 tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step
-the export brought to its task's Stays (`flow_metrics.adapters.outbound.stays`), once: the `ledger` row keeps under
-`given` the steps past its settle cut it already gave out, and under `pending` those no Stay took, so a later export
+the export brought to its task's Trajectory points (`flow_metrics.adapters.outbound.stays`), once: the `ledger` row keeps under
+`given` the steps past its settle cut it already gave out, and under `pending` those no task took, so a later export
 that names one gives it once.
 """
 

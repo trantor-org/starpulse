@@ -1,7 +1,7 @@
 """Daily reports.
 
-- `GET /api/daily-reports?machine=&since=&until=`: one machine's counts and summed durations of its moves over a range
-  of local days, summed per `bucket` (day, month, year or the range) from the stored daily rows, keeping the moves out of
+- `GET /api/daily-reports?machine=&since=&until=`: one machine's counts, summed durations and spend of its moves over a
+  range of local days, summed per `bucket` (day, month, year or the range) from the stored daily rows, keeping the moves out of
   `state` when named, paged by `offset` and `limit` (422 for a missing machine or range, or a range backwards).
 """
 

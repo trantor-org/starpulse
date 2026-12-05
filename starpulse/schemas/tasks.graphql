@@ -1132,7 +1132,7 @@ type StateRoles {
 }
 
 """
-One state a task held on a machine, stored with its length and its spend as the task left it.
+One state a task held on a machine, with its length and the spend recorded while the task held it.
 """
 type Stay {
   machine: String!

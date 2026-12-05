@@ -6244,7 +6244,7 @@
         "type": "object"
       },
       "DailyReportItem": {
-        "description": "One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.",
+        "description": "One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays\nthey ended.",
         "properties": {
           "bucket": {
             "type": "string"
@@ -6254,12 +6254,20 @@
           },
           "seconds": {
             "type": "number"
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "wte": {
+            "type": "number"
           }
         },
         "required": [
           "bucket",
           "count",
-          "seconds"
+          "seconds",
+          "steps",
+          "wte"
         ],
         "title": "DailyReportItem",
         "type": "object"
@@ -11877,7 +11885,7 @@
         "type": "object"
       },
       "Stay": {
-        "description": "One state a task held on a machine, stored with its length and its spend as the task left it.",
+        "description": "One state a task held on a machine, with its length and the spend recorded while the task held it.",
         "properties": {
           "machine": {
             "type": "string"

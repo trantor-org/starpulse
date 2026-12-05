@@ -164,7 +164,7 @@ class StaySpend(_Api):
 
 
 class Stay(_Api):
-    """One state a task held on a machine, stored with its length and its spend as the task left it."""
+    """One state a task held on a machine, with its length and the spend recorded while the task held it."""
 
     machine: str
     state: str

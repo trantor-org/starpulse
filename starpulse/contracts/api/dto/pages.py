@@ -20,11 +20,14 @@ class MachinePage(_Api):
 
 
 class DailyReportItem(_Api):
-    """One bucket of a daily report: the transitions counted and the summed length of the Stays they ended."""
+    """One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays
+    they ended."""
 
     bucket: str
     count: int
     seconds: float
+    steps: int
+    wte: float
 
 
 class DailyReports(_Api):
