@@ -318,7 +318,8 @@ def follow_holder_idle(
                 for task in tasks
                 if task not in woken and ((newest[task][0] == SETTLED and task not in holders) or task in lost)
             ]:
-                queue(task, partial(settled, task))
+                event, _data, at = newest[task]
+                queue(task, partial(settle, task, at) if event == SETTLED else partial(settled, task))
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
             # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it
             ending = sorted(
