@@ -263,7 +263,9 @@ def start_task(
     profile = request.profile
     harness = "claude" if request.harness is None else request.harness
     mode = "interactive" if request.mode is None else request.mode
-    named = {} if request.actor is None else {"actor": request.actor.strip()}
+    # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.
+    actor = request.actor or (AGENT if request.session else None)
+    named = {} if actor is None else {"actor": actor.strip()}
     if not harness:
         raise refusal(400, {"error": "harness must be a non-empty name from agent-harnesses.toml"})
     if mode not in _START_MODES:

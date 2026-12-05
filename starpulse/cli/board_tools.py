@@ -1,0 +1,343 @@
+"""Search, task trails, machine authoring, subscriptions, incidents and session records: the board work no operation of
+the served OpenAPI document does, as typed functions and as the tools `starpulse mcp` serves in every lane.
+
+A function raises `agent_wire.CliError`; its tool answers that as an error document.
+"""
+
+import argparse
+import re
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from starpulse.cli import agent_wire
+lazy from starpulse.board.adapters.native import task_keys
+lazy from starpulse.cli import agent_incident, agent_subscribe, board_read
+lazy from starpulse.cli.lane_mcp import LocalTool
+lazy from starpulse.contracts.analytics import Analytics
+lazy from starpulse.event_log.opening import open_event_log
+lazy from starpulse.event_log.readmodel.read_model import ReadModel
+lazy from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
+lazy from starpulse.machine_engine.adapters import mermaid_import
+lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
+lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
+lazy from starpulse.runtime.config import Config, ConfigError, discover, load
+lazy from starpulse.sessions.adapters.outbound.transcript_records import records_by_task, session_records
+
+__all__ = [
+    "import_mermaid",
+    "machine_lanes",
+    "machine_trail",
+    "records_of_session",
+    "search",
+    "tools",
+    "trace",
+    "validate",
+]
+
+SEARCH_LIMIT = 100
+_SEARCH = (
+    "query Search($q: String!, $days: Int) { tasks(filter: {similarTo: $q, finishedWithinDays: $days}) "
+    "{ items { id title state labels matches(words: $q) { field snippet } } } }"
+)
+_KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
+_LANE_TRACE = "query($id: ID!) { task(id: $id) { path: lanePath { at from to } plan_revisions: planRevisions } }"
+_MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { path { at event state } steps } } }"
+
+
+def _before(task: str, before: str) -> bool:
+    """Whether `task` is of the prefix of the key `before` and was created ahead of it."""
+    found, limit = _KEY.match(task), _KEY.match(before)
+    return bool(found and limit and found["prefix"] == limit["prefix"] and int(found["number"]) < int(limit["number"]))
+
+
+def search(
+    base: str,
+    words: str,
+    *,
+    limit: int = 10,
+    days: int | None = None,
+    labels: Sequence[str] = (),
+    before: str | None = None,
+) -> dict[str, Any]:
+    """The tasks the search index ranks nearest `words`, best first, as `{task, title, lane, matches}`: `matches` is
+    each field holding a word, with the text around it."""
+    if not 0 < limit <= SEARCH_LIMIT or days is not None and days < 1 or before and not _KEY.match(before):
+        raise agent_wire.CliError(
+            "usage",
+            f"search takes a limit from 1 to {SEARCH_LIMIT}, a positive finished-within-days and a task key as before",
+        )
+    if not words.strip():
+        raise agent_wire.CliError("refused", "search needs at least one word to find")
+    try:
+        data = agent_wire.graphql(base, _SEARCH, {"q": words, "days": days}, whole=True)
+    except agent_wire.CliError as failed:
+        if isinstance(failed.__cause__, TimeoutError):  # a search waits for the query vector: slow, not unreachable
+            raise agent_wire.CliError("unavailable", f"slow search at {base}: timed out after 10s") from failed
+        raise
+    hits = [
+        {"task": task["id"], "title": task["title"], "lane": task["state"], "matches": task["matches"]}
+        for task in data["tasks"]["items"]
+        if all(label in task["labels"] for label in labels) and (not before or _before(task["id"], before))
+    ]
+    return {"query": words, "hits": hits[:limit]}
+
+
+def _traced(base: str, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+    """The task `query` reads, empty when the board holds none."""
+    status, document = agent_wire.post(base, "/graphql", {"query": query, "variables": variables})
+    errors = document.get("errors") or []
+    if "machine" in variables and errors and "unknown machine" in str(errors[0].get("message")):
+        raise agent_wire.CliError("not_found", errors[0]["message"])
+    if status != 200 or errors or "data" not in document:
+        raise agent_wire.CliError("unavailable", f"{base} answered {status} for /graphql: is it a StarPulse server?")
+    return document["data"]["task"] or {}
+
+
+def trace(base: str, task: str) -> dict[str, Any]:
+    """The task's creation and Board lane changes, as the server's history has them."""
+    found = _traced(base, _LANE_TRACE, {"id": task})
+    path = found.get("path", [])
+    if made := board_read.creation_of(base, task):
+        path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
+    return {
+        "task": task,
+        "machine": None,
+        "path": path,
+        "steps": len(path),
+        "plan_revisions": found.get("plan_revisions", 0),
+    }
+
+
+def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
+    """The task's events on `machine`, as the server's history has them."""
+    found = _traced(base, _MACHINE_TRACE, {"id": task, "machine": machine}).get("machinePath")
+    found = found or {"path": [], "steps": 0}
+    return {"task": task, "machine": machine, "path": found["path"], "steps": found["steps"]}
+
+
+def _checked(path: Path) -> dict[str, Any]:
+    """One machine file's verdict: compiling it is what refuses a schema or a compile error."""
+    try:
+        load_machine(path)
+    except MachineDefinitionError as error:
+        errors = [{"file": str(error.file or path), "line": error.line, "message": str(error)}]
+    except (AttributeError, TypeError) as error:  # a document that is no mapping, such as an empty file
+        errors = [{"file": str(path), "line": None, "message": f"{path}: not a machine definition ({error})"}]
+    else:
+        errors = []
+    return {"path": str(path), "ok": not errors, "errors": errors}
+
+
+def _dead_migrations(path: Path, held: set[str]) -> list[dict[str, Any]]:
+    """An error per `migrations` entry of `path` whose source State no live Task holds."""
+    mapping = read_document(path).get("migrations", {})
+    return [
+        {
+            "file": str(path),
+            "line": None,
+            "message": f"migrations entry {source} -> {target}: no live Task holds {source}",
+        }
+        for source, target in mapping.items()
+        if source not in held
+    ]
+
+
+def _loaded(config: Path | None) -> tuple[Path | None, Config]:
+    """The config file `config` names, else the working directory's, and what it loads to."""
+    path = discover(config)
+    try:
+        return path, load(path)
+    except (ConfigError, OSError, ValueError) as exc:
+        raise agent_wire.CliError("refused", f"{path}: {exc}") from exc
+
+
+def machine_lanes(config: Path | None = None) -> dict[str, Any]:
+    """The Board machine's lane names in machine order beside each retired name history still holds, from its file."""
+    path = discover(config)
+    try:
+        machine = tomllib.loads(path.read_text()).get("board", {}).get("machine") if path else None
+        if machine is None:
+            raise agent_wire.CliError("usage", "the config declares no board.machine: there are no lanes to print")
+        compiled = load_machine(path.resolve().parent / str(machine))
+    except (tomllib.TOMLDecodeError, MachineDefinitionError, OSError) as exc:
+        raise agent_wire.CliError("refused", str(exc)) from exc
+    lanes = {state.id: compiled.labels[state.id] for state in compiled.machine.states if not state.initial}
+    return {"lanes": list(lanes.values()), "aliases": {old: lanes[state] for old, state in compiled.aliases.items()}}
+
+
+def validate(paths: Sequence[Path], config: Path | None = None) -> dict[str, Any]:
+    """Every machine file checked; `ok` is false when any is refused.
+
+    With `config`, a migrations entry no live Task of that config's event log holds is refused too.
+    """
+    machines = [_checked(path) for path in paths]
+    if config is not None:
+        path, loaded = _loaded(config)
+        log = open_event_log(loaded.database_url, path)
+        held = ReadModel(log.engine).held_states()
+        for machine in machines:
+            if machine["ok"]:
+                machine["errors"] = _dead_migrations(Path(machine["path"]), held)
+                machine["ok"] = not machine["errors"]
+    return {"ok": all(machine["ok"] for machine in machines), "machines": machines}
+
+
+def import_mermaid(source: Path, out: Path | None = None) -> dict[str, Any]:
+    """Write the draft machine of the diagram in `source`; an existing file is never overwritten."""
+    if not source.is_file():
+        raise agent_wire.CliError("not_found", f"{source} is not a file")
+    try:
+        return {"written": str(mermaid_import.import_file(source, out))}
+    except (MachineDefinitionError, OSError) as exc:
+        raise agent_wire.CliError("refused", f"{source}: {exc}") from exc
+
+
+def records_of_session(session: str, transcripts: Path | None = None, config: Path | None = None) -> dict[str, Any]:
+    """One session's transcript records grouped by the task each belongs to, in the order the tasks are first named,
+    read from the transcript files under `transcripts`, else `[board] transcripts`, else Claude Code's own directory."""
+    path, loaded = _loaded(config)
+    root = loaded.session_harness(str(transcripts) if transcripts else None).transcripts
+    records = session_records(root, session)
+    if records is None:
+        raise agent_wire.CliError("not_found", f"no transcript of session {session} under {root}")
+    keys = (loaded.claude_code or ClaudeCode()).keys(task_keys(loaded.board, path.parent if path else Path.cwd()))
+    groups = records_by_task(records, keys, loaded.analytics or Analytics())
+    return {
+        "session": session,
+        "records": len(records),
+        "groups": [{"task": task, "records": found} for task, found in groups.items()],
+    }
+
+
+def _tool(
+    description: str,
+    required: Mapping[str, Any],
+    optional: Mapping[str, Any],
+    call: Callable[[dict[str, Any]], dict[str, Any]],
+) -> LocalTool:
+    def answered(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        try:
+            document = call(arguments)
+        except agent_wire.CliError as exc:
+            return {"error": str(exc), "code": exc.code, **exc.extra}, True
+        return document, document.get("ok") is False
+
+    schema = {"type": "object", "required": list(required), "properties": {**required, **optional}}
+    return LocalTool(description, schema, answered)
+
+
+def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
+    """The tools of this module's functions, against the server at `base`; a relative path is read from the MCP
+    server's directory, and the config is the `starpulse.toml` there."""
+    text = {"type": "string", "pattern": r"\S"}
+    texts = {"type": "array", "items": text}
+    some = {**texts, "minItems": 1}
+    task = {**text, "description": "the task's key (`PROJ-45`)"}
+    session = {**text, "description": "the session (default: this one)"}
+    relative = "; a relative path is read from the MCP server's directory"
+
+    def path(value: str | None) -> Path | None:
+        return Path(value) if value else None
+
+    def subscription(handler: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        return lambda a: getattr(agent_subscribe, handler)(
+            argparse.Namespace(subject=a["subjects"], session=a.get("session"), config=None), environ
+        )
+
+    def incident(a: dict[str, Any]) -> dict[str, Any]:
+        named = argparse.Namespace(
+            type=a["type"],
+            key=a["key"],
+            owner=a.get("owner"),
+            failing_pull=a.get("failing_pull", False),
+            kinds=a.get("kinds"),
+            areas=a.get("areas"),
+            server=base,
+            config=None,
+            session=a.get("session"),
+            harness=None,
+        )
+        return agent_incident.open_incident(named, environ)
+
+    return {
+        "board_search": _tool(
+            "The tasks the search index ranks nearest the words, best first, each with the text its words matched.",
+            {"query": text},
+            {
+                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT, "description": "default 10"},
+                "finished_within_days": {"type": "integer", "minimum": 1},
+                "labels": {**texts, "description": "keep tasks carrying every one"},
+                "before": {**text, "description": "keep tasks of this key's prefix created ahead of it"},
+            },
+            lambda a: search(
+                base,
+                a["query"],
+                limit=a.get("limit", 10),
+                days=a.get("finished_within_days"),
+                labels=a.get("labels", ()),
+                before=a.get("before"),
+            ),
+        ),
+        "board_trace": _tool(
+            "A task's creation and Board lane changes, with its count of plan revisions.",
+            {"task": task},
+            {},
+            lambda a: trace(base, a["task"]),
+        ),
+        "board_machine_trail": _tool(
+            "A task's events on one machine, in order, with its step count.",
+            {"task": task, "machine": {**text, "description": "the machine's name (`in-progress`)"}},
+            {},
+            lambda a: machine_trail(base, a["task"], a["machine"]),
+        ),
+        "board_subscribe": _tool(
+            "Add subjects of the board's stream to a session's NATS consumer, kept until `board_unsubscribe`.",
+            {"subjects": some},
+            {"session": session},
+            subscription("subscribe"),
+        ),
+        "board_unsubscribe": _tool(
+            "Remove subjects from a session's NATS consumer.",
+            {"subjects": some},
+            {"session": session},
+            subscription("unsubscribe"),
+        ),
+        "board_incident": _tool(
+            "Open `incident.<type>.<key>`, a fault several sessions share: the task actor files its owner task, or joins "
+            "the one it has, and parks the working tasks its scope covers on it.",
+            {"type": {**text, "description": "the kind of fault (`ci`)"}, "key": {**text, "description": "which one"}},
+            {
+                "owner": {**text, "description": "an open task that owns the fault, instead of a filed one"},
+                "failing_pull": {"type": "boolean", "description": "hold only tasks whose pull request checks fail"},
+                "kinds": {**texts, "description": "task kinds held, instead of the type's"},
+                "areas": {**texts, "description": "`area-*` labels held, instead of the type's"},
+                "session": session,
+            },
+            incident,
+        ),
+        "board_session_records": _tool(
+            "A Claude Code session's transcript records, grouped by the task each belongs to.",
+            {"session": {**text, "description": "the Claude Code session id"}},
+            {"transcripts": {**text, "description": f"the directory of `<project>/<session>.jsonl` files{relative}"}},
+            lambda a: records_of_session(a["session"], path(a.get("transcripts"))),
+        ),
+        "machine_validate": _tool(
+            "Check machine files; `ok` false names each refusal with its file and line.",
+            {"paths": {**some, "description": f"the machine files{relative}"}},
+            {
+                "config": {
+                    **text,
+                    "description": f"also refuse a migrations entry no live task of its event log holds{relative}",
+                }
+            },
+            lambda a: validate([Path(each) for each in a["paths"]], path(a.get("config"))),
+        ),
+        "machine_import_mermaid": _tool(
+            "Write a draft machine from a `stateDiagram-v2` file; an existing file is never overwritten.",
+            {"source": {**text, "description": f"the `.mmd` file{relative}"}},
+            {"out": {**text, "description": f"default: .starpulse/machines/<source name>.yaml{relative}"}},
+            lambda a: import_mermaid(Path(a["source"]), path(a.get("out"))),
+        ),
+    }

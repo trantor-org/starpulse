@@ -2,20 +2,21 @@
 
 It is StarPulse's own assembly (`assembled`) over the config, so every Guard, the machine and the Board's validation
 judge a test's write as they judge a served board's. The History a read
-model over a temporary database folds holds each task, `serve` gives the feed over it its write routes, and `run` is a `starpulse` verb called in-process, ~100 times cheaper than a child
-process.
+model over a temporary database folds holds each task, `serve` gives the feed over it its write routes, and `create`,
+`edit` and `read` send to those routes and to `/graphql` over HTTP, as any client of the board does.
 """
 
-import contextlib
-import io
-import subprocess
+import os
 import tempfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from starpulse.cli import agent_cli
+from starpulse.cli import agent_wire
+from starpulse.cli.lane_api import writer_of
+from starpulse.board.model.view import AGENT
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.serve_kit import FOLDED_WITHIN_S, serve, url
 from starpulse.runtime.config import load
@@ -23,11 +24,12 @@ from starpulse.runtime.placed import Placed, assembled
 
 #: How long a stopped instance waits for the feed's threads to end.
 PLACED_WITHIN_S = 5.0
+_RECORD = "query($id: ID!) { task(id: $id) { id key title state labels description criteria { text checked } } }"
 
 
 @dataclass(frozen=True)
 class WriteInstance:
-    """A running write instance: the board it writes, where it listens, and a way to run a `starpulse` verb against it."""
+    """A running write instance: the board it writes, where it listens, and its writes and reads."""
 
     board: Path
     url: str
@@ -44,19 +46,26 @@ class WriteInstance:
         if self.placed is not None:
             self.placed.fold()
 
-    def run(self, *argv: str) -> subprocess.CompletedProcess[str]:
-        """Run `starpulse <argv> --server <url>` in this process and answer as a child process would."""
-        return self._once(argv)
+    def create(self, title: str, **fields: Any) -> tuple[int, dict[str, Any]]:
+        """Create a task as an agent (`POST /api/tasks`): the status, and the reply naming the `task` or the `error`."""
+        return self._write(agent_wire.post, "/api/tasks", {"title": title, **fields})
 
-    def _once(self, argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
-        out, err, code = io.StringIO(), io.StringIO(), 0
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                code = agent_cli.main([*argv, "--server", self.url]) or 0
-            except SystemExit as stopped:
-                code = stopped.code if isinstance(stopped.code, int) else int(stopped.code is not None)
-        self._fold()  # the verb's write is History the feed reads once folded
-        return subprocess.CompletedProcess(list(argv), code, stdout=out.getvalue(), stderr=err.getvalue())
+    def edit(self, task: str, changes: Mapping[str, Any], base: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Change `task`'s fields as an agent (`PATCH /api/tasks/{id}`), each over the value `base` says was read:
+        the status and the reply."""
+        return self._write(agent_wire.patch, f"/api/tasks/{task}", {"changes": dict(changes), "base": dict(base)})
+
+    def read(self, task: str) -> dict[str, Any] | None:
+        """The task as the Board holds it, or None when it holds none; `settle` first to see a write just made."""
+        return agent_wire.graphql(self.url, _RECORD, {"id": task})["task"]
+
+    def _write(
+        self, send: Callable[..., tuple[int, dict[str, Any]]], path: str, fields: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        body = {**fields, "actor": AGENT, **writer_of(os.environ)}
+        status, reply = agent_wire.put_keyed(self.url, path, body, send_once=send)
+        self._fold()  # the write is History the feed reads once folded
+        return status, reply
 
 
 @contextmanager

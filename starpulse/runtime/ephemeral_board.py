@@ -2,17 +2,16 @@
 
 A downstream project builds the board its tests or evaluations run against with `ephemeral_board(seeds)` instead of
 keeping a board harness of its own. It is `write_instance` over a scratch config, so every Guard, the machine and the
-Board's validation judge a seed as they judge a served board's write, and each record is the `starpulse task show`
-reply, the shape any client of the board reads.
+Board's validation judge a seed as they judge a served board's write, and each record is what `/graphql` holds of the
+task: `id`, `key`, `title`, `state`, `labels`, `description` and `criteria`.
 """
 
-import json
 import tempfile
-import uuid
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from starpulse.runtime.write_instance import WriteInstance, write_instance
 
@@ -32,26 +31,26 @@ DEFAULT_CONFIG = '[board]\npath = "board"\n'
 
 
 class EphemeralBoardError(RuntimeError):
-    """A seed the board refused, or a record it could not read; carries the verb's reason."""
+    """A seed the board refused, or a record it could not read; carries the board's reason."""
 
 
 @dataclass(frozen=True)
 class TaskSeed:
     """One task to open: its title and, optionally, its brief, criteria and labels.
 
-    `brief` is the typed description a create takes (`DEFAULT_BRIEF` when none). `flags` is any other `starpulse task create` option, as argv (`("--status", "ready")`).
+    `brief` is the typed description a create takes (`DEFAULT_BRIEF` when none). `fields` is any other field of the
+    `POST /api/tasks` body (`{"status": "ready"}`).
     """
 
     title: str
     brief: dict | None = None
     criteria: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
-    flags: tuple[str, ...] = ()
+    fields: Mapping[str, Any] = field(default_factory=dict)
 
-    def argv(self, brief: Path) -> list[str]:
-        criteria = [part for text in self.criteria for part in ("--ac", text)]
-        labels = [part for label in self.labels for part in ("--label", label)]
-        return ["task", "create", self.title, "--brief", str(brief), *criteria, *labels, *self.flags]
+    def body(self) -> dict[str, Any]:
+        lists = {"acceptanceCriteria": list(self.criteria), "labels": list(self.labels)}
+        return {"brief": self.brief or DEFAULT_BRIEF, **lists, **self.fields}
 
 
 @dataclass(frozen=True)
@@ -62,27 +61,22 @@ class EphemeralBoard:
     records: tuple[dict, ...]
 
     def record(self, task: str) -> dict:
-        """The task's record as the board holds it now, after any verb run through `instance`."""
+        """The task's record as the board holds it now, after any write sent through `instance`."""
         return _read(self.instance, task)
 
 
 def _read(instance: WriteInstance, task: str) -> dict:
     instance.settle()  # fold the write now so the read sees it
-    shown = instance.run("task", "show", task)
-    if shown.returncode != 0:
-        raise EphemeralBoardError(f"task show {task} exited {shown.returncode}: {shown.stdout}{shown.stderr}")
-    return json.loads(shown.stdout)
+    if (record := instance.read(task)) is None:
+        raise EphemeralBoardError(f"the board holds no task {task}")
+    return record
 
 
-def _open(instance: WriteInstance, seed: TaskSeed, scratch: Path) -> dict:
-    brief = scratch / f"brief-{uuid.uuid4().hex}.json"
-    brief.write_text(json.dumps(seed.brief or DEFAULT_BRIEF))
-    created = instance.run(*seed.argv(brief))
-    if created.returncode != 0:
-        raise EphemeralBoardError(
-            f"{seed.title!r} refused, exit {created.returncode}: {created.stdout}{created.stderr}"
-        )
-    return _read(instance, json.loads(created.stdout)["task"])
+def _open(instance: WriteInstance, seed: TaskSeed) -> dict:
+    status, reply = instance.create(seed.title, **seed.body())
+    if status != 201:
+        raise EphemeralBoardError(f"{seed.title!r} refused, HTTP {status}: {reply.get('error')}")
+    return _read(instance, reply["task"])
 
 
 @contextmanager
@@ -100,6 +94,5 @@ def ephemeral_board(seeds: Iterable[TaskSeed | str], base: Path | None = None) -
         if not config.exists():
             config.write_text(DEFAULT_CONFIG)
         instance = stack.enter_context(write_instance(base))
-        scratch = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        opened = tuple(_open(instance, TaskSeed(seed) if isinstance(seed, str) else seed, scratch) for seed in seeds)
+        opened = tuple(_open(instance, TaskSeed(seed) if isinstance(seed, str) else seed) for seed in seeds)
         yield EphemeralBoard(instance, opened)

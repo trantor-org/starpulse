@@ -41,6 +41,7 @@ from starpulse.sessions.harness import DEFAULT, configured
 from starpulse.sessions.identity import same_session
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.board.model.markdown import render as render_markdown
+lazy from starpulse.cli import board_tools
 
 #: What a task route's 404 says when the board has no such task, as opposed to a board that cannot read or write tasks.
 TASK_MISSING = ("is not on the board", "has no record to read")
@@ -1098,47 +1099,15 @@ def doc_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     return {"doc": record_call(base, path, status, reply, noun="doc")["key"]}
 
 
-_SEARCH = (
-    "query Search($q: String!, $days: Int) { tasks(filter: {similarTo: $q, finishedWithinDays: $days}) "
-    "{ items { id title state labels matches(words: $q) { field snippet } } } }"
-)
-_SEARCH_LIMIT = 100
-_KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
-
-
-def _before(task: str, before: str) -> bool:
-    """Whether `task` is of the prefix of the key `before` and was created ahead of it."""
-    found, limit = _KEY.match(task), _KEY.match(before)
-    return bool(found and limit and found["prefix"] == limit["prefix"] and int(found["number"]) < int(limit["number"]))
-
-
 def search(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The tasks the search index ranks nearest the words, best first, as `{task, title, lane, matches}`: `matches` is
-    each field holding a word, with the text around it."""
-    base = agent_wire.server_url(args.server, environ)
-    limit = 10 if args.limit is None else args.limit
-    days = args.finished_within_days
-    if not 0 < limit <= _SEARCH_LIMIT or days is not None and days < 1 or args.before and not _KEY.match(args.before):
-        raise agent_wire.CliError(
-            "usage",
-            f"search takes a --limit from 1 to {_SEARCH_LIMIT}, a positive --finished-within-days and a task key --before",
-        )
-    words = " ".join(args.query)
-    if not words.strip():
-        raise agent_wire.CliError("refused", "search needs at least one word to find")
-    try:
-        data = agent_wire.graphql(base, _SEARCH, {"q": words, "days": days}, whole=True)
-    except agent_wire.CliError as failed:
-        if isinstance(failed.__cause__, TimeoutError):  # a search waits for the query vector: slow, not unreachable
-            raise agent_wire.CliError("unavailable", f"slow search at {base}: timed out after 10s") from failed
-        raise
-    hits = [
-        {"task": task["id"], "title": task["title"], "lane": task["state"], "matches": task["matches"]}
-        for task in data["tasks"]["items"]
-        if all(label in task["labels"] for label in args.label or ())
-        and (not args.before or _before(task["id"], args.before))
-    ]
-    return {"query": words, "hits": hits[:limit]}
+    return board_tools.search(
+        agent_wire.server_url(args.server, environ),
+        " ".join(args.query),
+        limit=10 if args.limit is None else args.limit,
+        days=args.finished_within_days,
+        labels=args.label or (),
+        before=args.before,
+    )
 
 
 def _milestone_fields(args: argparse.Namespace) -> dict[str, Any]:

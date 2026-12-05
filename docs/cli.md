@@ -406,7 +406,8 @@ operator wrote stays: the server replaces only the denials it added, which it re
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
-`board_doc_edit`, `board_doc_create`, the milestone reads and writes and the task, doc and milestone archives;
+`board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
+`board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
@@ -414,6 +415,12 @@ them back into path, query and body, and a call that breaks the schema is refuse
 `X-StarPulse-Session` and `X-StarPulse-Harness` from `STARPULSE_SESSION` and `STARPULSE_HARNESS`, one the environment lacks left
 out, and the bearer token. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same variables when the call leaves them out.
+`board_start`'s `harness` is the one to launch, so it is never filled, and its call waits 80 seconds for the session
+to open.
+
+`board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
+`board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane, as their CLI verbs run in
+any: none writes a task through the OpenAPI document. A relative path they take is read from the server's directory.
 
 `command_run` and `command_show` are served in every lane and do what `starpulse command run` and `show` do for the
 `starpulse.toml` of `cwd` (the server's directory by default), which must be a checkout of the server's repository. A call

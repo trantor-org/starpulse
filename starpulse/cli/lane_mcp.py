@@ -27,7 +27,7 @@ from jsonschema.exceptions import best_match
 from mcp.types import TextContent, ToolListChangedNotification
 from pydantic import Field
 
-lazy from starpulse.cli import agent_commands, agent_wire
+lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
@@ -219,8 +219,10 @@ def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
     match error.validator:
         case "pattern":
             return f"{argument} must not be blank"
+        case "type" if not argument:
+            return "arguments must be an object"
         case "type":
-            return f"{argument} must be text" if argument else "arguments must be an object"
+            return f"{argument} must be text" if error.validator_value == "string" else f"{argument}: {error.message}"
         case _:
             return error.message
 
@@ -396,7 +398,7 @@ def main(argv: list[str]) -> int:
         lambda allowed: scope(root, allowed),
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
-        command_tools(root, task),
+        {**command_tools(root, task), **board_tools.tools(base, os.environ)},
     )
     lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0
