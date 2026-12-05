@@ -34,7 +34,7 @@ from sqlalchemy.engine import make_url
 from starpulse.board.model.policy import Policy, guards_of
 from starpulse.board.model.policy_diff import Rows, policy_of, rows
 from starpulse.board.model.rules import load as load_rules
-from starpulse.event_log.tables import metadata, uuid_id
+from starpulse.event_log.tables import policy_active as active, policy_versions as versions
 
 __all__ = [
     "active",
@@ -49,24 +49,6 @@ __all__ = [
     "write",
 ]
 
-#: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
-versions = Table(
-    "starpulse_policy_versions",
-    metadata,
-    uuid_id(),
-    Column("hash", String, nullable=False, unique=True),
-    Column("document", JSON, nullable=False),
-    Column("created_at", Float, nullable=False),
-)
-#: The version that governs: one row, `slot` 1.
-active = Table(
-    "starpulse_policy_active",
-    metadata,
-    uuid_id(),
-    Column("slot", Integer, nullable=False, unique=True),
-    Column("policy_version_id", String, ForeignKey("starpulse_policy_versions.id"), nullable=False),
-    Column("activated_at", Float, nullable=False),
-)
 #: The same two tables before revision 8b26433ee2d7. The operator's chain may write a store `starpulse migrate` has not reached,
 #: and the revisions before 8b26433ee2d7 read these columns, so a missing table is created this way.
 _before_uuid_id = MetaData()

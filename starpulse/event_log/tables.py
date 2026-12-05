@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Float,
+    ForeignKey,
     Index,
     Integer,
     MetaData,
@@ -421,4 +422,49 @@ task_phase_spend = Table(
     Column("row", JSON, nullable=False),
     PrimaryKeyConstraint("task", "phase"),
     Index("ix_starpulse_task_phase_spend_last_at", "last_at"),
+)
+
+#: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
+policy_versions = Table(
+    "starpulse_policy_versions",
+    metadata,
+    uuid_id(),
+    Column("hash", String, nullable=False, unique=True),
+    Column("document", JSON, nullable=False),
+    Column("created_at", Float, nullable=False),
+)
+#: The version that governs: one row, `slot` 1.
+policy_active = Table(
+    "starpulse_policy_active",
+    metadata,
+    uuid_id(),
+    Column("slot", Integer, nullable=False, unique=True),
+    Column("policy_version_id", String, ForeignKey("starpulse_policy_versions.id"), nullable=False),
+    Column("activated_at", Float, nullable=False),
+)
+
+#: Each task's lane moves.
+lane_changes = Table(
+    "starpulse_lane_changes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("event_id", String, nullable=False, unique=True),
+    Column("old_status", String),
+    Column("new_status", String, nullable=False),
+    Column("observed_at", Float, nullable=False),
+    Column("actor", String),
+    Column("task_uuid", String, nullable=False),
+    Column("machine_version", String),
+    Index("ix_starpulse_lane_changes_task_uuid", "task_uuid", "observed_at"),
+    Index("ix_starpulse_lane_changes_observed", "observed_at", "id"),
+)
+#: The steps each workflow was seen to run, with what each depended on.
+learned_steps = Table(
+    "starpulse_learned_steps",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("workflow", String, nullable=False),
+    Column("step", String, nullable=False),
+    Column("depends", Text, nullable=False),
+    Index("ux_starpulse_learned_steps", "workflow", "step", unique=True),
 )
