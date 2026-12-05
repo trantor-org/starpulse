@@ -21,6 +21,7 @@ kept before the start is sent, so a restart while the session still launches fin
 
 import logging
 import queue
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -185,6 +186,7 @@ class Loop:
         self._full_counts: tuple[int, int] = (0, 0)  # the live count and limit the last refusal named
         self._slots_logged = False  # this run of ticks already logged skipping admission for a full session limit
         self._events: queue.Queue | None = None
+        self.first_pass = threading.Event()  # set once `run_forever` has ticked once
         self._refusals_logged: dict[
             str, str | None
         ] = {}  # the Ready tasks whose refusal is already logged, with its cause
@@ -502,6 +504,7 @@ class Loop:
         self._events = events
         try:
             self._safely(self.tick)  # whatever waited before the loop began
+            self.first_pass.set()
             while not stop.is_set():
                 try:
                     kind, data = events.get(timeout=self._wait())

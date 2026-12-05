@@ -27,6 +27,8 @@ from starpulse.scheduler.bin.scheduler_service import start_scheduler
 
 logger = logging.getLogger(__name__)
 
+FIRST_PASS_S = 120.0  # the hang guard on `start`'s wait for the loop's first tick
+
 
 class Scheduler:
     """The runtime of one config, taken down and built again in this process when a reload changes it."""
@@ -119,8 +121,9 @@ def start(
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
 ) -> Callable[[], None]:
-    """Start the sampler and the dispatch loop over `log` and return their reload; the threads are daemons that end with
-    the process. Raises `ValueError` as `worker_board` does."""
+    """Start the sampler and the dispatch loop over `log` and return their reload once the loop's first tick has granted
+    what was held, so nothing started after this competes with it; the threads are daemons that end with the process.
+    Raises `ValueError` as `worker_board` does."""
     board, feed = worker_board(config, base, log, stop)
     scheduler = Scheduler(
         config,
@@ -133,7 +136,18 @@ def start(
         rooms=rooms,
     )
     scheduler.start()
+    if scheduler.runtime is not None and scheduler.runtime.loop is not None:
+        _await_first_pass(scheduler.runtime.loop.first_pass, stop)
     return lambda: scheduler.reload(path, load)
+
+
+def _await_first_pass(first_pass: threading.Event, stop: StopEvent) -> None:
+    stop.listen(first_pass.set)
+    try:
+        if not stop.is_set() and not first_pass.wait(FIRST_PASS_S):
+            logger.warning("StarPulse: the scheduler's first pass is still running after %.0f s", FIRST_PASS_S)
+    finally:
+        stop.unlisten(first_pass.set)
 
 
 def main(

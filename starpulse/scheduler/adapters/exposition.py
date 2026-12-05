@@ -1,4 +1,4 @@
-"""The autopilot's switch, ledger and tallies, and the incidents holding Ready work, as series on the server's `/metrics`.
+"""The autopilot's switch, ledger, tallies and last capacity sample, and the incidents holding Ready work, as series on the server's `/metrics`.
 
 Each is read from the store or the board feed on every scrape, so a server that does not run the loop shows the same counts the loop
 wrote there.
@@ -12,6 +12,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.tables import scheduler_runs
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
 from starpulse.scheduler.model.admission import GATES, holding
+from starpulse.scheduler.model.state import SchedulerState
 from starpulse.scheduler.model.toggle import KEY as SWITCH_KEY
 
 
@@ -22,6 +23,7 @@ def autopilot_exposition(log: EventLog) -> str:
     tally = log.state(TALLY_KEY)[1] or {}
     gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
     switched = log.setting_updated_at(SWITCH_KEY) or 0
+    sample = SchedulerState(log).sample()
     granted = start_requests.admitted(log)
     held = {task: row for task, row in sorted(start_requests.wanted(log).items()) if granted.get(task) != row["at"]}
     return "\n".join(
@@ -61,6 +63,9 @@ def autopilot_exposition(log: EventLog) -> str:
                 f'starpulse_autopilot_held_start_since_timestamp_seconds{{task="{task}",verb="{row["verb"]}"}} {int(row["at"])}'
                 for task, row in held.items()
             ),
+            "# HELP starpulse_autopilot_sampled_timestamp_seconds When the scheduler last sampled capacity.",
+            "# TYPE starpulse_autopilot_sampled_timestamp_seconds gauge",
+            *([f"starpulse_autopilot_sampled_timestamp_seconds {int(sample[1])}"] if sample else []),
             "",
         ]
     )
