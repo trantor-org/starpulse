@@ -206,7 +206,6 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
     return HistoryStore(
         database_url(config.database_url, base),
         {**machines, "pr-checks": GITHUB_MACHINES["pr-checks"]},
-        retention_days=config.event_log_retention_days,
     )
 
 
