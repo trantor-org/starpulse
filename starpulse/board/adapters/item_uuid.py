@@ -11,7 +11,9 @@ from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
 
 def names(frontmatter: dict) -> set[str]:
     """What names a doc or milestone: its id, its UUID and the ids a rename left in `aliases`."""
-    return {str(frontmatter["id"]).strip(), str(frontmatter.get("uuid") or ""), *map(str, frontmatter.get("aliases") or [])} - {""}
+    held = frontmatter.get("aliases")
+    aliases = map(str, held) if isinstance(held, list) else ()  # a hand-edited scalar names nothing
+    return {str(frontmatter["id"]).strip(), str(frontmatter.get("uuid") or ""), *aliases} - {""}
 
 
 def mint() -> str:

@@ -3,15 +3,15 @@
 `database_url` in the config names the SQLite database; without one it is a file beside the config.
 StarPulse owns these tables and creates them on first use.
 
-A consumer copies `machine:events` (every entry, task- or run-keyed) into it, a board adapter that reads a
-stream may record each lane change it reads. It also keeps the step graphs `push_runs` learns from the pushed run
-events, so a restart restores them.
+Each `machine:events` entry (task- or run-keyed) is written here by the transaction that appends it to the event
+log (`write_machine`), and a board adapter that reads a stream may record each lane change it reads. It also keeps
+the step graphs `push_runs` learns from the pushed run events, so a restart restores them.
 `POST /graphql` reads the paths back through `lane_path` and `machine_path`.
 """
 
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from contextlib import nullcontext
 from typing import Any
 
@@ -29,12 +29,11 @@ from sqlalchemy import (
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import sqlite
-from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events
 from starpulse.event_log.checkpoints import Checkpoints
-from starpulse.event_log.event_log import WAL_SIZE_LIMIT, Entry, EventLog, insert_event
+from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import fold, task_uuid
@@ -45,7 +44,6 @@ from starpulse.event_log.tables import lane_changes as _lane_changes
 from starpulse.event_log.tables import latest_events as _latest_events
 from starpulse.event_log.tables import learned_steps as _learned_steps
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
@@ -64,10 +62,6 @@ _BOARD_FLOW = "board"
 _SQLITE_BUSY_TIMEOUT = 60.0
 #: How many event ids one statement asks the lane history for, under SQLite's limit on bound parameters.
 _TASKS_PER_QUERY = 500
-#: Entries the recorder writes under one write lock: enough to outpace the log while other writers hold the lock most
-#: of the time, few enough that its own hold stays short.
-_RECORD_BATCH = 20
-
 #: A path's order: by time, and the earlier insert first when two rows share one.
 _LANE_ORDER = (_lane_changes.c.observed_at, _lane_changes.c.id)
 _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.id)
@@ -220,27 +214,12 @@ class HistoryStore:
         """How far each reader of the log got, so a restart resumes after the last entry it recorded."""
         return Checkpoints(self.engine)
 
-    def record_machine(self, entry_id: str, fields: dict, *, cursor: int | None = None) -> None:
-        """Write one machine event; one the store already holds is a no-op.
-
-        `cursor`, the event's id in the log, is saved in the same transaction, so the store never holds an event
-        its cursor has not passed or a cursor past an event it lacks. An event timed before `EARLIEST_TIME` is a
-        fixture's, not a run: it is not written, and its cursor still passes.
-        """
+    def record_machine(self, entry_id: str, fields: Mapping[str, Any]) -> None:
+        """Write one machine event in its own transaction."""
         with self.engine.begin() as db:
-            self._write_machine(db, entry_id, fields)
-            if cursor is not None:
-                self.checkpoints.save(machine_events.STREAM, cursor, conn=db)
+            self.write_machine(db, entry_id, fields)
 
-    def record_machines(self, entries: Sequence[Entry]) -> None:
-        """Write the log's `entries` and the last one's cursor in one transaction, so a backlog waits for the write
-        lock once and not once for each entry. One entry that cannot be written leaves none of them written."""
-        with self.engine.begin() as db:
-            for entry in entries:
-                self._write_machine(db, entry.event_id, entry.fields)
-            self.checkpoints.save(machine_events.STREAM, entries[-1].id, conn=db)
-
-    def _write_machine(self, db: Connection, entry_id: str, fields: dict) -> None:
+    def write_machine(self, db: Connection, entry_id: str, fields: dict) -> None:
         task = fields.get("task")
         row = machine_row(entry_id, fields)
         if row["occurred_at"] < machine_events.EARLIEST_TIME:
@@ -318,9 +297,9 @@ class HistoryStore:
             return [dict(row._mapping) for row in db.execute(query)]
 
     def _entered(self, db: Connection, task: str | None, row: dict) -> tuple[str | None, tuple[float, str] | None]:
-        """The state the event leaves its task or run in on the machine the recorder draws, placed from the state
+        """The state the event leaves its task or run in on a machine history draws, placed from the state
         its last stored row left it in (a row recorded before states were kept is placed on the machine), None for a
-        machine the recorder does not draw; and that last row's time and state, None when it has none."""
+        machine it does not draw; and that last row's time and state, None when it has none."""
         machine = self._machines.get(row["machine"])
         key = task or row["run"]
         if key is None:
@@ -626,31 +605,3 @@ class HistoryStore:
             if at >= since:
                 events.append({"at": at, "machine": machine, "event": event, "from": before, "to": states[machine]})
         return events
-
-
-def record_machine_events(store: HistoryStore, log: EventLog, stop: StopEvent) -> None:
-    """Copy the log's machine events into `store` until `stop`, resuming after the cursor the store holds.
-
-    A store with no cursor replays what the log retains. Entries read together are written with their cursor in one
-    transaction (one at a time when one of them cannot be written), so a restart neither skips nor repeats one, and
-    rows pruned unread are a gap (`Tail`). A database that cannot be reached is the sink down, not the entry bad, so
-    the entry is read again on the next poll.
-    """
-    while not stop.is_set():
-        try:
-            after = store.checkpoints.load(machine_events.STREAM)[0]
-            break
-        except OperationalError as exc:
-            logger.warning(
-                "history: cannot read the %s cursor, retrying in %ss: %s", machine_events.STREAM, RETRY_DELAY, exc
-            )
-            # adr-exempt: retry
-            stop.wait(RETRY_DELAY)
-    else:
-        return
-    log.tail(machine_events.STREAM, after=after, batch=_RECORD_BATCH).run(
-        lambda entry: store.record_machine(entry.event_id, entry.fields, cursor=entry.id),
-        stop,
-        transient=(OperationalError,),
-        together=store.record_machines,
-    )

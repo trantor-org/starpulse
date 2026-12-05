@@ -137,9 +137,18 @@ class Projector:
                 if (self._checkpoints.load(CHECKPOINT, conn=db)[0] or 0) != position:
                     break  # another folder took this batch: the next pass folds from its cursor
                 keys = self._store.keys_of(db, {event.subject_id for event in batch})
-                listed = fold_into(batch, folded_rows, lambda task: rows.load_at(db, task, with_comments=False), keys)
-                rows.save_all(db, folded_rows, replaced=listed)
-                self._restate(db, _keys(folded_rows))
+                stored: set[int] = set()  # the positions the loaded rows hold: a row still at one folded nothing here
+
+                def load(task: str, stored: set[int] = stored) -> tuple[Row | None, int]:
+                    found = rows.load_at(db, task, with_comments=False)
+                    stored.add(found[1])
+                    return found
+
+                listed = fold_into(batch, folded_rows, load, keys)
+                # a write saves its row beside its Events, so rewriting it here would only hold the lock longer
+                changed = {task: held for task, held in folded_rows.items() if held[1] not in stored}
+                rows.save_all(db, changed, replaced=listed)
+                self._restate(db, _keys(changed))
                 position = batch[-1].position
                 self._checkpoints.save(CHECKPOINT, position, conn=db)
             folded += len(batch)

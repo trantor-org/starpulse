@@ -69,7 +69,6 @@ class Services:
     autopilot_metrics: Callable[[], str] | None = None
     storage_metrics: Callable[[], str] | None = None
     bridge_metrics: Callable[[], str] | None = None
-    history_lag_metrics: Callable[[], str] | None = None
     machine_metrics: Callable[[], str] | None = None
     follower_lag_metrics: Callable[[], str] | None = None
     skill_cost_metrics: Callable[[], str] | None = None

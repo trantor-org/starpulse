@@ -1,6 +1,6 @@
 """Each task's Stays, kept in `starpulse_stays` as they happen and never rebuilt.
 
-The recorder opens a Stay as a task enters a state on a machine and closes it with its length as the task leaves; the
+The history write opens a Stay as a task enters a state on a machine and closes it with its length as the task leaves; the
 session ledger adds each Model step to every Stay of its task that holds the step's time, so a step that arrives after
 the move it came before goes to the Stay it came in. A step is spent once per machine: on the lane's Stay and on a flow
 machine's Stay alike, since spend sums within one machine.
@@ -17,6 +17,7 @@ from starpulse.event_log.tables import stays
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
 __all__ = ["added", "enter", "of_tasks", "spend"]
+
 
 def enter(db: Connection, task: str, machine: str, state: str, at: float, last: tuple[float, str] | None) -> None:
     """Close the Stay `task` holds on `machine` with its length at `at`, and open one in `state` from `at`.

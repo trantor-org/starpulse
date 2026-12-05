@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-from starpulse.board.adapters import native_docs
+from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_doc_index import DocIndex, Entry
 
 _DOC = re.compile(r"(doc-\d+) - (.+)\.([A-Za-z0-9]+)")
@@ -27,7 +27,9 @@ def _entry(root: Path, path: str, name: str, stat: os.stat_result) -> Entry | No
     if parsed is None:
         return None
     front = parsed[1]
-    return Entry(os.path.relpath(path, root), str(front["id"]).strip(), str(front.get("title") or ""), str(front.get("type") or "other"))
+    doc = str(front["id"]).strip()
+    names = " ".join(sorted(item_uuid.names(front) - {doc}))
+    return Entry(os.path.relpath(path, root), doc, str(front.get("title") or ""), str(front.get("type") or "other"), names)
 
 
 def _found(root: Path) -> dict[str, Entry]:
@@ -48,11 +50,16 @@ def _found(root: Path) -> dict[str, Entry]:
 
 
 def import_files(root: Path, index: DocIndex) -> int:
-    """Give every doc file with no row its row, leaving the rows there alone: how many rows were added."""
-    held = {entry.path for entry in index.entries()}
-    new = [entry for path, entry in _found(root).items() if path not in held]
+    """Give every doc file with no row its row, and every row whose `names` differ from its file's the file's, leaving
+    the rest alone: how many rows were added."""
+    held = {entry.path: entry for entry in index.entries()}
+    found = _found(root)
+    new = [entry for path, entry in found.items() if path not in held]
+    stale = [found[path] for path, row in held.items() if path in found and row.names != found[path].names]
     if new:  # a write waits on the store, which a reload's old children still write
         index.put(new)
+    if stale:  # only `names`, by path: a doc another process moved during the walk keeps its one row
+        index.set_names(stale)
     return len(new)
 
 

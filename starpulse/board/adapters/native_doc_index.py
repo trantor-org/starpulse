@@ -7,11 +7,11 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 import sys
 from collections import Counter
 from functools import cache
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from sqlalchemy import Engine, case, delete, func, insert, select
+from sqlalchemy import Engine, bindparam, case, delete, func, insert, or_, select, update
 
 from starpulse.event_log.tables import doc_index
 
@@ -23,6 +23,8 @@ class Entry(NamedTuple):
     id: str
     title: str
     type: str
+    #: The doc's UUID and former ids, space-separated; None for a row whose file no start has read for them.
+    names: str | None = ""
 
 
 class DocIndex:
@@ -35,23 +37,27 @@ class DocIndex:
     def _rows(self, *clauses, ordered: bool = False, offset: int = 0, limit: int | None = None) -> list[Entry]:
         if self.engine is None:
             return []
-        query = select(doc_index.c.path, doc_index.c.id, doc_index.c.title, doc_index.c.type).where(*clauses)
+        query = select(*(doc_index.c[field] for field in Entry._fields)).where(*clauses)
         if ordered:  # an open doc before an archived one, then by path
             query = query.order_by(case((doc_index.c.path.like(f"{ARCHIVE}%"), 1), else_=0), doc_index.c.path)
         if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
             query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
         with self.engine.connect() as db:
-            return [Entry(*row) for row in db.execute(query)]
+            return [Entry._make(row) for row in db.execute(query)]
 
-    def find(self, doc: str, archived: bool) -> Entry | None:
-        """The open (or archived) doc `doc` names: a path under `docs/` (the record's `path`) before an id, which an
-        archived doc may share with another."""
-        folder = ARCHIVE if archived else "docs/"
-        by_path = self._rows(doc_index.c.path == folder + doc)
-        found = by_path or [
-            entry for entry in self._rows(doc_index.c.id == doc, ordered=True) if entry.path.startswith(folder)
-        ]
-        return found[0] if found else None
+    def filed(self, doc: str) -> list[Entry]:
+        """The rows `doc` names by path (the record's `path`) or id, open and archived."""
+        paths = ("docs/" + doc, ARCHIVE + doc)
+        return self._rows(or_(doc_index.c.path.in_(paths), doc_index.c.id == doc))  # one query, both indexes
+
+    def holding(self, doc: str) -> Iterator[Entry]:
+        """The docs `doc` names, best first: by path (the record's `path`) or id, an open one before an archived one and a
+        path before an id; then by UUID or former id, which is asked of the store only once none of those is taken."""
+        paths = ("docs/" + doc, ARCHIVE + doc)
+        rows = self.filed(doc)
+        yield from sorted(rows, key=lambda row: (row.path.startswith(ARCHIVE), row.path not in paths, row.path))
+        rows = self._rows(doc_index.c.names.contains(doc, autoescape=True), ordered=True)
+        yield from (row for row in rows if doc in (row.names or "").split())
 
     def entries(self) -> list[Entry]:
         return self._rows()
@@ -73,6 +79,14 @@ class DocIndex:
         """The number of the highest id the index holds, archived docs included."""
         numbers = (entry.id.removeprefix("doc-") for entry in self._rows())
         return max((int(number) for number in numbers if number.isdigit()), default=0)
+
+    def set_names(self, entries: Iterable[Entry]) -> None:
+        """Give each entry's path its `names`; a path with no row, its doc moved since the entry was read, gets none."""
+        if self.engine is None:
+            raise OSError("the doc index is not open")
+        named = update(doc_index).where(doc_index.c.path == bindparam("at")).values(names=bindparam("held"))
+        with self.engine.begin() as db:
+            db.execute(named, [{"at": entry.path, "held": entry.names} for entry in entries])
 
     def put(self, entries: Iterable[Entry], replacing: str | None = None) -> None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the

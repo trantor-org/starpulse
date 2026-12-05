@@ -15,7 +15,6 @@ from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from functools import lru_cache
-from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -99,37 +98,18 @@ def _stamp_of(mtime: float) -> str:
     return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d %H:%M")
 
 
-def _aliased(root: Path, index: DocIndex, name: str, archived: bool) -> Entry | None:
-    """The open (or archived) Markdown doc whose UUID or rename alias is `name`, read from its file: the index holds ids alone."""
-    folder = ARCHIVE if archived else "docs/"
-    for entry in index.entries():
-        if entry.path.startswith(folder) and entry.path.lower().endswith(".md"):
-            path = root / entry.path
-            try:
-                stat = path.stat()
-                parsed = _parsed(path, stat.st_mtime_ns, stat.st_size)
-            except OSError:
-                continue  # moved or removed while looking
-            if parsed is not None and name in item_uuid.names(parsed[1]):
-                return entry
-    return None
-
-
 def _load(root: Path, index: DocIndex, doc: str) -> _Doc | None:
     """The open doc `doc` names, its row found by the index and its file read alone; None when the index has no such row or its file is gone."""
-    if (entry := index.find(doc, False) or _aliased(root, index, doc, False)) is None:
-        return None
-    return _read(root, entry)
+    entry = next((entry for entry in index.holding(doc) if not entry.path.startswith(ARCHIVE)), None)
+    return None if entry is None else _read(root, entry)
 
 
 def _either(root: Path, index: DocIndex, doc: str) -> tuple[_Doc, bool] | None:
-    """The open doc `doc` names, else the archived one, with whether it is archived. Both index rows are looked up before
-    either folder's files are read for a UUID or alias, so an archived doc named by its id parses no open doc file."""
-    rows = ((index.find(doc, archived), archived) for archived in (False, True))
-    aliases = ((_aliased(root, index, doc, archived), archived) for archived in (False, True))
-    for entry, archived in chain(rows, aliases):
-        if entry is not None and (found := _read(root, entry)) is not None:
-            return found, archived
+    """The open doc `doc` names, else the archived one, with whether it is archived; a doc's own id wins over another's
+    former id."""
+    for entry in index.holding(doc):
+        if (found := _read(root, entry)) is not None:
+            return found, entry.path.startswith(ARCHIVE)
     return None
 
 
@@ -188,7 +168,7 @@ def linked(index: DocIndex, field: str, entries: list[str]) -> list[str]:
     link as given; ValueError naming `field` for an id no open or archived doc has, or for a command's JSON reply."""
     links = [doc_link(entry) for entry in entries]
     for doc in filter(None, map(doc_id, links)):
-        if index.find(doc, False) is None and index.find(doc, True) is None:
+        if not index.filed(doc):
             raise ValueError(f"{field} names {doc}, which the doc index does not hold")
     return upcast(links)
 
@@ -303,14 +283,16 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
         with lock:
             doc, now = f"doc-{max(index.highest(), _on_disk(root)) + 1}", _stamp()
             path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
+            minted = item_uuid.mint()
+            names = minted if path.suffix == ".md" else ""  # a file that is not Markdown holds no UUID
             head = (
-                f"id: {doc}\nuuid: {item_uuid.mint()}\n{_line('title', title.strip())}type: {kind}\n"
+                f"id: {doc}\nuuid: {minted}\n{_line('title', title.strip())}type: {kind}\n"
                 f"created_date: '{now}'\nupdated_date: '{now}'\n"
             )
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body)
-                index.put([Entry(_rel(root, path), doc, title.strip(), kind)])
+                index.put([Entry(_rel(root, path), doc, title.strip(), kind, names)])
             except _UNSTORED as error:
                 path.unlink(missing_ok=True)
                 return Written(False, f"{path}: {error}")
@@ -366,7 +348,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
             elif renamed:
                 os.link(path, target)  # a title alone leaves the bytes as they are, a file that is not text included
             try:
-                index.put([Entry(_rel(root, target), entry.id, title, kind)], replacing=entry.path)
+                index.put([Entry(_rel(root, target), entry.id, title, kind, entry.names)], replacing=entry.path)
             except _UNSTORED:
                 if original is None:
                     target.unlink(missing_ok=True)

@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
+from starpulse.board.model import write_steps
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.milestones import MilestoneRecord, Milestones
@@ -42,6 +43,7 @@ def create_milestone(request: MilestoneCreateRequest, board: Board) -> Accepted:
     if not request.title.strip():
         raise refusal(400, {"error": 'an add needs {"title": "<text>"}'})
     written = board.create_milestone(request.title, request.model_dump(exclude_unset=True, exclude={"title"}))
+    write_steps.step("land")
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         raise refusal(400, {"error": written.output, "skill": written.skill})
     return Accepted.model_validate(accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""}))
@@ -56,9 +58,11 @@ def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Board
     """
     fields, base = request.fields.model_dump(exclude_none=True), request.base.model_dump()
     with PATCH_LOCK:
+        write_steps.step("lock")
         current = _filed_as(board, milestone)
         ident = current["id"]
         current_base(ident, base, current, fields)
+        write_steps.step("load")
         restoring = "archived" in fields
         if restoring and not current["archived"]:
             raise refusal(409, {"error": f"{ident} is already open: it has nothing to restore"})
@@ -70,15 +74,19 @@ def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Board
         if edits and not (written := board.edit_milestone(ident, edits)).ok:
             kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
             raise refusal(409, {"error": kept + written.output, "skill": written.skill})
+        write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
 
 def delete_milestone(milestone: str, board: Board) -> Accepted:
     """Archive the open milestone `milestone` through the board's `archive_milestone`."""
     with PATCH_LOCK:
+        write_steps.step("lock")
         if (current := board.read_milestone(milestone)) is None or current["archived"]:
             raise refusal(404, {"error": f"{milestone} is not an open milestone"})
+        write_steps.step("load")
         taken(board.archive_milestone(current["id"]))
+        write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
 

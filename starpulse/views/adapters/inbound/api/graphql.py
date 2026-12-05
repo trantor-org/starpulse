@@ -1368,8 +1368,8 @@ def _list_shape(item_type: GraphQLOutputType, field_details_list: Any, info: Gra
     """The shape of a list of objects whose every field, however deep, is a plain undirected one, of no resolver but
     `_PROJECTED`'s."""
     kind = get_named_type(item_type)
-    if not isinstance(kind, GraphQLObjectType) or kind.is_type_of is not None:
-        return None
+    if not isinstance(kind, GraphQLObjectType) or kind.is_type_of is not None or kind.name.startswith("__"):
+        return None  # an introspection type's fields are graphql-core's own: no Strawberry definition to read
     nodes = [details.node for details in field_details_list]
     if any(details.defer_usage for details in field_details_list) or any(
         node.directives or node.selection_set is None for node in nodes

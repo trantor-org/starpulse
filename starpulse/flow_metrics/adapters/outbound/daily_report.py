@@ -1,7 +1,7 @@
 """The daily report: per machine, local day and transition, the moves recorded and the seconds each had spent in the
 state it left.
 
-`add` is called by the recorder in the transaction that writes a move, so a row never holds a move the history lacks
+`add` is called by the history write in the transaction that writes a move, so a row never holds a move the history lacks
 and a move recorded twice is counted once. `statement` is the one range read over the primary key `(machine, day,
 from_state, to_state)`; it names no event table, so a range of any length costs the days in it.
 """
