@@ -128,6 +128,14 @@ def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[
     return {**{field: value for field, value in writer.items() if field in schema.get("properties", {})}, **body}
 
 
+def _op_schema(items: Mapping[str, Any], op: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The branch of a batch's `oneOf` item that `op`'s `op` field selects; `items` itself when it has no branches."""
+    for branch in items.get("oneOf", ()):
+        if branch.get("properties", {}).get("op", {}).get("const") == op.get("op"):
+            return branch
+    return items
+
+
 def api_request(
     base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]
 ) -> urllib.request.Request:
@@ -147,7 +155,7 @@ def api_request(
     signed = {field: value for field, value in writer.items() if tool.name != _START or field != "harness"}
     if "ops" in rest:  # a batch names its writer on each op
         item = tool.schema["properties"]["ops"].get("items", {})
-        rest["ops"] = [_signed(item, op, signed) for op in rest["ops"]]
+        rest["ops"] = [_signed(_op_schema(item, op), op, signed) for op in rest["ops"]]
     body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
     identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
