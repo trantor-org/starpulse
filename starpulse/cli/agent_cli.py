@@ -147,7 +147,7 @@ EXIT_CODES = {
 #: The exit code of each error `code`.
 _ERROR_EXIT = {"refused": 1, "usage": 2, "unavailable": 3, "not_found": 4}
 
-#: Seconds `changes` reads a stream that never goes idle long enough to ping: past them it is reading new changes.
+#: Seconds `changes` waits for the ping that ends a replay before it gives up and asks for a reread.
 _CATCH_UP_S = 20
 
 #: Seconds `watch` waits for the next byte: the server pings every 15, so a longer silence is a server that is gone.
@@ -310,7 +310,7 @@ class _Reread(Exception):
 
 def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
     """Each `tasks` change after `position`, and None for each keep-alive comment, which the server sends once
-    it has replayed what it missed and goes idle; the stream's end is an error, and its 410 `_Reread`."""
+    it has replayed what it missed and again while idle; the stream's end is an error, and its 410 `_Reread`."""
     body = json.dumps({"query": _TASK_CHANGES, "variables": {"from": position}}).encode()
     headers = {**agent_wire.auth(base), "Content-Type": "application/json", "Accept": "text/event-stream"}
     try:
@@ -368,7 +368,7 @@ def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dic
 def _changes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The stream position the tasks are read at now with the tasks settled in the last day, and each task change after
     `--from` until the server has replayed what it missed; `reread` true, with no changes, when no `--from` is given,
-    the server no longer holds it, or `_CATCH_UP_S` passed on a board too busy to ping before it had replayed them."""
+    the server no longer holds it, or `_CATCH_UP_S` passed before it had replayed them."""
     base = agent_wire.server_url(args.server, environ)
     read = agent_wire.graphql(base, "query { tasks { position settled { id state at title labels } } }", {})["tasks"]
     changes: list[dict[str, Any]] | None = None
