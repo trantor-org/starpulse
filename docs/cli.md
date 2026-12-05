@@ -434,7 +434,7 @@ the rollback steps refuse such a target before the install. `migrate` drops the 
 A new migration starts from `./.venv/bin/alembic -c starpulse/starpulse/event_log/migrations/alembic.ini revision -m "<what it does>"`,
 which gives it a generated revision id, so two pull requests adding one from the same parent never take the same id. Two
 heads on `main` merge as the policy chain's do: `reconcile-alembic-heads` writes the merge revision. The numbered revisions up to
-`0118` keep their names; nothing orders revisions by id.
+`0119` keep their names; nothing orders revisions by id.
 
 ## Backing up the store
 
