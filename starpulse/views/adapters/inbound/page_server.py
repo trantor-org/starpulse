@@ -240,11 +240,12 @@ class PageServer:
             return
         assert self._wake is not None
         await self._wake.wait()
-        with socket.socket(self._quic.family, socket.SOCK_DGRAM) as nudge:
-            while True:
+        while True:
+            # A replacement may share the address: the kernel picks the receiver by source port, so each takes a new one.
+            with socket.socket(self._quic.family, socket.SOCK_DGRAM) as nudge:
                 nudge.sendto(b"", self.server_address)
-                # adr-exempt: handshake
-                await asyncio.sleep(NUDGE_S)
+            # adr-exempt: handshake
+            await asyncio.sleep(NUDGE_S)
 
     async def _wait_and_wind_down(self) -> None:
         assert self._wake is not None
