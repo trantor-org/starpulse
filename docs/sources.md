@@ -76,11 +76,11 @@ it was and whether to count it, and a third holds a command:
 - `agent`: the subagent that made a `request` or `tool` step, from the export's `agent.name` or, for Claude Code, its
   `query_source` when that names a subagent. Empty for the main thread. A
   subagent's steps carry the parent's session id, so they count toward the task that spawned it.
-- `captured`: false for a stored signal of a harness the ledger does not cover, so a ranking leaves it out. A signal
-  stored before the field existed reads as captured only when its harness is Claude Code.
-- `command`: a Claude Code shell result's command, empty otherwise. It is kept only when the adapter runs with
-  `--redactor MODULE:FUNCTION`: the function filters the text, a heredoc body is replaced by
-  `[heredoc length=<bytes> sha256=<hex>]` before the function sees it, and a function that raises keeps no command. No
+- `captured`: false for a stored signal of a harness the ledger does not cover, so a ranking leaves it out.
+- `command`: a Claude Code shell result's command, empty otherwise. A heredoc body is first replaced by
+  `[heredoc length=<bytes> sha256=<hex>]`. With `--redactor MODULE:FUNCTION` the function filters that text, which is
+  kept, and a function that raises keeps no command. Without a redactor only `sha256:<hex>` of that text is kept: a
+  repeated command is still told apart, and no command text is stored. No
   exit status is stored, because the export carries none; `ok` is the result's `success` and `seconds` its duration.
 
 ## Report each task's spend by phase

@@ -769,7 +769,7 @@ applied_by = "pin-bump"
 # [claude_code]
 # host = "0.0.0.0"         # the address to bind (default 127.0.0.1)
 # port = 4321              # the port to bind (default 4318)
-# redactor = "pkg.mod:redact"  # the filter a shell command's text passes through before it is stored; none keeps no command text
+# redactor = "pkg.mod:redact"  # the filter a shell command's text passes through before it is stored; none stores only a hash
 
 # Optional: have `serve` run the GitHub intake listener (see docs/sources.md); the secret and one of organisation or repositories are required.
 # [github]

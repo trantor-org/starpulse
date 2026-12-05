@@ -13,20 +13,19 @@ signal.
 Records read: `user_prompt`, `api_request`, `tool_decision`, `tool_result`, `hook_execution_complete` (inside a turn), `skill_activated`, `assistant_response`, `compaction`.
 """
 
+import hashlib
 import importlib
 import json
 import logging
 import re
-import sys
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import asdict, fields
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE, Signal, claim_key, claimed, main_thread_source
 from starpulse.harness_telemetry.adapters.inbound.otlp import BRANCH, _attributes, _epoch, _records
-from starpulse.harness_telemetry.model.activity import SHELLS, activities, elide_heredocs, paths, writes_file
+from starpulse.harness_telemetry.model.activity import SHELLS, activities, elide_heredocs, paths
 from starpulse.harness_telemetry.model.intent_classification import intent_label
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -36,7 +35,7 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 lazy from starpulse.harness_telemetry.adapters.outbound import step_seconds
 
-__all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "held", "redactor", "signals", "telemetry_log"]
+__all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]
 
 log = logging.getLogger(__name__)
 
@@ -193,7 +192,7 @@ def _claude(name: str, a: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def redactor(setting: str) -> Callable[[str], str]:
-    """The filter a `module:function` setting names, which a stored shell command passes through."""
+    """The filter a `module:function` setting names, which a shell command passes through to be stored as text."""
     module, _, name = setting.partition(":")
     if not module or not name:
         raise ValueError(f"redactor {setting!r}: expected module:function")
@@ -218,14 +217,16 @@ def _named_text(attributes: dict[str, Any]) -> str:
 
 
 def _stored_command(attributes: dict[str, Any], redact: Callable[[str], str] | None) -> str:
-    """A shell call's command as it may be kept: heredoc bodies as length and hash, the rest through `redact`.
+    """A shell call's command as it may be kept: heredoc bodies as length and hash, the rest through `redact`, or
+    without a redactor only the SHA-256 of the whole, which still tells a repeat.
 
-    Empty without a redactor, for a tool that is not a shell, or when `redact` fails: a command is kept only once the
-    filter has seen it."""
-    if redact is None or str(attributes.get("tool_name")) not in SHELLS:
+    Empty for a tool that is not a shell, a call with no command, or when `redact` fails."""
+    command = _command(_input(attributes)[0]) if str(attributes.get("tool_name")) in SHELLS else ""
+    if not command:
         return ""
     try:
-        return redact(elide_heredocs(_command(_input(attributes)[0])))
+        kept = elide_heredocs(command)
+        return redact(kept) if redact else f"sha256:{hashlib.sha256(kept.encode()).hexdigest()}"
     except Exception:
         log.exception("command redactor failed; the command is not stored")
         return ""
@@ -240,7 +241,7 @@ def signals(
 ) -> list[Signal]:
     """The signals in an OTLP logs payload, in the order it carries them; records of events not read are skipped.
 
-    A Claude Code shell result keeps its command, passed through `redact`; with none, no command is kept."""
+    A Claude Code shell result keeps its command passed through `redact`; with none, only the command's hash."""
     reading = analytics or Analytics()
     found: list[Signal] = []
     for resource_branch, resource_eval, entrypoint, record in _records(payload, reading.eval_attribute):
@@ -329,56 +330,6 @@ def signals(
                     )
                 )
     return found
-
-
-_FIELDS = {f.name for f in fields(Signal)}
-_LISTS = ("activities", "reads", "writes")
-# Fields whose few distinct values repeat across the held history: one string object each, not one per signal.
-_SHARED = frozenset(
-    (
-        "harness",
-        "session",
-        "kind",
-        "branch",
-        "name",
-        "model",
-        "effort",
-        "origin",
-        "agent",
-        "detail",
-        "turn",
-        "label",
-        "eval",
-        "entrypoint",
-    )
-)
-
-
-def stored_signal(stored: dict[str, Any]) -> Signal:
-    """A signal as the event log stored it, whose tuples came back as lists."""
-    kept = {k: v for k, v in stored.items() if k in _FIELDS}
-    kept.setdefault("captured", kept.get("harness") == CLAUDE_CODE)  # rows stored before the mark was kept
-    # Read from the stored command, so a row stored before the mark existed carries it too.
-    kept["shell_write"] = (
-        kept.get("kind") == "tool" and kept.get("name") in SHELLS and writes_file(kept.get("command", ""))
-    )
-    return Signal(**{k: _shared(k, v) for k, v in kept.items()})
-
-
-def _shared(field: str, value: Any) -> Any:
-    """`value` of `field` with its strings interned, a list field as a tuple."""
-    if field in _LISTS:
-        return tuple(sys.intern(item) for item in value)
-    return sys.intern(value) if field in _SHARED and isinstance(value, str) else value
-
-
-def held(found: Iterable[Signal]) -> list[Signal]:
-    """`found` as the table gives it back once stored: the first signal of each key, read from its stored fields, so a
-    replayed record counts once and a shell command that writes a file carries `shell_write`."""
-    first: dict[str, Signal] = {}
-    for signal in found:
-        first.setdefault(signal.key, signal)
-    return [stored_signal(asdict(signal)) for signal in first.values()]
 
 
 class TelemetryLog:
