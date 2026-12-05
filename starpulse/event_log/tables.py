@@ -48,19 +48,6 @@ events = Table(
     sqlite_autoincrement=True,
 )
 
-#: Entries of a stream (or a span of the event log) that a reader never read before they were trimmed.
-gaps = Table(
-    "starpulse_gaps",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("stream", String, nullable=False),
-    Column("after_id", String, nullable=False),
-    Column("before_id", String, nullable=False),
-    Column("lost", Integer, nullable=False),
-    Column("noted_at", Float, nullable=False),
-    Index("ux_starpulse_gaps", "stream", "after_id", unique=True),
-)
-
 #: How far each reader of the log got: an integer position and, for a reader that rebuilds state, the snapshot it
 #: rebuilds from. A snapshot the model cannot validate is not read; the reader replays from the log.
 checkpoints = Table(
@@ -256,21 +243,6 @@ milestones = Table(
     Column("archived", Boolean, nullable=False, server_default=text("0")),
     Column("at", Float, nullable=False),
     Column("event_id", String, nullable=False),
-)
-
-#: Every qa verdict a lens gave a task, kept per round so a later PASS never hides an earlier CHANGES.
-task_verdicts = Table(
-    "starpulse_task_verdicts",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("lens", String, nullable=False),
-    Column("round", Integer, nullable=False),
-    Column("outcome", String, nullable=False),
-    Column("reason", String, nullable=False),
-    Column("occurred_at", Float, nullable=False),
-    Column("task_uuid", String, nullable=False),
-    Index("ix_starpulse_task_verdicts_task_uuid", "task_uuid", "occurred_at"),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
