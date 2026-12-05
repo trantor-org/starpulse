@@ -252,13 +252,14 @@ milestones = Table(
 task_links = Table(
     "starpulse_task_links",
     metadata,
-    Column("task", String, nullable=False),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_id", String, nullable=False),
     Column("role", String, nullable=False),
     Column("ref", String, nullable=False),
     Column("requested_by", String, nullable=False),
     Column("at", Float, nullable=False),
     Column("event_id", String, nullable=False),
-    PrimaryKeyConstraint("task", "role", "ref"),
+    UniqueConstraint("task_id", "role", "ref"),
     Index("ix_starpulse_task_links_ref", "ref", "role"),
     Index("ux_starpulse_task_links_delivers", "ref", unique=True, sqlite_where=text("role = 'delivers'")),
 )
@@ -319,22 +320,23 @@ signal_fold_parts = Table(
 #: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
 #: collapsed) and their `cluster_key`, so two cases of the same distinctive work share a key. Written by the session
 #: ledger when the case ends, or `unfinished` when its session ended first; the trace clusters read it (`traces`), and
-#: the task detail reads one task's by its `task_uuid`.
+#: the task detail reads one task's by its `task_id`.
 traces = Table(
     "starpulse_traces",
     metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
-    Column("task_uuid", String, nullable=False),
+    Column("task_id", String, nullable=False),
     Column("skill", String, nullable=False),
     Column("started_at", Float, nullable=False),
     Column("ended_at", Float, nullable=False),
     Column("activities", JSON, nullable=False),
     Column("cluster_key", String, nullable=False),
     Column("unfinished", Boolean, nullable=False),
-    PrimaryKeyConstraint("harness", "session", "task_uuid", "skill", "started_at"),
+    UniqueConstraint("harness", "session", "task_id", "skill", "started_at"),
     Index("ix_starpulse_traces_cluster_key", "cluster_key"),
-    Index("ix_starpulse_traces_task_uuid", "task_uuid", "started_at"),
+    Index("ix_starpulse_traces_task_id", "task_id", "started_at"),
 )
 
 #: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it), and in
@@ -344,14 +346,15 @@ traces = Table(
 stays = Table(
     "starpulse_stays",
     metadata,
-    Column("task_uuid", String, nullable=False),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_id", String, nullable=False),
     Column("machine", String, nullable=False),
     Column("state", String, nullable=False),
     Column("entered_at", Float, nullable=False),
     Column("seconds", Float),
     Column("reconstructed", Boolean, nullable=False, server_default="0"),
     Column("spend", JSON(none_as_null=True)),
-    PrimaryKeyConstraint("task_uuid", "machine", "entered_at"),
+    UniqueConstraint("task_id", "machine", "entered_at"),
 )
 
 #: Each task's Trajectory points, one per tasked machine-event row, kept for good so that row can leave. Repeated text

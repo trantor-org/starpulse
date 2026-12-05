@@ -12,6 +12,9 @@ from starpulse.flow_metrics.model.traces import cluster_key
 
 __all__ = ["clusters", "of_task", "since", "write"]
 
+#: A case's natural key, which a refold upserts on, so its row keeps its `id`.
+_CASE = ["harness", "session", "task_id", "skill", "started_at"]
+
 
 def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]], unfinished: bool) -> None:
     """Store each of `cases` that performed an Activity as a row of the session, replacing the row a refold or a later
@@ -19,7 +22,7 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
     meets every case it ended."""
     stored = db.execute(
         select(
-            task_uuid.key_of(table.c.task_uuid), table.c.skill, table.c.started_at, table.c.ended_at, table.c.activities
+            task_uuid.key_of(table.c.task_id), table.c.skill, table.c.started_at, table.c.ended_at, table.c.activities
         ).where(table.c.harness == harness, table.c.session == session, table.c.unfinished == unfinished)
     )
     held = {tuple(row[:3]): tuple(row[3:]) for row in stored}
@@ -27,7 +30,7 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
         {
             "harness": harness,
             "session": session,
-            "task_uuid": task_uuid.of(case["task"]),
+            "task_id": task_uuid.of(case["task"]),
             "skill": case["skill"],
             "started_at": case["started_at"],
             "ended_at": case["ended_at"],
@@ -44,8 +47,8 @@ def write(db: Connection, harness: str, session: str, cases: list[dict[str, Any]
     insert = sqlite.insert(table).values(rows)
     db.execute(
         insert.on_conflict_do_update(
-            index_elements=[*table.primary_key.columns],
-            set_={c.name: insert.excluded[c.name] for c in table.c if c.name not in table.primary_key.columns},
+            index_elements=_CASE,
+            set_={c.name: insert.excluded[c.name] for c in table.c if c.name not in ("id", *_CASE)},
         )
     )
 
@@ -82,7 +85,7 @@ def of_task(engine: Engine, task: str) -> list[dict[str, Any]]:
                 table.c.ended_at.label("endedAt"),
                 (~table.c.unfinished).label("finished"),
             )
-            .where(table.c.task_uuid == task_uuid.of(task))
+            .where(table.c.task_id == task_uuid.of(task))
             .order_by(table.c.started_at)
         ).all()
     return [dict(row._mapping) for row in found]
@@ -96,7 +99,7 @@ def since(engine: Engine, at: float) -> list[dict[str, Any]]:
             select(
                 table.c.harness,
                 table.c.session,
-                table.c.task_uuid,
+                table.c.task_id.label("task_uuid"),  # the name its reader outside StarPulse reads
                 table.c.activities,
                 table.c.started_at,
                 table.c.ended_at,

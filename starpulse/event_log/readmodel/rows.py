@@ -22,14 +22,16 @@ _TASK = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHER
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 _TASKS = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "key" {_LISTED}'
-#: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads the primary key, so the read
+#: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads their natural key, so the read
 #: never scans the table. One Task's read compares its UUID, which sorts nothing that a bound list would.
-_CRITERIA = f'SELECT {fixed_sql.columns(criteria)} FROM "{criteria.name}" WHERE "task_uuid" {{}} ORDER BY "kind", "n"'
+_CRITERIA = (
+    f'SELECT {fixed_sql.columns(criteria, "id")} FROM "{criteria.name}" WHERE "task_id" {{}} ORDER BY "kind", "n"'
+)
 _COMMENTS = (
-    f'SELECT "task_uuid", "at", "actor", "text", "created" FROM "{comments.name}" WHERE "task_uuid" {{}} ORDER BY "n"'
+    f'SELECT "task_id", "at", "actor", "text", "created" FROM "{comments.name}" WHERE "task_id" {{}} ORDER BY "n"'
 )
 _ONE, _MANY = ((_CRITERIA.format(keys), _COMMENTS.format(keys)) for keys in ("= :uuid", _LISTED))
-_LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_uuid == bindparam("uuid"))
+_LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
 
@@ -70,7 +72,7 @@ def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
     items, notes = defaultdict(list), defaultdict(list)
     for held, sql in zip((items, notes), _MANY, strict=True):
         for item in db.exec_driver_sql(sql, bound).mappings():
-            held[item["task_uuid"]].append(item)
+            held[item["task_id"]].append(item)
     return {row["id"]: _row(row, items[row["uuid"]], notes[row["uuid"]]) for row in found}
 
 
@@ -78,14 +80,14 @@ def _row(found: Mapping[str, Any], items: Iterable[Mapping[str, Any]], notes: It
     return {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "criteria": [
-            {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_uuid"}
+            {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_id"}
             for item in items
         ],
         "comments": [
             {
                 key: value
                 for key, value in fixed_sql.decode(comments, note).items()
-                if value is not None and key != "task_uuid"
+                if value is not None and key != "task_id"
             }
             for note in notes
         ],
@@ -113,10 +115,10 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     moved = [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if uuid != row["id"]]
     if moved:  # a row folded under the key before its Task gave a UUID is replaced by the row under that UUID
         old = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
-        db.execute(delete(criteria).where(criteria.c.task_uuid.in_(old)), moved)
+        db.execute(delete(criteria).where(criteria.c.task_id.in_(old)), moved)
         if kept := [names for names in moved if names["uuid"] not in replacing]:
-            db.execute(update(comments).values(task_uuid=bindparam("uuid")).where(comments.c.task_uuid.in_(old)), kept)
-        db.execute(delete(comments).where(comments.c.task_uuid.in_(old)), moved)
+            db.execute(update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(old)), kept)
+        db.execute(delete(comments).where(comments.c.task_id.in_(old)), moved)
         db.execute(delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid")), moved)
     upsert = sqlite.insert(tasks)
     db.execute(
@@ -126,13 +128,13 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         [value | {"comments": []} for value in values],
     )
     db.execute(
-        delete(criteria).where(criteria.c.task_uuid == bindparam("task")), [{"task": uuid} for _, _, uuid in items]
+        delete(criteria).where(criteria.c.task_id == bindparam("task")), [{"task": uuid} for _, _, uuid in items]
     )
-    if numbered := [{"task_uuid": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
+    if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
         db.execute(insert(criteria), numbered)
     if replacing:
         db.execute(
-            delete(comments).where(comments.c.task_uuid == bindparam("task")), [{"task": uuid} for uuid in replacing]
+            delete(comments).where(comments.c.task_id == bindparam("task")), [{"task": uuid} for uuid in replacing]
         )
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
     _name(db, items)
@@ -169,7 +171,7 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
     added = []
     for uuid, notes in listed:
         last = db.execute(_LAST_COMMENT, {"uuid": uuid}).scalar() or 0
-        added += [{"task_uuid": uuid, "n": last + n, "created": None} | note for n, note in enumerate(notes, 1)]
+        added += [{"task_id": uuid, "n": last + n, "created": None} | note for n, note in enumerate(notes, 1)]
     if added:
         db.execute(insert(comments), added)
 

@@ -304,14 +304,14 @@ class ReadModel:
 
     def machine_task_ids(self, machine: str, since: float | None = None) -> list[str]:
         """The ids `machine` placed at or after `since` (None: every one), read without their records."""
-        statement = select(task_uuid.key_of(machine_tasks.c.task_uuid)).where(machine_tasks.c.machine == machine)
+        statement = select(task_uuid.key_of(machine_tasks.c.task_id)).where(machine_tasks.c.machine == machine)
         if since is not None:
             statement = statement.where(machine_tasks.c.active_at >= since)
         return self._ids(statement)
 
     def machine_task(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for `task`, or None when it places none."""
-        statement = select(machine_tasks.c.agent).where(machine_tasks.c.machine == machine, machine_tasks.c.task_uuid == task_uuid.of(task))
+        statement = select(machine_tasks.c.agent).where(machine_tasks.c.machine == machine, machine_tasks.c.task_id == task_uuid.of(task))
         with self._reading() as db:
             return db.execute(statement).scalar()
 
@@ -361,13 +361,13 @@ class ReadModel:
         stored: bool = False,
     ) -> list[tuple[str, Any, int]]:
         mt = machine_tasks.c
-        task = task_uuid.key_of(mt.task_uuid).label("task")
+        task = task_uuid.key_of(mt.task_id).label("task")
         agent = type_coerce(mt.agent, Text).label("agent") if stored else mt.agent
         statement = select(mt.machine, task, agent, mt.seq)
         if machine is not None:
             statement = statement.where(mt.machine == machine)
         if only_task is not None:
-            statement = statement.where(mt.task_uuid == task_uuid.of(only_task))
+            statement = statement.where(mt.task_id == task_uuid.of(only_task))
         if since is None:
             statement = statement.order_by(mt.machine, task)
         elif keep_open is None:
@@ -377,13 +377,13 @@ class ReadModel:
         else:
             live = queries.live_uuids(keep_open, live_since)
             statement = union_all(
-                statement.where(mt.task_uuid.in_(live)),
-                statement.where(mt.active_at >= since, or_(mt.task_uuid.is_(None), mt.task_uuid.not_in(live))),
+                statement.where(mt.task_id.in_(live)),
+                statement.where(mt.active_at >= since, or_(mt.task_id.is_(None), mt.task_id.not_in(live))),
             )
         with self._reading() as db:
             found = [tuple(row) for row in db.execute(statement).all()]
         if since is not None:
-            # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's primary key, not the `active_at` index.
+            # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
             found.sort(key=lambda row: row[:2])
         return [(machine, agent, seq) for machine, _, agent, seq in found]
 

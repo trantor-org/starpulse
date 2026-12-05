@@ -68,7 +68,7 @@ def ready(only: bool = False) -> str:
 #: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
 POSITION = f"SELECT max({_column('seq')}) FROM {_T}"
 #: Every link of the Task with the bound UUID, of any role, oldest first.
-LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WHERE "task" = ? ORDER BY "at", "ref"'
+LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WHERE "task_id" = ? ORDER BY "at", "ref"'
 
 
 def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
@@ -108,7 +108,7 @@ def _card_criteria(shape: Shape) -> str:
     item = _keyed(shape, {"kind": "anon_1.kind", "text": "anon_1.text", "checked": checked}.__getitem__)
     rows = (
         f'SELECT "kind", "text", "checked" FROM "{criteria.name}" '
-        f'WHERE "task_uuid" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
+        f'WHERE "task_id" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
     )
     return f"(SELECT json_group_array({item}) FROM ({rows}) AS anon_1)"
 

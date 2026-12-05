@@ -58,7 +58,7 @@ class TaskLinks:
         except IntegrityError:
             with self._engine.connect() as db:
                 other = db.execute(
-                    select(task_links.c.task).where(task_links.c.ref == ref, task_links.c.role == role)
+                    select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == role)
                 ).scalar()
             if role == "delivers" and other not in (None, task):
                 raise DeliveredElsewhere(other) from None
@@ -70,7 +70,7 @@ class TaskLinks:
                 return row, False
             if role == "delivers":
                 other = db.execute(
-                    select(task_links.c.task).where(task_links.c.ref == ref, task_links.c.role == role)
+                    select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == role)
                 ).scalar()
                 if other is not None:
                     raise DeliveredElsewhere(other)
@@ -84,7 +84,7 @@ class TaskLinks:
             )[0]
             db.execute(
                 insert(task_links).values(
-                    task=task, role=role, ref=ref, requested_by=requested_by, at=stored.at, event_id=stored.event_id
+                    task_id=task, role=role, ref=ref, requested_by=requested_by, at=stored.at, event_id=stored.event_id
                 )
             )
             return StoredLink(task, role, ref, requested_by, stored.at, stored.event_id), True
@@ -93,9 +93,11 @@ class TaskLinks:
         """The task's links of `role`, oldest first."""
         with self._engine.connect() as db:
             rows = db.execute(
-                select(task_links).where(task_links.c.task == task, task_links.c.role == role).order_by(task_links.c.at)
+                select(task_links)
+                .where(task_links.c.task_id == task, task_links.c.role == role)
+                .order_by(task_links.c.at)
             )
-        return [StoredLink(r.task, r.role, r.ref, r.requested_by, r.at, r.event_id) for r in rows]
+        return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at, r.event_id) for r in rows]
 
     def remove(self, task: str, role: str, ref: str, requested_by: str) -> StoredLink | None:
         """Remove the link and answer it as it was, or None when the task has no such link."""
@@ -111,19 +113,21 @@ class TaskLinks:
                 connection=db,
             )
             db.execute(
-                delete(task_links).where(task_links.c.task == task, task_links.c.role == role, task_links.c.ref == ref)
+                delete(task_links).where(
+                    task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref
+                )
             )
             return row
 
 
 def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     found = db.execute(
-        select(task_links).where(task_links.c.task == task, task_links.c.role == role, task_links.c.ref == ref)
+        select(task_links).where(task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref)
     ).one_or_none()
     return (
         None
         if found is None
-        else StoredLink(found.task, found.role, found.ref, found.requested_by, found.at, found.event_id)
+        else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at, found.event_id)
     )
 
 

@@ -26,9 +26,9 @@ def enter(db: Connection, task: str, machine: str, state: str, at: float, last: 
     when the task entered it before Stays were kept."""
     c = stays.c
     uuid = task_uuid.of(task)
-    held = (c.task_uuid == uuid, c.machine == machine, c.seconds.is_(None), c.entered_at <= at)
+    held = (c.task_id == uuid, c.machine == machine, c.seconds.is_(None), c.entered_at <= at)
     closed = db.execute(update(stays).where(*held).values(seconds=at - c.entered_at)).rowcount
-    keyed = {"task_uuid": uuid, "machine": machine}
+    keyed = {"task_id": uuid, "machine": machine}
     if not closed and last is not None and last[1] and last[0] <= at:
         before = keyed | {"state": last[1], "entered_at": last[0], "seconds": at - last[0], "reconstructed": True, "spend": None}
         db.execute(sqlite.insert(stays).values(before).on_conflict_do_nothing())
@@ -42,8 +42,8 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
     changed: dict[tuple[str, str, float], list[dict[str, Any]]] = {}
     for step in steps:
         held = db.execute(
-            select(c.task_uuid, c.machine, c.entered_at, c.spend).where(
-                c.task_uuid == task_uuid.of(step["task"]),
+            select(c.task_id, c.machine, c.entered_at, c.spend).where(
+                c.task_id == task_uuid.of(step["task"]),
                 c.entered_at <= step["at"],
                 or_(c.seconds.is_(None), c.entered_at + c.seconds > step["at"]),
                 c.spend.is_not(None),
@@ -54,7 +54,7 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
             changed[key] = added(changed.get(key, pairs), step)
     for (uuid, machine, entered_at), pairs in changed.items():
         db.execute(
-            update(stays).where(c.task_uuid == uuid, c.machine == machine, c.entered_at == entered_at).values(spend=pairs)
+            update(stays).where(c.task_id == uuid, c.machine == machine, c.entered_at == entered_at).values(spend=pairs)
         )
 
 
@@ -66,9 +66,9 @@ def of_tasks(engine: Engine, tasks: Iterable[str], machine: str | None = None) -
     found: dict[str, list[dict[str, Any]]] = {task: [] for task in tasks}
     with engine.connect() as db:
         keys = task_uuid.tokens(db, list(found))
-        held = (c.task_uuid.in_(list(keys)), c.seconds.is_not(None), *([c.machine == machine] if machine else ()))
+        held = (c.task_id.in_(list(keys)), c.seconds.is_not(None), *([c.machine == machine] if machine else ()))
         rows = db.execute(
-            select(c.task_uuid, c.machine, c.state, c.entered_at.label("enteredAt"), c.seconds, c.reconstructed, c.spend)
+            select(c.task_id, c.machine, c.state, c.entered_at.label("enteredAt"), c.seconds, c.reconstructed, c.spend)
             .where(*held)
             .order_by(c.entered_at, c.machine)
         ).all()
@@ -76,7 +76,7 @@ def of_tasks(engine: Engine, tasks: Iterable[str], machine: str | None = None) -
         stay = dict(row._mapping)
         spent = stay["spend"]
         stay["spend"] = None if spent is None else [_camel(pair) for pair in spent]
-        for task in keys[stay.pop("task_uuid")]:
+        for task in keys[stay.pop("task_id")]:
             found[task].append(stay)
     return found
 

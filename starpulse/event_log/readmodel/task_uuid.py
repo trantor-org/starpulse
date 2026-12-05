@@ -1,5 +1,5 @@
-"""A task's stored UUID, the one name each table that names a task gives it: a writer resolves it from the key it is
-given, and a reader shows the key the task answers to now."""
+"""A task's stored UUID, what each table that names a task holds: a writer resolves it from the key it is given, and a
+reader shows the key the task answers to now."""
 
 from collections.abc import Collection
 
@@ -7,8 +7,9 @@ from sqlalchemy import ColumnElement, Connection, Select, bindparam, column, del
 
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import stream_keyed, streams_keyed
+from starpulse.event_log.tables import stays, traces
 
-#: Each written durable table that names a task; the read model's `machine_tasks` and `task_criteria` name it the same way.
+#: Each written durable table that names a task.
 TABLES = (
     "starpulse_machine_events",
     "starpulse_latest_events",
@@ -18,6 +19,8 @@ TABLES = (
     "starpulse_traces",
     "trajectory_tasks",
 )
+#: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.
+_BY_ID = (stays.name, traces.name, machine_tasks.name)
 
 
 def _uuid_tokens(*columns: ColumnElement) -> Select:
@@ -56,7 +59,8 @@ def move(db: Connection, moved: list[dict[str, str]]) -> None:
     if not moved:
         return
     for name in (*TABLES, machine_tasks.name):
-        rows = table(name, column("task_uuid"))
-        renamed = update(rows).where(rows.c.task_uuid == bindparam("key")).values(task_uuid=bindparam("uuid"))
+        held = "task_id" if name in _BY_ID else "task_uuid"
+        rows = table(name, column(held))
+        renamed = update(rows).where(rows.c[held] == bindparam("key")).values({held: bindparam("uuid")})
         db.execute(renamed.prefix_with("OR IGNORE", dialect="sqlite"), moved)  # a row the UUID already holds keeps the key
-    db.execute(delete(machine_tasks).where(machine_tasks.c.task_uuid == bindparam("key")), moved)  # its fold row is the UUID's
+    db.execute(delete(machine_tasks).where(machine_tasks.c.task_id == bindparam("key")), moved)  # its fold row is the UUID's

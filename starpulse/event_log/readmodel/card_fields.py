@@ -32,7 +32,7 @@ def restate_phase(
     held = {row.id: row.state for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
     placed = select(machine_tasks.c.machine, machine_tasks.c.agent).where(
-        machine_tasks.c.task_uuid.in_([row.uuid for row in found])
+        machine_tasks.c.task_id.in_([row.uuid for row in found])
     )
     for machine, agent in db.execute(placed):
         if machine in agents:
