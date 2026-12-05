@@ -132,7 +132,7 @@ and nothing is fetched. A change to `[bridge]` restarts `serve`.
 ### The bridge
 
 Unless `[bridge] enabled = false`, the `contexts` child also runs the bridge (`starpulse/bridge/`), which publishes the event
-log to the NATS server above. It reads `board:lanes` and `machine:events` in log order from its own checkpoint, `bridge:nats`,
+log to the NATS server above. It reads `board:lanes`, `machine:events` and `runs:pipelines` in log order from its own checkpoint, `bridge:nats`,
 which it saves after each entry the server acknowledged; a restart resumes at the first entry not published. A first start
 has no checkpoint and starts at the newest entry, so a subscriber is given the latest state and never the history. The
 server being down, or its store deleted, only delays an entry: the bridge declares the stream `starpulse-<board>` again
@@ -147,13 +147,14 @@ A subject is `starpulse.<board>.<entity>.<id>.<event>`, `<board>` being `[bridge
 | `board:lanes` lane move | `starpulse.<board>.task.<task>.moved` |
 | `machine:events` naming a pull request | `starpulse.<board>.pr.<number>.<event>` |
 | `machine:events` of a task, no pull request | `starpulse.<board>.task.<task>.<event>` |
+| `runs:pipelines` pipeline change | `starpulse.<board>.pipeline.<repository>-<number>.changed` |
 
 `<event>` is the machine event lowercased without a leading `PR_` (`PR_MERGED` and `MERGED` are both `merged`;
 `CHECKS_FAILED` is `checks_failed`). A pull request number is the event's `data.pr`, else the `/pull/<n>` in the `ci`
 machine's event id. A machine event of a run alone, and every other stream, is not published. A character of a token that
 NATS reads as structure (`.`, `*`, `>`, a space) becomes `_`. The body is JSON built through the `bridge-messages`
 contract (`BridgeMessage`): `event_id`, `stream`, `at` and the entry's `fields` as its stream's record (`LaneEvent`,
-`MachineEvent`). An entry the model refuses is logged at error and not published; it stays in the log.
+`MachineEvent`, `PipelineEvent`). An entry the model refuses is logged at error and not published; it stays in the log.
 
 The same thread keeps one durable consumer per session on the stream (`starpulse/bridge/consumers.py`), named for the
 session (`--session`, else `STARPULSE_SESSION`, as a token) and starting from the newest message of each subject. Its filter

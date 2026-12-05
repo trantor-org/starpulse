@@ -53,11 +53,8 @@ def _one(
     links: Links,
     entry: Entry,
     checks: HeadChecks | None = None,
-    resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     delivery_id = entry.delivery.delivery_id
-    if resync is not None:
-        resync(entry.delivery.event, entry.delivery.body)
     run = run_event_of(entry.delivery.event, entry.delivery.body)
     if run is not None:
         _post(queue, ingest, delivery_id, [run])
@@ -95,14 +92,13 @@ def consume(
     ingest: Ingest,
     links: Links,
     checks: HeadChecks | None = None,
-    resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     """Try each delivery due now once, then return; the pass records its outcomes `RECORD_EVERY` deliveries to a transaction."""
     for entries in batched(queue.claim(), RECORD_EVERY, strict=False):
         with queue.batch():
             for entry in entries:
                 try:
-                    _one(queue, ingest, links, entry, checks, resync)
+                    _one(queue, ingest, links, entry, checks)
                 except Exception:
                     logger.exception("github events: %s", entry.delivery.delivery_id)
                     queue.fail(entry.delivery.delivery_id, "consumer error")
@@ -115,10 +111,9 @@ def run(
     stop: Stop,
     wake: Wake | None,
     checks: HeadChecks | None = None,
-    resync: Callable[[str, bytes], None] | None = None,
 ) -> None:
     """Consume once, then again whenever the inbox signal moves (`wake`) or a retry falls due, until `stop` is set."""
-    follow(queue, stop, wake, lambda: consume(queue, ingest, links, checks, resync), "github events")
+    follow(queue, stop, wake, lambda: consume(queue, ingest, links, checks), "github events")
 
 
 def follow(queue: Queue, stop: Stop, wake: Wake | None, step: Callable[[], None], name: str) -> None:
@@ -160,7 +155,6 @@ def start(
     ingest: Ingest,
     links: Links,
     open_wake: OpenWake,
-    resync: Callable[[str, bytes], None] | None = None,
     published: Published = lambda *_: None,
 ) -> Callable[[], None]:
     """The `github-events` context: consume the inbox in the main store `engine` opens on a thread until `stop` is set; the store's owner disposes `engine`. The listener's
@@ -170,8 +164,6 @@ def start(
     the `pr-checks` machine it also publishes each check delivery and its head's rollup (`HeadChecks`), reading GitHub
     with `GITHUB_TOKEN` or `GH_TOKEN`, as the pull request adapter does.
 
-    `resync`, when given, sees each delivery's event and body before its facts are read: the runtime root passes the runs
-    context's `Resync`, which turns a Woodpecker `status` into a `runs:resync` (`github` sits below `runs` and `event_log`).
     `published` reads back the last rollup published for a pull request, which `HeadChecks` forgets on a reload.
 
     Returns the context's reload, which has nothing to re-read."""
@@ -187,7 +179,7 @@ def start(
     wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
 
     def work() -> None:
-        run(queue, ingest, links, stop, wake, checks, resync)
+        run(queue, ingest, links, stop, wake, checks)
 
     threading.Thread(target=work, name="github-events", daemon=True).start()
     return lambda: None

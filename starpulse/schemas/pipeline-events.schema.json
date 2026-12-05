@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "PipelineWorkflow": {
+      "additionalProperties": false,
+      "description": "One workflow of a pipeline.",
+      "properties": {
+        "name": {
+          "description": "The workflow's name.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "description": "The workflow's state in the CI server's words (`running`, `success`).",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "state"
+      ],
+      "title": "PipelineWorkflow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One CI pipeline's state change; the `runs:pipelines` entry's fields.",
+  "properties": {
+    "repository": {
+      "description": "The repository as `owner/name`.",
+      "minLength": 1,
+      "title": "Repository",
+      "type": "string"
+    },
+    "number": {
+      "description": "The pipeline's number in its repository.",
+      "minimum": 1,
+      "title": "Number",
+      "type": "integer"
+    },
+    "event": {
+      "description": "What started the pipeline (`pull_request`, `push`, `cron`).",
+      "minLength": 1,
+      "title": "Event",
+      "type": "string"
+    },
+    "status": {
+      "description": "The pipeline's status in the CI server's words.",
+      "minLength": 1,
+      "title": "Status",
+      "type": "string"
+    },
+    "commit": {
+      "description": "The head commit the pipeline ran.",
+      "minLength": 1,
+      "title": "Commit",
+      "type": "string"
+    },
+    "workflows": {
+      "description": "Its workflows, by name.",
+      "items": {
+        "$ref": "#/$defs/PipelineWorkflow"
+      },
+      "title": "Workflows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "repository",
+    "number",
+    "event",
+    "status",
+    "commit",
+    "workflows"
+  ],
+  "title": "PipelineEvent",
+  "type": "object"
+}

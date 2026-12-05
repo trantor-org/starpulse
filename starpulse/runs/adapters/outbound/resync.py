@@ -1,4 +1,4 @@
-"""Follows the `runs:resync` entries a commit status writes, so an adapter lists its source again."""
+"""Follows the `runs:resync` entries that name an instance, so its adapter lists its source again."""
 
 import logging
 import threading
@@ -11,7 +11,7 @@ from starpulse.runs.model.run_events import RESYNC
 
 logger = logging.getLogger(__name__)
 
-#: How long a relist holds the next one back, in seconds: a burst of status posts or run events lists the source once
+#: How long a relist holds the next one back, in seconds: a burst of stream messages or run events lists the source once
 #: more, not once each; a relist reads the whole source, so the entries it waited out leave nothing unread.
 RELIST_GAP = 10.0
 

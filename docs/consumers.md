@@ -18,6 +18,7 @@ When a consumer needs a field the contract lacks, the field is added to the cont
 | `machine:events` | `machine-events` (`MachineEvent`) | a lifecycle machine's event for a task or run; a producer's CloudEvent over HTTP adds `source` and `data` (docs/sources.md) |
 | `board:lanes` | `lane-events` (`LaneEvent`) | a task entering a Board lane, with its team, milestone and labels, and the actor, session and harness of a server write that moved it |
 | `runs:events` | `run-events` (`RunEvent`) | a workflow run, or one of its steps, starting or ending; written through the CloudEvents ingest (docs/sources.md) |
+| `runs:pipelines` | `pipeline-events` (`PipelineEvent`) | a CI pipeline's status or a workflow's state changing, as the Woodpecker runs adapter reads it (docs/sources.md) |
 | `task:verdicts` | `verdict-events` (`VerdictEvent`) | a qa lens's `PASS` or `CHANGES` on a task in a round; written through the CloudEvents ingest (docs/sources.md) |
 
 A package test fails when a producer declares a stream that `EVENT_STREAMS` lacks, and when an entry a producer writes
@@ -25,7 +26,7 @@ does not validate against its stream's schema. An `Entry`'s `fields` are the rec
 idempotency key, `Entry.at` is when the log took it, and `Entry.id` is the cursor to resume after. The records here are
 those of an instance's log.
 
-The NATS bridge publishes a `board:lanes` or `machine:events` entry as a `bridge-messages` (`BridgeMessage`) body:
+The NATS bridge publishes a `board:lanes`, `machine:events` or `runs:pipelines` entry as a `bridge-messages` (`BridgeMessage`) body:
 the entry's `event_id`, `stream`, `at` and its record as `fields`.
 
 ## References

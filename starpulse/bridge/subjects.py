@@ -1,9 +1,10 @@
 """Which JetStream subject, if any, a log entry is published on: `starpulse.<board>.<entity>.<id>.<event>`.
 
-A lane move of the board (`board:lanes`) is `task.<task>.moved`. A machine event (`machine:events`) is
-`pr.<number>.<event>` when it names a pull request, else `task.<task>.<event>`; a machine event of a run alone, and every
-other stream, has no subject. The pull request number comes from the event's `data.pr`, else from the `/pull/<n>` the
-`ci` machine puts in its event id. `<event>` is the event lowercased without a leading `PR_`, so the `github-pull-request`
+A lane move of the board (`board:lanes`) is `task.<task>.moved`; a CI pipeline's state change (`runs:pipelines`) is
+`pipeline.<repository>-<number>.changed`. A machine event (`machine:events`) is `pr.<number>.<event>` when it names a
+pull request, else `task.<task>.<event>`; a machine event of a run alone, and every stream not named here, has no
+subject. The pull request number comes from the event's `data.pr`, else from the `/pull/<n>` the `ci` machine puts in
+its event id. `<event>` is the event lowercased without a leading `PR_`, so the `github-pull-request`
 machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. The `pr-checks` machine is the exception: its
 `CHECK_REPORTED` is `pr.<number>.check.<data.name>` and its `ROLLUP_<STATE>` is `pr.<number>.checks.<state>`.
 The `alert` machine's `FIRING` and `RESOLVED`, keyed by the rule as their run, are `alert.<rule>.firing` and `.resolved`.
@@ -24,7 +25,8 @@ if TYPE_CHECKING:
 LANES = "board:lanes"
 MACHINE = "machine:events"
 CLAIMS = "board:claims"
-STREAMS = (LANES, MACHINE, CLAIMS)
+PIPELINES = "runs:pipelines"
+STREAMS = (LANES, MACHINE, CLAIMS, PIPELINES)
 CHECKPOINT = "bridge:nats"  # the bridge's cursor over `STREAMS`, saved once per batch of acknowledged entries
 KEY_HEADER = "Starpulse-Key"  # the message header that names the task by its key on a subject that carries its UUID
 INCIDENT = "incident."
@@ -63,6 +65,8 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     fields = entry.fields
     if entry.stream == LANES:
         return task_subject(board, uuid_of(str(fields.get("task") or "")), "moved")
+    if entry.stream == PIPELINES:
+        return f"starpulse.{board}.pipeline.{token(fields['repository'])}-{fields['number']}.changed"
     if entry.stream != MACHINE:
         return None
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
