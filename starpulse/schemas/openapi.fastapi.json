@@ -265,10 +265,10 @@
         }
       }
     },
-    "/api/milestones/{id}": {
+    "/api/milestones": {
       "get": {
-        "summary": "Record",
-        "operationId": "record_api_milestones__id__get",
+        "summary": "Listed",
+        "operationId": "listed_api_milestones_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -280,9 +280,25 @@
           }
         }
       },
-      "put": {
+      "post": {
         "summary": "Handle",
-        "operationId": "handle_api_milestones__id__put",
+        "operationId": "handle_api_milestones_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/milestones/{id}": {
+      "get": {
+        "summary": "Record",
+        "operationId": "record_api_milestones__id__get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -307,12 +323,10 @@
             }
           }
         }
-      }
-    },
-    "/api/milestones": {
-      "put": {
+      },
+      "patch": {
         "summary": "Handle",
-        "operationId": "handle_api_milestones_put",
+        "operationId": "handle_api_milestones__id__patch",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -323,10 +337,12 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/milestones/batch": {
       "post": {
         "summary": "Handle",
-        "operationId": "handle_api_milestones_post",
+        "operationId": "handle_api_milestones_batch_post",
         "responses": {
           "200": {
             "description": "Successful Response",

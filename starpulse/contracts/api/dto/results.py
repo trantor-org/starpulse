@@ -131,9 +131,17 @@ class Accepted(_Api):
     deprecated: str | None = None
 
 
+#: What one op of a doc or milestone batch answers: what its single route would.
+_ItemWritten = Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable
+
+
 class DocsBatched(_Api):
     """A doc batch's answer: for each op, in order, what its single route would answer."""
 
-    results: list[
-        Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable
-    ]
+    results: list[_ItemWritten]
+
+
+class MilestonesBatched(_Api):
+    """A milestone batch's answer: for each op, in order, what its single route would answer."""
+
+    results: list[_ItemWritten]

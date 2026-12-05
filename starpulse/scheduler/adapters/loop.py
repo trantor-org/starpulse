@@ -387,12 +387,13 @@ class Loop:
         working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._working}
         wants = start_requests.wanted(self._log)
         roles = self._feed.roles
-        unfinished = {agent["id"] for agent in open_tasks if agent["state"] != roles.done}
+        done, attention_lane = roles.done, roles.attention  # each is a scan of the machine's States: look up once
+        unfinished = {agent["id"] for agent in open_tasks if agent["state"] != done}
         for task in wants.keys() - unfinished:  # an archived task is in no open lane
             if self._finished(task):
                 start_requests.withdraw(self._log, task)
                 del wants[task]
-        attention = {agent["id"] for agent in open_tasks if agent["state"] == roles.attention}
+        attention = {agent["id"] for agent in open_tasks if agent["state"] == attention_lane}
         entering = {
             agent["id"]
             for agent in open_tasks

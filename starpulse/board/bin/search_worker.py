@@ -6,7 +6,8 @@ index rows (the read model projector's fold) and this worker writes the vectors,
 store holds others (`starpulse.board.adapters.search`). The catch-up is resumable by construction:
 `SearchIndex.embed_pending` embeds what holds no vector of the configured model and stores each batch in one
 transaction, keyed by the text's digest, so a new process embeds exactly what the last one left and neither drops nor
-repeats an embedding. With no `embeddings_url` there is nothing to embed, and the worker holds idle rather than exit
+repeats an embedding. `backfill = false` gives that up: a start drops what is pending, so only a task changed while the
+worker runs is embedded. With no `embeddings_url` there is nothing to embed, and the worker holds idle rather than exit
 under the supervisor that would restart it.
 `SIGTERM` stops it; `SIGHUP` re-reads the config and, as the thread is built once, only says whether a restart is needed.
 """
@@ -54,6 +55,8 @@ def start(
         logger.info("no [search] embeddings_url; the search worker has nothing to embed")
     else:
         index = SearchIndex.open(log.engine, config.search)
+        if not config.search.backfill:
+            index.drop_pending()
         threading.Thread(target=index.keep_embedding, args=(stop, log), name="search-embeddings", daemon=True).start()
     return lambda: reload(path, config, load)
 

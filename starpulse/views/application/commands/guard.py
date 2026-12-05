@@ -47,6 +47,10 @@ writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 EDIT_LOCK = threading.Lock()
 
 
+#: Makes a doc or milestone patch's compare against its base and its write one step.
+PATCH_LOCK = threading.Lock()
+
+
 #: How long a task write waits, in seconds, for a restarted instance's replay to place its task before it answers 503.
 REPLAY_WAIT_S = 5.0
 #: Seconds a client is asked, in `Retry-After`, to wait before it sends again a write answered 503.
@@ -91,6 +95,19 @@ def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[A
 def checked_query[M: BaseModel](model: type[M], query: Mapping[str, list[str]]) -> M:
     """The `model` a list's query string makes, the last value of a repeated parameter winning; raises its 422 `Refusal`."""
     return checked(model, lambda: model.model_validate({name: given[-1] for name, given in query.items()}))
+
+
+def taken(written: Written) -> None:
+    """Raise the 409 for a write the board refused."""
+    if not written.ok:
+        raise refusal(409, {"error": written.output, "skill": written.skill})
+
+
+def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], fields: Iterable[str]) -> None:
+    """Raise the 409 naming each of the patched `fields` whose `base` is no longer what `ident` has in `held`."""
+    if stale := [name for name in fields if base[name] != held.get(name)]:
+        changed = f"{ident} changed since you read its {', '.join(stale)}: read it again"
+        raise refusal(409, {"error": changed, "stale": stale, "current": {name: held.get(name) for name in stale}})
 
 
 def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:

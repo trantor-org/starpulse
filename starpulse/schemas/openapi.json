@@ -2800,12 +2800,12 @@
           }
         }
       },
-      "put": {
-        "summary": "Write or restore a milestone over the revision named",
+      "patch": {
+        "summary": "Write or restore the fields of a milestone over their base",
         "tags": [
           "milestones"
         ],
-        "operationId": "put_api_milestones_id",
+        "operationId": "patch_api_milestones_id",
         "parameters": [
           {
             "name": "id",
@@ -2821,7 +2821,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MilestonePutRequest"
+                "$ref": "#/components/schemas/MilestonePatchRequest"
               }
             }
           }
@@ -3156,8 +3156,63 @@
       }
     },
     "/api/milestones": {
+      "get": {
+        "summary": "A page of the open milestones, or of those named",
+        "tags": [
+          "milestones"
+        ],
+        "operationId": "get_api_milestones",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Milestones"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
-        "summary": "A page of the open milestones",
+        "summary": "Create a milestone",
         "tags": [
           "milestones"
         ],
@@ -3167,18 +3222,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MilestoneListRequest"
+                "$ref": "#/components/schemas/MilestoneCreateRequest"
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Milestones"
+                  "$ref": "#/components/schemas/Accepted"
                 }
               }
             }
@@ -3327,30 +3382,32 @@
             }
           }
         }
-      },
-      "put": {
-        "summary": "Create a milestone",
+      }
+    },
+    "/api/milestones/batch": {
+      "post": {
+        "summary": "Apply many milestone writes in order",
         "tags": [
           "milestones"
         ],
-        "operationId": "put_api_milestones",
+        "operationId": "post_api_milestones_batch",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MilestoneCreateRequest"
+                "$ref": "#/components/schemas/MilestoneBatchRequest"
               }
             }
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "The answer",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Accepted"
+                  "$ref": "#/components/schemas/MilestonesBatched"
                 }
               }
             }
@@ -5633,6 +5690,25 @@
         "title": "ArchiveMachineOp",
         "type": "object"
       },
+      "ArchiveMilestoneOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `DELETE /api/milestones/{id}` does.",
+        "properties": {
+          "op": {
+            "const": "archive",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "ArchiveMilestoneOp",
+        "type": "object"
+      },
       "Archived": {
         "description": "A task archive's answer: `requested` when an agent's archive of an open task only recorded the request.",
         "properties": {
@@ -6095,6 +6171,25 @@
           "body"
         ],
         "title": "CreateMachineOp",
+        "type": "object"
+      },
+      "CreateMilestoneOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `POST /api/milestones` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "create",
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/MilestoneCreateRequest"
+          }
+        },
+        "required": [
+          "op",
+          "body"
+        ],
+        "title": "CreateMilestoneOp",
         "type": "object"
       },
       "CreateRequest": {
@@ -10028,6 +10123,121 @@
         "title": "MergeStrip",
         "type": "object"
       },
+      "MilestoneBase": {
+        "additionalProperties": false,
+        "description": "What the writer last read of each field it patches.",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "specs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "adrs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "retro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "MilestoneBase",
+        "type": "object"
+      },
+      "MilestoneBatchRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/milestones/batch`: the milestone writes to apply, in order.",
+        "properties": {
+          "ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "archive": "#/components/schemas/ArchiveMilestoneOp",
+                  "create": "#/components/schemas/CreateMilestoneOp",
+                  "patch": "#/components/schemas/PatchMilestoneOp"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CreateMilestoneOp"
+                },
+                {
+                  "$ref": "#/components/schemas/PatchMilestoneOp"
+                },
+                {
+                  "$ref": "#/components/schemas/ArchiveMilestoneOp"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "title": "MilestoneBatchRequest",
+        "type": "object"
+      },
       "MilestoneCount": {
         "description": "One milestone's count of tasks completed in the last day.",
         "properties": {
@@ -10047,7 +10257,7 @@
       },
       "MilestoneCreateRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/milestones`: open a milestone; only the title is required.",
+        "description": "`POST /api/milestones`: open a milestone; only the title is required.",
         "properties": {
           "title": {
             "type": "string"
@@ -10109,112 +10319,61 @@
         "title": "MilestoneCreateRequest",
         "type": "object"
       },
-      "MilestoneListRequest": {
+      "MilestoneFields": {
         "additionalProperties": false,
-        "description": "`POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.",
+        "description": "The fields a patch changes. `archived: false` returns an archived milestone to the open ones.",
         "properties": {
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "limit": {
-            "default": 50,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "filter": {
-            "$ref": "#/components/schemas/NoFilter"
-          }
-        },
-        "title": "MilestoneListRequest",
-        "type": "object"
-      },
-      "MilestonePutRequest": {
-        "additionalProperties": false,
-        "description": "`PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone\nstill reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived\nmilestone to the open milestones, unchanged.",
-        "properties": {
-          "base": {
+          "title": {
+            "default": null,
             "type": "string"
           },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "outcome": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "type": "string"
           },
           "specs": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "adrs": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "retro": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "default": null,
+            "type": "string"
           },
           "archived": {
-            "anyOf": [
-              {
-                "const": false,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "const": false,
+            "default": null,
+            "type": "boolean"
+          }
+        },
+        "title": "MilestoneFields",
+        "type": "object"
+      },
+      "MilestonePatchRequest": {
+        "additionalProperties": false,
+        "description": "`PATCH /api/milestones/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of\ndifferent fields do not refuse each other.",
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/MilestoneBase"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/MilestoneFields"
           }
         },
         "required": [
-          "base"
+          "base",
+          "fields"
         ],
-        "title": "MilestonePutRequest",
+        "title": "MilestonePatchRequest",
         "type": "object"
       },
       "MilestoneRecord": {
@@ -10263,10 +10422,6 @@
             "default": false,
             "description": "The milestone was archived: read from the archive, off the open ones.",
             "type": "boolean"
-          },
-          "revision": {
-            "description": "What a `PUT /api/milestones/{id}` names as its `base` to write only over this record.",
-            "type": "string"
           }
         },
         "required": [
@@ -10277,14 +10432,13 @@
           "specs",
           "adrs",
           "retro",
-          "description",
-          "revision"
+          "description"
         ],
         "title": "MilestoneRecord",
         "type": "object"
       },
       "Milestones": {
-        "description": "`POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open.",
+        "description": "`GET /api/milestones`: one page of the milestones the query keeps (the open ones by ascending number) and how many it keeps.",
         "properties": {
           "items": {
             "items": {
@@ -10303,11 +10457,45 @@
         "title": "Milestones",
         "type": "object"
       },
-      "NoFilter": {
-        "additionalProperties": false,
-        "description": "The `filter` of a list that keeps every record: it takes no field.",
-        "properties": {},
-        "title": "NoFilter",
+      "MilestonesBatched": {
+        "description": "A milestone batch's answer: for each op, in order, what its single route would answer.",
+        "properties": {
+          "results": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Accepted"
+                },
+                {
+                  "$ref": "#/components/schemas/SkillRefusal"
+                },
+                {
+                  "$ref": "#/components/schemas/BadRequest"
+                },
+                {
+                  "$ref": "#/components/schemas/StaleEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/SkillConflict"
+                },
+                {
+                  "$ref": "#/components/schemas/Conflict"
+                },
+                {
+                  "$ref": "#/components/schemas/NotFound"
+                },
+                {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "MilestonesBatched",
         "type": "object"
       },
       "NotFound": {
@@ -10741,6 +10929,29 @@
           "body"
         ],
         "title": "PatchDocOp",
+        "type": "object"
+      },
+      "PatchMilestoneOp": {
+        "additionalProperties": false,
+        "description": "A batch op doing what `PATCH /api/milestones/{id}` does with `body`.",
+        "properties": {
+          "op": {
+            "const": "patch",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/MilestonePatchRequest"
+          }
+        },
+        "required": [
+          "op",
+          "id",
+          "body"
+        ],
+        "title": "PatchMilestoneOp",
         "type": "object"
       },
       "Pool": {

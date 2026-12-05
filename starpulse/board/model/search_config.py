@@ -17,7 +17,16 @@ from urllib.parse import urlsplit
 
 __all__ = ["Search", "SearchError", "parse_search"]
 
-_KEYS = {"embeddings_url", "model", "token_env", "rerank_url", "rerank_model", "rerank_query", "rerank_document"}
+_KEYS = {
+    "embeddings_url",
+    "model",
+    "token_env",
+    "rerank_url",
+    "rerank_model",
+    "rerank_query",
+    "rerank_document",
+    "backfill",
+}
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -42,6 +51,8 @@ class Search:
     """The reranker's query, `{query}` replaced by the text searched: a model that wants an instruction wraps it here."""
     rerank_document: str = "{document}"
     """The reranker's text for each document, `{document}` replaced by the candidate's text."""
+    backfill: bool = True
+    """Whether tasks the index already holds are embedded; false: only a task changed while the search worker runs."""
 
 
 def parse_search(raw: object) -> Search:
@@ -74,4 +85,6 @@ def parse_search(raw: object) -> Search:
     for key, template in templates.items():
         if not isinstance(template, str) or "{" + key[len("rerank_") :] + "}" not in template:
             raise SearchError(f"search: {key} must be text holding {{{key[len('rerank_') :]}}}")
-    return Search(url, model, token_env, rerank_url, rerank_model, templates["rerank_query"], templates["rerank_document"])
+    if not isinstance(backfill := raw.get("backfill", True), bool):
+        raise SearchError("search: backfill must be true or false")
+    return Search(url, model, token_env, rerank_url, rerank_model, *templates.values(), backfill)

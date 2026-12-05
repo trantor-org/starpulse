@@ -1,6 +1,6 @@
 """The bridge context: a thread of the `contexts` child that publishes the event log to the supervised NATS server and
-keeps each session's consumer on the subjects of the task it holds, applying `subscribe` and `unsubscribe` too
-(`bridge.requests`).
+keeps each session's consumer on the subjects of the task it holds, applying `subscribe` and `unsubscribe` too, and
+answers for its metrics (`bridge.requests`).
 
 It resumes from its own checkpoint (`bridge:nats`), saved once per batch of acknowledged entries: a write per entry
 queued behind the log's other writers and held the tail minutes behind under load. A crash replays at most one batch,
@@ -73,10 +73,11 @@ def run(
     subscriber: Subscriber,
     stop: StopEvent,
     woke: Callable[[], None] = lambda: None,
+    published: Published | None = None,
 ) -> None:
     """Publish and subscribe until `stop` is set; `woke` runs after each entry, when a session's consumer may have news."""
 
-    published = Published(log)
+    published = published or Published()
     handled = 0
 
     def handle(entry: Entry) -> None:
@@ -100,7 +101,6 @@ def run(
         handled = entry.id
 
     def keep() -> None:
-        published.keep()
         if handled:
             try:
                 log.checkpoints.save(CHECKPOINT, handled)
@@ -139,12 +139,13 @@ def start(
     registered: Callable[[], None] = lambda: None,
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
+    wake_metrics: Callable[[], str] = lambda: "",
 ) -> Callable[[], None]:
     """Start the bridge over `log` for `board`, ending when `stop` is set; `feed()` is the board's read side. Return its reload.
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
     (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind. `reach` is each incident type's reach (`bridge.reach`). `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
-    board's ingest (`bridge.ingest`); without it none is applied.
+    board's ingest (`bridge.ingest`); without it none is applied. `wake_metrics` is answered after the bridge's own.
     """
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
@@ -161,10 +162,16 @@ def start(
             target=_deliver, args=(delivery, link, stop, registered), name="bridge-delivery", daemon=True
         ).start()
     wake = delivery.wake if delivery else lambda: None
+    published = Published()
     threading.Thread(
-        target=run, args=(log, publisher, board, subscriber, stop, wake), name="bridge", daemon=True
+        target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True
     ).start()
-    threading.Thread(target=serve, args=(url, board, subscriber, stop), name="bridge-requests", daemon=True).start()
+    threading.Thread(
+        target=serve,
+        args=(url, board, subscriber, stop, lambda: published.exposition() + wake_metrics()),
+        name="bridge-requests",
+        daemon=True,
+    ).start()
     threading.Thread(
         target=down_incidents.follow,
         args=(Publisher(url, stream, stream_subjects(board)), stream, log, stop),

@@ -23,9 +23,9 @@ The `starpulse.board.Board` the server holds says:
   (`POST /api/tasks` for one, `POST /api/tasks/batch` for many),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new
   id), `edit_milestone(id, changes)`, `archive_milestone(id)`, which refuses a milestone holding an open task, and
-  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (`POST /api/milestones` lists a page as `{items, total}`, `GET /api/milestones/<id>` reads, `PUT /api/milestones` creates,
-  `PUT /api/milestones/<id>` upserts over the `revision` a read named as `base`, restoring first with `archived: false`, which an open milestone refuses, and `DELETE /api/milestones/<id>`
-  archives; the writes answer only the `writers` networks),
+  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (`GET /api/milestones` answers the open ones as `{items, total}`, paged by `offset` and `limit`, and `?ids=m-1,m-2` keeps only those, archived included;
+  `GET /api/milestones/<id>` reads; `POST /api/milestones` creates and answers 201; `PATCH /api/milestones/<id>` writes `{base, fields}`, only the fields that change, each with its last-read value in `base`, a stale one answering 409,
+  and `archived: false` restoring, which an open milestone refuses; `DELETE /api/milestones/<id>` archives; `POST /api/milestones/batch` applies `create`, `patch` and `archive` ops in order; the writes answer only the `writers` networks),
 - and doc records the same way: `docs(type)` (every doc of a type, without bodies), `read_doc(id)`, `create_doc(title, details)`,
   `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`GET /api/docs?ids=doc-1,doc-2` or `?type=guide` answers `{items, total}`, paged by `offset` and `limit`;
   `GET /api/docs/<id>` reads; `POST /api/docs` creates and answers 201; `PATCH /api/docs/<id>` writes `{base, fields}`, only the fields that change, each with its last-read value in `base`, a stale one answering 409

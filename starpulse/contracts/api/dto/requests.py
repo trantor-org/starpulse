@@ -1,7 +1,7 @@
 """The body each write route takes."""
 
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -290,7 +290,7 @@ class TaskBatchRequest(_Request):
 
 
 class MilestoneCreateRequest(_Request):
-    """`PUT /api/milestones`: open a milestone; only the title is required."""
+    """`POST /api/milestones`: open a milestone; only the title is required."""
 
     title: str
     outcome: str | None = None
@@ -299,16 +299,13 @@ class MilestoneCreateRequest(_Request):
     retro: str | None = None
 
 
-class NoFilter(_Request):
-    """The `filter` of a list that keeps every record: it takes no field."""
-
-
 class MilestoneListRequest(_Request):
-    """`POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them."""
+    """The query of `GET /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.
+    `ids`, comma-separated, keeps instead the milestones it names, in the order wanted, an archived one included."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1)] = 50
-    filter: Annotated[NoFilter, Field(default_factory=NoFilter)]
+    ids: str | SkipJsonSchema[None] = None
 
 
 class MachineListRequest(_Request):
@@ -370,20 +367,6 @@ class JobListRequest(_Request):
     limit: Annotated[int, Field(ge=1)] = 50
 
 
-class MilestonePutRequest(_Request):
-    """`PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
-    still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
-    milestone to the open milestones, unchanged."""
-
-    base: NonBlank
-    title: str | None = None
-    outcome: str | None = None
-    specs: list[str] | None = None
-    adrs: list[str] | None = None
-    retro: str | None = None
-    archived: Literal[False] | None = None
-
-
 class DocCreateRequest(_Request):
     """`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
 
@@ -433,20 +416,77 @@ class DocFields(_Request):
     archived: Literal[False] | SkipJsonSchema[None] = None
 
 
-class DocPatchRequest(_Request):
-    """`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different
-    fields do not refuse each other."""
-
-    base: DocBase
-    fields: DocFields
+class _Patch[Base: _Request, Fields: _Request](_Request):
+    base: Base
+    fields: Fields
 
     @model_validator(mode="after")
-    def _every_field_has_its_base(self) -> DocPatchRequest:
+    def _every_field_has_its_base(self) -> Self:
         if nulled := sorted(name for name in self.fields.model_fields_set if getattr(self.fields, name) is None):
             raise ValueError(f"leave out a field to keep it, never null: {', '.join(nulled)}")
         if missing := sorted(self.fields.model_fields_set - self.base.model_fields_set):
             raise ValueError(f"base names no value for: {', '.join(missing)}")
         return self
+
+
+class DocPatchRequest(_Patch[DocBase, DocFields]):
+    """`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different
+    fields do not refuse each other."""
+
+
+class MilestoneBase(_Request):
+    """What the writer last read of each field it patches."""
+
+    title: str | None = None
+    outcome: str | None = None
+    specs: list[str] | None = None
+    adrs: list[str] | None = None
+    retro: str | None = None
+    archived: bool | None = None
+
+
+class MilestoneFields(_Request):
+    """The fields a patch changes. `archived: false` returns an archived milestone to the open ones."""
+
+    title: str | SkipJsonSchema[None] = None
+    outcome: str | SkipJsonSchema[None] = None
+    specs: list[str] | SkipJsonSchema[None] = None
+    adrs: list[str] | SkipJsonSchema[None] = None
+    retro: str | SkipJsonSchema[None] = None
+    archived: Literal[False] | SkipJsonSchema[None] = None
+
+
+class MilestonePatchRequest(_Patch[MilestoneBase, MilestoneFields]):
+    """`PATCH /api/milestones/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of
+    different fields do not refuse each other."""
+
+
+class CreateMilestoneOp(_Request):
+    """A batch op doing what `POST /api/milestones` does with `body`."""
+
+    op: Literal["create"]
+    body: MilestoneCreateRequest
+
+
+class PatchMilestoneOp(_Request):
+    """A batch op doing what `PATCH /api/milestones/{id}` does with `body`."""
+
+    op: Literal["patch"]
+    id: str
+    body: MilestonePatchRequest
+
+
+class ArchiveMilestoneOp(_Request):
+    """A batch op doing what `DELETE /api/milestones/{id}` does."""
+
+    op: Literal["archive"]
+    id: str
+
+
+class MilestoneBatchRequest(_Request):
+    """`POST /api/milestones/batch`: the milestone writes to apply, in order."""
+
+    ops: list[Annotated[CreateMilestoneOp | PatchMilestoneOp | ArchiveMilestoneOp, Field(discriminator="op")]]
 
 
 class CreateDocOp(_Request):

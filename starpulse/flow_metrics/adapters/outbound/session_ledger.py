@@ -3,9 +3,13 @@
 A session has four rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads), the
 `cost` and `spend` results the views combine, and `calls`, the totals the session series count
 (`flow_metrics.model.steps.session_totals`), rewritten together with each export that touches it. No per-step result is
-stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the settings under the same write lock
-(`BEGIN IMMEDIATE`, which also orders two receivers that name one session), so a reader holding the revision it last saw
-finds every session an export advanced since.
+stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the settings under the write
+lock, so a reader holding the revision it last saw finds every session an export advanced since.
+
+An export reads its session's fold in one snapshot and folds without the store's write lock, so the store's other writers
+go on meanwhile; it takes that lock (`BEGIN IMMEDIATE`) only to write. Instead the exports and `close`s of a process take
+turns, so each folds what the last one stored and a session's arrive in order; all of them come from the one process that
+runs the receiver.
 
 The lists of a fold that only grow are kept apart, in `starpulse_signal_fold_parts`, so a fold writes what it added
 rather than rewriting them whole: the ledger's settled step rows (`ledger`) and its signals not yet settled (`tail`), and
@@ -22,11 +26,12 @@ that names one gives it once.
 
 import json
 import logging
+import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from itertools import chain
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, Select, delete, insert, select, text, update
 from sqlalchemy.dialects import sqlite
@@ -46,6 +51,9 @@ from starpulse.flow_metrics.model.traces import cases_of
 __all__ = ["LEDGER", "REVISION", "VIEWS", "SessionLedger", "folded_past", "whole_spend"]
 
 log = logging.getLogger(__name__)
+
+#: Held by the one export or `close` folding, from the read of its session's fold to the write of it.
+_TURN = threading.Lock()
 
 #: The settings key counting the writes of `starpulse_signal_folds`; the highest `folded_through` of any row.
 REVISION = "signal_folds_revision"
@@ -122,6 +130,16 @@ def folded_past(view: str, cursor: int, through: int, *columns: str) -> Select:
     )
 
 
+class _Fold(NamedTuple):
+    finished: list[dict[str, Any]]
+    cut_short: list[dict[str, Any]]
+    """The case still open when the session ended: none while it runs."""
+    taken: list[dict[str, Any]]
+    untaken: list[dict[str, Any]]
+    grown: dict[str, list]
+    results: dict[str, Any]
+
+
 class SessionLedger:
     """Advances the folds of the sessions an export names, under one `keys` and `analytics`."""
 
@@ -164,43 +182,24 @@ class SessionLedger:
         self._advance(harness, session, [], ended=True)
 
     def _advance(self, harness: str, session: str, batch: list[Signal], ended: bool = False) -> list[dict[str, Any]]:
-        with self._engine.connect() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")  # the read below and the write after it are one step of the session
+        this = (signal_folds.c.view == LEDGER, signal_folds.c.harness == harness, signal_folds.c.session == session)
+        with _TURN, self._engine.connect() as db:
+            db.exec_driver_sql("BEGIN")  # one snapshot of the session's fold
             held = db.execute(
-                select(signal_folds.c.first_at, signal_folds.c.last_at, signal_folds.c.result).where(
-                    signal_folds.c.view == LEDGER, signal_folds.c.harness == harness, signal_folds.c.session == session
-                )
+                select(signal_folds.c.first_at, signal_folds.c.last_at, signal_folds.c.result).where(*this)
             ).first()
             if ended and not held:
                 return []
             parts = _parts(db, harness, session)
-            state = held and {
-                **held.result,
-                "rows": [*chain(*parts[LEDGER].values()), *held.result.get("rows", ())],
-                "tail": [*chain(*parts[TAIL].values()), *held.result.get("tail", ())],
-            }
-            folded = ledger.apply(
-                state, batch, self._keys, self._analytics, ended, bound=session_tasks.bound(db, harness, session)
-            )
-            finished = cases_of(folded.rows)
-            current = finished.pop() if finished else None
-            traces.write(db, harness, session, finished, unfinished=False)
-            if ended and current:
-                traces.write(db, harness, session, [current], unfinished=True)
-            taken, untaken, given, pending = ledger.given(state, folded)
-            stays.spend(db, taken)
-            settled = folded.state["rows"]
-            grown = {
-                TAIL: folded.state["tail"],
-                LEDGER: settled,
-                "spend": ledger.spend_of(folded._replace(rows=settled), harness, session)["steps"],
-            }
-            results: dict[str, Any] = {
-                LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
-                "calls": session_totals(ledger.steps_of(folded.rows)),
-                "cost": ledger.cost_of(folded.rows),
-                "spend": ledger.spend_of(folded._replace(rows=folded.rows[len(settled) :]), harness, session),
-            }
+            bound = session_tasks.bound(db, harness, session)
+            db.rollback()
+            # The fold is the costly part, so every other writer of the store goes on while it runs.
+            fold = self._fold(held and held.result, parts, bound, harness, session, batch, ended)
+            db.exec_driver_sql("BEGIN IMMEDIATE")
+            traces.write(db, harness, session, fold.finished, unfinished=False)
+            if fold.cut_short:
+                traces.write(db, harness, session, fold.cut_short, unfinished=True)
+            stays.spend(db, fold.taken)
             times = [s.time for s in batch]
             first_at = min([*times, held.first_at] if held else times)
             last_at = max([*times, held.last_at] if held else times)
@@ -214,7 +213,7 @@ class SessionLedger:
             )
             db.execute(
                 delete(signal_folds).where(
-                    signal_folds.c.view.in_(results),
+                    signal_folds.c.view.in_(fold.results),
                     signal_folds.c.harness == harness,
                     signal_folds.c.session == session,
                 )
@@ -231,10 +230,43 @@ class SessionLedger:
                         "folded_through": revision,
                         "result": result,
                     }
-                    for view, result in results.items()
+                    for view, result in fold.results.items()
                 ],
             )
-            for view, items in grown.items():
+            for view, items in fold.grown.items():
                 _store(db, view, harness, session, parts[view], items, revision)
             db.commit()
-        return untaken
+        return fold.untaken
+
+    def _fold(
+        self,
+        stored: dict[str, Any] | None,
+        parts: dict[str, dict[int, list[dict[str, Any]]]],
+        bound: str | None,
+        harness: str,
+        session: str,
+        batch: list[Signal],
+        ended: bool,
+    ) -> _Fold:
+        state = stored and {
+            **stored,
+            "rows": [*chain(*parts[LEDGER].values()), *stored.get("rows", ())],
+            "tail": [*chain(*parts[TAIL].values()), *stored.get("tail", ())],
+        }
+        folded = ledger.apply(state, batch, self._keys, self._analytics, ended, bound=bound)
+        finished = cases_of(folded.rows)
+        current = finished.pop() if finished else None
+        taken, untaken, given, pending = ledger.given(state, folded)
+        settled = folded.state["rows"]
+        grown = {
+            TAIL: folded.state["tail"],
+            LEDGER: settled,
+            "spend": ledger.spend_of(folded._replace(rows=settled), harness, session)["steps"],
+        }
+        results: dict[str, Any] = {
+            LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
+            "calls": session_totals(ledger.steps_of(folded.rows)),
+            "cost": ledger.cost_of(folded.rows),
+            "spend": ledger.spend_of(folded._replace(rows=folded.rows[len(settled) :]), harness, session),
+        }
+        return _Fold(finished, [current] if ended and current else [], taken, untaken, grown, results)

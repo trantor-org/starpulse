@@ -29,11 +29,10 @@ class Milestone(BaseModel):
 #: Per surface, each name it gives a field other than its canonical one: a response serves the UUID as `id`, the key as `key`.
 ALIASES: dict[str, dict[str, str]] = {"response": {"id": "uuid", "key": "id"}}
 
-#: Per surface, the fields it holds that are not milestone data: a write's base, a response's revision and the keys a file's
-#: rename left (a row is never renamed), a row's last write.
+#: Per surface, the fields it holds that are not milestone data: a response's keys a file's rename left (a row is never
+#: renamed), a row's last write.
 EXTRA: dict[str, frozenset[str]] = {
-    "edit": frozenset({"base"}),
-    "response": frozenset({"revision", "aliases"}),
+    "response": frozenset({"aliases"}),
     "column": frozenset({"at", "event_id"}),
 }
 

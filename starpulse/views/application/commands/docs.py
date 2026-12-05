@@ -17,10 +17,9 @@ from starpulse.contracts.api.dto.requests import (
     PatchDocOp,
 )
 from starpulse.contracts.api.dto.results import Accepted, DocsBatched
-from starpulse.views.application.commands.guard import batched, checked
+from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked, current_base, taken
 from starpulse.views.application.commands.identity import accepted, served
 from starpulse.views.application.commands.replays import Replays
-from starpulse.views.application.commands.revisions import lock
 
 _REPLAYS = Replays()
 
@@ -60,19 +59,17 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
     doc to `folder` first; a `folder` on an open doc moves it there. A field already holding its value writes nothing.
     """
     fields, base = request.fields.model_dump(exclude_none=True), request.base.model_dump()
-    with lock:
+    with PATCH_LOCK:
         current = _filed_as(board, doc)
         ident = current["id"]
         held = {**current, "folder": posixpath.dirname(current["path"])}
-        if stale := [name for name in fields if base[name] != held.get(name)]:
-            changed = f"{ident} changed since you read its {', '.join(stale)}: read it again"
-            raise refusal(409, {"error": changed, "stale": stale, "current": {name: held.get(name) for name in stale}})
+        current_base(ident, base, held, fields)
         if current["archived"]:
             if "archived" not in fields:
                 raise refusal(409, {"error": f"{ident} is archived: PATCH it with archived false to restore it"})
-            _taken(board.restore_doc(ident, fields.get("folder", "")))
+            taken(board.restore_doc(ident, fields.get("folder", "")))
         elif "folder" in fields:
-            _taken(board.move_doc(ident, fields["folder"]))
+            taken(board.move_doc(ident, fields["folder"]))
         edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
         todo = {name: value for name, value in edits.items() if value != current.get(name)}
         if todo and not (written := board.edit_doc(ident, todo)).ok:  # a refused patch leaves the doc where it was
@@ -84,16 +81,16 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
             if back is not None and not back.ok:
                 stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
                 raise refusal(409, {"error": f"{written.output}; {stays}", "skill": written.skill})
-            _taken(written)
+            taken(written)
     return Accepted.model_validate(accepted(current))
 
 
 def delete_doc(doc: str, board: Board) -> Accepted:
     """Archive the open doc `doc` through the board's `archive_doc`."""
-    with lock:
+    with PATCH_LOCK:
         if (current := board.read_doc(doc)) is None or current["archived"]:
             raise refusal(404, {"error": f"{doc} is not an open doc"})
-        _taken(board.archive_doc(current["id"]))
+        taken(board.archive_doc(current["id"]))
     return Accepted.model_validate(accepted(current))
 
 
@@ -125,8 +122,3 @@ def _filed(request: DocCreateRequest, board: Board) -> Accepted:
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         raise refusal(400, {"error": written.output, "skill": written.skill})
     return Accepted.model_validate(accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""}))
-
-
-def _taken(written: Any) -> None:
-    if not written.ok:
-        raise refusal(409, {"error": written.output, "skill": written.skill})

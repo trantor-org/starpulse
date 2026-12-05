@@ -359,10 +359,10 @@ async def _tasks(
 ) -> dict:
     if offset < 0 or limit is not None and limit < 1:
         raise GraphQLError("tasks takes an offset of 0 or more and a limit of 1 or more")
-    info.context.setdefault("asked", set()).update(node.name.value for node in _selected(info._raw_info))
-    position = info.context[
-        "api"
-    ].snapshots.position()  # before the read: a change after it is replayed, none is missed
+    asked = {node.name.value for node in _selected(info._raw_info)}
+    info.context.setdefault("asked", set()).update(asked)
+    # read before the cards: a change after it is replayed, none is missed. Only when selected: it is SQL on the loop.
+    position = info.context["api"].snapshots.position() if "position" in asked else 0
     narrowing = _named(filter)
     spliced = info.context.get("spliced")
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
@@ -768,9 +768,8 @@ def _link(link: dict) -> dict:
     return {**link, "routes": link.get("routes", {}), "skill": link.get("skill", "")}
 
 
-@board("machines")
-def _machines(info: strawberry.Info, only: str | None = None) -> list[dict]:
-    machines = info.context["feed"].machines
+def _machine_definitions(feed: Any, only: str | None) -> list[dict]:
+    machines = feed.machines
     names = ("board", *(name for name in machines if name != "board"))
     return [
         {
@@ -782,6 +781,22 @@ def _machines(info: strawberry.Info, only: str | None = None) -> list[dict]:
         for name in names
         if only in (None, name)
     ]
+
+
+@lru_cache(maxsize=16)  # a feed's machines are fixed when it starts, so each selection of them is written once
+def _definitions_array(feed: Any, shape: Shape, only: str | None) -> tuple[str, int]:
+    kind = SCHEMA.type_map["Machine"]
+    machines = [_project(kind, machine, shape) for machine in _machine_definitions(feed, only)]
+    return to_json(machines).decode(), len(machines)
+
+
+@board("machines")
+def _machines(info: strawberry.Info, only: str | None = None) -> list[dict]:
+    feed = info.context["feed"]
+    if (shape := _list_selection(info)) is not None:
+        with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
+            return _splice(info, *_definitions_array(feed, shape, only))
+    return _machine_definitions(feed, only)
 
 
 async def _runs(info: strawberry.Info) -> dict:

@@ -223,9 +223,10 @@ def archived_count(milestone: str | None = None, label: str | None = None) -> Se
     return query if milestone is None else query.where(tasks.c.milestone == milestone)
 
 
-def archived_ids() -> Select[Any]:
-    """The ids of every archived Task: one range of the archive index."""
-    return select(tasks.c.id).where(tasks.c.archived == true())
+def archived_ids(since: float | None = None) -> Select[Any]:
+    """The ids of every archived Task, or of those archived at or after `since`: one range of an archive index."""
+    query = select(tasks.c.id).where(tasks.c.archived == true())
+    return query if since is None else query.where(tasks.c.archived_at >= since)
 
 
 def archived_since(since: float) -> Select[Any]:

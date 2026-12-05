@@ -39,7 +39,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from sqlalchemy import (
     ColumnElement,
@@ -613,18 +613,35 @@ class EventLog:
             logger.warning("EventLog: reading the version of %s failed", name, exc_info=True)
             return default
 
-    def publish(self, stream: str, fields: Mapping[str, Any], *, event_id: str | None = None) -> int | None:
+    def publish(
+        self,
+        stream: str,
+        fields: Mapping[str, Any],
+        *,
+        event_id: str | None = None,
+        then: Callable[[Connection, int], None] | None = None,
+    ) -> int | None:
         """Append one event and return its cursor, or None when it was not appended; never raises.
 
         `event_id` is the caller's, else the fields', else minted; a row with that `event_id` already in the log
         is not appended again and its cursor is returned. Encoding sits inside the `try`: fields JSON refuses must
-        fail open like an outage.
+        fail open like an outage. `then` writes what follows from the event in the append's own transaction, so the two
+        take the write lock once; when it raises, its writes alone are rolled back and the event is still appended, unless
+        SQLite rolled back the whole transaction, which fails the append.
         """
         try:
             engine = self.engine
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
             with engine.begin() as db:
                 cursor = insert_event(db, stream, fields, key)
+                if then is not None and cursor is not None:
+                    try:
+                        with db.begin_nested():
+                            then(db, cursor)
+                    except Exception:
+                        if not cast("sqlite3.Connection", db.connection.dbapi_connection).in_transaction:  # the append went too
+                            raise
+                        logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
         except Exception as exc:  # fail open, see module docstring
             logger.warning("EventLog: append to %s failed (event dropped): %s", stream, exc)
             return None

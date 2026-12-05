@@ -4,8 +4,12 @@ A command is validated against the active version and its Event records that ver
 Event under the definition that wrote it. A change that drops a State holding live Tasks is accepted only with a
 `migrations` mapping, and then every affected Task gets a `Remapped` Event in the same transaction that activates the
 new version: one stale Task rolls the whole change back.
+
+A version's hash is its definition's digest, which ignores much of a document, a State's label among it. A document
+that differs from the one kept under that digest gets a hash of the digest and itself, so the edit is a version.
 """
 
+import hashlib
 import json
 import re
 import time
@@ -123,7 +127,6 @@ class MachineRegistry:
         validate(document)
         name = document["name"]
         compile_document(dict(document), Path(name))
-        digest = definition_of(document).digest
         mapping = document.get("migrations", {})
         live = [task for task in live if not task.archived]
         with self._engine.begin() as db:
@@ -131,6 +134,7 @@ class MachineRegistry:
                 own = machine_active.c.machine == name
                 db.execute(update(machine_active).where(own).values(hash=machine_active.c.hash))
             held = self._active(db, name)
+            digest = self._version_hash(db, document)
             if base is not _ANY:
                 found = held if revision is None else revision(db, held)
                 if found != base:
@@ -229,6 +233,14 @@ class MachineRegistry:
     @staticmethod
     def _active(db: Connection, machine: str) -> str | None:
         return active_version(db, machine)
+
+    @staticmethod
+    def _version_hash(db: Connection, document: Mapping[str, Any]) -> str:
+        digest = definition_of(document).digest
+        kept = db.execute(select(machine_versions.c.document).where(machine_versions.c.hash == digest)).scalar()
+        if kept is None or kept == document:
+            return digest
+        return hashlib.sha256(f"{digest} {json.dumps(document, sort_keys=True)}".encode()).hexdigest()
 
     @staticmethod
     def _record(db: Connection, machine: str, digest: str, document: Mapping[str, Any], held: str | None) -> None:

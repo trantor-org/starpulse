@@ -4,17 +4,20 @@ A message is the HTTP ingest's request as it is: the CloudEvent as the body, `Au
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
 actors and the append are the same ones the route makes. The stream keeps a message until `apply` settles it: an
 accepted event is acknowledged, a refused one is logged and dropped (no producer is waiting to be told), and one the
-event log did not take is delivered again.
+event log did not take is delivered again. One message is in flight at a time and the backlog waits in the stream: a
+message queued in the client behind a slow apply would pass its ack wait and be delivered, and applied, again. A message the log never takes therefore holds back those behind it.
 """
 
 import asyncio
 import json
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Any
 
 from nats.errors import MaxPayloadError
 from nats.js.api import ConsumerConfig
+from nats.js.errors import NotFoundError
 
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -81,9 +84,19 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
             logger.warning("ingest: dropped a message the server refused (%s): %s", status, body.get("error", ""))
         await message.ack()
 
-    def subscribe(js: Any) -> Any:
-        return js.subscribe(
-            subject(board), durable=DURABLE, stream=stream(board), cb=receive, manual_ack=True, config=ConsumerConfig()
+    async def subscribe(js: Any) -> Any:
+        # `subscribe` keeps an existing consumer's config, and an update still redelivers all it holds unacknowledged, so
+        # one with another limit is deleted: the work-queue stream keeps those messages for its successor
+        with suppress(NotFoundError):
+            if (await js.consumer_info(stream(board), DURABLE)).config.max_ack_pending != 1:
+                await js.delete_consumer(stream(board), DURABLE)
+        return await js.subscribe(
+            subject(board),
+            durable=DURABLE,
+            stream=stream(board),
+            cb=receive,
+            manual_ack=True,
+            config=ConsumerConfig(max_ack_pending=1),
         )
 
     try:

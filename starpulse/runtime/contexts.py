@@ -321,7 +321,8 @@ def default_starters(
             )
 
         harness = config.session_harness()
-        notifier = harness.notifier(config.bridge.resume, Wakes(log, lane_of))
+        wakes = Wakes(log, lane_of)
+        notifier = harness.notifier(config.bridge.resume, wakes)
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:
@@ -365,6 +366,7 @@ def default_starters(
             exit_watcher(log, registry, harness, held_by),
             events,
             running(harness),
+            wakes.exposition,
         )
 
     def search(own: threading.Event) -> Callable[[], None]:

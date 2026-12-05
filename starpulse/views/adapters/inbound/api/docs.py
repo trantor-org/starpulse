@@ -8,19 +8,16 @@
 - `POST /api/docs/batch`: many of those three writes in order, one result or refusal each.
 """
 
-import json
-from contextlib import suppress
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 
 from starlette.requests import Request
 from starlette.responses import Response
 
-from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.requests import DocBatchRequest, DocCreateRequest, DocPatchRequest
 from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import model_body, returned, whole
+from starpulse.views.adapters.inbound.api.writing import create_body, model_body, returned
 from starpulse.views.application.commands.docs import (
     batch_docs,
     create_doc,
@@ -29,7 +26,6 @@ from starpulse.views.application.commands.docs import (
     docs_list,
     patch_doc,
 )
-from starpulse.views.application.commands.guard import checked
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
@@ -47,23 +43,16 @@ def record(request: Request) -> Response:
     return answer(request, encode("doc", doc_record(seams(request).board, request.path_params["id"])), 200)
 
 
-def _new_doc(request: Request) -> DocCreateRequest:
-    """The create the body names; a caller still POSTing a list is told the method moved, not that its fields are bad."""
-    raw, sent = whole(request), None
-    with suppress(ValueError):
-        sent = json.loads(raw)
-    if isinstance(sent, dict) and "filter" in sent:
-        refused = refusal(405, {"error": "docs are listed by GET /api/docs with ids or type"})
-        refused.headers["Allow"] = "GET, HEAD, POST"
-        raise refused
-    return checked(DocCreateRequest, lambda: DocCreateRequest.model_validate_json(raw, strict=True))
+def _a_list(sent: object) -> bool:
+    return isinstance(sent, dict) and "filter" in sent
 
 
 def routes(api: Api) -> list[ApiRoute]:
     board = api.board
 
     def created(request: Request) -> object:
-        return create_doc(_new_doc(request), board)
+        moved = "docs are listed by GET /api/docs with ids or type"
+        return create_doc(create_body(request, DocCreateRequest, _a_list, moved), board)
 
     def patched(request: Request) -> object:
         return patch_doc(model_body(request, DocPatchRequest), request.path_params["id"], board)

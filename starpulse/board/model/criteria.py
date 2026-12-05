@@ -26,8 +26,9 @@ __all__ = [
 EVENT = "event"
 OPERATOR_ANSWER = "operator_answer"
 _Entries = Sequence[dict[str, Any]]
-#: An answer comment, alone or after the move it requests: one that only quotes the line is none.
-_ANSWER = re.compile(r"(?:Move requested: [^.\n]+\. )?Operator answer \(")
+#: A comment that opens as an answer, alone or after the move it requests: one that only quotes the line is none.
+#: Group 1 is the opening of the citation, without which the comment records no answer.
+_ANSWER = re.compile(r"(?:Move requested: [^.\n]+\. )?Operator answer\b( \()?")
 
 
 def expect_dates(entries: _Entries) -> list[str]:
@@ -68,11 +69,18 @@ def questions(entries: _Entries) -> list[str]:
 
 
 def meet_answer(held: _Entries, comments: Sequence[str]) -> None:
-    """Mark the unmet `operator_answer` criterion met by the first of `comments` that is an answer, its evidence."""
-    answer = next((text for each in comments if _ANSWER.match(text := each.strip())), None)
-    for each in held:
-        if answer and _unmet_answer(each):
-            each |= {"met": True, "evidence": answer}
+    """Mark the unmet `operator_answer` criterion met by the first of `comments` that is a cited answer, its evidence.
+    Refuse an answer lacking the `(` citation opening, which would leave the answered question unmet."""
+    unmet = [each for each in held if _unmet_answer(each)]
+    answers = [found for each in comments if (found := _ANSWER.match(each.strip()))]
+    cited = next((found.string for found in answers if found[1]), None)
+    if unmet and answers and not cited:
+        raise ValueError(
+            "this comment lacks the `Operator answer (` citation, so the question would stay unmet: "
+            "record the answer with `backlog-task answer`"
+        )
+    for each in unmet if cited else ():
+        each |= {"met": True, "evidence": cited}
 
 
 def _unmet_answer(entry: dict[str, Any]) -> bool:

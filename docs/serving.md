@@ -748,6 +748,7 @@ applied_by = "pin-bump"
 # rerank_model = "Qwen/Qwen3-Reranker-0.6B"              # required with rerank_url
 # rerank_query = "<Query>: {query}"                      # optional: the instruct template for the query, with its {query} placeholder
 # rerank_document = "<Document>: {document}"             # optional: the template for each candidate, with its {document} placeholder
+# backfill = false                                       # optional: embed only tasks changed while the search worker runs (default true)
 
 # Optional: map the steps a shipped skill names to this project's own command lines (see `command run` in docs/cli.md).
 # Each name maps to an argv, run with no shell. Placeholders: {task}, {worktree}, {NAME} (from --arg NAME=VALUE), and the
@@ -1156,11 +1157,14 @@ same session revives that run instead of starting another.
 The scheduler never moves a task for an idle session. The sampler period (60 seconds) is the only timer; it finishes
 runs and never admits.
 
-The runs in flight, each task's last start time and the last capacity sample live in `starpulse_worker_state`
+The runs in flight, each task's last start time and the capacity sample last written live in `starpulse_worker_state`
 (`scheduler.inflight`, `scheduler.starts`, `scheduler.sample`), so a restart restores them: the `scheduler` query still
 lists the sessions, the loop still settles and records them, and a task it already started is not started again. A restart
 logs `StarPulse scheduler: restored N in-flight`. A start still inside 15 minutes (`START_COOLDOWN`) is not admitted
 even when the in-flight row is missing, so a restart that lost that row does not send a second `started`.
+Each row is written only when it changed. The sample's time and the host's CPU and memory percentages move on every
+pass, so the kept sample is rewritten only when a session or review count or a limit changes, or a dimension becomes
+full or stops being full. A restart shows that sample, with its own `sampledAt`, until the first live pass.
 Held `session-ended` tasks and harness pauses live in the history store, so a restart still keeps those tasks out of
 admission and keeps that harness paused.
 

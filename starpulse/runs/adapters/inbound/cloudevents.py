@@ -29,7 +29,6 @@ posts the batch again and the log keeps each entry once).
 """
 
 import json
-import logging
 import time
 from collections.abc import Callable, Mapping
 from importlib import import_module
@@ -46,6 +45,8 @@ from starpulse.runs.model import run_events
 from starpulse.runs.model.config import MAX_BATCH
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
+    from sqlalchemy import Connection
+
     from starpulse.event_log.event_log import EventLog
     from starpulse.runs.model.config import Producer
 
@@ -54,8 +55,6 @@ SINGLE = "application/cloudevents+json"
 BATCH = "application/cloudevents-batch+json"
 #: The largest `data` object accepted, as JSON text: a machine event carries a pointer, not a payload.
 MAX_DATA = 8 * 1024
-
-logger = logging.getLogger(__name__)
 
 
 class _Refused(Exception):
@@ -81,7 +80,7 @@ class CloudEventsIngest:
         log: EventLog,
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
-        placed: Callable[[str, str, int], None] | None = None,
+        placed: Callable[[Connection, str, str, int], None] | None = None,
     ) -> None:
         self._producers, self._tokens, self._log, self._machines, self._clock = (
             producers,
@@ -120,21 +119,18 @@ class CloudEventsIngest:
         except _Refused as refused:
             return refused.status, {"error": str(refused)}
         for stream, event_id, fields in entries:
-            cursor = self._log.publish(stream, fields, event_id=event_id)
-            if cursor is None:
+            then = self._placing(fields) if stream == STREAM else None
+            if self._log.publish(stream, fields, event_id=event_id, then=then) is None:
                 return 503, {"error": "the event log did not take the event; send it again"}
-            if stream == STREAM and self._placed is not None:
-                self._place(fields, cursor)
         if any(stream == run_events.STREAM for stream, _, _ in entries):
             self._log.publish(run_events.RESYNC, {"instance": name})
         return 201, {"accepted": True}
 
-    def _place(self, fields: dict[str, Any], cursor: int) -> None:
-        """Place the entry on its machine row now; a failure leaves it to the machine fold, which places it from the log."""
-        try:
-            self._placed(fields["machine"], fields.get("task") or fields["run"], cursor)
-        except Exception:
-            logger.warning("CloudEventsIngest: placing %s left to the fold", fields["event_id"], exc_info=True)
+    def _placing(self, fields: dict[str, Any]) -> Callable[[Connection, int], None] | None:
+        """What places the entry on its machine row as it is appended; a failure leaves it to the machine fold."""
+        if (placed := self._placed) is None:
+            return None
+        return lambda db, cursor: placed(db, fields["machine"], fields.get("task") or fields["run"], cursor)
 
     def _entry(self, producer: Producer, event: object, max_data: int = MAX_DATA) -> tuple[str, str, dict[str, Any]]:
         """The stream, event id and fields one CloudEvent appends, or `_Refused` with the reason."""

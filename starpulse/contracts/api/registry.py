@@ -34,9 +34,9 @@ from starpulse.contracts.api.dto.requests import (
     LinkDeleteRequest,
     LinkPutRequest,
     MachineBatchRequest,
+    MilestoneBatchRequest,
     MilestoneCreateRequest,
-    MilestoneListRequest,
-    MilestonePutRequest,
+    MilestonePatchRequest,
     StartRequest,
     StepsRequest,
     TaskBatchRequest,
@@ -54,6 +54,7 @@ from starpulse.contracts.api.dto.results import (
     MachineAccepted,
     MachineRetired,
     MachinesBatched,
+    MilestonesBatched,
     Parked,
     Reopened,
     Restored,
@@ -76,6 +77,7 @@ RESPONSES: dict[str, Any] = {
     "/api/doctor": ContractReport,
     "/api/health": ReadyReport,
     "/api/jobs/": DagBody,
+    "/api/milestones": Milestones,
     "/api/milestones/": MilestoneRecord,
     "/api/docs": Docs,
     "/api/docs/": DocRecord,
@@ -95,7 +97,8 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/machines/batch": MachineBatchRequest,
     "/api/tasks/{id}": TaskPatchRequest,
     "/api/milestones": MilestoneCreateRequest,
-    "/api/milestones/{id}": MilestonePutRequest,
+    "/api/milestones/batch": MilestoneBatchRequest,
+    "/api/milestones/{id}": MilestonePatchRequest,
     "/api/docs": DocCreateRequest,
     "/api/docs/batch": DocBatchRequest,
     "/api/docs/{id}": DocPatchRequest,
@@ -103,17 +106,6 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/admin": Admin,
     "/api/harnesses": HarnessesRequest,
 }
-
-#: Each list route's request body: a POST to a path a PUT also writes, which `REQUESTS` names.
-LISTS: dict[str, type[BaseModel]] = {
-    "/api/milestones": MilestoneListRequest,
-}
-
-
-def writes(method: str, path: str) -> bool:
-    """Whether a route writes: any method but GET, bar the POSTs that only list."""
-    return method != "GET" and not (method == "POST" and path in LISTS)
-
 
 #: Every body a route may send, by route: what `encode` validates a body against.
 BODIES: dict[str, Any] = {
@@ -152,8 +144,9 @@ BODIES: dict[str, Any] = {
     "milestones": Milestones | ApiError,
     "milestone": MilestoneRecord | ApiError,
     "milestone_create": Accepted | ApiError,
-    "milestone_put": Accepted | ApiError,
+    "milestone_patch": Accepted | ApiError,
     "milestone_archive": Accepted | ApiError,
+    "milestone_batch": MilestonesBatched | ApiError,
     "docs": Docs | ApiError,
     "doc": DocRecord | ApiError,
     "doc_create": Accepted | ApiError,
@@ -244,12 +237,17 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Archive a task, recording the `reason` its optional body names", "task_delete"
     ),
     ("GET", "/api/milestones/{id}"): _read("One milestone, archived or open", "milestone"),
-    ("PUT", "/api/milestones/{id}"): _write(
-        "Write or restore a milestone over the revision named", "milestone_put", MilestonePutRequest
+    ("PATCH", "/api/milestones/{id}"): _write(
+        "Write or restore the fields of a milestone over their base", "milestone_patch", MilestonePatchRequest
     ),
     ("DELETE", "/api/milestones/{id}"): _write("Archive a milestone", "milestone_archive"),
-    ("POST", "/api/milestones"): _write("A page of the open milestones", "milestones", MilestoneListRequest),
-    ("PUT", "/api/milestones"): _write("Create a milestone", "milestone_create", MilestoneCreateRequest, "201"),
+    ("GET", "/api/milestones"): _read(
+        "A page of the open milestones, or of those named", "milestones", "ids", "offset", "limit"
+    ),
+    ("POST", "/api/milestones"): _write("Create a milestone", "milestone_create", MilestoneCreateRequest, "201"),
+    ("POST", "/api/milestones/batch"): _write(
+        "Apply many milestone writes in order", "milestone_batch", MilestoneBatchRequest
+    ),
     ("GET", "/api/docs/{id}"): _read("One doc, archived or open", "doc"),
     ("PATCH", "/api/docs/{id}"): _write(
         "Write or restore the fields of a doc over their base", "doc_patch", DocPatchRequest

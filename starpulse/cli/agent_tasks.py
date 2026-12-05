@@ -989,14 +989,9 @@ def _current(base: str, path: str, noun: str) -> dict[str, Any]:
     return record_call(base, path, status, reply, noun=noun)
 
 
-def _revision(base: str, path: str, noun: str) -> str:
-    """The `revision` of the milestone at `path`, which a PUT names as its `base`."""
-    return _current(base, path, noun)["revision"]
-
-
 def milestone_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), "/api/milestones"
-    status, reply = agent_wire.post_whole(base, path, {})
+    status, reply = agent_wire.get_pages(base, path, {})
     return {"milestones": record_call(base, path, status, reply)["items"]}
 
 
@@ -1010,7 +1005,7 @@ def milestone_add(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     base, path = agent_wire.server_url(args.server, environ), "/api/milestones"
     body: dict[str, Any] = {"title": args.title}
     body.update(_milestone_fields(args))
-    status, reply = agent_wire.put(base, path, body)
+    status, reply = agent_wire.post(base, path, body)
     return {"milestone": record_call(base, path, status, reply, ok=(201,))["key"]}
 
 
@@ -1020,7 +1015,8 @@ def milestone_edit(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
     if not changes:
         raise agent_wire.CliError("usage", "name what to change: --title, --outcome, --spec, --adr or --retro")
     current = _current(base, path, "milestone")
-    status, reply = agent_wire.put(base, path, {"base": current["revision"], **changes})
+    read = {field: current.get(field) for field in changes}
+    status, reply = agent_wire.patch(base, path, {"base": read, "fields": changes})
     changed = [field for field, value in changes.items() if value != current.get(field)]
     return {"milestone": record_call(base, path, status, reply)["key"], "changed": changed}
 
@@ -1033,7 +1029,8 @@ def milestone_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> d
 
 def milestone_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), _quoted("/api/milestones", args.milestone)
-    status, reply = agent_wire.put(base, path, {"base": _revision(base, path, "milestone"), "archived": False})
+    read = {"archived": _current(base, path, "milestone")["archived"]}
+    status, reply = agent_wire.patch(base, path, {"base": read, "fields": {"archived": False}})
     return {"milestone": record_call(base, path, status, reply)["key"]}
 
 

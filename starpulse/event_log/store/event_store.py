@@ -368,9 +368,11 @@ class EventStore:
 
     def read_after(self, subject_kind: str, position: int, limit: int = 1000) -> list[StoredEvent]:
         """Up to `limit` Events of every `subject_kind` stream after `position`, in the order they were appended."""
+        # the unary `+` keeps the kind off its index: a rowid range past `position`, not a sort of every Event of the kind
+        kind = literal_column(f"+{stream_events.name}.subject_kind")
         query = (
             select(stream_events)
-            .where(stream_events.c.subject_kind == subject_kind, stream_events.c.id > position)
+            .where(kind == subject_kind, stream_events.c.id > position)
             .order_by(stream_events.c.id)
             .limit(limit)
         )
