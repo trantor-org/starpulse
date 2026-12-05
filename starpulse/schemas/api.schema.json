@@ -9593,86 +9593,6 @@
       "title": "StartCriterion",
       "type": "object"
     },
-    "StartRequest": {
-      "additionalProperties": false,
-      "description": "`POST /api/start`: start a session for `task` on `profile`; `harness` defaults to `claude`.\n\n`assignee` is the legacy name of `profile` and is read when `profile` is absent.",
-      "properties": {
-        "actor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "assignee": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "harness": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profile": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "session": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "task": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "task"
-      ],
-      "title": "StartRequest",
-      "type": "object"
-    },
     "Started": {
       "properties": {
         "at": {
@@ -11252,6 +11172,64 @@
       "title": "TaskSkill",
       "type": "object"
     },
+    "TaskStartRequest": {
+      "additionalProperties": false,
+      "description": "`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`.",
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "harness": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "profile": {
+          "type": "string"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "title": "TaskStartRequest",
+      "type": "object"
+    },
     "TasksBatched": {
       "description": "A task batch's answer: for each op, in order, what its single route would answer.",
       "properties": {
@@ -12342,9 +12320,6 @@
       "items": {
         "anyOf": [
           {
-            "$ref": "#/$defs/StartRequest"
-          },
-          {
             "$ref": "#/$defs/StepsRequest"
           },
           {
@@ -12355,6 +12330,9 @@
           },
           {
             "$ref": "#/$defs/TaskPatchRequest"
+          },
+          {
+            "$ref": "#/$defs/TaskStartRequest"
           },
           {
             "$ref": "#/$defs/MilestoneCreateRequest"

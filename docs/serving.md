@@ -417,7 +417,7 @@ POST /graphql      the views a board shows come from the task query: each Task c
                    `dags` and the runs `error`
 GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file
 PUT /api/harnesses  {tiers} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in the history
-                   store, which `POST /api/start` checks too; 400 for a body that leaves a harness without every tier,
+                   store, which `POST /api/tasks/{id}/start` checks too; 400 for a body that leaves a harness without every tier,
                    404 with no `harnesses_file`. A client that reads `harnesses_file` itself sees no PUT
 Connect `starpulse.v1.CloudEventsIngest` Publish and PublishBatch on this port (docs/sources.md)
                    post machine events and runs as CloudEvents 1.0, with `authorization: Bearer <token>` of a `[[producers]]`
@@ -1004,7 +1004,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 
 - `inFlight` lists every live session holding an In Progress task, oldest first, each with its task, title, agent
   profile, start time in epoch seconds and session address (`url`); it is `[]` when none runs. It includes the
-  sessions `POST /api/start` or the operator opened, which have no known address (`url` is `""`) and count against the
+  sessions `POST /api/tasks/{id}/start` or the operator opened, which have no known address (`url` is `""`) and count against the
   default harness's cap; a session is live while its harness machine has an event in the last 30 minutes, active or stopped,
   because every mid-turn reply stops the machine until the next tool result. A task whose assignee session wrote a transcript under `[board] transcripts` in the last 30 minutes is listed too when no harness
   row is on the task (a session opened on another branch keys its events there); it has no `url`, and is not counted against a cap.
@@ -1056,7 +1056,7 @@ The Scheduler card's **Session cap** row sets the selected harness's cap from St
 Anything but a whole number above zero is a 400 that changes the stored cap not at all. The admission loop reads the
 override on every pass and a save wakes it, so a new cap takes effect with no restart; sessions already running past a
 lowered cap continue and the admission loop starts nothing new until the count falls under it. The cap bounds only
-autopilot admissions: an ad hoc start (`POST /api/start`) goes through past it. The override survives a restart. The
+autopilot admissions: an ad hoc start (`POST /api/tasks/{id}/start`) goes through past it. The override survives a restart. The
 sampler's full/free log lines still read the configured limit.
 
 ### Capacity limits
@@ -1142,7 +1142,7 @@ still be launching. A start or resume refused because another session holds the 
 
 A session starts through `session_start_url` when the config sets it; the loop's request is
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
-unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/start` body names `harness` with
+unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/tasks/{id}/start` body names `harness` with
 `mode` defaulting to `interactive`). With none, the built-in starter runs
 `tmux new-session -d -s starpulse-<task> -c <config directory> claude --remote-control <task> "Start <task>"` and needs
 `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the

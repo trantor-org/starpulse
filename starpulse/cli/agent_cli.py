@@ -779,7 +779,7 @@ def _parser() -> argparse.ArgumentParser:
     start = leaf(
         task_verbs,
         "start",
-        "ask the board to start a session on a task, as its Start button does, without claiming it: the session it opens dispatches itself; refused when the task is not startable",
+        "ask the board to start a session on a task, as its Start button does, without claiming it: the board pins the session it opens as the holder; refused when the task is not startable",
         _in_tasks("task_start"),
         START_KEYS,
         (0, 1, 2, 3, 4),
