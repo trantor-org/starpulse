@@ -81,7 +81,7 @@ CARD = (
 def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
-    The partial index `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)` serves it, so a Done Task
+    The partial index `ix_tasks_live_set` on `(archived, state, updated_at)` serves it, so a Done Task
     changed before `since` costs the read nothing.
     """
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))

@@ -1,4 +1,4 @@
-"""The native board's doc index: the store's `starpulse_doc_index` rows, one per doc file, and the reads and writes of them.
+"""The native board's doc index: the store's `doc_index` rows, one per doc file, and the reads and writes of them.
 
 A path is relative to the board's root, so `docs/` or `archive/docs/` says whether the doc is archived. Nothing here
 reads a doc file: a lookup is a query, so a moved doc of any file type is found by its id.

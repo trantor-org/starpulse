@@ -1,7 +1,7 @@
 """The policy tables of StarPulse's store, and the loader that reads them.
 
-Policy is stored like machines: `starpulse_policy_versions` keeps every policy ever activated by the hash of its document, and
-`starpulse_policy_active` names the one that governs. A store whose active row is absent holds no policy and is governed by
+Policy is stored like machines: `policy_versions` keeps every policy ever activated by the hash of its document, and
+`policy_active` names the one that governs. A store whose active row is absent holds no policy and is governed by
 today's files: `load` then answers the policy `files` builds. `write` adds a version and activates it; the operator's chain
 and a later API route are its writers.
 """
@@ -13,16 +13,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from sqlalchemy import (
-    JSON,
-    Column,
     Connection,
     Engine,
-    Float,
-    ForeignKey,
-    Integer,
-    MetaData,
-    String,
-    Table,
     create_engine,
     delete,
     inspect,
@@ -38,8 +30,6 @@ from starpulse.event_log.tables import policy_active as active, policy_versions 
 
 __all__ = [
     "active",
-    "create_missing",
-    "current",
     "held",
     "load",
     "stored",
@@ -49,28 +39,18 @@ __all__ = [
     "write",
 ]
 
-#: The same two tables before revision 8b26433ee2d7. The operator's chain may write a store `starpulse migrate` has not reached,
-#: and the revisions before 8b26433ee2d7 read these columns, so a missing table is created this way.
-_before_uuid_id = MetaData()
-_old_versions = Table(
-    versions.name,
-    _before_uuid_id,
-    Column("hash", String, primary_key=True),
-    Column("document", JSON, nullable=False),
-    Column("created_at", Float, nullable=False),
-)
-_old_active = Table(
-    active.name,
-    _before_uuid_id,
-    Column("id", Integer, primary_key=True, autoincrement=False),
-    Column("hash", String, ForeignKey(f"{versions.name}.hash"), nullable=False),
-    Column("activated_at", Float, nullable=False),
-)
+#: What the tables were named before revision 4aec4004eced; `held` reads a store `starpulse migrate` has not reached.
+_PREFIX = "starpulse_"
 
-_V, _A = f'"{versions.name}"', f'"{active.name}"'
-_SELECT = f'SELECT {_V}."document" FROM {_V} JOIN {_A} ON'
-_STORED = f'{_SELECT} {_A}."policy_version_id" = {_V}."id"'
-_STORED_BY_HASH = f'{_SELECT} {_A}."hash" = {_V}."hash"'
+
+def _query(prefix: str = "", by_hash: bool = False) -> str:
+    """The active version's document; `by_hash` joins as before revision 8b26433ee2d7."""
+    found, pointer = f'"{prefix}{versions.name}"', f'"{prefix}{active.name}"'
+    on = f'{pointer}."hash" = {found}."hash"' if by_hash else f'{pointer}."policy_version_id" = {found}."id"'
+    return f'SELECT {found}."document" FROM {found} JOIN {pointer} ON {on}'
+
+
+_STORED = _query()
 
 
 def stored(db: Connection, query: str = _STORED) -> Policy:
@@ -83,20 +63,6 @@ def stored_rows(db: Connection, query: str = _STORED) -> Rows:
     """The table rows of the active version, as `write` stored them; empty when none is active."""
     document = db.exec_driver_sql(query).scalar()  # fixed SQL: a cold worker compiles no statement (`fixed_sql`)
     return json.loads(document) if document is not None else {}
-
-
-def _by_hash(db: Connection) -> bool:
-    return any(column["name"] == "hash" for column in inspect(db).get_columns(active.name))
-
-
-def current(db: Connection) -> Policy:
-    """`stored` of a store at any revision, `starpulse migrate` run or not."""
-    return stored(db, _STORED_BY_HASH if _by_hash(db) else _STORED)
-
-
-def create_missing(db: Connection) -> None:
-    """Create each version table the store lacks, as the revisions `starpulse migrate` has yet to run expect it."""
-    _before_uuid_id.create_all(db)
 
 
 def version(db: Connection) -> str | None:
@@ -113,16 +79,12 @@ def write(db: Connection, policy: Policy) -> str:
     document = rows(policy)
     digest = sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
     now = time.time()
-    old = _by_hash(db)
-    kept, pointer = (_old_versions, _old_active) if old else (versions, active)
-    key = kept.c.hash if old else kept.c.id
-    found = db.execute(select(key).where(kept.c.hash == digest)).scalar()
+    found = db.execute(select(versions.c.id).where(versions.c.hash == digest)).scalar()
     if found is None:
-        added = insert(kept).values(hash=digest, document=document, created_at=now).returning(key)
+        added = insert(versions).values(hash=digest, document=document, created_at=now).returning(versions.c.id)
         found = db.execute(added).scalar_one()
-    named = {"id": 1, "hash": found} if old else {"slot": 1, "policy_version_id": found}
-    db.execute(delete(pointer))
-    db.execute(insert(pointer).values(**named, activated_at=now))
+    db.execute(delete(active))
+    db.execute(insert(active).values(slot=1, policy_version_id=found, activated_at=now))
     return digest
 
 
@@ -148,8 +110,12 @@ def held(url: str) -> Policy | None:
     try:
         with engine.connect() as db:
             inspector = inspect(db)
-            tables = inspector.has_table(versions.name) and inspector.has_table(active.name)
-            found = current(db) if tables else Policy()
+            found = Policy()
+            for prefix in ("", _PREFIX):
+                if inspector.has_table(prefix + versions.name) and inspector.has_table(prefix + active.name):
+                    columns = {column["name"] for column in inspector.get_columns(prefix + active.name)}
+                    found = stored(db, _query(prefix, "hash" in columns))
+                    break
     finally:
         engine.dispose()
     return found if found != Policy() else None

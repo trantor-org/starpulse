@@ -261,7 +261,7 @@ A task, doc and milestone answer with `id` (its UUID, never changed by a rename)
 
 The OpenAPI document lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so neither tracked document names them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor` and `GET /api/health` answer the models the document declares for them.
 
-A task's pull request link is keyed by the task's UUID (`starpulse_task_links`, events `link-written` and `link-removed` on the
+A task's pull request link is keyed by the task's UUID (`task_links`, events `link-written` and `link-removed` on the
 `task-link` stream), so a renamed task keeps its links. No HTTP route writes or removes one. A session publishes a
 `link-requested` CloudEvent to the bridge's ingest, whose data names the `task`, the `session` and `harness` asking, a `role`
 (`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`) and `url`, which the configured forge turns into a

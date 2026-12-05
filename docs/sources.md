@@ -49,7 +49,7 @@ one. Every step after a claim belongs to the claimed task, until the next claim 
 session's first claim or task-naming switch, when its launch branch names no task, belong to that first task.
 
 What the server keeps of a session is three folds, advanced as each batch of its signals arrives and stored in
-`starpulse_signal_folds` beside the session's `ledger` row (the settled tail and the state the folds resume from):
+`signal_folds` beside the session's `ledger` row (the settled tail and the state the folds resume from):
 
 - `calls`: what the session series count: the main thread's tool calls per activity and the prompt tokens of its first
   main request that held any.

@@ -20,7 +20,7 @@ runs a bare `starpulse serve --config <path>`; a flag overrides its key, and wit
 (`127.0.0.1`, `8766`). Serve binds its address once the config is accepted and before it creates the board, opens the history or starts a
 worker: when another process holds the port, it exits 1 with one line naming `--host:--port` and saying to pass `--port`,
 and prints no startup line.
-The Admin page's Board card sets how long each view keeps a Done card, for everyone viewing: the `admin.display` row of the history store's `starpulse_settings` table keeps it across restarts. The server reads the widest of the two views' keeps (up to 720 hours) and machine lanes follow it; a setting write publishes no event, so a widened keep reaches the served board on its next 30 s refresh. A config that still sets `hours`, or a unit that still passes `--hours`, now fails to load: delete it.
+The Admin page's Board card sets how long each view keeps a Done card, for everyone viewing: the `admin.display` row of the history store's `settings` table keeps it across restarts. The server reads the widest of the two views' keeps (up to 720 hours) and machine lanes follow it; a setting write publishes no event, so a widened keep reaches the served board on its next 30 s refresh. A config that still sets `hours`, or a unit that still passes `--hours`, now fails to load: delete it.
 
 ### Serve on a socket the service manager passes in
 
@@ -372,7 +372,7 @@ GET /api/machines  {items, total}: a page of the declared machines by name, each
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 GET /api/daily-reports
                    {items}: one machine's counts, summed durations and spend of its moves, read from the stored daily rows
-                   (`starpulse_daily_report`, one per machine, local day and transition, days cut at America/Phoenix
+                   (`daily_report`, one per machine, local day and transition, days cut at America/Phoenix
                    midnight) and never from an event table. The query requires `machine`, `since` and `until` (inclusive
                    local dates); `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
                    `month`, `year` or the whole `range` (the default); each item is `{bucket, count, seconds, steps, wte}`, where
@@ -409,7 +409,7 @@ POST /graphql      a Task's history is six fields of the Task detail: `lanePath`
                    `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
                    output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
                    `machine` is null, read by the task's UUID from its Stay rows; spend is stored once per Trajectory point
-                   (`starpulse_point_spend`), a Stay's being the points inside it, so spend sums within one machine
+                   (`point_spend`), a Stay's being the points inside it, so spend sums within one machine
                    without counting a request twice, and leaves out the open Stay and any time the task was off that
                    machine; `spend` is [] for a Stay no session spent
                    in and null when unknown.
@@ -441,7 +441,7 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
 ## Event store
 
 `starpulse/event_log/store` keeps one append-only stream per subject, `(subject_kind, subject_id)`, in
-`starpulse_stream_events` (migration 0027). A row is a typed envelope (`event_id`, `version`, `type`, `schema_version`,
+`stream_events` (migration 0027). A row is a typed envelope (`event_id`, `version`, `type`, `schema_version`,
 `at`, `actor`, `writer`, `definition_hash`, `causation_id`, `correlation_id`) and a JSON `payload`.
 
 - `EventStore.append(kind, id, expected_version, events)` is the one write path. It compares `expected_version` with the
@@ -455,7 +455,7 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   stamped with the newest version the registered steps reach. A step that raises `CannotUpcast` leaves the Event as
   stored and marks it legacy (`StoredEvent.legacy` holds the reason). A legacy stream takes no append: `append` raises
   `LegacyStream` naming the stream, and the board's `TaskHistory` turns that into `Refused`. A batch that carries a
-  `Migrated` Event is the one write a legacy stream takes, and the fold clears `starpulse_tasks.legacy` on it.
+  `Migrated` Event is the one write a legacy stream takes, and the fold clears `tasks.legacy` on it.
 - `event_log/migration_steps.py` holds the migration steps a field slice registers with `@step(name)`. `migrate(store,
   tasks)` runs each step once per task, appends the step's Events and a `Migrated {step}` marker in one append, skips a
   step whose marker the stream holds (so a second run appends nothing), and reports the tasks still legacy by id. A
@@ -473,8 +473,8 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
 ## Machine registry
 
 `MachineRegistry` (`starpulse/event_log/store/machine_registry.py`, migration 0030) keeps every machine definition ever
-activated in `starpulse_machine_versions`, keyed by the hash of the whole compiled definition (writers and `migrations`
-included), and one active hash per machine in `starpulse_machine_active`. Nothing prunes or rewrites either table.
+activated in `machine_versions`, keyed by the hash of the whole compiled definition (writers and `migrations`
+included), and one active hash per machine in `machine_active`. Nothing prunes or rewrites either table.
 
 - `MachineRegistry.append(...)` is `EventStore.append` for a command: it checks each State an Event names against the
   active `board` version and stamps the Event's `definition_hash`, so a replay reads each Event under the version that
@@ -506,34 +506,34 @@ the same for the governing policy as one JSON document.
 
 `starpulse/event_log/readmodel` folds the `task` streams into tables that answer reads by index, so no read loads every
 Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model:tasks`, in `Checkpoints`); each batch of 500
-commits its rows and the checkpoint together. The task rows (`starpulse_tasks`, `starpulse_task_criteria`, `starpulse_task_comments`,
-`starpulse_board_keys`, `starpulse_machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
+commits its rows and the checkpoint together. The task rows (`tasks`, `task_criteria`, `task_comments`,
+`board_keys`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
 them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
 folds each named Task from its whole History and replaces that Task's row alone, and given a `SearchIndex` its search row, since the replayed row folds to no position past the search checkpoint; a replay and an incremental fold give the
 same rows. Consumer cursors in
-`starpulse_checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
+`checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
 row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
 
-- `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, and
+- `tasks` (migration 0029) has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
   reader folding from a stale checkpoint adds no Criterion twice. A row already at every event of a batch, as a write that
   saves its row beside its events leaves it, is not rewritten or restated: the fold moves only its checkpoint, so it holds the
-  write lock briefly. `starpulse_task_criteria` holds one row per Criterion.
-  `starpulse_task_comments` (migration 0092) holds one row per comment, unique by task UUID and position, so a new comment
+  write lock briefly. `task_criteria` holds one row per Criterion.
+  `task_comments` (migration 0092) holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
-  `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
+  `tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
   dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.
-- Partial indexes `WHERE archived = 0` (`ix_starpulse_tasks_live_{id,state,milestone,assignee}`) keep the live set small
-  whatever the archive holds. `ix_starpulse_tasks_seq` serves the delta read. `ix_starpulse_tasks_dependents` (migration
+- Partial indexes `WHERE archived = 0` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
+  whatever the archive holds. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents` (migration
   0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
-  `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`,
+  `ix_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`,
   `ready(state, done)` (live Tasks in `state` whose every dependency is in `done`; a dependency with no row blocks) and
   `since(seq, limit)` (the delta: rows changed after a cursor, archived included). Each statement is a SQLAlchemy `Select`
   in `readmodel.queries`; its test asserts the plan uses an index and has no table scan.
-  `archived(before, limit)` pages the archive newest first (partial index `ix_starpulse_tasks_archived_updated`, migration 0031) and
+  `archived(before, limit)` pages the archive newest first (partial index `ix_tasks_archived_updated`, migration 0031) and
   `position()` is the highest `seq`, the cursor a cache keys on.
 - Only `readmodel` reads `readmodel.tables` (the `readmodel-table-private` import contract).
 
@@ -936,7 +936,7 @@ characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.ht
 ## Scheduler
 
 The scheduler is a switch, a capacity reading, an admission rule and a loop that acts on the rule. The switch is persisted in
-the `scheduler.enabled` row of the history store's `starpulse_settings` table, so it survives a restart, and it starts off. A missing row,
+the `scheduler.enabled` row of the history store's `settings` table, so it survives a restart, and it starts off. A missing row,
 an unreadable store or a malformed value reads as off. `[scheduler] state_dir` (relative to the config file) is where `starpulse migrate` looks for the older
 state files. The toggle file of that older name (`TOGGLE_FILE` in `scheduler/model/toggle.py`) beside the config or in `state_dir` is imported once by `starpulse migrate`, keeping its modification
 time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`.
@@ -1082,7 +1082,7 @@ with no restart, and the sampler's full/free lines follow it. The override survi
 The quiet hours are a daily window, from `start` up to but not including `end` on `timezone`'s wall clock, in which the
 loop admits nothing; an `end` before the `start` runs past midnight. Sessions already running continue, and the loop
 still finishes and settles them: only admission stops, as with the switch off. The window is the `scheduler.quiet_hours`
-row of `starpulse_settings`, so it survives a restart; no row, or one that cannot be read, is no window. Setting it wakes
+row of `settings`, so it survives a restart; no row, or one that cannot be read, is no window. Setting it wakes
 the loop, so a window that no longer covers now admits at once. There is no config key: the operator sets it from
 StarPulse Admin, whose Scheduler card has a **Quiet hours** row (a switch, start and end times, and Save) that
 sends the browser's own zone with the times.
@@ -1112,7 +1112,7 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   `StarPulse scheduler: <task> admitted|refused (<dimension> full|no agent profile) enforced_rank=<n>`.
   The rank numbers the admitted tasks from 1; a refused task has none.
 
-The run ledger is the history store's `starpulse_scheduler_runs` table (migration 0016, renamed by 0028), one row per finished run: its task, tier,
+The run ledger is the history store's `scheduler_runs` table (migration 0016, renamed by 0028), one row per finished run: its task, tier,
 points, outcome, duration in seconds, the peak demand it drew on each dimension and the epoch second it was recorded. Event-log pruning never deletes
 it, and the store's snapshot carries it. The ledger file of that older name (`LEDGER_FILE` in `scheduler/model/ledger.py`) in `state_dir` when set, else beside the config, is imported by `starpulse migrate`
 once into an empty table, each run stamped with the file's modification time, then renamed to the same name plus `.imported`. While
@@ -1177,7 +1177,7 @@ same session revives that run instead of starting another.
 The scheduler never moves a task for an idle session. The sampler period (60 seconds) is the only timer; it finishes
 runs and never admits.
 
-The runs in flight, each task's last start time and the capacity sample last written live in `starpulse_worker_state`
+The runs in flight, each task's last start time and the capacity sample last written live in `worker_state`
 (`scheduler.inflight`, `scheduler.starts`, `scheduler.sample`), so a restart restores them: the `scheduler` query still
 lists the sessions, the loop still settles and records them, and a task it already started is not started again. A restart
 logs `StarPulse scheduler: restored N in-flight`. A start still inside 15 minutes (`START_COOLDOWN`) is not admitted
@@ -1473,7 +1473,7 @@ fsyncs a batch of rows, 1000 at most, before it deletes that batch, so a write t
 writable) deletes nothing and logs the failure, and the next run retries. A crash between the write and the
 delete archives those rows again, so a reader of the archive keys a row on `id`.
 
-Each line is one JSON object with every column of `starpulse_events`:
+Each line is one JSON object with every column of `events`:
 
 ```json
 {"id":1,"stream":"machine:events","event_id":"evt-1","fields":{"machine":"m","event":"A"},"at":1788307200.5}
@@ -1555,7 +1555,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into
   the flow's. A step's `data` is not sent (`_interned` in `views/model/encoding.py`);
 - `archived_today` counts the tasks archived since local midnight by `archived_at`, the time of a task's last `Archived` event
-  (one range of `ix_starpulse_tasks_archived_at`, `archived_since`, migration 0083), never `updated_at`, which any later write
+  (one range of `ix_tasks_archived_at`, `archived_since`, migration 0083), never `updated_at`, which any later write
   to an archived task moves; an archived
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
@@ -1564,7 +1564,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   criteria reads the task query's `record`.
 
 The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks
-newest first from one range of `ix_starpulse_tasks_archived_at`, and `finishedWithinDays` keeps the Done ones that entered a done lane
+newest first from one range of `ix_tasks_archived_at`, and `finishedWithinDays` keeps the Done ones that entered a done lane
 in that many days; beside `similarTo` it also keeps the open tasks, and the index ranks only those. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 

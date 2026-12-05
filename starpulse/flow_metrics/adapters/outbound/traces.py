@@ -1,4 +1,4 @@
-"""The `starpulse_traces` table: a Trace row per case, written as its session folds, read as trace clusters and as
+"""The `traces` table: a Trace row per case, written as its session folds, read as trace clusters and as
 one task's Traces."""
 
 from typing import Any

@@ -1,6 +1,6 @@
 """The one Milestone model: every field a request, an Event, a stored row or a response carries about a milestone, typed once.
 
-A surface (the create body, the edit body, the milestone response, the `starpulse_milestones` columns) names a milestone
+A surface (the create body, the edit body, the milestone response, the `milestones` columns) names a milestone
 field as the model does; `EXTRA` names what a surface holds that is not milestone data, and
 `tests/unit/contracts/test_task_model.py` fails on a name or a type the model does not define.
 """

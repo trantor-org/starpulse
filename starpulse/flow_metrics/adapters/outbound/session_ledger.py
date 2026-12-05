@@ -1,4 +1,4 @@
-"""The sessions' folds as the event log keeps them: `starpulse_signal_folds`, advanced one export at a time.
+"""The sessions' folds as the event log keeps them: `signal_folds`, advanced one export at a time.
 
 A session has four rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads), the
 `cost` and `spend` results the views combine, and `calls`, the totals the session series count
@@ -11,7 +11,7 @@ go on meanwhile; it takes that lock (`BEGIN IMMEDIATE`) only to write. Instead t
 turns, so each folds what the last one stored and a session's arrive in order; all of them come from the one process that
 runs the receiver.
 
-The lists of a fold that only grow are kept apart, in `starpulse_signal_fold_parts`, so a fold writes what it added
+The lists of a fold that only grow are kept apart, in `signal_fold_parts`, so a fold writes what it added
 rather than rewriting them whole: the ledger's settled step rows (`ledger`) and its signals not yet settled (`tail`), and
 the `spend` fold's settled steps. A part is the slice of such a list one fold added, under that fold's revision; the list
 is its parts in revision order, then what the `signal_folds` row holds. A fold rewrites a part only to drop what left the
@@ -55,7 +55,7 @@ log = logging.getLogger(__name__)
 #: Held by the one export or `close` folding, from the read of its session's fold to the write of it.
 _TURN = threading.Lock()
 
-#: The settings key counting the writes of `starpulse_signal_folds`; the highest `folded_through` of any row.
+#: The settings key counting the writes of `signal_folds`; the highest `folded_through` of any row.
 REVISION = "signal_folds_revision"
 #: The view that holds a session's ledger state, and the views its results are kept under.
 LEDGER = "ledger"
@@ -69,7 +69,7 @@ _KEYS: dict[str, Callable[[dict[str, Any]], str]] = {
 }
 
 _SETTLED = text(
-    "SELECT harness, session, result FROM starpulse_signal_fold_parts WHERE view = 'spend' AND (harness, session) IN"
+    "SELECT harness, session, result FROM signal_fold_parts WHERE view = 'spend' AND (harness, session) IN"
     " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(:keys)) ORDER BY part"
 ).columns(signal_fold_parts.c.harness, signal_fold_parts.c.session, signal_fold_parts.c.result)
 

@@ -26,15 +26,11 @@ class Family(NamedTuple):
     reads: tuple[str, ...]
 
 
-def _t(*names: str) -> tuple[str, ...]:
-    return tuple(f"starpulse_{name}" for name in names)
-
-
 FAMILIES: dict[str, Family] = {
-    "snapshots": Family(_t("snapshot_deltas"), _t("tasks")),
-    "task_spend": Family(_t("task_sessions", "task_phase_spend"), _t("signal_folds", "signal_fold_parts")),
+    "snapshots": Family(("snapshot_deltas",), ("tasks",)),
+    "task_spend": Family(("task_sessions", "task_phase_spend"), ("signal_folds", "signal_fold_parts")),
 }
-_DURABLE = _t(
+_DURABLE = (
     "events",
     "machine_events",
     "latest_events",
@@ -65,7 +61,7 @@ _DURABLE = _t(
     "stays",
     "milestones",
     "point_spend",
-) + (  # unprefixed: the inbox's names are the readers' own, and new tables take no prefix
+) + (  # the inbox's names are the readers' own
     "github_inbox",
     "github_inbox_state",
     "github_reconcile_state",
@@ -78,11 +74,11 @@ _DURABLE = _t(
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
-    **dict.fromkeys(_t("worker_state"), "ephemeral"),
-    **dict.fromkeys(_t("leases"), "dead"),
+    **dict.fromkeys(("worker_state",), "ephemeral"),
+    **dict.fromkeys(("leases",), "dead"),
 }
 
-#: The `starpulse_signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
+#: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
 UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
 
@@ -90,45 +86,45 @@ UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
-    "starpulse_events": "Task History and the log's followers",
-    "starpulse_machine_events": "machine state, conformance and session delivery",
-    "starpulse_latest_events": "the Board's newest holder and machine facts",
-    "starpulse_lane_changes": "lane history, conformance replay and the board import",
-    "starpulse_learned_steps": "run graphs drawn from the steps seen",
-    "starpulse_stream_events": "the event store's optimistic-concurrency writes and projections",
-    "starpulse_checkpoints": "each log reader's resume position",
-    "starpulse_settings": "operator settings and reader cursors",
-    "starpulse_worker_state": "worker status and the series `/metrics` relays",
-    "starpulse_scheduler_runs": "scheduler admission and its run metrics",
-    "starpulse_retired_tasks": "task reads of a retired task",
-    "starpulse_pull_requests": "the task's pull request state",
-    "starpulse_machine_versions": "the machine registry",
-    "starpulse_machine_active": "the machine registry",
+    "events": "Task History and the log's followers",
+    "machine_events": "machine state, conformance and session delivery",
+    "latest_events": "the Board's newest holder and machine facts",
+    "lane_changes": "lane history, conformance replay and the board import",
+    "learned_steps": "run graphs drawn from the steps seen",
+    "stream_events": "the event store's optimistic-concurrency writes and projections",
+    "checkpoints": "each log reader's resume position",
+    "settings": "operator settings and reader cursors",
+    "worker_state": "worker status and the series `/metrics` relays",
+    "scheduler_runs": "scheduler admission and its run metrics",
+    "retired_tasks": "task reads of a retired task",
+    "pull_requests": "the task's pull request state",
+    "machine_versions": "the machine registry",
+    "machine_active": "the machine registry",
     "machines": "the machine registry",
     "machine_states": "the machine record's state ids",
-    "starpulse_policy_versions": "the policy store",
-    "starpulse_policy_active": "the policy store",
-    "starpulse_session_tasks": "billing a session's spend to its dispatched task",
-    "starpulse_task_links": "a task's pull request links",
-    "starpulse_daily_report": "the daily report",
-    "starpulse_doc_index": "the board's doc reads",
-    "starpulse_traces": "the task trace",
-    "starpulse_stays": "time and spend per state",
+    "policy_versions": "the policy store",
+    "policy_active": "the policy store",
+    "session_tasks": "billing a session's spend to its dispatched task",
+    "task_links": "a task's pull request links",
+    "daily_report": "the daily report",
+    "doc_index": "the board's doc reads",
+    "traces": "the task trace",
+    "stays": "time and spend per state",
     "trajectory_points": "a task's Trajectory, machine path and drawer events",
     "trajectory_tasks": "a task's Trajectory, machine path and drawer events",
     "trajectory_codes": "a task's Trajectory, machine path and drawer events",
-    "starpulse_point_spend": "spend per state and per task",
-    "starpulse_signal_folds": "task spend and the skill series on `/metrics`",
-    "starpulse_signal_fold_parts": "the session ledger's next fold and task spend",
-    "starpulse_task_sessions": "task spend",
-    "starpulse_task_phase_spend": "task spend norms",
-    "starpulse_tasks": "the Board and task views",
-    "starpulse_task_criteria": "the task view and the task actor",
-    "starpulse_task_comments": "the task view",
-    "starpulse_board_keys": "task lookup by any of its names",
-    "starpulse_machine_tasks": "the Board's lanes",
-    "starpulse_milestones": "the milestone views",
-    "starpulse_snapshot_deltas": "the Board's change feed",
+    "point_spend": "spend per state and per task",
+    "signal_folds": "task spend and the skill series on `/metrics`",
+    "signal_fold_parts": "the session ledger's next fold and task spend",
+    "task_sessions": "task spend",
+    "task_phase_spend": "task spend norms",
+    "tasks": "the Board and task views",
+    "task_criteria": "the task view and the task actor",
+    "task_comments": "the task view",
+    "board_keys": "task lookup by any of its names",
+    "machine_tasks": "the Board's lanes",
+    "milestones": "the milestone views",
+    "snapshot_deltas": "the Board's change feed",
     "github_inbox": "the GitHub webhook consumer",
     "github_inbox_state": "the GitHub inbox's delivery position",
     "github_reconcile_state": "the GitHub reconcile cursor",

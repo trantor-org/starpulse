@@ -32,7 +32,7 @@ The `starpulse.board.Board` the server holds says:
   and `archived: false` restoring; `DELETE /api/docs/<id>` archives; `POST /api/docs/batch` applies `create`, `patch` and `archive` ops in order).
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it
-  places into StarPulse's own store (`starpulse_machine_events`, `starpulse_lane_changes`), and the page reads that
+  places into StarPulse's own store (`machine_events`, `lane_changes`), and the page reads that
   store: a `Board` has no history of its own.
 
 `starpulse.board.adapters.native`, the default, holds a task only in its History (the `task` event stream) and writes no
@@ -45,7 +45,7 @@ the task's comments; a restore returns the task to the board's tasks and never r
 A move, edit or reopen out of Done returns a completed task to its lane, and a restore does the same for a
 task whose status already left Done, which the board would otherwise hold as archived.
 A retire takes a finished task off the
-board into the history store's `starpulse_retired_tasks` table (migration 0017), one row per front matter `id` with
+board into the history store's `retired_tasks` table (migration 0017), one row per front matter `id` with
 the file's name and text byte for byte and its front matter `milestone` (indexed with the id, migration 0065), so a read
 by id or milestone probes an index; event-log pruning never touches it; a board keeps none until it starts,
 since the table is in the store it starts on. A new task numbers past every retired one, a transition rule's dependency
@@ -85,7 +85,7 @@ Each open task in the snapshot carries `workable` and `workable_since` (epoch se
 not workable while a dependency is not done (completed, or in the `done` lane) or while it is Waiting on an event its
 Start Criteria name; a Waiting task with neither is workable. It is workable since the latest of when it entered its lane
 and when each dependency was done.
-A milestone is a row of `starpulse_milestones` written in the transaction that appends its `milestone-created`,
+A milestone is a row of `milestones` written in the transaction that appends its `milestone-created`,
 `milestone-edited`, `milestone-archived` or `milestone-restored` event to the `milestone` stream; a new one takes the
 next number past every row. The board reads and writes no milestone file: a file in `milestones/` or
 `archive/milestones/` is ignored, and before the board is attached to its event log it holds no milestone and refuses

@@ -9,7 +9,7 @@ from starpulse.github.adapters.outbound.inbox import metadata as github_metadata
 
 METADATA = [metadata, store_metadata, readmodel_metadata, github_metadata]
 #: A column the release before this one still reads, so a later migration drops it (expand/contract).
-_LEGACY_COLUMN = ("starpulse_tasks", "meta")
+_LEGACY_COLUMN = ("tasks", "meta")
 
 
 def include_object(obj: object, name: str | None, *_: object) -> bool:

@@ -254,7 +254,7 @@ The server serves the same facts to a mod over `POST /graphql`: the `tasks` quer
 ## The pull-request store
 
 With the config's `pull_requests` not false, the pulls context (a thread of the `contexts` child `serve` supervises, or `starpulse worker pulls`) keeps a store of pull requests (table
-`starpulse_pull_requests`) as a projection of the lifecycle events, and polls GitHub for nothing. A task's `machine:events` entry (`PR_OPENED`, `PR_READY`, `PUSHED`, `CHECKS_PASSED`, `CHECKS_FAILED`,
+`pull_requests`) as a projection of the lifecycle events, and polls GitHub for nothing. A task's `machine:events` entry (`PR_OPENED`, `PR_READY`, `PUSHED`, `CHECKS_PASSED`, `CHECKS_FAILED`,
 `CONFLICTED`, `MERGEABLE`, `THREADS_CHANGED`, `PR_MERGED`, `PR_CLOSED`) lands on the pull requests the Board says the task cites, and a completed `ci:jobs` entry sets the head commit and its job's result on the
 record of the pull request it names. An entry applied twice leaves the record as once did, so the log may be replayed from any point: a start on a store that holds records replays only the entries appended after the cursor the replay keeps in the `pulls.cursor` worker state, a start on a new or wiped store replays every entry the log retains, and a second reader per stream, taken before the replay, hands over each entry appended meanwhile, so a `PR_MERGED` published during a restart is applied without waiting for the replay to end. A close names its pull request in the entry's `repository` and `pr` fields and applies to that one alone, none once the store holds it closed; a close that names none applies only when the task cites a single open pull request.
 A pull request no task's events name enters the store from a webhook delivery, which also sets its head branch, base, merge commit and changed files. No endpoint reads a pull request from GitHub on request: the `refresh_token_env` setting is gone, and a config that sets the key is refused.
@@ -325,9 +325,10 @@ violations](serving.md#conformance-violations) counts the same judgment live.
 ## Showing the board policy
 
 `starpulse policy show [--config starpulse.toml]` prints the board policy that governs, as one JSON line. It is not an agent
-verb: it reads no server and `help --agent` leaves it out. The store holds the policy in eight `starpulse_policy_*`
-tables (`lanes`, `routes`, `exits`, `watches`, `rules`, `vocabularies`, `profiles`, `tools`), created by the
-schema chain and empty until a migration fills them. `source` is `database` when any of them holds a row, else `files`:
+verb: it reads no server and `help --agent` leaves it out. The store holds the policy as eight lists (`lanes`, `routes`,
+`exits`, `watches`, `rules`, `vocabularies`, `profiles`, `tools`) in versioned documents (`policy_versions`;
+`policy_active` names the one in force), empty until a migration writes one. `source` is `database` when any list holds a
+row, else `files`:
 the policy then comes from the board machine (`states`, `events`, `writers`) and the `[board]` settings (`guards`,
 `types`, `default_profiles`) the config names. The other keys are those eight lists, each row with the columns of its table
 (a `lanes` row is `{name, role, position, skill}`). The exit code is 0 once printed, 1 for a store not at the schema head
@@ -351,8 +352,13 @@ policy the operator declares. The operator declares a `starpulse.board.model.pol
 [board.policy]
 declared = "policy/declared.py:POLICY"   # the file, and the Policy or zero-argument function in it (default POLICY)
 migrations = "policy/migrations"         # the operator's Alembic chain; created on the first run
-version_table = "starpulse_operator_policy_version"   # optional; this is the default
+version_table = "operator_policy_version"   # optional; this is the default
 ```
+
+A chain scaffolded when the default was `starpulse_operator_policy_version` takes one hand edit: set `VERSION_TABLE` in its
+`env.py`, and `version_table` if the config names it, to `operator_policy_version`. `starpulse migrate`, which renames the
+table, exits 2 until then, and the chain refuses to upgrade a store `starpulse migrate` has not reached. A rollback past
+that rename sets both back.
 
 The chain is a second Alembic chain beside StarPulse's, versioned in its own table. Each migration carries `CHANGES`: for every
 table whose rows differ, the rows added, the rows removed, and for each changed row its key and only the columns that differ
@@ -372,7 +378,7 @@ key, a second run leaves the same rows, and a downgrade restores the prior polic
 
 A table falls back to `{"before": [...], "after": [...]}`, the whole table on each side (the form older migrations hold, which
 stay readable), when a key repeats in it or the keyed rows would not rebuild a side in order: `routes` and `exits` are read in
-insert order, so only rows appended at the end, edited in place or removed from the end stay keyed. The chain's head therefore records the policy The chain's head therefore records the policy
+insert order, so only rows appended at the end, edited in place or removed from the end stay keyed. The chain's head therefore records the policy
 the store should hold. The first run scaffolds the chain's `env.py` and an `alembic.ini` (`script_location` and the store's `sqlalchemy.url`, password hidden) beside it; apply
 the chain with `alembic -c <migrations>/alembic.ini upgrade head`. A title (`-m`) may hold backslashes and quotes: they are escaped in the migration's docstring.
 
@@ -481,7 +487,7 @@ is not SQLite, which its own backup tool owns. The read lock is held only for th
 
 ## Session folds in the history database
 
-The adapters send each harness signal to the server, which folds it into the session's `ledger`, `spend`, `calls` and `cost` rows in `starpulse_signal_folds` and keeps no signal row. No verb fills or reads them: the `signal-folds` follower and a task's GraphQL `spend` field read the fold rows, and no prune deletes them.
+The adapters send each harness signal to the server, which folds it into the session's `ledger`, `spend`, `calls` and `cost` rows in `signal_folds` and keeps no signal row. No verb fills or reads them: the `signal-folds` follower and a task's GraphQL `spend` field read the fold rows, and no prune deletes them.
 
 ## Reloading a running serve
 
@@ -540,7 +546,7 @@ imports nothing and verifies again. `--dry-run` imports into a scratch store and
 
 ## Indexing a board's docs
 
-A doc is found by its id, UUID or former id through the store's `starpulse_doc_index` table (id, title, type, path and
+A doc is found by its id, UUID or former id through the store's `doc_index` table (id, title, type, path and
 `names`, the UUID and former ids, of every file under `docs/` and `archive/docs/`), never by walking the tree. `serve`
 gives every doc file with no row its row, and every row whose file's `names` changed the new ones, at start;
 the doc writers (create, edit, archive, restore, move) keep the rows current. A doc of another file type (`.csv`,

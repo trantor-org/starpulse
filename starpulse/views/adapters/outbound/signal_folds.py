@@ -1,4 +1,4 @@
-"""The analytics views' per-session folds, read from `starpulse_signal_folds`, and the worker that counts them into the
+"""The analytics views' per-session folds, read from `signal_folds`, and the worker that counts them into the
 skill-cost series.
 
 Ingest writes the folds (`flow_metrics.adapters.outbound.session_ledger`), so nothing here folds a signal: `window` and
@@ -52,9 +52,9 @@ _OWN = (
 #: Whether a session naming the task began before the floor or is not yet summed into its stored phase rows: without
 #: one those rows are what its folds sum to in the window, and no fold is read or decoded.
 _UNSTORED = text(
-    "SELECT EXISTS (SELECT 1 FROM starpulse_task_sessions AS s"
+    "SELECT EXISTS (SELECT 1 FROM task_sessions AS s"
     # CROSS JOIN fixes the order: from the task's sessions, never a walk of every spend fold by `view`
-    " CROSS JOIN starpulse_signal_folds AS f ON f.view = 'spend' AND f.harness = s.harness AND f.session = s.session"
+    " CROSS JOIN signal_folds AS f ON f.view = 'spend' AND f.harness = s.harness AND f.session = s.session"
     " WHERE s.task = :task AND (f.first_at < :floor OR f.folded_through > :cursor))"
 )
 _CURSOR = select(settings.c.value).where(settings.c.key == task_spend.CURSOR)
@@ -62,16 +62,16 @@ _ROWS = select(task_phase_spend.c.phase, task_phase_spend.c.row).where(task_phas
 #: Run on the driver's own cursor on each modal open, from the peers index alone: the tasks with a row in the window,
 #: then the window's rows of those among them in the asked task's cell. Each is one JSON array: the driver drops
 #: Python's lock around every row it steps, so beside other threads thousands of rows wait thousands of times
-_WINDOW_TASKS = "SELECT json_group_array(DISTINCT task) FROM starpulse_task_phase_spend WHERE last_at >= :floor"
+_WINDOW_TASKS = "SELECT json_group_array(DISTINCT task) FROM task_phase_spend WHERE last_at >= :floor"
 _PEERS = (
     "SELECT json_group_array(json_array(task, phase, profile, json(printf('%!.17g', wte))))"  # 17 digits: wte whole
-    " FROM starpulse_task_phase_spend"
+    " FROM task_phase_spend"
     " WHERE last_at >= :floor AND task IN (SELECT value FROM json_each(:members))"
 )
 _WINDOW = (
     text(
-        "SELECT view, harness, session, first_at, result FROM starpulse_signal_folds"
-        " INDEXED BY ix_starpulse_signal_folds_last_at"  # SQLAlchemy's SQLite dialect renders no table hint
+        "SELECT view, harness, session, first_at, result FROM signal_folds"
+        " INDEXED BY ix_signal_folds_last_at"  # SQLAlchemy's SQLite dialect renders no table hint
         " WHERE view IN :views AND last_at >= :floor ORDER BY first_at, harness, session"
     )
     .bindparams(bindparam("views", expanding=True))

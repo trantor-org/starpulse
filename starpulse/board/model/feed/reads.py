@@ -330,7 +330,7 @@ class ReadMethods:
 
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,
-        read from `starpulse_machine_tasks`; none for a machine the feed does not draw."""
+        read from `machine_tasks`; none for a machine the feed does not draw."""
         if since is None:
             return self._read_model.machine_tasks(flow, since)
         return self._machines().window(flow, since)

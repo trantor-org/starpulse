@@ -1,4 +1,4 @@
-"""Each lifecycle machine's tasks, read from `starpulse_machine_tasks`, and the API child's `move` deltas for them.
+"""Each lifecycle machine's tasks, read from `machine_tasks`, and the API child's `move` deltas for them.
 
 The Board child's projector folds `machine:events` into that table (`event_log/readmodel/projector.py`); a page reads
 the rows per request. The API child keeps no machine state: it holds only a cursor on the table's `seq` and publishes

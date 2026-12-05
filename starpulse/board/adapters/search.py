@@ -42,7 +42,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 
 logger = logging.getLogger(__name__)
 
-_TABLE = "starpulse_task_search"
+_TABLE = "task_search"
 #: `title_key` is the title casefolded with its spaces collapsed, which a create's duplicate search looks a title up by.
 _CREATE = (
     f"CREATE TABLE IF NOT EXISTS {_TABLE} (task_row INTEGER PRIMARY KEY, task TEXT NOT NULL, title TEXT NOT NULL, "
@@ -81,7 +81,7 @@ _MATCHED = _one_row(
 #: A row per piece: its task, which field and character span of it the piece is, the hash of the text embedded (so an
 #: unchanged piece keeps its vector when its task changes) and its vector's sign bits. `id` only grows (AUTOINCREMENT), so a piece stored again never takes an old row's id: a search tells what
 #: changed from the newest id alone. The full vector, as float16, is the row of `_VALUES` under the same id.
-_VECTORS = "starpulse_task_vectors"
+_VECTORS = "task_vectors"
 _CREATE_VECTORS = (
     f"CREATE TABLE IF NOT EXISTS {_VECTORS} (id INTEGER PRIMARY KEY AUTOINCREMENT, task_row INTEGER NOT NULL, "
     "model TEXT NOT NULL, piece INTEGER NOT NULL, field TEXT NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, "
@@ -89,7 +89,7 @@ _CREATE_VECTORS = (
 )
 #: Each embedded task's first piece, which counts the embedded tasks without walking their pieces.
 _CREATE_FIRSTS = f"CREATE INDEX IF NOT EXISTS {_VECTORS}_firsts ON {_VECTORS} (model, task_row) WHERE piece = 0"
-_VALUES = "starpulse_task_vector_values"
+_VALUES = "task_vector_values"
 _CREATE_VALUES = f"CREATE TABLE IF NOT EXISTS {_VALUES} (id INTEGER PRIMARY KEY, vector BLOB NOT NULL)"
 _DROP_VALUES = text(f"DELETE FROM {_VALUES} WHERE id IN (SELECT id FROM {_VECTORS} WHERE task_row = :row)")
 _DROP_VECTORS = text(f"DELETE FROM {_VECTORS} WHERE task_row = :row")
@@ -97,7 +97,7 @@ _DROP_OTHER_VALUES = text(f"DELETE FROM {_VALUES} WHERE id IN (SELECT id FROM {_
 _DROP_OTHER_RECIPES = text(f"DELETE FROM {_VECTORS} WHERE model != :model")
 #: What a search may filter a task by, a row per task: its labels, each on its own line so a label matches whole, and
 #: when it finished (settled, or entered the done lane), NULL while it is open.
-_FACETS = "starpulse_task_facets"
+_FACETS = "task_facets"
 _CREATE_FACETS = (
     f"CREATE TABLE IF NOT EXISTS {_FACETS} (task_row INTEGER PRIMARY KEY, labels TEXT NOT NULL, finished_at REAL)"
 )
@@ -156,7 +156,7 @@ _HITS = _one_row(
 )
 #: The tasks that may lack vectors, a row each: a changed task adds itself, storing its pieces removes it, and `open`
 #: adds the tasks lacking any, so a pass with nothing to embed reads one empty table, never every task.
-_PENDING_TABLE = "starpulse_task_pending"
+_PENDING_TABLE = "task_pending"
 #: The pending set's size and a sum over it: it moves when a task is marked pending or embedded, so `keep_embedding` wakes
 #: for those only. Each row is reduced first: the sum of whole 56-bit rows overflows SQLite's integer.
 _PENDING_SIGNAL = f"SELECT count(*), coalesce(sum(task_row % 1000000007), 0) FROM {_PENDING_TABLE}"

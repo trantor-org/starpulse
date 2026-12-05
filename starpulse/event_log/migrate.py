@@ -47,8 +47,13 @@ _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 #: The last revision before the squash, and the release that carries a store there.
 PRE_SQUASH_HEAD = "0057"
 BRIDGE_RELEASE = "v0.5.0-04d5169"
+#: The prefix every table carried until revision 4aec4004eced dropped it.
+_PREFIX = "starpulse_"
+#: Where a store below that revision records its own. Alembic writes the version after a revision returns, so this table
+#: is renamed here, outside the chain.
+_OLD_VERSION_TABLE = _PREFIX + VERSION_TABLE
 #: The tables the chain before the squash made and nothing has declared or read since.
-_RETIRED = ("starpulse_summary_basis", "starpulse_source_instances", "starpulse_forward_instances")
+_RETIRED = tuple(_PREFIX + name for name in ("summary_basis", "source_instances", "forward_instances"))
 #: The table an older release kept to record a reader floor, which no release reads now. Its name is spelled in parts so
 #: no source line names the retired floor.
 _FLOOR_TABLE = "_".join(("starpulse", "reader", "floor"))
@@ -170,9 +175,15 @@ def _refusal(engine: Engine, recorded: str | None) -> StoreNotMigrated:
 
 
 def _recorded(db: Connection, version_table: str = VERSION_TABLE) -> str | None:
-    if not inspect(db).has_table(version_table):
-        return None
-    return db.execute(text(f"SELECT version_num FROM {version_table}")).scalar()
+    for table in (version_table, _PREFIX + version_table):
+        if inspect(db).has_table(table):
+            return db.execute(text(f"SELECT version_num FROM {table}")).scalar()
+    return None
+
+
+def _move_version_table(db: Connection, old: str, new: str) -> None:
+    if inspect(db).has_table(old):
+        db.exec_driver_sql(f"ALTER TABLE {old} RENAME TO {new}")
 
 
 def revision(engine: Engine) -> str:
@@ -191,6 +202,7 @@ def migrate(engine: Engine, board: str | None = None) -> None:
             recorded = _recorded(db)
             if _ahead(recorded) or _below_squash(recorded):
                 raise _refusal(engine, recorded)
+            _move_version_table(db, _OLD_VERSION_TABLE, VERSION_TABLE)
             db.exec_driver_sql(f"DROP TABLE IF EXISTS {_FLOOR_TABLE}")
             if recorded == PRE_SQUASH_HEAD:
                 for table in _RETIRED:
@@ -206,7 +218,10 @@ def downgrade(engine: Engine, to: str) -> None:
     """Take the store `engine` opens back to revision `to`, in one transaction: a revision that cannot go back raises and
     leaves the store as it was."""
     with _RUNNING, engine.connect() as db, _rewriting(db):
+        _move_version_table(db, _OLD_VERSION_TABLE, VERSION_TABLE)
         command.downgrade(alembic_config(db, _MIGRATIONS), to)
+        if inspect(db).has_table(f"{_PREFIX}events"):  # below the rename: the older release reads the old name
+            _move_version_table(db, VERSION_TABLE, _OLD_VERSION_TABLE)
 
 
 @contextmanager

@@ -1,4 +1,4 @@
-"""A card's derived fields, restated onto its `starpulse_tasks` row in the transaction that changed what they derive from, so
+"""A card's derived fields, restated onto its `tasks` row in the transaction that changed what they derive from, so
 a list reads them with no resolver pass. They leave `seq` alone: the machine stream has no Task Event to number."""
 
 from collections.abc import Collection, Mapping
@@ -12,7 +12,7 @@ from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.board_lanes import lane_id
 
-#: The `starpulse_tasks` columns a fold neither reads nor writes: derived.
+#: The `tasks` columns a fold neither reads nor writes: derived.
 STORED = ("phase", "substate", "skill", "prs")
 
 

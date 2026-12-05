@@ -1,7 +1,7 @@
 """Gives each Task back the criteria its History records and its rows lost, with their check marks.
 
-Revision 0113 rebuilt `starpulse_tasks` with foreign keys on, so dropping the old table cascaded into
-`starpulse_task_criteria`. History kept every criterion. A Task given criteria again since then holds only those,
+Revision 0113 rebuilt `tasks` with foreign keys on, so dropping the old table cascaded into
+`task_criteria`. History kept every criterion. A Task given criteria again since then holds only those,
 numbered from 1, so a plain refold would list them twice.
 """
 
