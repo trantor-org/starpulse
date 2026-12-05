@@ -1404,6 +1404,10 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   while nothing changes. The `starpulse-idle-holders-block-ready` rule notifies when the oldest has idled over an hour,
   they are half or more of
   `starpulse_board_in_progress_tasks`, and Ready work waits; it never moves a task.
+- `starpulse_task_actor_hook_since_timestamp_seconds`: when the oldest call still queued or running on the actor's hook
+  queue (such as a holder nudge, pin or end, or a park, release or close hook) was queued; 0 when none. A closed-lane end
+  handed to its own end threads is not counted. The `starpulse-hook-queue-wait` rule notifies when that is over 600
+  seconds ago for 5 minutes.
 
 A hold or flag comment lists the first three reasons and a count of the rest, and is clipped to 4000 characters
 (`COMMENT_CAP`), so a failed probe of hundreds of references does not write a 26 KB comment.
