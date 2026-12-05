@@ -38,26 +38,12 @@ class SkillBadRequest(SkillRefusal, BadRequest):
     """A 400 a skill satisfies."""
 
 
-class UnrecognisedUrl(BadRequest):
-    """A URL no configured forge adapter recognises: the URL and the adapter instances that were asked."""
-
-    url: str
-    adapters: list[str]
-
-
 class Unauthorized(ApiError):
     """A 401: a push whose bearer token is missing or wrong."""
 
 
 class Forbidden(ApiError):
     """A 403: a write from a source that may not write, or another web page."""
-
-
-class NotHolder(Forbidden):
-    """A link request from a session that does not hold the task: the session, and the session that does (None: none)."""
-
-    session: str
-    holder: str | None = None
 
 
 class NotFound(ApiError):
@@ -83,14 +69,6 @@ class NotLive(Conflict):
     """A dispatch refused because no harness confirms the session live: that session, which a caller may replace."""
 
     not_live: str
-
-
-class DeliveredElsewhere(Conflict):
-    """A `delivers` link of a pull request that already delivers another task, named by UUID and current handle."""
-
-    ref: str
-    task: str
-    handle: str
 
 
 class TooLarge(ApiError):
@@ -130,11 +108,11 @@ class Unavailable(ApiError):
 #: The refusals of each status, the plain one first then each that names more, which `refusal` picks by the fields a
 #: body carries. Every write route declares these.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
-    400: (BadRequest, SkillBadRequest, UnrecognisedUrl),
+    400: (BadRequest, SkillBadRequest),
     401: (Unauthorized,),
-    403: (Forbidden, NotHolder),
+    403: (Forbidden,),
     404: (NotFound,),
-    409: (Conflict, SkillConflict, StaleEdit, NotLive, DeliveredElsewhere),
+    409: (Conflict, SkillConflict, StaleEdit, NotLive),
     413: (TooLarge,),
     415: (UnsupportedMedia,),
     422: (Unprocessable,),

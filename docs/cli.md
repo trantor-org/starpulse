@@ -404,7 +404,7 @@ lane's `tools` and no more. A lane that declares no tools denies nothing. A deni
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_link`, `board_unlink`, `board_doc`,
+`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`; `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write
 only in a lane a session works a task in (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`). A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits

@@ -14,10 +14,8 @@ from starpulse.contracts.api.dto.errors import (
     BadGateway,
     BadRequest,
     Conflict,
-    DeliveredElsewhere,
     Forbidden,
     NotFound,
-    NotHolder,
     NotLive,
     SkillBadRequest,
     SkillConflict,
@@ -28,13 +26,11 @@ from starpulse.contracts.api.dto.errors import (
     Unavailable,
     Unimplemented,
     Unprocessable,
-    UnrecognisedUrl,
     UnsupportedMedia,
     WindowTooLong,
 )
 from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
-from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import (
     DocRecord,
@@ -149,11 +145,7 @@ class ApiContract(_Api):
         | SkillRefusal
         | StaleEdit
         | WindowTooLong
-        | Link
-        | NotHolder
         | NotLive
-        | DeliveredElsewhere
-        | UnrecognisedUrl
         | BadRequest
         | SkillBadRequest
         | Forbidden

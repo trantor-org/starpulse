@@ -306,7 +306,7 @@ def _ignore(*_args: str) -> None:
 
 
 def _run_ended(delivery: Mapping[str, Any]) -> bool:
-    # a holder settling after its run's `DELIVER_FINISHED` has ended its `deliver --link`: a link missing then was refused
+    # a run links its pull request as it opens it: a link still missing after its `DELIVER_FINISHED` was refused or went unconfirmed
     trail = delivery.get("trail") or ()
     return bool(trail) and trail[-1]["event"] == "DELIVER_FINISHED"
 

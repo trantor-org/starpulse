@@ -554,8 +554,8 @@ RefText = Annotated[str, StringConstraints(pattern=r"^(change|commit|session|rep
 LinkRole = Literal["delivers", "cites"]
 
 
-class LinkPutRequest(_Request):
-    """`PUT /api/tasks/{id}/links`: the session `session` of `harness` asks the task actor to link the task to the
+class LinkAsk(_Request):
+    """The data of a `link-requested` event: the session `session` of `harness` asks the task actor to link the task to the
     pull request `ref` names, or `url` turns into through the configured forge. Give exactly one of `ref` and `url`."""
 
     role: LinkRole
@@ -565,17 +565,7 @@ class LinkPutRequest(_Request):
     harness: NonBlank
 
     @model_validator(mode="after")
-    def _one_target(self) -> LinkPutRequest:
+    def _one_target(self) -> LinkAsk:
         if (self.ref is None) == (self.url is None):
             raise ValueError("give exactly one of ref and url")
         return self
-
-
-class LinkDeleteRequest(_Request):
-    """`DELETE /api/tasks/{id}/links`: the session `session` of `harness` asks the task actor to remove the `role` link
-    to `ref`."""
-
-    role: LinkRole
-    ref: RefText
-    session: NonBlank
-    harness: NonBlank
