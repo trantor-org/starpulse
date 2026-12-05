@@ -543,10 +543,12 @@ class EventLog:
         """Set `entry` of the object kept under `name` to null, in one statement, only while its `at` is still `at`, so an
         entry written again since stays. Raises on a database error."""
         path = f'$."{entry}"'
+        # SQLite 3.46 parses some floats' JSON text a bit off, so `at` goes through the same parser as the stored one.
+        stored_at = func.json_extract(worker_state.c.state, f"{path}.at")
         with self.engine.begin() as db:
             cleared = db.execute(
                 update(worker_state)
-                .where(worker_state.c.name == name, func.json_extract(worker_state.c.state, f"{path}.at") == at)
+                .where(worker_state.c.name == name, stored_at == func.json_extract(json.dumps(at), "$"))
                 .values(
                     state=func.json_set(worker_state.c.state, path, func.json("null")),
                     version=worker_state.c.version + 1,
