@@ -208,16 +208,16 @@ def reader(root: Path, index: DocIndex) -> DocReader:
 
 def lister(root: Path, index: DocIndex) -> DocLister:
     """A board reader of a page of the docs of one type, an open one before an archived one, bodies left out, and how
-    many docs have that type; only the page's files are read."""
+    many docs have that type; only the page's index rows and files are read."""
 
     def listed(kind: str, offset: int, limit: int, /) -> tuple[list[dict[str, Any]], int]:
-        entries = index.of_type(kind)
+        entries, total = index.of_type(kind, offset, limit)
         records = []
-        for entry in entries[offset : offset + limit]:
+        for entry in entries:
             if found := _read(root, entry):
                 archived = entry.path.startswith(ARCHIVE)
                 records.append(_record(f"{root}/{ARCHIVE if archived else 'docs/'}", found.path, found.front, archived))
-        return records, len(entries)
+        return records, total
 
     return listed
 

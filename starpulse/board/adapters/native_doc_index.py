@@ -4,13 +4,14 @@ A path is relative to the board's root, so `docs/` or `archive/docs/` says wheth
 reads a doc file: a lookup is a query, so a moved doc of any file type is found by its id.
 """
 
+import sys
 from collections import Counter
 from functools import cache
 from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
-from sqlalchemy import Engine, case, delete, insert, select
+from sqlalchemy import Engine, case, delete, func, insert, select
 
 from starpulse.event_log.tables import doc_index
 
@@ -31,12 +32,14 @@ class DocIndex:
         self.root = root
         self.engine = engine
 
-    def _rows(self, *clauses, ordered: bool = False) -> list[Entry]:
+    def _rows(self, *clauses, ordered: bool = False, offset: int = 0, limit: int | None = None) -> list[Entry]:
         if self.engine is None:
             return []
         query = select(doc_index.c.path, doc_index.c.id, doc_index.c.title, doc_index.c.type).where(*clauses)
         if ordered:  # an open doc before an archived one, then by path
             query = query.order_by(case((doc_index.c.path.like(f"{ARCHIVE}%"), 1), else_=0), doc_index.c.path)
+        if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
+            query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
         with self.engine.connect() as db:
             return [Entry(*row) for row in db.execute(query)]
 
@@ -53,9 +56,14 @@ class DocIndex:
     def entries(self) -> list[Entry]:
         return self._rows()
 
-    def of_type(self, kind: str) -> list[Entry]:
-        """The docs of type `kind`, an open one before an archived one, then by path."""
-        return self._rows(doc_index.c.type == kind, ordered=True)
+    def of_type(self, kind: str, offset: int, limit: int) -> tuple[list[Entry], int]:
+        """The page of the docs of type `kind`, an open one before an archived one, then by path, and how many there are."""
+        if self.engine is None:
+            return [], 0
+        matches = doc_index.c.type == kind
+        with self.engine.connect() as db:
+            total = db.execute(select(func.count()).select_from(doc_index).where(matches)).scalar_one()
+        return self._rows(matches, ordered=True, offset=offset, limit=limit), total
 
     def counts(self) -> Counter[str]:
         """The open docs by type."""
