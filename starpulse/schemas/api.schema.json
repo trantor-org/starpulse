@@ -521,6 +521,107 @@
       "title": "BadRequest",
       "type": "object"
     },
+    "Binding": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "discriminator": {
+            "mapping": {
+              "close_pull_requests": "#/$defs/ClosePullRequestsAction",
+              "enqueue_pull_requests": "#/$defs/EnqueuePullRequestsAction",
+              "open_incident": "#/$defs/OpenIncidentAction",
+              "pause_session": "#/$defs/PauseSessionAction",
+              "post_event": "#/$defs/PostEventAction",
+              "post_pull_request_status": "#/$defs/PostPullRequestStatusAction",
+              "resume_session": "#/$defs/ResumeSessionAction",
+              "run_command": "#/$defs/RunCommandAction",
+              "send_message": "#/$defs/SendMessageAction",
+              "set_task_field": "#/$defs/SetTaskFieldAction",
+              "start_session": "#/$defs/StartSessionAction",
+              "stop_session": "#/$defs/StopSessionAction"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SendMessageAction"
+            },
+            {
+              "$ref": "#/$defs/StartSessionAction"
+            },
+            {
+              "$ref": "#/$defs/PostEventAction"
+            },
+            {
+              "$ref": "#/$defs/SetTaskFieldAction"
+            },
+            {
+              "$ref": "#/$defs/OpenIncidentAction"
+            },
+            {
+              "$ref": "#/$defs/PauseSessionAction"
+            },
+            {
+              "$ref": "#/$defs/ResumeSessionAction"
+            },
+            {
+              "$ref": "#/$defs/StopSessionAction"
+            },
+            {
+              "$ref": "#/$defs/PostPullRequestStatusAction"
+            },
+            {
+              "$ref": "#/$defs/ClosePullRequestsAction"
+            },
+            {
+              "$ref": "#/$defs/EnqueuePullRequestsAction"
+            },
+            {
+              "$ref": "#/$defs/RunCommandAction"
+            }
+          ]
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Condition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hook": {
+          "discriminator": {
+            "mapping": {
+              "task_change": "#/$defs/TaskChangeHook",
+              "transition": "#/$defs/TransitionHook"
+            },
+            "propertyName": "point"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TransitionHook"
+            },
+            {
+              "$ref": "#/$defs/TaskChangeHook"
+            }
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "hook",
+        "action"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
     "BlastRadius": {
       "additionalProperties": false,
       "description": "The four scores, each 0 to 3, and the sentence on the worst axis.",
@@ -845,6 +946,74 @@
       "title": "ClaimRelease",
       "type": "object"
     },
+    "Clause": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "is",
+            "is_not",
+            "in",
+            "has",
+            "set",
+            "unset"
+          ],
+          "type": "string"
+        },
+        "subject": {
+          "enum": [
+            "task",
+            "session",
+            "pull_request"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "required": [
+        "subject",
+        "field",
+        "op"
+      ],
+      "title": "Clause",
+      "type": "object"
+    },
+    "ClosePullRequestsAction": {
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "drafts_only": {
+          "default": false,
+          "type": "boolean"
+        },
+        "kind": {
+          "const": "close_pull_requests",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "ClosePullRequestsAction",
+      "type": "object"
+    },
     "Completed": {
       "properties": {
         "task": {
@@ -855,6 +1024,22 @@
         "task"
       ],
       "title": "Completed",
+      "type": "object"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "all": {
+          "items": {
+            "$ref": "#/$defs/Clause"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "title": "Condition",
       "type": "object"
     },
     "Conflict": {
@@ -2550,6 +2735,20 @@
         "changed"
       ],
       "title": "Edited",
+      "type": "object"
+    },
+    "EnqueuePullRequestsAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "enqueue_pull_requests",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "EnqueuePullRequestsAction",
       "type": "object"
     },
     "FieldFault": {
@@ -6201,6 +6400,30 @@
       "title": "OccurrencePull",
       "type": "object"
     },
+    "OpenIncidentAction": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "open_incident",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "type",
+        "key"
+      ],
+      "title": "OpenIncidentAction",
+      "type": "object"
+    },
     "OperatorAsk": {
       "additionalProperties": false,
       "description": "What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five\noptions (the first is the recommendation) and the one question only the operator can answer.",
@@ -6402,6 +6625,110 @@
       "title": "PatchMilestoneOp",
       "type": "object"
     },
+    "PauseSessionAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "pause_session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "PauseSessionAction",
+      "type": "object"
+    },
+    "Policy": {
+      "description": "A policy as the version that governs holds it. `version` is the hash of its name, `on` and bindings.",
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "on",
+        "bindings",
+        "version"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "PolicyDocument": {
+      "additionalProperties": false,
+      "description": "What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act.",
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "on",
+        "bindings"
+      ],
+      "title": "PolicyDocument",
+      "type": "object"
+    },
+    "PolicyPage": {
+      "description": "`GET /api/policies`: one page of the policies by name, and how many the filters keep.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Policy"
+          },
+          "type": "array"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PolicyPage",
+      "type": "object"
+    },
+    "PolicyRetired": {
+      "properties": {
+        "policy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy"
+      ],
+      "title": "PolicyRetired",
+      "type": "object"
+    },
     "Pool": {
       "additionalProperties": false,
       "description": "One concurrency pool: the cap on the runs that may execute at once, and the runs holding or awaiting it.",
@@ -6433,6 +6760,69 @@
         "queued"
       ],
       "title": "Pool",
+      "type": "object"
+    },
+    "PostEventAction": {
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "post_event",
+          "type": "string"
+        },
+        "machine": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "machine",
+        "event"
+      ],
+      "title": "PostEventAction",
+      "type": "object"
+    },
+    "PostPullRequestStatusAction": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "const": "post_pull_request_status",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "success",
+            "failure"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "context",
+        "state"
+      ],
+      "title": "PostPullRequestStatusAction",
       "type": "object"
     },
     "Prefs": {
@@ -7766,6 +8156,20 @@
       "title": "Restored",
       "type": "object"
     },
+    "ResumeSessionAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "resume_session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "ResumeSessionAction",
+      "type": "object"
+    },
     "Retired": {
       "properties": {
         "task": {
@@ -7925,6 +8329,28 @@
         "reason"
       ],
       "title": "RuleBreak",
+      "type": "object"
+    },
+    "RunCommandAction": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "kind": {
+          "const": "run_command",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "command"
+      ],
+      "title": "RunCommandAction",
       "type": "object"
     },
     "RunGate": {
@@ -8579,6 +9005,25 @@
       "title": "SearchMatch",
       "type": "object"
     },
+    "SendMessageAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "send_message",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "SendMessageAction",
+      "type": "object"
+    },
     "SessionActivity": {
       "description": "What a held working task's holder session is doing, read from its transcript when the snapshot is drawn.",
       "properties": {
@@ -8656,6 +9101,29 @@
         "state"
       ],
       "title": "SessionActivity",
+      "type": "object"
+    },
+    "SetTaskFieldAction": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "set_task_field",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "kind",
+        "field",
+        "value"
+      ],
+      "title": "SetTaskFieldAction",
       "type": "object"
     },
     "Settled": {
@@ -9448,6 +9916,32 @@
       "title": "StartCriterion",
       "type": "object"
     },
+    "StartSessionAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "start_session",
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "StartSessionAction",
+      "type": "object"
+    },
     "Started": {
       "properties": {
         "at": {
@@ -9716,6 +10210,20 @@
       "title": "StepsRequest",
       "type": "object"
     },
+    "StopSessionAction": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "stop_session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "StopSessionAction",
+      "type": "object"
+    },
     "StripBucket": {
       "properties": {
         "failed": {
@@ -9915,6 +10423,30 @@
         "ops"
       ],
       "title": "TaskBatchRequest",
+      "type": "object"
+    },
+    "TaskChangeHook": {
+      "additionalProperties": false,
+      "description": "A change of a task's `field`, narrowed to the new `value`.",
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "point": {
+          "const": "task_change",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "required": [
+        "point",
+        "field"
+      ],
+      "title": "TaskChangeHook",
       "type": "object"
     },
     "TaskChanges": {
@@ -11567,6 +12099,62 @@
       "title": "Transition",
       "type": "object"
     },
+    "TransitionHook": {
+      "additionalProperties": false,
+      "description": "A move of `machine`, narrowed to an `event`, the state it leaves (`from`) and the state it enters (`to`), each by key.",
+      "properties": {
+        "event": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "from": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "machine": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "point": {
+          "const": "transition",
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "point",
+        "machine"
+      ],
+      "title": "TransitionHook",
+      "type": "object"
+    },
     "Unauthorized": {
       "description": "A 401: a push whose bearer token is missing or wrong.",
       "properties": {
@@ -11995,6 +12583,9 @@
             "$ref": "#/$defs/MachineRetired"
           },
           {
+            "$ref": "#/$defs/PolicyRetired"
+          },
+          {
             "$ref": "#/$defs/MachinesBatched"
           },
           {
@@ -12109,6 +12700,12 @@
     "milestones": {
       "$ref": "#/$defs/Milestones"
     },
+    "policies": {
+      "$ref": "#/$defs/PolicyPage"
+    },
+    "policyDetail": {
+      "$ref": "#/$defs/Policy"
+    },
     "readyReport": {
       "$ref": "#/$defs/ReadyReport"
     },
@@ -12138,6 +12735,9 @@
           },
           {
             "$ref": "#/$defs/MachineBatchRequest"
+          },
+          {
+            "$ref": "#/$defs/PolicyDocument"
           },
           {
             "$ref": "#/$defs/MilestonePatchRequest"
@@ -12185,6 +12785,8 @@
     "machines",
     "dailyReports",
     "machineDetail",
+    "policies",
+    "policyDetail",
     "graphqlResponse",
     "viewShown",
     "spend",

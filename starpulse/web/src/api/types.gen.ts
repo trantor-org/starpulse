@@ -21,6 +21,7 @@ export interface ApiContract {
     | TasksBatched
     | MachineAccepted
     | MachineRetired
+    | PolicyRetired
     | MachinesBatched
     | DocsBatched
     | MilestonesBatched
@@ -59,6 +60,8 @@ export interface ApiContract {
   machines: MachinePage;
   milestoneRecord: MilestoneRecord;
   milestones: Milestones;
+  policies: PolicyPage;
+  policyDetail: Policy;
   readyReport: ReadyReport;
   requests: (
     | StepsRequest
@@ -69,6 +72,7 @@ export interface ApiContract {
     | MilestoneCreateRequest
     | MachineRecord
     | MachineBatchRequest
+    | PolicyDocument
     | MilestonePatchRequest
     | MilestoneBatchRequest
     | DocCreateRequest
@@ -388,6 +392,10 @@ export interface MachineAccepted {
 }
 export interface MachineRetired {
   machine: string;
+  [k: string]: unknown;
+}
+export interface PolicyRetired {
+  policy: string;
   [k: string]: unknown;
 }
 /**
@@ -2527,6 +2535,127 @@ export interface Milestones {
   [k: string]: unknown;
 }
 /**
+ * `GET /api/policies`: one page of the policies by name, and how many the filters keep.
+ */
+export interface PolicyPage {
+  items: Policy[];
+  total: number;
+  [k: string]: unknown;
+}
+/**
+ * A policy as the version that governs holds it. `version` is the hash of its name, `on` and bindings.
+ */
+export interface Policy {
+  bindings: Binding[];
+  id: string;
+  name: string;
+  on: boolean;
+  version: string;
+  [k: string]: unknown;
+}
+export interface Binding {
+  action:
+    | SendMessageAction
+    | StartSessionAction
+    | PostEventAction
+    | SetTaskFieldAction
+    | OpenIncidentAction
+    | PauseSessionAction
+    | ResumeSessionAction
+    | StopSessionAction
+    | PostPullRequestStatusAction
+    | ClosePullRequestsAction
+    | EnqueuePullRequestsAction
+    | RunCommandAction;
+  condition?: Condition | null;
+  hook: TransitionHook | TaskChangeHook;
+  name: string;
+}
+export interface SendMessageAction {
+  kind: "send_message";
+  text: string;
+}
+export interface StartSessionAction {
+  kind: "start_session";
+  prompt?: string | null;
+}
+export interface PostEventAction {
+  event: string;
+  kind: "post_event";
+  machine: string;
+}
+export interface SetTaskFieldAction {
+  field: string;
+  kind: "set_task_field";
+  value: JsonValue;
+}
+export interface OpenIncidentAction {
+  key: string;
+  kind: "open_incident";
+  type: string;
+}
+export interface PauseSessionAction {
+  kind: "pause_session";
+}
+export interface ResumeSessionAction {
+  kind: "resume_session";
+}
+export interface StopSessionAction {
+  kind: "stop_session";
+}
+export interface PostPullRequestStatusAction {
+  context: string;
+  description?: string | null;
+  kind: "post_pull_request_status";
+  state: "pending" | "success" | "failure";
+}
+export interface ClosePullRequestsAction {
+  comment?: string | null;
+  drafts_only?: boolean;
+  kind: "close_pull_requests";
+}
+export interface EnqueuePullRequestsAction {
+  kind: "enqueue_pull_requests";
+}
+export interface RunCommandAction {
+  /**
+   * @minItems 1
+   */
+  command: [string, ...string[]];
+  kind: "run_command";
+}
+export interface Condition {
+  all: Clause[];
+}
+export interface Clause {
+  field: string;
+  op: "is" | "is_not" | "in" | "has" | "set" | "unset";
+  subject: "task" | "session" | "pull_request";
+  value?: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * A move of `machine`, narrowed to an `event`, the state it leaves (`from`) and the state it enters (`to`), each by key.
+ */
+export interface TransitionHook {
+  event?: string | null;
+  from?: string | null;
+  machine: string;
+  point: "transition";
+  to?: string | null;
+}
+/**
+ * A change of a task's `field`, narrowed to the new `value`.
+ */
+export interface TaskChangeHook {
+  field: string;
+  point: "task_change";
+  value?: {
+    [k: string]: unknown;
+  };
+}
+/**
  * Whether the server can serve the board; `components` names `store`, `board`, `writer` and `contexts`, and the route
  * answers 503 with this body when any is not ready.
  */
@@ -3026,6 +3155,14 @@ export interface PutMachineOp {
 export interface ArchiveMachineOp {
   name: string;
   op: "archive";
+}
+/**
+ * What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act.
+ */
+export interface PolicyDocument {
+  bindings: Binding[];
+  name: string;
+  on: boolean;
 }
 /**
  * `PATCH /api/milestones/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of

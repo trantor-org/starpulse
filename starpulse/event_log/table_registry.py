@@ -70,6 +70,9 @@ _DURABLE = (
     "trajectory_codes",
     "machines",
     "machine_states",
+    "policies",
+    "policy_writes",
+    "policy_states",
 )
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
@@ -102,6 +105,9 @@ READERS: dict[str, str] = {
     "machine_active": "the machine registry",
     "machines": "the machine registry",
     "machine_states": "the machine record's state ids",
+    "policies": "the policy registry",
+    "policy_writes": "the policy registry",
+    "policy_states": "the policy registry, by the state ids its Transition hooks named",
     "policy_versions": "the policy store",
     "policy_active": "the policy store",
     "session_tasks": "billing a session's spend to its dispatched task",

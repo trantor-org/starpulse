@@ -1865,6 +1865,444 @@
         }
       }
     },
+    "/api/policies": {
+      "get": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "A page of the policies by name",
+        "operationId": "listed_api_policies_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/policies/{name}": {
+      "get": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "One policy's governing version",
+        "operationId": "record_api_policies__name__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Create or replace a policy whole",
+        "operationId": "handle_api_policies__name__put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillBadRequest"
+                    }
+                  ],
+                  "title": "Response 400 Handle Api Policies  Name  Put"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    }
+                  ],
+                  "title": "Response 409 Handle Api Policies  Name  Put"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyDocument"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "policies"
+        ],
+        "summary": "Archive a policy, keeping every version",
+        "operationId": "handle_api_policies__name__delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRetired"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillBadRequest"
+                    }
+                  ],
+                  "title": "Response 400 Handle Api Policies  Name  Delete"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    }
+                  ],
+                  "title": "Response 409 Handle Api Policies  Name  Delete"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/milestones": {
       "get": {
         "tags": [
@@ -5164,6 +5602,107 @@
         "title": "BadRequest",
         "type": "object"
       },
+      "Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "hook": {
+            "discriminator": {
+              "mapping": {
+                "task_change": "#/components/schemas/TaskChangeHook",
+                "transition": "#/components/schemas/TransitionHook"
+              },
+              "propertyName": "point"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransitionHook"
+              },
+              {
+                "$ref": "#/components/schemas/TaskChangeHook"
+              }
+            ]
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Condition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "close_pull_requests": "#/components/schemas/ClosePullRequestsAction",
+                "enqueue_pull_requests": "#/components/schemas/EnqueuePullRequestsAction",
+                "open_incident": "#/components/schemas/OpenIncidentAction",
+                "pause_session": "#/components/schemas/PauseSessionAction",
+                "post_event": "#/components/schemas/PostEventAction",
+                "post_pull_request_status": "#/components/schemas/PostPullRequestStatusAction",
+                "resume_session": "#/components/schemas/ResumeSessionAction",
+                "run_command": "#/components/schemas/RunCommandAction",
+                "send_message": "#/components/schemas/SendMessageAction",
+                "set_task_field": "#/components/schemas/SetTaskFieldAction",
+                "start_session": "#/components/schemas/StartSessionAction",
+                "stop_session": "#/components/schemas/StopSessionAction"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SendMessageAction"
+              },
+              {
+                "$ref": "#/components/schemas/StartSessionAction"
+              },
+              {
+                "$ref": "#/components/schemas/PostEventAction"
+              },
+              {
+                "$ref": "#/components/schemas/SetTaskFieldAction"
+              },
+              {
+                "$ref": "#/components/schemas/OpenIncidentAction"
+              },
+              {
+                "$ref": "#/components/schemas/PauseSessionAction"
+              },
+              {
+                "$ref": "#/components/schemas/ResumeSessionAction"
+              },
+              {
+                "$ref": "#/components/schemas/StopSessionAction"
+              },
+              {
+                "$ref": "#/components/schemas/PostPullRequestStatusAction"
+              },
+              {
+                "$ref": "#/components/schemas/ClosePullRequestsAction"
+              },
+              {
+                "$ref": "#/components/schemas/EnqueuePullRequestsAction"
+              },
+              {
+                "$ref": "#/components/schemas/RunCommandAction"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "hook",
+          "action"
+        ],
+        "title": "Binding",
+        "type": "object"
+      },
       "BlastRadius": {
         "additionalProperties": false,
         "description": "The four scores, each 0 to 3, and the sentence on the worst axis.",
@@ -5380,6 +5919,74 @@
         "title": "Cite",
         "type": "object"
       },
+      "Clause": {
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "enum": [
+              "task",
+              "session",
+              "pull_request"
+            ],
+            "type": "string"
+          },
+          "field": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "is",
+              "is_not",
+              "in",
+              "has",
+              "set",
+              "unset"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue",
+            "default": null
+          }
+        },
+        "required": [
+          "subject",
+          "field",
+          "op"
+        ],
+        "title": "Clause",
+        "type": "object"
+      },
+      "ClosePullRequestsAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "close_pull_requests",
+            "type": "string"
+          },
+          "drafts_only": {
+            "default": false,
+            "type": "boolean"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ClosePullRequestsAction",
+        "type": "object"
+      },
       "Completed": {
         "properties": {
           "task": {
@@ -5390,6 +5997,22 @@
           "task"
         ],
         "title": "Completed",
+        "type": "object"
+      },
+      "Condition": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "items": {
+              "$ref": "#/components/schemas/Clause"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "all"
+        ],
+        "title": "Condition",
         "type": "object"
       },
       "Conflict": {
@@ -7038,6 +7661,20 @@
           "changed"
         ],
         "title": "Edited",
+        "type": "object"
+      },
+      "EnqueuePullRequestsAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "enqueue_pull_requests",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "EnqueuePullRequestsAction",
         "type": "object"
       },
       "FieldFault": {
@@ -9895,6 +10532,30 @@
         "title": "OccurrencePull",
         "type": "object"
       },
+      "OpenIncidentAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "open_incident",
+            "type": "string"
+          },
+          "type": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "type",
+          "key"
+        ],
+        "title": "OpenIncidentAction",
+        "type": "object"
+      },
       "OperatorAsk": {
         "additionalProperties": false,
         "description": "What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five\noptions (the first is the recommendation) and the one question only the operator can answer.",
@@ -10069,6 +10730,110 @@
         "title": "PatchMilestoneOp",
         "type": "object"
       },
+      "PauseSessionAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "pause_session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PauseSessionAction",
+        "type": "object"
+      },
+      "Policy": {
+        "description": "A policy as the version that governs holds it. `version` is the hash of its name, `on` and bindings.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "on",
+          "bindings",
+          "version"
+        ],
+        "title": "Policy",
+        "type": "object"
+      },
+      "PolicyDocument": {
+        "additionalProperties": false,
+        "description": "What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act.",
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "on",
+          "bindings"
+        ],
+        "title": "PolicyDocument",
+        "type": "object"
+      },
+      "PolicyPage": {
+        "description": "`GET /api/policies`: one page of the policies by name, and how many the filters keep.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Policy"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PolicyPage",
+        "type": "object"
+      },
+      "PolicyRetired": {
+        "properties": {
+          "policy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "PolicyRetired",
+        "type": "object"
+      },
       "Pool": {
         "additionalProperties": false,
         "description": "One concurrency pool: the cap on the runs that may execute at once, and the runs holding or awaiting it.",
@@ -10100,6 +10865,69 @@
           "queued"
         ],
         "title": "Pool",
+        "type": "object"
+      },
+      "PostEventAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "post_event",
+            "type": "string"
+          },
+          "machine": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "event": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "machine",
+          "event"
+        ],
+        "title": "PostEventAction",
+        "type": "object"
+      },
+      "PostPullRequestStatusAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "post_pull_request_status",
+            "type": "string"
+          },
+          "context": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "success",
+              "failure"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "kind",
+          "context",
+          "state"
+        ],
+        "title": "PostPullRequestStatusAction",
         "type": "object"
       },
       "Prefs": {
@@ -10620,6 +11448,20 @@
         "title": "Restored",
         "type": "object"
       },
+      "ResumeSessionAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "resume_session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ResumeSessionAction",
+        "type": "object"
+      },
       "Retired": {
         "properties": {
           "task": {
@@ -10779,6 +11621,28 @@
           "reason"
         ],
         "title": "RuleBreak",
+        "type": "object"
+      },
+      "RunCommandAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "run_command",
+            "type": "string"
+          },
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "command"
+        ],
+        "title": "RunCommandAction",
         "type": "object"
       },
       "RunStats": {
@@ -11360,6 +12224,48 @@
         "title": "SearchMatch",
         "type": "object"
       },
+      "SendMessageAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "send_message",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "SendMessageAction",
+        "type": "object"
+      },
+      "SetTaskFieldAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "set_task_field",
+            "type": "string"
+          },
+          "field": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "kind",
+          "field",
+          "value"
+        ],
+        "title": "SetTaskFieldAction",
+        "type": "object"
+      },
       "SettledTask": {
         "description": "One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it).",
         "properties": {
@@ -11864,6 +12770,32 @@
         "title": "StartCriterion",
         "type": "object"
       },
+      "StartSessionAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "start_session",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "StartSessionAction",
+        "type": "object"
+      },
       "Started": {
         "properties": {
           "task": {
@@ -12132,6 +13064,20 @@
         "title": "StepsRequest",
         "type": "object"
       },
+      "StopSessionAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "stop_session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "StopSessionAction",
+        "type": "object"
+      },
       "StripBucket": {
         "properties": {
           "merges": {
@@ -12309,6 +13255,30 @@
           "ops"
         ],
         "title": "TaskBatchRequest",
+        "type": "object"
+      },
+      "TaskChangeHook": {
+        "additionalProperties": false,
+        "description": "A change of a task's `field`, narrowed to the new `value`.",
+        "properties": {
+          "point": {
+            "const": "task_change",
+            "type": "string"
+          },
+          "field": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue",
+            "default": null
+          }
+        },
+        "required": [
+          "point",
+          "field"
+        ],
+        "title": "TaskChangeHook",
         "type": "object"
       },
       "TaskChanges": {
@@ -13740,6 +14710,62 @@
           "event"
         ],
         "title": "Transition",
+        "type": "object"
+      },
+      "TransitionHook": {
+        "additionalProperties": false,
+        "description": "A move of `machine`, narrowed to an `event`, the state it leaves (`from`) and the state it enters (`to`), each by key.",
+        "properties": {
+          "point": {
+            "const": "transition",
+            "type": "string"
+          },
+          "machine": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "from": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "to": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "point",
+          "machine"
+        ],
+        "title": "TransitionHook",
         "type": "object"
       },
       "Unauthorized": {

@@ -13,6 +13,7 @@ from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
+from starpulse.contracts.api.dto.policy_definition import Policy, PolicyDocument, PolicyPage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
@@ -38,6 +39,8 @@ RESPONSES: dict[str, Any] = {
     "/api/daily-reports": DailyReports,
     "/api/machines/": MachineRecord,
     "/api/harnesses": Harnesses,
+    "/api/policies": PolicyPage,
+    "/api/policies/": Policy,
     "/api/doctor": ContractReport,
     "/api/health": ReadyReport,
     "/api/jobs/": DagBody,
@@ -58,6 +61,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/machines": MachineRecord,
     "/api/machines/{name}": MachineRecord,
     "/api/machines/batch": MachineBatchRequest,
+    "/api/policies/{name}": PolicyDocument,
     "/api/tasks/{id}": TaskPatchRequest,
     "/api/tasks/{id}/start": TaskStartRequest,
     "/api/milestones": MilestoneCreateRequest,
@@ -105,6 +109,10 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Write a machine's next version over the base named, with its policy rows", "machine_put", MachineRecord
     ),
     ("DELETE", "/api/machines/{name}"): _write("Retire a machine, keeping every version", "machine_retire"),
+    ("GET", "/api/policies/{name}"): _read("One policy's governing version", "policy"),
+    ("GET", "/api/policies"): _read("A page of the policies by name", "policies", "offset", "limit", "name", "on"),
+    ("PUT", "/api/policies/{name}"): _write("Create or replace a policy whole", "policy_put", PolicyDocument),
+    ("DELETE", "/api/policies/{name}"): _write("Archive a policy, keeping every version", "policy_retire"),
     ("GET", "/api/harnesses"): _read("The harnesses and their windows", "harnesses"),
     ("PUT", "/api/harnesses"): _write(
         "Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest

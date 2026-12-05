@@ -673,7 +673,7 @@ class EventLog:
         fail open like an outage. The stream's `write_in_append` writer, then `then`, write what follows from the event in
         the append's own transaction, so all of it takes the write lock once; when one raises, its writes alone are
         rolled back and the event is still appended, unless SQLite rolled back the whole transaction, which fails the
-        append.
+        append. Neither runs for an event already in the log: its transaction holds no write lock to write under.
         """
         try:
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
@@ -686,10 +686,10 @@ class EventLog:
             while True:
                 try:
                     with self.engine.begin() as db:
-                        cursor = insert_event(db, stream, fields, key)
-                        if write is not None and cursor is not None:
+                        cursor, inserted = insert_event(db, stream, fields, key)
+                        if write is not None and inserted:
                             _savepoint(db, key, write, db, key, fields)
-                        if then is not None and cursor is not None:
+                        if then is not None and cursor is not None and inserted:
                             _savepoint(db, key, then, db, cursor)
                     break
                 except (OperationalError, sqlite3.OperationalError) as exc:
@@ -1130,9 +1130,9 @@ def _archive(directory: Path, rows: Sequence[Any]) -> None:
         os.close(fd)
 
 
-def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> int | None:
-    """Insert the event row `key` in `db`'s open transaction and return its cursor; a row holding `key` is not inserted
-    again and its cursor is returned. The caller's commit makes it durable: a state change that inserts its event here
+def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:
+    """Insert the event row `key` in `db`'s open transaction and return its cursor and whether this call inserted it; a
+    row holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts its event here
     lands with it or not at all."""
     known = select(events.c.id).where(events.c.event_id == key)
     statement = (
@@ -1142,12 +1142,11 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
         .returning(events.c.id)
     )
     # Look first: an ignored insert still spends an id, and a hole in the ids would read as a pruned span.
-    cursor = db.execute(known).scalar()
-    if cursor is None:
-        cursor = db.execute(statement).scalar()
-    if cursor is None:  # another process appended this event_id between the look and the insert
-        cursor = db.execute(known).scalar()
-    return cursor
+    if (cursor := db.execute(known).scalar()) is not None:
+        return cursor, False
+    if (cursor := db.execute(statement).scalar()) is not None:
+        return cursor, True
+    return db.execute(known).scalar(), False  # another process appended this event_id between the look and the insert
 
 
 def store_engine(url: str, busy_timeout: float | None = None) -> Engine:

@@ -1,0 +1,108 @@
+"""The named policies: page them, read one, write one whole and archive one. Each answers its model and raises the
+`Refusal` of what it will not do."""
+
+from collections.abc import Callable, Iterator, Mapping
+
+from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.policy_definition import (
+    Binding,
+    Policy,
+    PolicyDocument,
+    PolicyPage,
+    PolicyRetired,
+    PostEventAction,
+    TransitionHook,
+)
+from starpulse.contracts.api.dto.requests import PolicyListRequest
+from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
+from starpulse.event_log.store.state_rows import rows_of
+from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.machines import known_machines, stored_name
+from starpulse.views.model.machine_shape import Documents
+
+
+def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
+    if registry is None:
+        raise refusal(503, {"error": "this server keeps no policy store"})
+    return registry
+
+
+def _policy(found: PolicyVersion) -> Policy:
+    return Policy.model_validate({**found.document, "id": found.id, "version": found.version})
+
+
+def policies_list(query: Mapping[str, list[str]], registry: PolicyRegistry | None) -> PolicyPage:
+    """The page of the policies the `query` asks for, by name, and how many its `name` and `on` keep; none on a server
+    keeping no policy store, and 422 for a query the list does not take."""
+    asked = checked_query(PolicyListRequest, query)
+    governing = registry.governing(asked.name) if registry else []
+    kept = [found for found in governing if asked.on in (None, found.document["on"])]
+    return PolicyPage(
+        items=[_policy(found) for found in kept[asked.offset : asked.offset + asked.limit]], total=len(kept)
+    )
+
+
+def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
+    """The governing version of the policy `name`; 404 for a name with none."""
+    if not (found := registry.governing(name) if registry else []):
+        raise refusal(404, {"error": f"{name} is not a policy here"})
+    return _policy(found[0])
+
+
+def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[str, str]]]:
+    """Each machine `binding` names, with the event and the states by hook end it names of it."""
+    if isinstance(hook := binding.hook, TransitionHook):
+        ends = {"from": hook.from_, "to": hook.to}
+        yield hook.machine, hook.event, {end: state for end, state in ends.items() if state is not None}
+    if isinstance(action := binding.action, PostEventAction):
+        yield action.machine, action.event, {}
+
+
+def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore | None) -> list[StateRef]:
+    """The state ids the `bindings` name; 422 for the first machine, event or state key `known` lacks. A machine the
+    store holds no rows of, such as one a file declares, has no ids to name."""
+    found: list[StateRef] = []
+    for binding in bindings:
+        for machine, event, states in _named(binding):
+            if machine not in known:
+                raise refusal(422, {"error": f"binding {binding.name}: {machine} is not a machine here"})
+            declared = known[machine]
+            if event is not None and event not in declared["events"]:
+                raise refusal(422, {"error": f"binding {binding.name}: {machine} has no event {event}"})
+            if missing := next((state for state in states.values() if state not in declared["states"]), None):
+                raise refusal(422, {"error": f"binding {binding.name}: {machine} has no state {missing}"})
+            held = {}
+            if machines and states:
+                stored = stored_name(machine, known)
+                rows = machines.read(lambda db, of=stored: rows_of(db, of))
+                held = {row.key: row.id for row in rows}
+            found += [StateRef(binding.name, end, held[state]) for end, state in states.items() if state in held]
+    return found
+
+
+def put_policy(
+    request: PolicyDocument,
+    name: str,
+    documents: Callable[[], Documents] | None,
+    machines: MachineStore | None,
+    registry: PolicyRegistry | None,
+) -> Policy:
+    """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
+    storing nothing, for a body naming another policy or one binding twice, or a binding naming a machine, event or
+    state key that does not exist."""
+    registry = _held(registry)
+    if request.name != name:
+        raise refusal(422, {"error": f"the body names {request.name}, the path {name}"})
+    names = [binding.name for binding in request.bindings]
+    if twice := next((given for given in names if names.count(given) > 1), None):
+        raise refusal(422, {"error": f"binding {twice} is listed twice"})
+    states = _resolved(request.bindings, known_machines(documents, machines), machines)
+    return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states))
+
+
+def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:
+    """Archive the policy `name`, keeping every version; 404 for a name with no governing one."""
+    if not _held(registry).retire(name):
+        raise refusal(404, {"error": f"{name} is not a policy here"})
+    return PolicyRetired(policy=name)

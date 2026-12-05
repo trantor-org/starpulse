@@ -312,6 +312,16 @@ class MachineListRequest(_Request):
     name: str | SkipJsonSchema[None] = None
 
 
+class PolicyListRequest(_Request):
+    """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
+    `name` keeps the one policy of that name, `on` those switched that way."""
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] = 50
+    name: str | SkipJsonSchema[None] = None
+    on: bool | SkipJsonSchema[None] = None
+
+
 class CreateMachineOp(_Request):
     """A batch op doing what `POST /api/machines` does with `body`."""
 
