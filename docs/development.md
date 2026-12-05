@@ -79,11 +79,16 @@ The required checks run only the tests a pull request or a merge-queue candidate
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 A pull request's CI runs only the test files its changes can reach, chosen by `ci/select_tests.py` from the per-test
 coverage map the nightly full suite records (`ci/coverage_map.py`): a changed file selects the tests that executed it. When
-the edit only changes function or method bodies (read from the pull request's base text, compared as syntax trees), it
-selects only the tests that ran those functions, as node ids, a file when half or more of its tests ran one; a
-constant, signature, decorator, class attribute, added or removed def, a function the map never saw, a map without
-`functions` or a path with no base text selects every test that ran the file. A test whose session-scoped fixture or
-import-time call alone ran a function can be missed; the nightly full run is what catches it. A
+the edit stays inside function and method definitions, or adds names beside them (read from the pull request's base text,
+compared as syntax trees), it selects only the tests that ran the edited or removed functions, as node ids, a file when
+half or more of its tests ran one. It adds each test naming a function the edit adds, removes or re-signs, or another
+name it adds: an attribute, an import or a dotted string in the test's code, never a comment or a local variable. An edit
+to a package `__init__.py` that only adds names, such as a re-export, selects only the tests naming them, mapped or not.
+A changed constant or class attribute, a rebound name, an addition that may run or raise at import (a computed value,
+an import nothing added reads, a submodule or plain import) or shadows a name, an edited
+function the map never saw, a map without `functions` or a path with no base text selects every test that ran the file.
+A test whose session-scoped fixture or import-time call alone ran a function, or that reaches an added name only through
+a computed string, can be missed; the nightly full run is what catches it. A
 file the map lacks, such as a new module, falls back to the import graph, and a changed test file selects itself. A
 machine, skill or `pyproject.toml` lint-table edit selects the tests of the code that reads it; only a dependency,
 `conftest.py` or fixture change, or any other `pyproject.toml` edit, runs the whole suite.
