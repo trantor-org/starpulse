@@ -2,8 +2,9 @@
 or not a task cites it.
 
 A `pull_request` delivery carries the whole pull request, but each action writes only the fields the spec's Field Sources table
-names for it. Each row ends in the head, so a `synchronize` delivery lost or late leaves the record at the head the next
-delivery carries, and the lost one's redelivery, older than it, writes nothing. An action with no row (`labeled`,
+names for it. Each row ends in what an edit writes (title, body, base) and the head, so an `edited` or `synchronize`
+delivery lost or late leaves the record at what the next delivery carries, and the lost one's redelivery, older than it,
+writes nothing. An action with no row (`labeled`,
 `assigned`) leaves the record alone. A pull request the store lacks is made from the whole payload first, as the machine
 events make one. A `push` of GitHub's own merge commit to a base branch marks the pull request it names merged,
 since GitHub can first send the `closed` delivery minutes after it. The other events (`pull_facts`) write the checks,
@@ -97,11 +98,13 @@ def _stamped(record: Record, _pull: Mapping[str, Any], at: float) -> Record:
 
 
 def _text(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
+    if "body" not in pull:  # a reduced reconcile body says nothing about the text
+        return {}
     return {"title": pull["title"], "body": pull["body"] or "", "updatedAt": pull["updated_at"]}
 
 
 def _base(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
-    return {"baseRefName": pull["base"]["ref"]}
+    return {"baseRefName": pull["base"]["ref"]} if "base" in pull else {}
 
 
 def _head_ref(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
@@ -153,16 +156,18 @@ def apply_merge(
 
 
 _OPENED: tuple[Delta, ...] = (_created, _state, _draft, _text, _base, _head_ref, head_moved)
-#: The fields each action writes, by the Field Sources rows of its `pull_request` event. Each carries `_head`: the delivery
-#: the stale guard in `apply` lets through is the newest one, so its head is GitHub's even when its action is not a push.
+#: The fields each action writes, by the Field Sources rows of its `pull_request` event. Each carries `_EDITED`: the delivery
+#: the stale guard in `apply` lets through is the newest one, so its text, base and head are GitHub's even when its action
+#: is neither an edit nor a push.
+_EDITED: tuple[Delta, ...] = (_text, _base, head_moved)
 _ACTIONS: dict[str, tuple[Delta, ...]] = {
     "opened": _OPENED,
-    "reopened": (reopened, head_moved),
-    "edited": (_text, _base, head_moved),
-    "synchronize": (head_moved,),
-    "ready_for_review": (_draft, head_moved),
-    "converted_to_draft": (_draft, head_moved),
-    "closed": (_state, _merge, _stamped, head_moved),
+    "reopened": (reopened, *_EDITED),
+    "edited": _EDITED,
+    "synchronize": _EDITED,
+    "ready_for_review": (_draft, *_EDITED),
+    "converted_to_draft": (_draft, *_EDITED),
+    "closed": (_state, _merge, _stamped, *_EDITED),
     "reconciled": (
         _state,
         _draft,

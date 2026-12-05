@@ -32,6 +32,7 @@ from starpulse.board.model.seam import (
     TaskReopener,
     TaskRestorer,
     TaskRetirer,
+    Written,
 )
 from starpulse.contracts.api.dto.requests import (
     CREATE_LISTS,
@@ -102,9 +103,7 @@ def _board_sections(description: str, names: tuple[str, ...] = _BOARD_SECTIONS) 
     return "\n\n".join(kept)
 
 
-def task_record(
-    feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader
-) -> tuple[int, dict[str, Any]]:
+def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader) -> tuple[int, dict[str, Any]]:
     """The full record of `task` from the board's reader: the HTTP status and JSON body.
 
     The record is keyed by the task's editable fields, which the snapshot's small entry does not carry; the page
@@ -122,7 +121,16 @@ def task_record(
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
         return 404, {"error": f"{task} has no record to read"}
-    return 200, {"id": record.get("uuid") or "", "key": task, "aliases": record.get("aliases", []), "task": task, "record": record, "archived": archived, "entered": entered, "done": feed.roles.done}
+    return 200, {
+        "id": record.get("uuid") or "",
+        "key": task,
+        "aliases": record.get("aliases", []),
+        "task": task,
+        "record": record,
+        "archived": archived,
+        "entered": entered,
+        "done": feed.roles.done,
+    }
 
 
 _REPLAYS = Replays()
@@ -141,6 +149,139 @@ _PLAN_REASON = "planReason"
 def _spelled(field: str, value: Any) -> Any:
     """`value` as the edit compares it: a status is its lane, however the page or the board spells it."""
     return lane_id(value) if field == "status" and isinstance(value, str) else value
+
+
+# a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
+def _resumes(
+    feed: BoardFeed,
+    agent: dict[str, Any],
+    task: str,
+    lane: str,
+    who: Who,
+    entrypoint: Entrypoint | None,
+    started: Callable[[str], bool],
+) -> bool:
+    return (
+        lane == feed.roles.working
+        and agent["state"] == feed.roles.waiting
+        and is_remote_control(who.session, entrypoint)
+        and started(task)
+    )
+
+
+def _move_refused(
+    feed: BoardFeed,
+    agent: dict[str, Any],
+    task: str,
+    lane: str,
+    who: Who,
+    *,
+    started: Callable[[str], bool],
+    reasoned: bool,
+    resume: bool,
+) -> tuple[int, dict[str, Any]] | None:
+    if reasoned:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
+        if lane != feed.roles.done:
+            return 400, {"error": "a reason goes only with a move to Done"}
+        # a close sent again to a task already Done holds, like any move to its own lane
+        return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
+    if lane == agent["state"] or resume:
+        return None
+    # a status written beside other fields is a move: the machine offers it to `who` or it is refused
+    refused = (
+        started_refusal(feed, task, lane, started)
+        or move_refusal(agent, task, lane, who)
+        or holder_refusal(feed, agent, task, who)
+    )
+    if refused is None:
+        return None
+    closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
+    return done_hint(refused, task) if closes else refused
+
+
+def _expanded_brief(changes: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    follows = changes.get("follows", current.get("follows")) or None
+    rendered = changes["brief"].render(follows)
+    kept = _board_sections(current.get("description") or "")
+    return {
+        **{field: value for field, value in changes.items() if field != "brief"},
+        "description": f"{rendered}\n\n{kept}" if kept else rendered,
+    }
+
+
+def _field_refusal(
+    task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any]
+) -> tuple[int, dict[str, Any]] | None:
+    for field in fields:
+        if field not in current:
+            return 400, {"error": f"{field} is not an editable field of {task}"}
+        if field not in base:
+            return 400, {"error": f"the edit has no base for {field}"}
+    if stale := [field for field in fields if _spelled(field, current[field]) != _spelled(field, base[field])]:
+        return 409, {
+            "error": f"{task} changed since it was opened: {', '.join(stale)}",
+            "stale": stale,
+            "current": {field: current[field] for field in stale},
+        }
+    return None
+
+
+def _asked(todo: Mapping[str, Any], current: Mapping[str, Any], *, in_lane: bool) -> dict[str, Any]:
+    written = str(todo["description"])
+    changed: dict[str, Any] = {}
+    # a move in drops an old section; a rewrite in the lane keeps it
+    if in_lane and "Needs attention" not in _SECTION_HEADING.findall(written):
+        held_ask = _board_sections(current.get("description") or "", ("Needs attention",))
+        written = changed["description"] = f"{written}\n\n{held_ask}".strip()
+    asked = in_description(written) or (
+        fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None
+    )
+    if asked != current.get("ask"):
+        changed["ask"] = (
+            asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
+        )
+    return changed
+
+
+def _changed(
+    fields: Mapping[str, Any],
+    changes: Mapping[str, Any],
+    current: Mapping[str, Any],
+    *,
+    brief: Any,
+    attention: bool,
+    in_lane: bool,
+) -> dict[str, Any]:
+    todo = {field: value for field, value in fields.items() if value != current[field]}
+    held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
+    if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
+        todo["startCriteria"] = stops
+    if "description" in todo and attention:
+        todo.update(_asked(todo, current, in_lane=in_lane))
+    if _APPEND_NOTES in changes:
+        todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
+    if _PLAN_REASON in changes and "plan" in todo:
+        todo[_PLAN_REASON] = changes[_PLAN_REASON]
+    return todo
+
+
+def _request_move(todo: dict[str, Any], comment: str, lane: str, who: Who, *, moved: bool, resume: bool) -> str:
+    if not (moved and (who.actor == OPERATOR or resume)):
+        return comment
+    todo.pop("status", None)  # the task actor makes the operator's move from the request
+    return f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
+
+
+def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> tuple[int, dict[str, Any]]:
+    if not written.ok:
+        return 409, {"error": written.output, "skill": written.skill}
+    changed = ("notes" if field == _APPEND_NOTES else field for field in todo if field != _PLAN_REASON)
+    return 200, {
+        "task": task,
+        "changed": list(dict.fromkeys(changed)),
+        **({"advice": written.advice} if written.advice else {}),
+        **({"warnings": list(written.warnings)} if written.warnings else {}),
+    }
 
 
 def _edited(
@@ -171,35 +312,13 @@ def _edited(
     if (agent := held_task(feed, task)) is None:
         return not_held(feed, task)
     lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
-    # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
-    resume = (
-        lane == feed.roles.working
-        and agent["state"] == feed.roles.waiting
-        and is_remote_control(who.session, entrypoint)
-        and started(task)
-    )
-    if request.reason is not None:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
-        if lane != feed.roles.done:
-            return 400, {"error": "a reason goes only with a move to Done"}
-        if agent["state"] != lane:  # a close sent again to a task already Done holds, like any move to its own lane
-            if (refused := close_refusal(feed, agent, task, who)) is not None:
-                return refused
-            comment = "\n".join(
-                filter(None, (f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}", comment.strip()))
-            )
-    elif (
-        lane != agent["state"]
-        and not resume
-        and (
-            refused := started_refusal(feed, task, lane, started)
-            or move_refusal(agent, task, lane, who)
-            or holder_refusal(feed, agent, task, who)
-        )
-        is not None
-    ):
-        # a status written beside other fields is a move: the machine offers it to `who` or it is refused
-        closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
-        return done_hint(refused, task) if closes else refused
+    resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
+    reasoned = request.reason is not None
+    if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
+        return refused
+    if reasoned and agent["state"] != lane:
+        closing = f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}"
+        comment = "\n".join(filter(None, (closing, comment.strip())))
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
     with EDIT_LOCK:
@@ -208,62 +327,24 @@ def _edited(
         if (brief := changes.get("brief")) is not None:
             if "description" in changes:
                 return 400, {"error": "an edit names a brief or a description, not both"}
-            follows = changes.get("follows", current.get("follows")) or None
-            text = current.get("description") or ""
-            kept = _board_sections(text)
-            changes = {
-                **{field: value for field, value in changes.items() if field != "brief"},
-                "description": f"{brief.render(follows)}\n\n{kept}" if kept else brief.render(follows),
-            }
+            changes = _expanded_brief(changes, current)
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON)}
-        for field in fields:
-            if field not in current:
-                return 400, {"error": f"{field} is not an editable field of {task}"}
-            if field not in base:
-                return 400, {"error": f"the edit has no base for {field}"}
-        if stale := [field for field in fields if _spelled(field, current[field]) != _spelled(field, base[field])]:
-            return 409, {
-                "error": f"{task} changed since it was opened: {', '.join(stale)}",
-                "stale": stale,
-                "current": {field: current[field] for field in stale},
-            }
-        todo = {field: value for field, value in fields.items() if value != current[field]}
-        held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
-        if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
-            todo["startCriteria"] = stops
-        if "description" in todo and lane == feed.roles.attention:
-            written = str(todo["description"])
-            in_lane = agent["state"] == lane  # a move in drops an old section; a rewrite in the lane keeps it
-            if in_lane and "Needs attention" not in _SECTION_HEADING.findall(written):
-                held_ask = _board_sections(current.get("description") or "", ("Needs attention",))
-                written = todo["description"] = f"{written}\n\n{held_ask}".strip()
-            asked = in_description(written) or (fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None)
-            if asked != current.get("ask"):
-                todo["ask"] = (
-                    asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
-                )
-        if (who.actor == OPERATOR or resume) and lane != agent[
-            "state"
-        ]:  # the task actor makes the operator's move from the request
-            todo.pop("status", None)
-            comment = f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
-        if _APPEND_NOTES in changes:
-            todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
-        if _PLAN_REASON in changes and "plan" in todo:
-            todo[_PLAN_REASON] = changes[_PLAN_REASON]
+        if refused := _field_refusal(task, fields, current, base):
+            return refused
+        todo = _changed(
+            fields,
+            changes,
+            current,
+            brief=brief,
+            attention=lane == feed.roles.attention,
+            in_lane=agent["state"] == lane,
+        )
+        comment = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if not todo and not comment.strip():
             return 200, {"task": task, "changed": []}
         written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    changed = ("notes" if field == _APPEND_NOTES else field for field in todo if field != _PLAN_REASON)
-    return 200, {
-        "task": task,
-        "changed": list(dict.fromkeys(changed)),
-        **({"advice": written.advice} if written.advice else {}),
-        **({"warnings": list(written.warnings)} if written.warnings else {}),
-    }
+    return _edit_reply(task, todo, written)
 
 
 def _archive_one(
@@ -408,7 +489,9 @@ def _searched(
     queries = spec.duplicateQueries or []
     if not queries and not spec.source:
         if duplicates is not None and who.actor == AGENT and not spec.duplicateSearch:
-            return 409, {"error": "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`): words to search the board for a task that does this work"}
+            return 409, {
+                "error": "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`): words to search the board for a task that does this work"
+            }
         return None
     if duplicates is None:
         if queries:
@@ -622,7 +705,9 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[
         return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
     if "archived" in changes:
         if "status" in changes:
-            return 409, {"error": f"only a Done task reopens, into {feed.roles.working} or {feed.roles.ready}: {task} does not"}
+            return 409, {
+                "error": f"only a Done task reopens, into {feed.roles.working} or {feed.roles.ready}: {task} does not"
+            }
         return _restored(task, who, feed, board.restore)
     if "assignee" in changes:
         return _dispatched(task, request, feed, onto.dispatch, onto.started(task), onto.entrypoint, onto.live)
@@ -666,8 +751,6 @@ def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, d
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")
-def delete_task(
-    request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board
-) -> tuple[int, dict[str, Any]]:
+def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> tuple[int, dict[str, Any]]:
     """Archive `task` as `DELETE /api/tasks/{id}` says."""
     return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who_of(request))
