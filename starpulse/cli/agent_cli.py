@@ -1306,7 +1306,7 @@ def _parser() -> argparse.ArgumentParser:
         "run the argv `[project.commands]` maps NAME to, offline, in this directory; its output goes to stderr. "
         "An unknown NAME exits 4 with a `fallback`: do the step as the project's AGENTS.md says. A child that exits "
         "the code `[project.pending]` declares for NAME, `deliver`'s pending verdict, makes this exit 5, never 1",
-        _later("starpulse.cli.agent_commands", "run"),
+        _later("starpulse.cli.agent_commands", "run_verb"),
         ("name", "argv", "exit", "seconds", "ok", "pending"),
         (0, 1, 2, 3, 4, 5),
         reads_server=False,
@@ -1323,7 +1323,7 @@ def _parser() -> argparse.ArgumentParser:
         "show",
         "what `run NAME` needs before you write its files: the `--arg` names its argv holds and, for a step with a "
         "`{body}`, the project's pull request template. An unknown NAME exits 4 like `run`",
-        _later("starpulse.cli.agent_commands", "show"),
+        _later("starpulse.cli.agent_commands", "show_verb"),
         ("name", "argv", "args", "invocation", "pr_body_template"),
         (0, 1, 2, 4),
         reads_server=False,

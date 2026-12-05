@@ -389,14 +389,15 @@ else the files), and `starpulse mcp` reads each lane off them: its allowed harne
 bound `skill`. An exit tool exists for each event an
 agent may fire from the lane: `board_review`, `board_park(reason, until)`, `board_defer(question)`, and
 `board_<event>` for any other. Each carries the JSON schema generated from the lane's exits; `until` is a task id
-(`TASK-9`, `TASK-9#2`; sent as `--until-task`) or a list of alert or deploy event subjects (sent as `--until`).
-Every argument is text, and each is passed as `--flag=value`, so a value that starts with a dash stays a value. The tools run
-the agent CLI's verbs (`task move`, `task park`): a policy exit's `trigger` is prose, so the verb
-for each typed tool is fixed here, and only the tool's existence, route target and schema come from the policy.
+(`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
+Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
+harness: a policy exit's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
+the tool's existence, route target and schema come from the policy.
 
 `starpulse mcp` serves those tools to the session over stdio (MCP, one JSON-RPC message a line). It takes its task from
 the `claude/task-<n>-…` branch of the working directory, or `STARPULSE_TASK`, and reads the task's lane on every
-request; a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
+request. A session on neither (the main checkout, a triage or docs session) holds no task: it is served every API tool and
+the command tools, no exit tool, and its harness tools are not scoped. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
 `instructions`, which also carry the held lane's bound skill. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's bound skill, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
@@ -405,13 +406,23 @@ operator wrote stays: the server replaces only the denials it added, which it re
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
-`board_doc_edit`, `board_doc_create`; `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write
-only in a lane a session works a task in (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`). A tool's input schema is
+`board_doc_edit`, `board_doc_create`, the milestone reads and writes and the task, doc and milestone archives;
+`starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
+(`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
 them back into path, query and body, and a call that breaks the schema is refused before it is sent. Every request carries
 `X-StarPulse-Session` and `X-StarPulse-Harness` from `STARPULSE_SESSION` and `STARPULSE_HARNESS`, one the environment lacks left
 out, and the bearer token. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same variables when the call leaves them out.
+
+`command_run` and `command_show` are served in every lane and do what `starpulse command run` and `show` do for the
+`starpulse.toml` of `cwd` (the server's directory by default), which must be a checkout of the server's repository. A call
+passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
+`command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
+does not hold the reply. The step is a child of the server process, so the harness's Bash sandbox, permission rules, tool
+hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
+mapping is the checkout's `starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
+can map any command and run it. Serve these tools only to a session trusted with the server process's own reach.
 
 The server is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
 sees no change. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
