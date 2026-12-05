@@ -64,9 +64,8 @@ class DeclaredError(ValueError):
 def replace(bind: Connection, diff: Changes, side: str) -> None:
     """Make the active policy the `side` of `diff` applied to it, as a new active version; the chain may run before the store's own
     migration, so the version tables are created where missing."""
-    policy_store.versions.create(bind, checkfirst=True)
-    policy_store.active.create(bind, checkfirst=True)
-    policy_store.write(bind, policy_of(apply(rows(policy_store.stored(bind)), diff, side)))
+    policy_store.create_missing(bind)
+    policy_store.write(bind, policy_of(apply(rows(policy_store.current(bind)), diff, side)))
 
 
 def declared(file: Path, attr: str) -> Policy:
