@@ -358,6 +358,7 @@ def default_starters(
                 closed,
                 frozen=frozen,
                 owned=owned,
+                log=log,
             ),
             forget_ended(registry, harness),
             config.bridge.incidents,

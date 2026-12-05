@@ -13,7 +13,8 @@ left with no line notifies nothing; `self` names the receiving session, matched 
 as a holder URL.
 
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
-resume wake heard again would start a turn with nothing to do.
+resume wake heard again would start a turn with nothing to do. What each session heard is kept in the event log, so a
+restarted process holds it too: a resumed session's new consumer replays the last event of each subject.
 
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
 task's red check rather than waiting on the task actor's Review move, which only passing checks fire. One that `owned`
@@ -65,6 +66,10 @@ INCIDENT_FRESH_S = 6 * 3600
 _FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 SELF = "self"
 _SEEN_MAX = 256
+#: The event log state of what each session heard, so a restarted process does not send it again, and how many
+#: sessions it keeps, the least recently delivered to forgotten first.
+_HEARD_STATE = "bridge.delivery.heard"
+_SESSIONS_MAX = 256
 #: Suffixes of a holder's wake that mean nothing once its task left In Progress.
 _HOLDER_WAKES = ("holder_resume", "review_refused")
 #: The bundled skill each subject suffix wakes its session into.
@@ -258,12 +263,14 @@ def route(
     closed: Callable[[str], bool] | None = None,
     frozen: Callable[[str], bool] | None = None,
     owned: Callable[[str], bool] | None = None,
+    log: EventLog | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
     under its local id. `head` is the
     store's head of a repository's pull request by number, empty or None when it holds none. An event the session
-    already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered: the
+    already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered, in `log`
+    across restarts: the
     server redelivers one whose ack was lost, and a session resumed under a new URL gets a new consumer that replays
     the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
@@ -277,7 +284,21 @@ def route(
     failure time the session last heard on that subject is acked with no line too."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     failed: dict[str, dict[str, tuple[str, str, str]]] = {}
+    for session, heard in ((log.state(_HEARD_STATE)[1] if log else None) or {}).items():
+        seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
+        failed[session] = {subject: (sha, check, at) for subject, (sha, check, at) in heard["failed"].items()}
     kept = registry.routed()
+
+    def keep_heard() -> None:
+        for session in list(seen)[:-_SESSIONS_MAX]:
+            del seen[session]
+            failed.pop(session, None)
+        if log is None:
+            return
+        try:
+            log.put_state(_HEARD_STATE, {key: {"seen": list(seen[key]), "failed": failed.get(key, {})} for key in seen})
+        except Exception:  # noqa: BLE001 - the lines are already sent; only a restart would send them again
+            logger.warning("what the sessions heard was not kept", exc_info=True)
 
     def registered(store: Registry, name: str) -> tuple[str, Registration | None]:
         if found := store.get(name):
@@ -302,7 +323,7 @@ def route(
 
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(registration.session)
-            received = seen.setdefault(key, {})
+            received = seen[key] = seen.pop(key, {})
             sent = [
                 event
                 for event in events
@@ -327,6 +348,8 @@ def route(
                 received.update(dict.fromkeys(seen_key for event in sent if (seen_key := _seen_key(event))))
                 for seen_key in list(received)[:-_SEEN_MAX]:
                     del received[seen_key]
+                if sent:
+                    keep_heard()
             delivered = notified and not held
             outcome = (
                 "held for the freeze"
