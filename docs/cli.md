@@ -452,6 +452,8 @@ write, a lane's exit tools included, takes none and records the launch session u
 ## Migrating the store
 
 `starpulse migrate --config <c>` brings the event log to the head of its Alembic chain, builds it when empty, and runs the
+
+`starpulse migrate --check` migrates nothing. It prints `{"store", "settled", "renames_or_drops"}`, the last naming the revisions marked as renaming or dropping that a migrate would run, and exits 0 when settled, else 1. A deploy holds the running `serve` when that list is not empty.
 one-time imports. The chain starts at one baseline revision (`0058`) that creates every table: a store at the last pre-squash
 revision (`0057`) is stamped at it with no DDL and the tables nothing declares are dropped, and a store below `0057` is
 refused naming the bridge release (`migrate.BRIDGE_RELEASE`), the release that carries it to `0057` first. Migrations are expand/contract for durable tables: one that only adds keeps the store readable by the release before it, and
@@ -496,6 +498,10 @@ without a restart of the whole server. It is not an agent verb: it reads no serv
 `serve` listens for `POST /reload` on the fixed loopback port the config's `reload_port` names (default 8768); `reload` reads
 the same config for that port, so pass the same `--config`. The call takes no token and nothing is written to disk. Give
 each config on one machine its own `reload_port`: a port another listener holds stops `serve` at start.
+
+`starpulse reload --hold` (`POST /hold`) ends every child and starts none until the next `reload`, for a migration that
+renames or drops what the running children read. `serve` stays up and keeps the Page API socket, so a request waits for
+the new child.
 
 `serve` reads each process's import closure from the installed code in a fresh interpreter, as a child started now would
 load it: the files of the `starpulse` modules the process imports, with their content hashes. It compares that and the

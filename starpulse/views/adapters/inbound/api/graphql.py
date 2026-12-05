@@ -24,7 +24,7 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from functools import lru_cache, partial
 from inspect import isawaitable
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import uuid4
 
 import strawberry
@@ -352,13 +352,58 @@ def _similar(info: strawberry.Info, text: str, since: float | None) -> list[str]
         raise GraphQLError(f"similarTo cannot search by meaning: {exc}") from exc
 
 
-def _written(feed: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str, int]:
+def _pins(api: Any, keys: set[str]) -> dict[str, list[dict]]:
+    pins = api.history.sessions(keys)
+    return {key: [{"harness": api.services.harness, **pin} for pin in pins[key]] for key in keys}
+
+
+def _task_field_type(name: str) -> GraphQLOutputType:
+    return cast(GraphQLObjectType, SCHEMA.type_map["Task"]).fields[name].type
+
+
+@lru_cache(maxsize=1 << 15)  # a left Stay rarely changes, and projecting every one on each read outlasts its budget
+def _stay_json(shape: Shape, stay_of: Callable[[tuple], dict], row: tuple) -> bytes:
+    kind = get_named_type(_task_field_type("stays"))
+    return to_json(_project(kind, stay_of(row), shape))
+
+
+def _written_stays(api: Any, shape: Shape, keys: set[str]) -> dict[str, str]:
+    found = api.history.stay_rows(keys)
+    return {
+        key: f"[{b','.join(_stay_json(shape, api.history.stay_of, row) for row in rows).decode()}]"
+        for key, rows in found.items()
+    }
+
+
+def _written_sessions(api: Any, shape: Shape, keys: set[str]) -> dict[str, str]:
+    kind = _task_field_type("sessions")
+    return {key: to_json(_project(kind, pins, shape)).decode() for key, pins in _pins(api, keys).items()}
+
+
+#: The `Task` list fields the History answers for many task keys at once, which written cards take too: each as the
+#: JSON array of each key's.
+_HISTORY_LISTS: dict[str, Callable[[Any, Shape, set[str]], dict[str, str]]] = {
+    "sessions": _written_sessions,
+    "stays": _written_stays,
+}
+
+
+# The history list field `name` of each task in `ids`, as the JSON the executor answers its `shape` with.
+def _history_list(api: Any, name: str, shape: Shape, ids: list[str]) -> dict[str, str]:
+    keys = {task: _history_key(task, api.feed) for task in ids}
+    found = _HISTORY_LISTS[name](api, shape, set(keys.values()))
+    return {task: found[key] for task, key in keys.items()}
+
+
+def _written(api: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str, int]:
     """The live Tasks `narrowing` keeps as `feed.cards` writes them: a filter reads only what it narrows on."""
-    if not narrowing:
-        return feed.cards(shape)
-    reads = {read for name in narrowing for read in _FILTER_READS.get(name, ())}
-    finished = (lane_id(feed.roles.done), 0.0)
-    return feed.cards(shape, [agent["id"] for agent in feed.listed(reads) if _keeps(agent, narrowing, None, finished)])
+    feed, only = api.feed, None
+    if narrowing:
+        reads = {read for name in narrowing for read in _FILTER_READS.get(name, ())}
+        finished = (lane_id(feed.roles.done), 0.0)
+        only = [agent["id"] for agent in feed.listed(reads) if _keeps(agent, narrowing, None, finished)]
+    listed = {key: partial(_history_list, api, name, sub or ()) for key, name, sub in shape if name in _HISTORY_LISTS}
+    return feed.cards(shape, only, listed)
 
 
 @query("tasks")
@@ -377,8 +422,9 @@ async def _tasks(
     spliced = info.context.get("spliced")
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
-        array, total = await _worker(info, _written, info.context["feed"], shape, narrowing)
-        return {"position": position, "items": _splice(info, array, total), "total": total}
+        with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
+            array, total = await _worker(info, _written, info.context["api"], shape, narrowing)
+            return {"position": position, "items": _splice(info, array, total), "total": total}
     feed = info.context["feed"]
     ranked = None
     if "pull" in narrowing:
@@ -446,7 +492,9 @@ def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
     items = [node for node in selections if node.name.value == "items"]
     if len(items) != 1 or items[0].alias is not None or items[0].selection_set is None:
         return None
-    return _plain(SCHEMA.type_map["Task"], _spread(info, items[0].selection_set.selections), CARD_FIELDS)
+    return _plain(
+        SCHEMA.type_map["Task"], _spread(info, items[0].selection_set.selections), CARD_FIELDS | _HISTORY_LISTS.keys()
+    )
 
 
 def _spread(
@@ -873,13 +921,7 @@ async def _runs_by_task(info: strawberry.Info) -> dict[str, list[dict]]:
 
 @task("sessions")
 async def _sessions(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    api = info.context["api"]
-
-    def read(keys: set[str]) -> dict[str, list[dict]]:
-        pins = api.history.sessions(keys)
-        return {key: [{"harness": api.services.harness, **pin} for pin in pins[key]] for key in keys}
-
-    return await _listed_by_key(agent, info, "sessions", read)
+    return await _listed_by_key(agent, info, "sessions", partial(_pins, info.context["api"]))
 
 
 async def _listed(
@@ -907,7 +949,7 @@ async def _listed_by_key(
     """`_listed` of a read the History answers for many task keys at once."""
 
     def listed(cards: list[dict]) -> dict[str, Any]:
-        keys = {card["id"]: _history_key(card, info) for card in cards}
+        keys = {card["id"]: _history_key(card["id"], info.context["feed"]) for card in cards}
         found = read(set(keys.values()))
         return {card: found[held] for card, held in keys.items()}
 
@@ -1118,9 +1160,8 @@ for _field in (
 _lazy("files", "detail", "files")
 
 
-def _history_key(agent: dict, info: strawberry.Info) -> str:
-    keys = info.context["feed"].keys
-    return keys.canonical(agent["id"]) if keys else agent["id"]
+def _history_key(task: str, feed: Any) -> str:
+    return feed.keys.canonical(task) if feed.keys else task
 
 
 @task("lanePath")
@@ -1130,7 +1171,7 @@ async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> l
 
 @task("creation")
 async def _creation(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
-    return await _worker(info, info.context["api"].history.creation, _history_key(agent, info))
+    return await _worker(info, info.context["api"].history.creation, _history_key(agent["id"], info.context["feed"]))
 
 
 @task("machineStates")
@@ -1143,7 +1184,7 @@ async def _machine_states(agent: strawberry.Parent[dict], info: strawberry.Info)
         lambda cards: {
             card["id"]: [
                 {"machine": "board", "state": card["state"], "since": card["entered"]},
-                *states(_history_key(card, info)),
+                *states(_history_key(card["id"], info.context["feed"])),
             ]
             for card in cards
         },
@@ -1154,7 +1195,9 @@ async def _machine_states(agent: strawberry.Parent[dict], info: strawberry.Info)
 async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, machine: str) -> dict:
     if machine not in info.context["feed"].machines:
         raise GraphQLError(f"unknown machine {machine}")
-    path, steps = await _worker(info, info.context["api"].history.machine_path, _history_key(agent, info), machine)
+    path, steps = await _worker(
+        info, info.context["api"].history.machine_path, _history_key(agent["id"], info.context["feed"]), machine
+    )
     return {"path": path, "steps": steps}
 
 
@@ -1169,7 +1212,9 @@ async def _matches(agent: strawberry.Parent[dict], info: strawberry.Info, words:
 
 @task("planRevisions")
 async def _plan_revisions(agent: strawberry.Parent[dict], info: strawberry.Info) -> int:
-    return await _worker(info, info.context["api"].history.plan_revisions, _history_key(agent, info))
+    return await _worker(
+        info, info.context["api"].history.plan_revisions, _history_key(agent["id"], info.context["feed"])
+    )
 
 
 @task("stays")
@@ -1193,12 +1238,14 @@ async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
 
 @task("traces")
 async def _traces(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return await _worker(info, info.context["api"].history.traces, _history_key(agent, info))
+    return await _worker(info, info.context["api"].history.traces, _history_key(agent["id"], info.context["feed"]))
 
 
 @task("events")
 async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: float) -> list[dict]:
-    return await _worker(info, info.context["api"].history.task_events, _history_key(agent, info), since)
+    return await _worker(
+        info, info.context["api"].history.task_events, _history_key(agent["id"], info.context["feed"]), since
+    )
 
 
 async def _changes_from(from_: Annotated[int, strawberry.argument(name="from")]) -> Any:

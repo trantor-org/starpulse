@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.adapters.holder_idle import follow_holder_idle, started
+from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
 from starpulse.board.adapters.task_links import TaskLinks, deliver_by_branch, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.board.model.seam import (
@@ -16,7 +16,7 @@ from starpulse.board.model.seam import (
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import lane_events, link_events
+from starpulse.event_log import lane_events, link_events, start_intents
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_waiting
@@ -49,7 +49,9 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
+lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
+lazy from starpulse.views.application.commands.starts import answer_start
 
 _MERGEABLE_TIMEOUT = 10.0
 
@@ -186,6 +188,13 @@ def start_delivery(
                 EventStore(log.engine),
                 board.notices.get("frozen", lambda _task: None),
             ),
+            answer_start=lambda ask: answer_start(
+                ask,
+                feed,
+                dispatcher(log, harness.local_id),
+                lambda task: started(log.engine, task),
+                identity.current().live,
+            ),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             holds=board.holds,
             read=board.read,
@@ -263,6 +272,7 @@ def start_delivery(
         follow_failed(actor.start_failed, log, stop)
         follow_requested(actor.incidents_requested, log, stop)
         link_events.follow(actor.link_requested, log, stop)
+        start_intents.follow(actor.start_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
     projected = None
     if config.pull_requests:

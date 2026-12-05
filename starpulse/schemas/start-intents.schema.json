@@ -1,0 +1,44 @@
+{
+  "additionalProperties": false,
+  "description": "A hand-started session's intent to take its task; the `task:intents` entry's fields.",
+  "properties": {
+    "request": {
+      "description": "The CloudEvent id of the intent, which the actor's answer names.",
+      "minLength": 1,
+      "title": "Request",
+      "type": "string"
+    },
+    "task": {
+      "description": "The task key the session starts.",
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "session": {
+      "description": "The harness session id that starts it, which becomes the task's holder.",
+      "minLength": 1,
+      "title": "Session",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the intent was received, in epoch seconds.",
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "source": {
+      "default": "",
+      "description": "The producer that posted it through the CloudEvents ingest.",
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request",
+    "task",
+    "session",
+    "time"
+  ],
+  "title": "StartIntent",
+  "type": "object"
+}

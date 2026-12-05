@@ -831,6 +831,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: nothing can be started.
+- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`. Unset: no series.
 - `harness` (text, default `"claude"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude` is the only one that ships.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
@@ -1441,6 +1442,10 @@ later finds the lane recorded. The same holds for every write `serve` makes on t
 actor. A change no such write recorded (a file edited by hand, a write that does not say the lane it
 set) is recorded at its placement as `external`. `GET /metrics` carries `starpulse_board_lane_unattributed_total`, a
 counter of the `board:lanes` entries any process appended since `serve` started that name no actor.
+
+With [`alert_owner_prefix`](#settings) set, `GET /metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
+seconds since each open task was created, one series per label `<prefix><alert>` the task carries. A task in the done lane or archived has no series, so the
+`task` label is bounded by what is open now.
 
 
 ## Conformance violations

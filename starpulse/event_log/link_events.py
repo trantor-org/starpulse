@@ -33,15 +33,21 @@ def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict
     return {**data, "request": request, "time": at, "source": source}
 
 
-def follow(requested: Callable[[Mapping[str, Any]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
-    """Call `requested` with the fields of each ask appended from now on, on a thread until `stop`; a raise is logged."""
+def follow(
+    requested: Callable[[Mapping[str, Any]], None],
+    log: EventLog,
+    stop: StopEvent,
+    stream: str = STREAM,
+    name: str = "task-actor-links",
+) -> threading.Thread:
+    """Call `requested` with the fields of each ask appended to `stream` from now on, on a thread until `stop`; a raise is logged."""
 
     def handle(entry: Entry) -> None:
         try:
             requested(entry.fields)
-        except Exception:  # an ask that fails is dropped, and `deliver` stops waiting for its answer
-            logger.exception("link requests: answering %s failed", entry.fields.get("request"))
+        except Exception:  # an ask that fails is dropped, and its sender stops waiting for the answer
+            logger.exception("%s: answering %s failed", stream, entry.fields.get("request"))
 
-    thread = threading.Thread(target=Tail.live(log, STREAM).run, args=(handle, stop), name="task-actor-links", daemon=True)
+    thread = threading.Thread(target=Tail.live(log, stream).run, args=(handle, stop), name=name, daemon=True)
     thread.start()
     return thread

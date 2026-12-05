@@ -124,7 +124,7 @@ is public for the names listed here:
 - `starpulse.cli.board_watch`: `watch(base, machine=None, task=None)`, each board change as the server publishes it, for a process that follows the board.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
-- `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `WAIT_S`, how long it waits for one.
+- `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `start(url, board, token, source, data)`, which publishes a `start-requested` intent and returns the answer, and `WAIT_S`, how long either waits for one.
 - `starpulse.event_log.link_events`: `REFUSED`, the event name of a refused link ask.
 - `starpulse.bridge.worker`: `run(log, publisher, board, subscriber, stop)`, the bridge loop, and `CHECKPOINT`, the name its log checkpoint is saved under, for a test that drives the bridge against its own server.
 - `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
@@ -269,6 +269,13 @@ A task's pull request link is keyed by the task's UUID (`task_links`, events `li
 `starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
 `unknown-adapter`, `delivered-elsewhere`, `unknown-task`, `links-moved` or `invalid-request`. A link already stored is answered
 `link-written` and writes nothing. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer.
+
+A hand-started session takes its task the same way: `agent-cmd start` publishes a `start-requested` CloudEvent whose data
+names the `task` and the `session` (its harness id), which the ingest appends to `task:intents`. The task actor adopts the
+session as the task's holder once the harness confirms it live, replacing a holder the harness no longer confirms, and answers
+`start-adopted` on `starpulse.<board>.task.<uuid>.<event>`, naming the request. It answers `start-refused` with an `error`
+when a live session holds the task, the task is frozen or unknown, or the harness does not confirm the session; a resent
+intent is adopted once the holder's session ended. `starpulse.bridge.link_ask.start` publishes an intent and waits for its answer.
 
 ## Versioning
 

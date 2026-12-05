@@ -31,6 +31,7 @@ lazy from sqlalchemy.engine import make_url
 from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher
+from starpulse.board.adapters.lane_metrics import alert_owner_exposition
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
 from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
@@ -218,6 +219,7 @@ def serve_page(
         if producer_tokens
         else None
     )
+    followers = lane_metrics_of(log)
     services = Services(
         machines=MachineStore(log.engine),
         policy_registry=PolicyRegistry(log.engine),
@@ -251,7 +253,11 @@ def serve_page(
         scrape_cache_s=SCRAPE_CACHE_S,
         actor_metrics=actor_metrics,
         # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep
-        lane_metrics=lane_metrics_of(log),
+        # and adds the open alert owners of its own feed
+        lane_metrics=lambda: (
+            followers()
+            + alert_owner_exposition(feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time())
+        ),
         autopilot_metrics=lambda: autopilot_exposition(log) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(
             lambda: (

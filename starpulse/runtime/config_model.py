@@ -492,6 +492,13 @@ class ConfigFile(_Table):
             "nothing can be started."
         ),
     )
+    alert_owner_prefix: Text | None = Field(
+        default=None,
+        description=(
+            "The label prefix marking a task as the owner of the alert the rest of the label names, such as "
+            "`alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`. Unset: no series."
+        ),
+    )
     harness: str = Field(
         default=DEFAULT_HARNESS,
         description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude` is the only one that ships.",

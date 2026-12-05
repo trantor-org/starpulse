@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         RunStatus,
         SessionRef,
         StartFailedError,
+        StartIntent,
         Step,
         VerdictEvent,
     )
@@ -60,6 +61,7 @@ __all__ = [
     "RunsSink",
     "SessionRef",
     "StartFailedError",
+    "StartIntent",
     "Step",
     "TaskKeys",
     "VerdictEvent",

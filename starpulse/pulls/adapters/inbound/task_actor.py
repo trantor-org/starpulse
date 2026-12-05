@@ -85,7 +85,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import incident_requests, link_events, start_requests
+from starpulse.event_log import incident_requests, link_events, start_intents, start_requests
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
 from starpulse.event_log.kept_text import kept
@@ -457,6 +457,7 @@ class TaskActor:
         notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         link: Callable[[str, str], None] = lambda _task, _url: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
+        answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
@@ -631,6 +632,7 @@ class TaskActor:
         self._returned = notices.get("returned", _ignore)
         self._link = link
         self._answer_link = answer_link
+        self._answer_start = answer_start
         self._branches_read: set[str] = set()
         #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
         self._titles_linked: set[str] = set()
@@ -2952,11 +2954,26 @@ class TaskActor:
         """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named
         holds the task named, and publish `link-written`, or `link-refused` with its reason and no link, on the task's topic
         (`task.<uuid>.link-written`), naming the ask's `request`. Nothing is answered without a log or a writer."""
-        if self._answer_link is None or self._log is None:
+        self._publish_answer(ask, self._answer_link, link_events.MACHINE)
+
+    def start_requested(self, ask: Mapping[str, Any]) -> None:
+        """A hand-started session's `agent-cmd start` sent a start intent (a `start-requested` entry's fields): adopt the
+        session as the task's holder by the dispatch it publishes, once the harness confirms it live, and publish
+        `start-adopted`, or `start-refused` with its reason and no holder, on the task's topic, naming the ask's `request`.
+        A task a live session holds refuses it; the holder's session end frees it for the intent sent again."""
+        self._publish_answer(ask, self._answer_start, start_intents.MACHINE)
+
+    def _publish_answer(
+        self,
+        ask: Mapping[str, Any],
+        answer: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None,
+        machine: str,
+    ) -> None:
+        if answer is None or self._log is None:
             return
-        event, task, data = self._answer_link(ask)
-        answered = machine_events.publish(
-            link_events.MACHINE,
+        event, task, data = answer(ask)
+        published = machine_events.publish(
+            machine,
             event,
             actor=ACTOR,
             task=task,
@@ -2964,8 +2981,8 @@ class TaskActor:
             data=data,
             log=self._log,
         )
-        if answered is None:
-            logger.warning("task actor: the log refused the %s of link ask %s", event, ask["request"])
+        if published is None:
+            logger.warning("task actor: the log refused the %s of ask %s", event, ask["request"])
 
     def incidents_requested(self) -> None:
         """Make each incident open an agent asked for, then take the request back: the actor records the incident on its
@@ -3186,7 +3203,8 @@ class TaskActor:
             return
         try:
             self._capacity.withdraw(name)
-            self._memory.keep(name, slot_wanted=None)
+            with self._lock:  # a memory write replaces the task's whole record
+                self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back
             logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
 

@@ -46,6 +46,8 @@ from starpulse.event_log.tables import learned_steps as _learned_steps
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
+from starpulse.flow_metrics.adapters.outbound.stays import stay_of
+from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.transitions import Table as Transitions
@@ -504,6 +506,13 @@ class HistoryStore:
     def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
         """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
         return task_stays(self.engine, tasks, machine)
+
+    #: The Stay a `stay_rows` row holds, as `stays` answers it.
+    stay_of = staticmethod(stay_of)
+
+    def stay_rows(self, tasks: Iterable[str]) -> dict[str, list[tuple]]:
+        """Each task's `stays` on every machine as hashable rows, which cost no decoding until `stay_of` reads one."""
+        return stored_stays(self.engine, tasks)
 
     def traces(self, task: str) -> list[dict]:
         """The task's Traces, oldest first, from their stored rows alone."""

@@ -43,6 +43,7 @@ __all__ = [
     "RunsSink",
     "SessionRef",
     "StartFailedError",
+    "StartIntent",
     "Step",
     "TaskKeys",
 ]
@@ -606,6 +607,18 @@ class LinkRequest(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
+class StartIntent(_Contract):
+    """A hand-started session's intent to take its task; the `task:intents` entry's fields."""
+
+    request: str = Field(min_length=1, description="The CloudEvent id of the intent, which the actor's answer names.")
+    task: str = Field(min_length=1, description="The task key the session starts.")
+    session: str = Field(
+        min_length=1, description="The harness session id that starts it, which becomes the task's holder."
+    )
+    time: float = Field(ge=0, allow_inf_nan=False, description="When the intent was received, in epoch seconds.")
+    source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
+
+
 class _Ref(_Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
@@ -689,6 +702,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "pipeline-events": PipelineEvent,
     "verdict-events": VerdictEvent,
     "link-requests": LinkRequest,
+    "start-intents": StartIntent,
     "bridge-messages": BridgeMessage,
     "runs": Dag,
     "pools": Pool,
@@ -706,6 +720,7 @@ EVENT_STREAMS: dict[str, str] = {
     "board:lanes": "lane-events",
     "task:verdicts": "verdict-events",
     "task:link-requests": "link-requests",
+    "task:intents": "start-intents",
 }
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}

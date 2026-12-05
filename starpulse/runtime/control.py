@@ -1,7 +1,7 @@
 """The local control endpoint a running `starpulse serve` offers, and the `starpulse reload` verb that calls it.
 
-The endpoint listens on the fixed loopback port the config names (`reload_port`) and answers `POST /reload` to any local
-caller: it is for one person and their agents on one machine. Nothing is written to disk. `starpulse reload` reads the
+The endpoint listens on the fixed loopback port the config names (`reload_port`) and answers `POST /reload` and `POST /hold`
+(stop every child until the next reload) to any local caller: it is for one person and their agents on one machine. Nothing is written to disk. `starpulse reload` reads the
 same config for the port, so it reaches the supervisor started from that config, even when another config on the machine
 names a different port, and finds none when `serve` is not running.
 """
@@ -11,6 +11,7 @@ import json
 import logging
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http import HTTPStatus
@@ -27,10 +28,13 @@ _LOOPBACK = "127.0.0.1"
 _TIMEOUT = 120.0  # a reload replaces every child together
 NOT_RUNNING, FAILED = 1, 2  # `starpulse reload` exit codes; success is 0
 LISTENING = "reload endpoint listening on port"  # logged with the port once a reload can reach this image
+_HOLD_TRIES, _HOLD_PAUSE = 15, 1.0  # a re-executing `serve` refuses connections while its children keep serving
 
 
 class Reloadable(Protocol):
     def reload(self) -> dict[str, Any]: ...
+
+    def hold(self) -> None: ...
 
     def reexec(self) -> None: ...
 
@@ -61,9 +65,12 @@ class Control:
 def _handler(supervisor: Reloadable) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            if self.path != "/reload":
+            if self.path not in ("/reload", "/hold"):
                 return self._reply(HTTPStatus.NOT_FOUND, {"error": f"no such endpoint: {self.path}"})
             try:
+                if self.path == "/hold":
+                    supervisor.hold()
+                    return self._reply(HTTPStatus.OK, {"supervisor": "held"})
                 report = supervisor.reload()
             except ReloadError as exc:
                 return self._reply(HTTPStatus.CONFLICT, {"error": str(exc)})
@@ -99,20 +106,39 @@ def main(argv: list[str]) -> int:
         "re-execute serve when its own code changed. Prints what each did as JSON.",
     )
     parser.add_argument("--config", type=Path, default=None, help="the config serve was started with")
+    parser.add_argument("--hold", action="store_true", help="stop every child until the next reload instead")
     args = parser.parse_args(argv)
+    verb = "hold" if args.hold else "reload"
     try:
         port = load(args.config).reload_port
     except ConfigError as exc:
         sys.stderr.write(f"starpulse reload: {exc}\n")
         return FAILED
+    return _post(port, verb)
+
+
+def _post(port: int, verb: str) -> int:
+    """Post `verb` to the supervisor on `port`. A hold calls it not running only once the port refused every try: a lost
+    or late reply may be a running supervisor's, so it fails."""
+    tries = _HOLD_TRIES if verb == "hold" else 1
     try:
-        request = urllib.request.Request(f"http://{_LOOPBACK}:{port}/reload", method="POST")
-        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
-            sys.stdout.write(response.read().decode() + "\n")
+        request = urllib.request.Request(f"http://{_LOOPBACK}:{port}/{verb}", method="POST")
+        while True:
+            try:
+                with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+                    sys.stdout.write(response.read().decode() + "\n")
+                return 0
+            except urllib.error.URLError as exc:
+                tries -= 1
+                if tries < 1 or not isinstance(exc.reason, ConnectionRefusedError):
+                    raise
+                time.sleep(_HOLD_PAUSE)
     except (OSError, ValueError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
             sys.stderr.write(f"starpulse reload: {json.loads(exc.read().decode()).get('error', exc)}\n")
             return FAILED
+        if verb == "hold" and not isinstance(getattr(exc, "reason", None), ConnectionRefusedError):
+            sys.stderr.write(f"starpulse reload: the supervisor did not answer (127.0.0.1:{port}: {exc})\n")
+            return FAILED
         sys.stderr.write(f"starpulse reload: no supervisor is running (127.0.0.1:{port}: {exc})\n")
         return NOT_RUNNING
-    return 0

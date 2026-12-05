@@ -5,6 +5,7 @@ import queue
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Executor
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
@@ -332,11 +333,18 @@ class ViewMethods:
         ]
         return [self._active(agent) for agent in agents] if "active" in reads else agents
 
-    def cards(self, shape: Shape, only: Collection[str] | None = None) -> tuple[str, int]:
+    def cards(
+        self,
+        shape: Shape,
+        only: Collection[str] | None = None,
+        listed: Mapping[str, Callable[[list[str]], Mapping[str, str]]] = MappingProxyType({}),
+    ) -> tuple[str, int]:
         """The live Tasks' cards (with `only`, just those ids) of `shape` (`CARD_FIELDS`) as one JSON array, in id order, and how many: SQL writes
-        each card's JSON, and the feed adds only the fields it alone holds, so no card is decoded, built or encoded."""
+        each card's JSON, and the feed adds only the fields it alone holds, so no card is decoded, built or encoded.
+        `listed` answers a field by its response key for all the ids at once: each id's JSON, written as it stands."""
         written = tuple(field for field in shape if field[1] in CARD_JSON)
         added = [field for field in shape if field[1] not in CARD_JSON]
+        drawn = [field for field in added if field[0] not in listed]
         roles = self._roles
         attention = lane_id(roles.attention or "")
         rows = self._read_model.cards(
@@ -346,11 +354,15 @@ class ViewMethods:
             return "[" + ",".join(row.card for row in rows) + "]", len(rows)
         # each card's object less its `}`, then the added fields' object less its `{`
         joint, working = ("," if written else ""), roles.working
+        ids = [row.id for row in rows]
+        read = {f"{to_json(key).decode()}:": answer(ids) for key, answer in listed.items()}
         items = []
         for row in rows:
             held = row.lane == working and bool(row.assignee)
-            fields = {key: _project(self._card_field(name, row, held), sub) for key, name, sub in added}
-            items.append(row.card[:-1] + joint + to_json(fields).decode()[1:])
+            fields = {key: _project(self._card_field(name, row, held), sub) for key, name, sub in drawn}
+            members = [to_json(fields).decode()[1:-1], *(key + found[row.id] for key, found in read.items())]
+            body = ",".join(filter(None, members))
+            items.append(row.card[:-1] + (joint if body else "") + body + "}")
         return "[" + ",".join(items) + "]", len(rows)
 
     def _card_field(self, name: str, row: Any, held: bool) -> Any:

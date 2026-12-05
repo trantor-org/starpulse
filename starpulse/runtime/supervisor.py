@@ -186,6 +186,7 @@ class Supervisor:
         self._on_exit = on_exit
         self._refuse = refuse
         self._refused = False
+        self._paused = False  # by `hold`, until the next `reload`
         self._adopted = dict(adopted or {})
         self._handed: set[str] = set()
         self._children = {name: _Child(command) for name, command in commands.items()}
@@ -218,7 +219,7 @@ class Supervisor:
     def tick(self, now: float) -> None:
         """Note each child that exited and start each one that is due, at monotonic time `now`."""
         with self._lock:
-            if self._halt.is_set() or self._refused:
+            if self._halt.is_set() or self._refused or self._paused:
                 return
             for name, child in self._children.items():
                 # Before the exit is noted, so a child that ran stable clears the record though it has since exited.
@@ -356,6 +357,8 @@ class Supervisor:
     def _next_deadline(self, now: float) -> float | None:
         """Seconds until the next restart, crash clear or memory sample is due, or None while nothing is: the caller holds
         the lock."""
+        if self._paused:
+            return None
         due = [c.due for c in self._children.values() if c.proc is None]
         due += [self._clears_at(c) for c in self._children.values() if c.proc is not None and c.crashed]
         due += [c.sampled + self._sample_every for n, c in self._children.items() if c.proc is not None and n in self._limits]
@@ -375,6 +378,19 @@ class Supervisor:
         except OSError:  # nothing more to read
             pass
 
+    def hold(self) -> None:
+        """End every child and start none until `reload`, so nothing serves while a migrate renames or drops what these
+        children read; a connection made meanwhile waits in the backlog of the socket `serve` holds. Raises
+        `ReloadError` when `serve` is stopping."""
+        with self._lock:
+            if self._halt.is_set():
+                raise ReloadError("serve is stopping")
+            self._paused = True
+            self._end([c.proc for c in self._children.values() if c.proc is not None])
+            for child in self._children.values():
+                child.proc = None
+        logger.info("hold: stopped %d children until the next reload", len(self._children))
+
     def reload(self) -> dict[str, Any]:
         """Replace every child together from the release now behind the launcher and report "re-executed", with the
         `seconds` it took: the caller sends that report, then calls `reexec`, and the next image adopts every
@@ -389,6 +405,8 @@ class Supervisor:
         with self._lock:
             if self._halt.is_set():
                 raise ReloadError("serve is stopping")
+            self._paused = False
+            self._nudge()  # a reload that fails must find `_run` watching again
             self._replace_all()
             self._handed.update(self._children)
             self._halt.set()  # only once every replacement held: `_run` ends on it, and a failed reload must leave it running

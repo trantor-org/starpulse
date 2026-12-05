@@ -70,10 +70,22 @@ def streams_keyed(db: Connection, keys: Collection[str]) -> dict[str, str]:
     return {key: subject for subject, key in db.execute(found)}  # the newest of several wins
 
 
+def keyed_sql(key: str) -> str:
+    """The SQL of `stream_keyed` for the key the SQL `key` names, to resolve a key inside a read of many."""
+    return (
+        f"SELECT subject_id FROM {_EVENTS} WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = {key} "
+        "ORDER BY id DESC LIMIT 1"
+    )
+
+
 #: The `stream_keyed` of a key: the partial index `ix_stream_events_task_key` serves it, which needs the type as a literal.
-_KEYED = (
-    f"SELECT subject_id FROM {_EVENTS} WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
-    "ORDER BY id DESC LIMIT 1"
+_KEYED = keyed_sql(":key")
+#: `CROSS JOIN` keeps the asked names outermost, so each seeks its own stream by index; the names are selected in a
+#: subquery because `json_each` has an `id` column of its own.
+_OF_TYPE_AMONG = (
+    f"SELECT asked, {fixed_sql.columns(stream_events)} FROM (SELECT value AS asked FROM json_each(:subjects)) "
+    f"CROSS JOIN {_EVENTS} ON subject_kind = :kind AND subject_id = "
+    f'coalesce(CASE :kind WHEN \'task\' THEN ({keyed_sql("asked")}) END, asked) AND "type" = :type ORDER BY "version"'
 )
 _NAMED = "SELECT subject_id AS name FROM stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
 #: The highest N among the `name`s selected, and the newest Event id, in one row of one snapshot.
@@ -349,22 +361,13 @@ class EventStore:
     def read_type(self, subject_kind: str, subject_ids: Collection[str], type: str) -> dict[str, list[StoredEvent]]:
         """The Events of `type` each of `subject_ids` holds, in order and as `read` answers them, read for all the streams
         in one query; a stream holding none answers an empty list."""
+        held: dict[str, list[StoredEvent]] = {subject_id: [] for subject_id in subject_ids}
+        asked = {"subjects": json.dumps(list(held)), "kind": subject_kind, "type": type}
         with self._engine.connect() as db:
-            keyed = streams_keyed(db, subject_ids) if subject_kind == "task" else {}
-            streams = {subject_id: keyed.get(subject_id, subject_id) for subject_id in subject_ids}
-            query = (
-                select(stream_events)
-                .where(
-                    stream_events.c.subject_kind == subject_kind,
-                    stream_events.c.subject_id.in_(list(streams.values())),
-                    stream_events.c.type == type,
-                )
-                .order_by(stream_events.c.version)
-            )
-            held: dict[str, list[StoredEvent]] = {stream: [] for stream in streams.values()}
-            for row in db.execute(query).mappings():
-                held[row["subject_id"]].append(self._upcasters.apply(_stored(row)))
-        return {subject_id: held[stream] for subject_id, stream in streams.items()}
+            for row in db.exec_driver_sql(_OF_TYPE_AMONG, asked).mappings():
+                event = _stored(fixed_sql.decode(stream_events, row))
+                held[row["asked"]].append(self._upcasters.apply(event))
+        return held
 
     def read_after(self, subject_kind: str, position: int, limit: int = 1000) -> list[StoredEvent]:
         """Up to `limit` Events of every `subject_kind` stream after `position`, in the order they were appended."""
