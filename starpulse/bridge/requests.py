@@ -5,10 +5,15 @@ change, and JetStream offers no conditional consumer update to refuse a stale re
 request on `starpulse-bridge.<board>.subscription`, a subject outside the board's stream so JetStream neither stores nor
 acknowledges it, and the bridge applies it under the lock its tail's grants take (`Subscriber.change`). With no bridge
 running, nothing answers and the request is `Unavailable`.
+
+`starpulse-bridge.<board>.metrics` is asked the same way: the bridge answers with its metrics text, which the Page API
+reads per scrape (`metrics_of`), empty when nothing answers.
 """
 
 import asyncio
+from collections.abc import Callable
 import json
+import logging
 from typing import Any
 
 import nats
@@ -20,11 +25,44 @@ from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import explicit_subject
 from starpulse.event_log.wake import StopEvent
 
+logger = logging.getLogger(__name__)
+
 _TIMEOUT_S = 5.0
+#: A scrape waits this long, so a stopped bridge does not hold `/metrics` past Prometheus' own timeout.
+_SCRAPE_TIMEOUT_S = 2.0
 
 
 def subject(board: str) -> str:
     return f"starpulse-bridge.{board}.subscription"
+
+
+def metrics_subject(board: str) -> str:
+    return f"starpulse-bridge.{board}.metrics"
+
+
+async def _request(url: str, to: str, body: bytes, connect_s: float, reply_s: float, **options: Any) -> bytes:
+    client = await nats.connect(url, connect_timeout=connect_s, allow_reconnect=False, **options)
+    try:
+        return (await client.request(to, body, timeout=reply_s)).data
+    finally:
+        await client.close()
+
+
+def metrics_of(url: str, board: str) -> Callable[[], str]:
+    """The bridge's metrics text, asked of it on each call; empty when the server or the bridge does not answer."""
+
+    def read() -> str:
+        try:
+            # the client retries a refused first connect for minutes, so the whole exchange is bounded
+            exchange = _request(
+                url, metrics_subject(board), b"", _SCRAPE_TIMEOUT_S, _SCRAPE_TIMEOUT_S, error_cb=log_nats_error
+            )
+            return asyncio.run(asyncio.wait_for(exchange, _SCRAPE_TIMEOUT_S)).decode()
+        except (NatsError, OSError, TimeoutError) as exc:
+            logger.warning("bridge: its metrics did not answer: %s: %s", type(exc).__name__, exc)
+            return ""
+
+    return read
 
 
 def ask(url: str, board: str, session: str, subjects: list[str], add: bool) -> dict[str, Any]:
@@ -33,16 +71,8 @@ def ask(url: str, board: str, session: str, subjects: list[str], add: bool) -> d
     `Unavailable` when the server or the bridge does not answer, `ValueError` when the bridge refuses the change.
     """
     body = json.dumps({"session": session, "subjects": subjects, "add": add}).encode()
-
-    async def request() -> bytes:
-        client = await nats.connect(url, connect_timeout=_TIMEOUT_S, allow_reconnect=False)
-        try:
-            return (await client.request(subject(board), body, timeout=_TIMEOUT_S * 3)).data
-        finally:
-            await client.close()
-
     try:
-        answer = json.loads(asyncio.run(request()))
+        answer = json.loads(asyncio.run(_request(url, subject(board), body, _TIMEOUT_S, _TIMEOUT_S * 3)))
     except (NatsError, OSError, TimeoutError) as exc:
         raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
     if "unavailable" in answer:
@@ -70,16 +100,21 @@ def answer(board: str, subscriber: Subscriber, data: bytes) -> bytes:
     return json.dumps(reply).encode()
 
 
-def serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent) -> None:
+def serve(
+    url: str, board: str, subscriber: Subscriber, stop: StopEvent, metrics: Callable[[], str] = lambda: ""
+) -> None:
     """Answer requests until `stop` is set; a server that is down delays the start, and the client resubscribes on reconnect."""
-    asyncio.run(_serve(url, board, subscriber, stop))
+    asyncio.run(_serve(url, board, subscriber, stop, metrics))
 
 
-async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent) -> None:
+async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent, metrics: Callable[[], str]) -> None:
     loop = asyncio.get_running_loop()
 
     async def respond(msg: Any) -> None:
         await msg.respond(await loop.run_in_executor(None, answer, board, subscriber, msg.data))
+
+    async def scrape(msg: Any) -> None:
+        await msg.respond(metrics().encode())
 
     # With no reconnect limit, `connect` retries a down server until it answers; `stop` cancels it.
     connecting = asyncio.ensure_future(
@@ -93,6 +128,7 @@ async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent) 
     client = connecting.result()
     try:
         await client.subscribe(subject(board), cb=respond)
+        await client.subscribe(metrics_subject(board), cb=scrape)
         await stopped
     finally:
         await client.close()

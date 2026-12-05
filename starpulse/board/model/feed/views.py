@@ -3,7 +3,7 @@
 import logging
 import queue
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Executor
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +28,7 @@ from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    pass
+    from starpulse.event_log.readmodel.read_model import ReadModel
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +244,9 @@ def read_model_detail(
 
 
 class ViewMethods:
+    _read_model: ReadModel  # `BoardFeed` sets both
+    _clock: Callable[[], float]
+
     def archived_cards(
         self,
         ids: Collection[str] | None = None,
@@ -422,6 +425,10 @@ class ViewMethods:
     def settled_ids(self) -> list[str]:
         """The ids `settled` names, without building their entries."""
         return self._read_model.settled_ids(self._roles.done, self._clock() - LEDGER_WINDOW)
+
+    def archived_today_ids(self) -> set[str]:
+        """The ids of the Tasks archived in the last day, whatever lane each left from."""
+        return self._read_model.archived_ids(self._clock() - LEDGER_WINDOW)
 
     def milestone_counts(self) -> dict[str, int]:
         """How many Done Tasks off the board and not settled each milestone holds."""

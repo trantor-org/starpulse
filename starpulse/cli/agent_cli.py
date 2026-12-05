@@ -1144,7 +1144,7 @@ def _parser() -> argparse.ArgumentParser:
     milestone_show = leaf(
         milestone_verbs,
         "show",
-        "one milestone: its UUID id, key, aliases, title, outcome, specs, ADRs, retro, whole description, whether it is archived and its revision",
+        "one milestone: its UUID id, key, aliases, title, outcome, specs, ADRs, retro, whole description and whether it is archived",
         _in_tasks("milestone_show"),
         MILESTONE_KEYS,
         (0, 2, 3, 4),

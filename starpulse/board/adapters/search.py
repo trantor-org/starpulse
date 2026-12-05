@@ -152,8 +152,9 @@ _HITS = _one_row(
 #: The tasks that may lack vectors, a row each: a changed task adds itself, storing its pieces removes it, and `open`
 #: adds the tasks lacking any, so a pass with nothing to embed reads one empty table, never every task.
 _PENDING_TABLE = "starpulse_task_pending"
-#: The pending set's size and sum: it moves when a task is marked pending or embedded, so `keep_embedding` wakes for those only.
-_PENDING_SIGNAL = f"SELECT count(*), coalesce(sum(task_row), 0) FROM {_PENDING_TABLE}"
+#: The pending set's size and a sum over it: it moves when a task is marked pending or embedded, so `keep_embedding` wakes
+#: for those only. Each row is reduced first: the sum of whole 56-bit rows overflows SQLite's integer.
+_PENDING_SIGNAL = f"SELECT count(*), coalesce(sum(task_row % 1000000007), 0) FROM {_PENDING_TABLE}"
 _CREATE_PENDING = f"CREATE TABLE IF NOT EXISTS {_PENDING_TABLE} (task_row INTEGER PRIMARY KEY)"
 _MARK_PENDING = text(f"INSERT OR IGNORE INTO {_PENDING_TABLE} (task_row) VALUES (:row)")
 _CLEAR_PENDING = text(f"DELETE FROM {_PENDING_TABLE} WHERE task_row = :row")
@@ -436,6 +437,7 @@ class SearchIndex:
         self._queries_lock = threading.Lock()
         self._url = settings.embeddings_url if settings else None
         self._model = settings.model if settings else None
+        self._backfill = settings is None or settings.backfill
         self._recipe = f"{self._model} {_EMBEDDED_TEXT}"
         self._rerank = settings if settings and settings.rerank_url else None
         self._token = os.environ.get(settings.token_env) if settings and settings.token_env else None
@@ -462,7 +464,8 @@ class SearchIndex:
             if index._url:
                 connection.execute(_DROP_OTHER_VALUES, {"model": index._recipe})
                 connection.execute(_DROP_OTHER_RECIPES, {"model": index._recipe})
-                connection.execute(_MARK_UNEMBEDDED, {"model": index._recipe})
+                if index._backfill:
+                    connection.execute(_MARK_UNEMBEDDED, {"model": index._recipe})
         return index
 
     def index(self, task: BoardTask, finished_at: float | None = None) -> None:
@@ -724,6 +727,11 @@ class SearchIndex:
             held = _Near.copied(held, len(rows), width // 8)
         near = held.appended(rows, np.array(json.loads(ids), dtype=np.int64), bits)
         return near.without(odd & near.position.keys()), odd
+
+    def drop_pending(self) -> None:
+        """Leave every task now awaiting vectors without them until it changes again."""
+        with self._lock, self._engine.begin() as connection:
+            connection.exec_driver_sql(f"DELETE FROM {_PENDING_TABLE}")
 
     def embed_pending(self) -> int:
         """Embed the pieces of every task changed since its pieces were stored, reusing a piece whose text is

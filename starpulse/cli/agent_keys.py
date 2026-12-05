@@ -68,7 +68,7 @@ DISPATCH_KEYS = ("ok", "task", "session", "reason", "skill", "not_live")
 LIFECYCLE_KEYS = ("ok", "task", "to", "reason", "skill")
 
 
-MILESTONE_KEYS = ("id", "key", "aliases", "title", "outcome", "specs", "adrs", "retro", "description", "archived", "revision")
+MILESTONE_KEYS = ("id", "key", "aliases", "title", "outcome", "specs", "adrs", "retro", "description", "archived")
 
 
 PULL_KEYS = (

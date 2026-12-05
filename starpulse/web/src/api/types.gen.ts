@@ -23,6 +23,7 @@ export interface ApiContract {
     | MachineRetired
     | MachinesBatched
     | DocsBatched
+    | MilestonesBatched
     | Started
     | Accepted
     | ApiError
@@ -72,8 +73,8 @@ export interface ApiContract {
     | MilestoneCreateRequest
     | MachineRecord
     | MachineBatchRequest
-    | MilestoneListRequest
-    | MilestonePutRequest
+    | MilestonePatchRequest
+    | MilestoneBatchRequest
     | DocCreateRequest
     | DocPatchRequest
     | DocBatchRequest
@@ -485,6 +486,13 @@ export interface SkillConflict {
     [k: string]: unknown;
   } | null;
   skill: string;
+  [k: string]: unknown;
+}
+/**
+ * A milestone batch's answer: for each op, in order, what its single route would answer.
+ */
+export interface MilestonesBatched {
+  results: (Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable)[];
   [k: string]: unknown;
 }
 export interface Started {
@@ -2563,16 +2571,12 @@ export interface MilestoneRecord {
   key: string;
   outcome: string;
   retro: string;
-  /**
-   * What a `PUT /api/milestones/{id}` names as its `base` to write only over this record.
-   */
-  revision: string;
   specs: string[];
   title: string;
   [k: string]: unknown;
 }
 /**
- * `POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open.
+ * `GET /api/milestones`: one page of the milestones the query keeps (the open ones by ascending number) and how many it keeps.
  */
 export interface Milestones {
   items: MilestoneRecord[];
@@ -3047,7 +3051,7 @@ export interface TaskPatchRequest {
   session?: string | null;
 }
 /**
- * `PUT /api/milestones`: open a milestone; only the title is required.
+ * `POST /api/milestones`: open a milestone; only the title is required.
  */
 export interface MilestoneCreateRequest {
   adrs?: string[] | null;
@@ -3085,30 +3089,62 @@ export interface ArchiveMachineOp {
   op: "archive";
 }
 /**
- * `POST /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.
+ * `PATCH /api/milestones/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of
+ * different fields do not refuse each other.
  */
-export interface MilestoneListRequest {
-  filter?: NoFilter;
-  limit?: number;
-  offset?: number;
+export interface MilestonePatchRequest {
+  base: MilestoneBase;
+  fields: MilestoneFields;
 }
 /**
- * The `filter` of a list that keeps every record: it takes no field.
+ * What the writer last read of each field it patches.
  */
-export interface NoFilter {}
-/**
- * `PUT /api/milestones/{id}`: replace the `title`, `outcome`, `specs`, `adrs` or `retro` named, if the milestone
- * still reads `base`, the `revision` of the record the caller read. `archived: false` first returns an archived
- * milestone to the open milestones, unchanged.
- */
-export interface MilestonePutRequest {
+export interface MilestoneBase {
   adrs?: string[] | null;
-  archived?: false | null;
-  base: string;
+  archived?: boolean | null;
   outcome?: string | null;
   retro?: string | null;
   specs?: string[] | null;
   title?: string | null;
+}
+/**
+ * The fields a patch changes. `archived: false` returns an archived milestone to the open ones.
+ */
+export interface MilestoneFields {
+  adrs?: string[];
+  archived?: false;
+  outcome?: string;
+  retro?: string;
+  specs?: string[];
+  title?: string;
+}
+/**
+ * `POST /api/milestones/batch`: the milestone writes to apply, in order.
+ */
+export interface MilestoneBatchRequest {
+  ops: (CreateMilestoneOp | PatchMilestoneOp | ArchiveMilestoneOp)[];
+}
+/**
+ * A batch op doing what `POST /api/milestones` does with `body`.
+ */
+export interface CreateMilestoneOp {
+  body: MilestoneCreateRequest;
+  op: "create";
+}
+/**
+ * A batch op doing what `PATCH /api/milestones/{id}` does with `body`.
+ */
+export interface PatchMilestoneOp {
+  body: MilestonePatchRequest;
+  id: string;
+  op: "patch";
+}
+/**
+ * A batch op doing what `DELETE /api/milestones/{id}` does.
+ */
+export interface ArchiveMilestoneOp {
+  id: string;
+  op: "archive";
 }
 /**
  * `POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.

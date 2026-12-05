@@ -4,9 +4,9 @@ The notifier reports each line it posted. A line counts by its event and the lan
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A repeat is a line whose subject and payload
 (its text without the event id) this session already received. Session and task ids are in the log line, never a label.
-The bridge runs in the `contexts` child and the Page API serves `/metrics`, so the counters travel as the exposition
-kept in the event log's state, as `starpulse.bridge.metrics` does; a restart resets them. What each session received is
-kept there too, as digests, so a line sent again after a restart still counts as a repeat.
+The counters live in this process and the bridge answers `/metrics` with them, as it does for its own
+(`starpulse.bridge.metrics`); a restart resets them. What each session received is kept in the event log's state, as
+digests, written when that set changes, so a line sent again after a restart still counts as a repeat.
 """
 
 import hashlib
@@ -17,12 +17,10 @@ from collections.abc import Callable, Sequence
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept_text import kept_text
 from starpulse.sessions.ports.notify import Line
 
 logger = logging.getLogger(__name__)
 
-STATE = "bridge.wakes"
 _SEEN_STATE = "bridge.wakes.seen"
 _MOVED_TO = re.compile(r"\blane=(\S+)")
 #: Deliveries remembered for repeat detection, oldest forgotten first.
@@ -48,6 +46,7 @@ class Wakes:
             "starpulse_wake_repeats", "Lines whose subject and payload the session already received", labels, registry=self._registry
         )
         self._seen: dict[str, None] = dict.fromkeys(log.state(_SEEN_STATE)[1] or ())
+        self._kept = set(self._seen)
 
     def __call__(self, session: str, lines: Sequence[Line]) -> None:
         if not lines:
@@ -55,10 +54,14 @@ class Wakes:
         try:
             for line in lines:
                 self._record(session, line)
-            self._log.put_state(STATE, generate_latest(self._registry).decode())
-            self._log.put_state(_SEEN_STATE, list(self._seen))
+            if self._seen.keys() != self._kept:
+                self._log.put_state(_SEEN_STATE, list(self._seen))
+                self._kept = set(self._seen)
         except Exception:
             logger.warning("session %s: the wakes were not counted", session, exc_info=True)
+
+    def exposition(self) -> str:
+        return generate_latest(self._registry).decode()
 
     def _record(self, session: str, line: Line) -> None:
         task, event = _parts(line.subject)
@@ -78,8 +81,3 @@ class Wakes:
             "wake delivered: session=%s task=%s subject=%s payload=%s lane=%s repeat=%s",
             session, task or "-", line.subject, digest, lane, repeat,
         )  # fmt: skip
-
-
-def metrics_of(log: EventLog) -> Callable[[], str]:
-    """The wakes' metrics text as last kept; empty before one was delivered or when the log cannot be read."""
-    return kept_text(log, STATE)

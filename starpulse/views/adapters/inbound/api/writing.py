@@ -2,8 +2,10 @@
 not write, the body read, the answer and the token-guarded push."""
 
 import functools
+import json
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 
 from anyio import from_thread
 from pydantic import BaseModel
@@ -103,6 +105,19 @@ def whole(request: Request) -> bytes:
 def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
     """The request's whole body as `model`, strictly; raises its 422."""
     raw = whole(request)
+    return checked(model, lambda: model.model_validate_json(raw, strict=True))
+
+
+def create_body[M: BaseModel](request: Request, model: type[M], listing: Callable[[object], bool], moved: str) -> M:
+    """The create the body names, strictly; raises its 422. A body `listing` reads as the old list shape raises a 405
+    saying `moved`: its caller is told the method moved, not that its fields are bad."""
+    raw, sent = whole(request), None
+    with suppress(ValueError):
+        sent = json.loads(raw)
+    if listing(sent):
+        elsewhere = refusal(405, {"error": moved})
+        elsewhere.headers["Allow"] = "GET, HEAD, POST"
+        raise elsewhere
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 

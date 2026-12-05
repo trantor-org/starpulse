@@ -16,6 +16,17 @@ if TYPE_CHECKING:
     from starpulse.sessions.ports.harness import SessionHarness
 
 
+class BridgeAddress(Protocol):
+    """Where the page asks the bridge for its metrics."""
+
+    @property
+    def enabled(self) -> bool: ...
+    @property
+    def port(self) -> int: ...
+    @property
+    def board(self) -> str: ...
+
+
 class ApiConfig(Protocol):
     """The config section the page reads; `runtime` loads the root config and hands it in, as no context imports it."""
 
@@ -30,6 +41,7 @@ class ApiConfig(Protocol):
     repos: tuple[Repo, ...]
     search: Search
     scheduler: Scheduler
+    bridge: BridgeAddress
     session_start_url: str | None
     task_actor: bool
     webhook_producer: str | None

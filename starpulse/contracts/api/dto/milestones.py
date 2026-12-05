@@ -19,11 +19,10 @@ class MilestoneRecord(_Api):
     retro: str
     description: str
     archived: bool = Field(False, description="The milestone was archived: read from the archive, off the open ones.")
-    revision: str = Field(description="What a `PUT /api/milestones/{id}` names as its `base` to write only over this record.")
 
 
 class Milestones(_Api):
-    """`POST /api/milestones`: one page of the open milestones, by ascending number, and how many are open."""
+    """`GET /api/milestones`: one page of the milestones the query keeps (the open ones by ascending number) and how many it keeps."""
 
     items: list[MilestoneRecord]
     total: int

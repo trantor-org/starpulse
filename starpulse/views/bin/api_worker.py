@@ -33,7 +33,7 @@ from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
 from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
-from starpulse.bridge.metrics import metrics_of as bridge_metrics_of
+from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.bridge.subjects import CHECKPOINT, STREAMS
 from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests
@@ -64,7 +64,6 @@ from starpulse.scheduler.adapters.exposition import autopilot_exposition, incide
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.adapters.outbound.session_start import starter
-from starpulse.sessions.adapters.outbound.wake_metrics import metrics_of as wake_metrics_of
 from starpulse.views.adapters.inbound import tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
@@ -258,7 +257,10 @@ def serve_page(
                 + docs_exposition(board_dir, log.engine)
             )
         ),
-        bridge_metrics=lambda read=(bridge_metrics_of(log), wake_metrics_of(log)): "".join(part() for part in read),
+        # the bridge runs in `starpulse worker contexts` and counts in its own registries; each scrape asks it
+        bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
+        if config.bridge.enabled
+        else None,
         history_lag_metrics=history_lag_metrics_of(log),
         machine_metrics=lambda: latest_only_exposition(log.engine),
         follower_lag_metrics=follower_lag_metrics_of(log, CHECKPOINT, STREAMS),

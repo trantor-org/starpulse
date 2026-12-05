@@ -42,7 +42,7 @@ internal and can change in any release.
   the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
   `criteria` and `timeout`, and the `[search]` table's optional `embeddings_url`, `model`, `token_env`,
-  `rerank_url`, `rerank_model`, `rerank_query` and `rerank_document` ([Config file](serving.md#config-file)),
+  `rerank_url`, `rerank_model`, `rerank_query`, `rerank_document` and `backfill` ([Config file](serving.md#config-file)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which `starpulse machine lanes` prints.
@@ -247,7 +247,7 @@ the task (`anonymous` when it names no session). `POST /api/start` takes an opti
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
 `/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
-`GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`PUT` create or upsert, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
+`GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
 
 The OpenAPI document lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so neither tracked document names them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor` and `GET /api/health` answer the models the document declares for them.
 

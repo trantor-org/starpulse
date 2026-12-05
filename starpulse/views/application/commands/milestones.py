@@ -1,81 +1,103 @@
-"""The board's milestones: list, read, create, upsert and archive."""
+"""The board's milestones: list, read, create, patch, archive and batch."""
 
+from collections.abc import Mapping
 from typing import Any
 
 from starpulse.board.model.seam import Board
-from starpulse.contracts.api.dto.requests import MilestoneCreateRequest, MilestoneListRequest, MilestonePutRequest
-from starpulse.views.application.commands.guard import may_write, source_refusal, with_request
+from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.milestones import MilestoneRecord, Milestones
+from starpulse.contracts.api.dto.requests import (
+    ArchiveMilestoneOp,
+    CreateMilestoneOp,
+    MilestoneBatchRequest,
+    MilestoneCreateRequest,
+    MilestoneListRequest,
+    MilestonePatchRequest,
+    PatchMilestoneOp,
+)
+from starpulse.contracts.api.dto.results import Accepted, MilestonesBatched
+from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked_query, current_base, taken
 from starpulse.views.application.commands.identity import accepted, served
-from starpulse.views.application.commands.revisions import lock, revised
 
 
-@with_request(MilestoneListRequest, "Listing milestones")
-def milestones_list(request: MilestoneListRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """The page of the open milestones the board keeps, each with its `revision`, and how many are open: the HTTP
-    status and JSON body."""
-    kept = board.milestones()
-    return 200, {
-        "items": [served(revised(record)) for record in kept[request.offset : request.offset + request.limit]],
-        "total": len(kept),
-    }
+def milestones_list(asked: Mapping[str, list[str]], board: Board) -> Milestones:
+    """The page of the open milestones the board keeps and how many are open. Named `ids` keep instead those
+    milestones in that order, an archived one included, and skip one the board has none of."""
+    kept = checked_query(MilestoneListRequest, asked)
+    if kept.ids is None:
+        found = board.milestones()
+    else:
+        found = [record for ident in kept.ids.split(",") if (record := board.read_milestone(ident))]
+    items = [served(record) for record in found[kept.offset : kept.offset + kept.limit]]
+    return Milestones.model_validate({"items": items, "total": len(found)})
 
 
-def milestone_record(board: Board, milestone: str) -> tuple[int, dict[str, Any]]:
-    """The record of one milestone with its `revision`, an archived milestone's included: the HTTP status and JSON body."""
-    if (record := board.read_milestone(milestone)) is None:
-        return 404, {"error": f"{milestone} is not a milestone"}
-    return 200, served(revised(record))
+def milestone_record(board: Board, milestone: str) -> MilestoneRecord:
+    """The record of one milestone, an archived milestone's included; 404 for one the board has none of."""
+    return MilestoneRecord.model_validate(served(_filed_as(board, milestone)))
 
 
-@with_request(MilestoneCreateRequest, "Adding a milestone")
-def create_milestone(request: MilestoneCreateRequest, board: Board) -> tuple[int, dict[str, Any]]:
-    """Open the milestone `request` names through the board's `create_milestone`: the HTTP status and JSON body, which
-    holds the new milestone's id. Only the title is required."""
-    title = request.title
-    if not title.strip():
-        return 400, {"error": 'an add needs {"title": "<text>"}'}
-    written = board.create_milestone(title, request.model_dump(exclude_unset=True, exclude={"title"}))
+def create_milestone(request: MilestoneCreateRequest, board: Board) -> Accepted:
+    """Open the milestone `request` names through the board's `create_milestone`. Only the title is required."""
+    if not request.title.strip():
+        raise refusal(400, {"error": 'an add needs {"title": "<text>"}'})
+    written = board.create_milestone(request.title, request.model_dump(exclude_unset=True, exclude={"title"}))
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
-        return 400, {"error": written.output, "skill": written.skill}
-    return 201, accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""})
+        raise refusal(400, {"error": written.output, "skill": written.skill})
+    return Accepted.model_validate(accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""}))
 
 
-@with_request(MilestonePutRequest, "Writing a milestone")
-def put_milestone(request: MilestonePutRequest, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:
-    """Upsert the fields `request` names into a milestone, if it still reads `base`: the HTTP status and JSON body.
+def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Board) -> Accepted:
+    """Write the fields `request` names into a milestone, if each still reads as its base.
 
-    A stale `base`, or a write to an archived milestone that does not restore it, is 409. `archived: false` returns an
-    archived milestone to the open ones first, and an edit refused after it says the restore stands. A write that changes nothing writes nothing.
+    A stale base, or a write to an archived milestone that does not restore it, is 409. `archived: false` returns an
+    archived milestone to the open ones first, and an edit refused after it says the restore stands. A field already
+    holding its value writes nothing.
     """
-    with lock:
-        if (current := board.read_milestone(milestone)) is None:
-            return 404, {"error": f"{milestone} is not a milestone"}
-        if request.base != revised(current)["revision"]:
-            return 409, {"error": f"{milestone} changed since its revision {request.base}: read it again"}
+    fields, base = request.fields.model_dump(exclude_none=True), request.base.model_dump()
+    with PATCH_LOCK:
+        current = _filed_as(board, milestone)
         ident = current["id"]
-        restoring = request.archived is False and current["archived"]
-        if request.archived is False and not restoring:
-            return 409, {"error": f"{ident} is already open: it has nothing to restore"}
+        current_base(ident, base, current, fields)
+        restoring = "archived" in fields
+        if restoring and not current["archived"]:
+            raise refusal(409, {"error": f"{ident} is already open: it has nothing to restore"})
         if current["archived"] and not restoring:
-            return 409, {"error": f"{ident} is archived: PUT it with archived false to restore it"}
-        if restoring and not (written := board.restore_milestone(ident)).ok:
-            return 409, {"error": written.output, "skill": written.skill}
-        fields = request.model_dump(exclude_unset=True, exclude={"base", "archived"})
-        if todo := {field: value for field, value in fields.items() if value != current.get(field)}:
-            if not (written := board.edit_milestone(ident, todo)).ok:
-                kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
-                return 409, {"error": kept + written.output, "skill": written.skill}
-    return 200, accepted(current)
+            raise refusal(409, {"error": f"{ident} is archived: PATCH it with archived false to restore it"})
+        if restoring:
+            taken(board.restore_milestone(ident))
+        edits = {name: value for name, value in fields.items() if name != "archived" and value != current.get(name)}
+        if edits and not (written := board.edit_milestone(ident, edits)).ok:
+            kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
+            raise refusal(409, {"error": kept + written.output, "skill": written.skill})
+    return Accepted.model_validate(accepted(current))
 
 
-def delete_milestone(source: str, milestone: str, board: Board) -> tuple[int, dict[str, Any]]:
-    """Archive the open milestone `milestone` through the board's `archive_milestone`: the HTTP status and JSON body."""
-    if not may_write(source):
-        return source_refusal("Archiving a milestone", source)
-    with lock:
+def delete_milestone(milestone: str, board: Board) -> Accepted:
+    """Archive the open milestone `milestone` through the board's `archive_milestone`."""
+    with PATCH_LOCK:
         if (current := board.read_milestone(milestone)) is None or current["archived"]:
-            return 404, {"error": f"{milestone} is not an open milestone"}
-        written = board.archive_milestone(current["id"])
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, accepted(current)
+            raise refusal(404, {"error": f"{milestone} is not an open milestone"})
+        taken(board.archive_milestone(current["id"]))
+    return Accepted.model_validate(accepted(current))
+
+
+def batch_milestones(request: MilestoneBatchRequest, board: Board) -> MilestonesBatched:
+    """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply."""
+
+    def applied(op: CreateMilestoneOp | PatchMilestoneOp | ArchiveMilestoneOp) -> Accepted:
+        match op:
+            case CreateMilestoneOp():
+                return create_milestone(op.body, board)
+            case PatchMilestoneOp():
+                return patch_milestone(op.body, op.id, board)
+            case ArchiveMilestoneOp():
+                return delete_milestone(op.id, board)
+
+    return MilestonesBatched(results=batched(request.ops, applied))
+
+
+def _filed_as(board: Board, milestone: str) -> Mapping[str, Any]:
+    if (record := board.read_milestone(milestone)) is None:
+        raise refusal(404, {"error": f"{milestone} is not a milestone"})
+    return record

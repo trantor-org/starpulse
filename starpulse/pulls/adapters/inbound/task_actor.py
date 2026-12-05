@@ -536,6 +536,8 @@ class TaskActor:
         #: The `at` of each answered want whose withdrawal a locked store refused, so its next admission only withdraws it
         #: again: resent, it would count as a second loss.
         self._refused_at: dict[str, float] = {}
+        #: The verb of each task's start want a locked store refused, written again off the lock until it lands.
+        self._unwritten: dict[str, str] = {}
         #: Whether a session was ever dispatched to a task, given its id, which the start event answers.
         self._started = started
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
@@ -2363,9 +2365,9 @@ class TaskActor:
             }
 
     def closed(self) -> list[str]:
-        """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the Done tasks archived in the last
-        day (by archive time, which an edit to an archived task never moves), whose holders `follow_holder_idle` checks for
-        a settle while down, so a move into the lane that the actor missed still ends the session."""
+        """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the tasks archived from any lane in
+        the last day (by archive time, which an edit to an archived task never moves), whose holders `follow_holder_idle`
+        checks for a settle while down, so a move into the lane that the actor missed still ends the session."""
         ready = self._feed.roles.ready
         with self._lock:
             open_ = [
@@ -2373,7 +2375,7 @@ class TaskActor:
                 for agent in self._feed.open_tasks(())
                 if agent["state"] in self._end_lanes and agent["state"] != ready
             ]
-            return open_ + (self._feed.settled_ids() if "archived" in self._end_lanes else [])
+            return open_ + (sorted(self._feed.archived_today_ids()) if "archived" in self._end_lanes else [])
 
     def unstarted(self) -> list[str]:
         """The open tasks in the ready lane, whose dispatch `follow_holder_idle` replays when the actor was down for it."""
@@ -2555,6 +2557,7 @@ class TaskActor:
                 ended = False
             self._end_again(name, ended)
             if ended:
+                logger.info("task actor: %s's closed-lane end launched from %s", name, lane)
                 self._end_launched(name, at)
 
         self._queue(name, lambda: self._ends.put(run))  # in the task's hook order, then off the hook threads
@@ -3146,12 +3149,31 @@ class TaskActor:
         self._refused_at.pop(
             name, None
         )  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
-        if self._log is not None:
+        if self._log is None:
+            return
+        armed = self._unwritten.pop(name, None) is not None  # its timer writes whichever verb is held by then
+        try:
             start_requests.want(self._log, name, verb)
-            # the card draws "waiting for a session slot" from its own read; a working holder waits for none
-            self._memory.keep(name, slot_wanted=None if name in self._awake else True)
+        except Exception as error:
+            if "database is locked" not in str(error):
+                raise
+            # a busy store is no fault of the task: raised, it would park the task and skip what follows the want
+            logger.warning("task actor: the %s want of %s is written again: %s", verb, name, error)
+            self._unwritten[name] = verb
+            if not armed:
+                _later(max(LOCK_BACKOFF_S, default=0.0), self._want_again, name)
+            return
+        # the card draws "waiting for a session slot" from its own read; a working holder waits for none
+        self._memory.keep(name, slot_wanted=None if name in self._awake else True)
+
+    def _want_again(self, name: str) -> None:
+        with self._lock:
+            if (verb := self._unwritten.pop(name, None)) is not None:  # None: written or withdrawn since
+                self._want(name, verb)
 
     def _unwant(self, name: str) -> None:
+        with self._lock:  # a write `_want_again` has under way lands first, so the withdrawal below takes it
+            self._unwritten.pop(name, None)
         if self._log is None:
             return
         row = None
@@ -3173,7 +3195,9 @@ class TaskActor:
         return placed is not None and placed["state"] != "ended" and placed["active"] > at
 
     def _wanted_verb(self, name: str) -> str | None:
-        return None if self._log is None else start_requests.wanted(self._log).get(name, {}).get("verb")
+        if self._log is None:
+            return None
+        return self._unwritten.get(name) or start_requests.wanted(self._log).get(name, {}).get("verb")
 
     def admitted(self) -> None:
         """The gate admitted a start: send each wanted one it has admitted, the resume from `holder_ended` and the nudge
@@ -3186,7 +3210,7 @@ class TaskActor:
                 self._queue(name, lambda name=name, row=row: self._start_admitted(name, row))
 
     def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
-        if self._log is None or start_requests.wanted(self._log).get(name) != row:
+        if self._log is None or name in self._unwritten or start_requests.wanted(self._log).get(name) != row:
             return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
         with self._lock:
             self._memory.keep(name, slot_wanted=None)  # granted, whatever the start then does
@@ -3209,7 +3233,8 @@ class TaskActor:
             self.holder_ended(name)
         elif row["verb"] != _START:  # the scheduler launched a start itself: its dispatch pins the session
             self.holder_settled(name)
-        if start_requests.wanted(self._log).get(name) == row:
+        # a want the locked store refused meanwhile replaces this one, so it is not spent with it
+        if name not in self._unwritten and start_requests.wanted(self._log).get(name) == row:
             self._unwant(name)
 
     def _apply_unseen_merge(self, name: str) -> None:

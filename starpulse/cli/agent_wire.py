@@ -157,15 +157,6 @@ def get_machine(base: str, name: str) -> dict[str, Any] | None:
     return board_read.read_machine(base, name)
 
 
-def post_whole(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The status and JSON body of the whole list `path` answers a POST of `body` with, every item on one page: a first
-    page that holds fewer than its `total` is asked again for that many."""
-    status, document = post(base, path, body)
-    if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
-        return post(base, path, {**body, "limit": document["total"]})
-    return status, document
-
-
 def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
     """Every item of the list `path` answers a GET of `query` with, read one default-size page per request, so no single
     read grows with the list; the first refusal as answered."""

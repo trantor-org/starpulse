@@ -1,10 +1,17 @@
-"""Scheduler rows in the history store that a restart restores: in-flight runs (a stopped one marked), start times, last sample."""
+"""Scheduler rows in the history store that a restart restores: in-flight runs (a stopped one marked), start times, last sample.
 
+A row is written only when it changed, since every write takes the store's one write lock. The sample's time and the
+host's load percentages move on every pass, so only a session or review count or a limit changing, or a dimension
+becoming full or ceasing to be, writes it.
+"""
+
+import json
 import logging
 from collections.abc import Mapping
 from typing import Any
 
 from starpulse.event_log.event_log import EventLog
+from starpulse.scheduler.model.capacity_limits import NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +27,7 @@ class SchedulerState:
 
     def __init__(self, log: EventLog) -> None:
         self.log = log
+        self._written: dict[str, str] = {}
 
     def load(self, key: str) -> Any | None:
         try:
@@ -28,9 +36,14 @@ class SchedulerState:
             logger.warning("scheduler state: reading %s failed: %s", key, exc)
             return None
 
-    def save(self, key: str, value: Any) -> None:
+    def save(self, key: str, value: Any, compared: Any = None) -> None:
+        """Keep `value` under `key` unless `compared`, by default `value` itself, is what the last write here had."""
         try:
+            mark = json.dumps(value if compared is None else compared, sort_keys=True)
+            if self._written.get(key) == mark:
+                return
             self.log.put_state(key, value)
+            self._written[key] = mark
         except Exception:
             logger.exception("scheduler state: cannot write %s", key)
 
@@ -66,4 +79,8 @@ class SchedulerState:
             return None
 
     def save_sample(self, readings: list[dict[str, Any]], at: float) -> None:
-        self.save(SAMPLE_KEY, {"readings": readings, "at": at})
+        compared = [
+            [row["name"], row["limit"], row["use"] >= row["limit"], None if row["name"] in NAMES else row["use"]]
+            for row in readings
+        ]
+        self.save(SAMPLE_KEY, {"readings": readings, "at": at}, compared)
