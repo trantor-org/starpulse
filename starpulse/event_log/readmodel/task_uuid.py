@@ -16,6 +16,7 @@ TABLES = (
     "starpulse_scheduler_runs",
     "starpulse_stays",
     "starpulse_traces",
+    "trajectory_tasks",
 )
 
 

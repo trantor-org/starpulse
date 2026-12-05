@@ -1190,9 +1190,7 @@ async def _traces(agent: strawberry.Parent[dict], info: strawberry.Info) -> list
 
 @task("events")
 async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: float) -> list[dict]:
-    return await _worker(
-        info, info.context["api"].history.task_events, _history_key(agent, info), since, info.context["api"].clock()
-    )
+    return await _worker(info, info.context["api"].history.task_events, _history_key(agent, info), since)
 
 
 async def _changes_from(from_: Annotated[int, strawberry.argument(name="from")]) -> Any:

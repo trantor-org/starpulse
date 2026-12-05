@@ -50,7 +50,7 @@ from starpulse.event_log.tables import LATEST_ONLY_MACHINES, latest_events as _l
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
-from starpulse.flow_metrics.adapters.outbound import daily_report, stays
+from starpulse.flow_metrics.adapters.outbound import daily_report, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
 from starpulse.machine_engine.model.transitions import Table as Transitions
@@ -229,17 +229,13 @@ def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
 class HistoryStore:
     """The history in one database; consumer threads write and request threads read, each through its own connection.
 
-    `machines` are the machines the page draws, which place a task's events on its path. `retention_days` is the age
-    past which `task_events` reads nothing, as the event log prunes (None: no cutoff).
+    `machines` are the machines the page draws, which place a task's events on its path.
     """
 
-    def __init__(
-        self, url: str, machines: Mapping[str, dict], engine: Engine | None = None, *, retention_days: int | None = None
-    ) -> None:
+    def __init__(self, url: str, machines: Mapping[str, dict], engine: Engine | None = None) -> None:
         self.engine = engine or create_engine(url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT})
         sa_event.listen(self.engine, "connect", _sqlite_tune)
         self._machines = machines
-        self._retention = None if retention_days is None else retention_days * 86400.0
         require_migrated(self.engine)
 
     def _insert(self, table: Table):
@@ -284,13 +280,16 @@ class HistoryStore:
             self._keep_latest(db, task, row)
         else:
             state, before = self._entered(db, task, row)
-            stamp = {"task_uuid": _TASK_UUID, "state": state, "machine_version": recorded_version(db, row["machine"])}
+            version = recorded_version(db, row["machine"])
+            stamp = {"task_uuid": _TASK_UUID, "state": state, "machine_version": version}
             insert = self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing()
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
                 at = row["occurred_at"]
                 seconds = 0.0 if before is None else at - before[0]
                 daily_report.add(db, row["machine"], at, "" if before is None else before[1], state or "", seconds)
+                if task:
+                    trajectory_points.add(db, task, row["machine"], row["event"], state, version, at)
                 if task and state is not None:
                     stays.enter(db, task, row["machine"], state, at, before)
 
@@ -581,39 +580,35 @@ class HistoryStore:
         return found
 
     def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
-        """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their count."""
+        """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their
+        count: a task's from its Trajectory points, a run's from its machine-event rows."""
         c = _machine_events.c
         with self.engine.connect() as db:
-            rows = db.execute(
-                select(c.occurred_at, c.event, c.state)
-                .where(or_(c.task_uuid == task_uuid.of(task), c.run == task), c.machine == flow)
-                .order_by(*_STEP_ORDER)
-            ).all()
-        return machine_steps(self._machines[flow], [tuple(row) for row in rows])
+            rows = [(point.at, point.event, point.state) for point in trajectory_points.of_task(db, task, flow)]
+            if not rows:
+                query = select(c.occurred_at, c.event, c.state).where(c.run == task, c.machine == flow)
+                rows = [tuple(row) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
+        return machine_steps(self._machines[flow], rows)
 
     def trajectory(self, task: str) -> list[dict]:
         """The task's points, oldest first, as `{at, machine, event, state, version}`: each machine event on a drawn
-        machine, and each lane the task entered (machine `board`, no event), with the state and machine version stored
-        when it was recorded. A row recorded before they were kept is placed on the drawn machine, and has no version."""
+        machine, from its stored point, and each lane the task entered (machine `board`, no event), with the state and
+        machine version stored when it was recorded. A row recorded before they were kept is placed on the drawn machine, and has no version."""
         uuid = task_uuid.of(task)
-        m, lane = _machine_events.c, _lane_changes.c
+        lane = _lane_changes.c
         with self.engine.connect() as db:
-            moves = db.execute(
-                select(m.machine, m.occurred_at, m.event, m.state, m.machine_version)
-                .where(m.task_uuid == uuid)
-                .order_by(*_STEP_ORDER)
-            ).all()
+            moves = trajectory_points.of_task(db, task)
             lanes = db.execute(
                 select(lane.observed_at, lane.new_status, lane.machine_version)
                 .where(lane.task_uuid == uuid)
                 .order_by(*_LANE_ORDER)
             ).all()
         tables = {
-            name: Transitions(machine) for name, machine in self._machines.items() if name in {r[0] for r in moves}
+            name: Transitions(machine) for name, machine in self._machines.items() if name in {m.machine for m in moves}
         }
         states = {name: table.initial for name, table in tables.items()}
         points = []
-        for machine, at, event, stored, version in moves:
+        for at, machine, event, stored, version in moves:
             if machine in tables:
                 states[machine] = _after(tables[machine], states[machine], event, stored)
             points.append(
@@ -639,30 +634,22 @@ class HistoryStore:
                 now[event["machine"]] = {"machine": event["machine"], "state": event["state"], "since": event["at"]}
         return list(now.values())
 
-    def task_events(self, task: str, since: float, now: float) -> list[dict]:
-        """The task's events on every machine since epoch `since`, oldest first, as `{at, machine, event, from, to}`.
+    def task_events(self, task: str, since: float) -> list[dict]:
+        """The task's events on every drawn machine since epoch `since`, oldest first, as `{at, machine, event, from,
+        to}`.
 
-        Each machine's states are placed from the oldest event kept, so an event's `from` is where the task stood
-        before it even when that came before `since`. Events older than the retention before `now` are not read.
+        Each machine's states are placed from the task's first point, so an event's `from` is where the task stood
+        before it even when that came before `since`.
         """
-        c = _machine_events.c
-        floor = since if self._retention is None else max(since, now - self._retention)
-        query = (
-            select(c.machine, c.occurred_at, c.event, c.state)
-            .where(c.task_uuid == task_uuid.of(task), c.machine.in_(self._machines))
-            .order_by(*_STEP_ORDER)
-        )
-        if self._retention is not None:
-            query = query.where(c.occurred_at >= now - self._retention)
         with self.engine.connect() as db:
-            rows = db.execute(query).all()
-        tables = {machine: Transitions(self._machines[machine]) for machine in {row[0] for row in rows}}
+            rows = [point for point in trajectory_points.of_task(db, task) if point.machine in self._machines]
+        tables = {machine: Transitions(self._machines[machine]) for machine in {point.machine for point in rows}}
         states = {machine: table.initial for machine, table in tables.items()}
         events = []
-        for machine, at, event, stored in rows:
+        for at, machine, event, stored, _ in rows:
             before = states[machine]
             states[machine] = _after(tables[machine], before, event, stored)
-            if at >= floor:
+            if at >= since:
                 events.append({"at": at, "machine": machine, "event": event, "from": before, "to": states[machine]})
         return events
 
