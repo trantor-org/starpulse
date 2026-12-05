@@ -45,7 +45,7 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
     **dict.fromkeys(_t("worker_state"), "ephemeral"),
-    **dict.fromkeys(_t("step_summaries", "gaps", "task_verdicts", "leases"), "dead"),
+    **dict.fromkeys(_t("leases"), "dead"),
 }
 
 #: The `starpulse_signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the

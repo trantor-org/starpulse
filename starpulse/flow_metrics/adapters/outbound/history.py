@@ -50,7 +50,7 @@ from starpulse.event_log.tables import LATEST_ONLY_MACHINES, latest_events as _l
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
-from starpulse.flow_metrics.adapters.outbound import daily_report, stays, summaries  # noqa: F401 - declares the dead step-summaries table until a migration drops it
+from starpulse.flow_metrics.adapters.outbound import daily_report, stays
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
 from starpulse.machine_engine.model.transitions import Table as Transitions
