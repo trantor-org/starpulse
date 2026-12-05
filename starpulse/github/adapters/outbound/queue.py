@@ -114,6 +114,11 @@ def backlogs(engine: Engine, clock: Callable[[], float] = time.time) -> dict[str
     return found
 
 
+def _entry(row: Row) -> Entry:
+    delivery = Delivery(row.delivery_id, row.event, row.action, row.repository, bytes(row.body))
+    return Entry(delivery, row.attempts, row.received_at)
+
+
 class SqlQueue:
     """The deliveries of `consumer`: claim the due ones, then complete, skip or fail each. `backfill` is the most
     earlier deliveries its first claim takes; none by default. A due delivery whose `(event, action)` is in `urgent` is
@@ -268,14 +273,24 @@ class SqlQueue:
             rows = db.execute(due.where(self._urgent)).all() if self._urgent is not None else []
             rows = rows or db.execute(due).all()
         self._seeded = seeded
-        return [
-            Entry(
-                Delivery(row.delivery_id, row.event, row.action, row.repository, bytes(row.body)),
-                row.attempts,
-                row.received_at,
+        return [_entry(row) for row in rows]
+
+    def waiting(self, like: Collection[str]) -> list[tuple[Entry, str, float]]:
+        """The pending deliveries not yet due whose last error is `like` one of these patterns, oldest first, each with
+        that error and the epoch second it is due."""
+        later = (
+            select(inbox, state.attempts, state.last_error, state.next_attempt_at)
+            .join(github_inbox_state, state.delivery_id == inbox.c.delivery_id)
+            .where(
+                state.consumer == self._consumer,
+                state.status == "pending",
+                state.next_attempt_at > self._clock(),
+                or_(*(state.last_error.like(pattern) for pattern in like)),
             )
-            for row in rows
-        ]
+            .order_by(inbox.c.seq)
+        )
+        with self._engine.connect() as db:
+            return [(_entry(row), row.last_error, row.next_attempt_at) for row in db.execute(later)]
 
     @property
     def signal(self) -> str:

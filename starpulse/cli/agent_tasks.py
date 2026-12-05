@@ -532,7 +532,7 @@ def _criteria(item: str) -> list[dict[str, Any]]:
         return [{"id": item, "kind": "event", "subject": item}]
     return [
         {
-            _CRITERION_KEYS.get(key, key): str(value) if key in ("commit", "expect_by") else value
+            _CRITERION_KEYS.get(key, key): str(value) if key in ("commit", "expect_by", "expectBy") else value
             for key, value in each.items()
         }
         for each in found
