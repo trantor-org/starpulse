@@ -3,7 +3,21 @@ every row is written by the projector and read through `ReadModel`."""
 
 import uuid
 
-from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, Text, text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    text,
+)
 
 metadata = MetaData()
 
@@ -131,43 +145,55 @@ board_keys = Table(
 machine_tasks = Table(
     "starpulse_machine_tasks",
     metadata,
-    Column("machine", String, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("machine", String, nullable=False),
     Column("state", String, nullable=False),
     Column("agent", JSON, nullable=False),
     Column("active_at", Float, nullable=False),
     Column("seq", Integer, nullable=False),
     #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
-    Column("task_uuid", String, primary_key=True),
+    Column("task_id", String, nullable=False),
+    UniqueConstraint("machine", "task_id"),
     Index("ix_starpulse_machine_tasks_machine_active", "machine", "active_at"),
     Index("ix_starpulse_machine_tasks_seq", "seq"),
     Index("ix_starpulse_machine_tasks_active", "active_at"),
-    Index("ix_starpulse_machine_tasks_task_uuid", "task_uuid"),
+    Index("ix_starpulse_machine_tasks_task_id", "task_id"),
 )
 
 #: One row per Acceptance Criterion or Definition of Done item, numbered from 1 within its kind.
 criteria = Table(
     "starpulse_task_criteria",
     metadata,
-    Column("task_uuid", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE"), primary_key=True),
-    Column("kind", String, primary_key=True),
-    Column("n", Integer, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_id", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE"), nullable=False),
+    Column("kind", String, nullable=False),
+    Column("n", Integer, nullable=False),
     Column("text", Text, nullable=False),
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
+    UniqueConstraint("task_id", "kind", "n"),
 )
 
 #: One row per comment, numbered from 1 in the order the Task's History added them, so a new comment writes one row.
-#: Keyed by the Task's UUID with no foreign key: a Task that takes its UUID late moves its rows before its old row goes.
+#: A Task that takes its UUID late moves its comments before its new row is written, so their foreign key is checked at
+#: the commit.
 comments = Table(
     "starpulse_task_comments",
     metadata,
-    Column("task_uuid", String, primary_key=True),
-    Column("n", Integer, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column(
+        "task_id",
+        String,
+        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    ),
+    Column("n", Integer, nullable=False),
     Column("at", Float, nullable=False),
     Column("actor", String, nullable=False),
     Column("text", Text, nullable=False),
     #: The stamp an imported comment carried from its task file; None for a comment that carried none.
     Column("created", String),
+    UniqueConstraint("task_id", "n"),
 )
 
 #: Each change the Board writer's feed published, numbered in the order it was folded; the rows behind the retained

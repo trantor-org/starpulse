@@ -287,7 +287,7 @@ def _linked(retired: _Retired) -> Callable[[str], list[tuple[str, str, int]]]:
         with retired.engine.connect() as db:
             rows = db.execute(
                 select(task_links.c.role, task_links.c.ref)
-                .where(task_links.c.task == uuid, task_links.c.role.in_(("delivers", "cites")))
+                .where(task_links.c.task_id == uuid, task_links.c.role.in_(("delivers", "cites")))
                 .order_by(task_links.c.at)
             ).all()
         return [(role, found[1], int(found[2])) for role, ref in rows if (found := _CHANGE.fullmatch(ref))]

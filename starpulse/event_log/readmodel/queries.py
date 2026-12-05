@@ -116,11 +116,11 @@ def done_with_source(source: str, done: str) -> Select[Any]:
 
 
 #: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'
-#: primary key per task. Built once, so a read pays neither building the statement nor its cache key.
+#: unique natural-key index per task. Built once, so a read pays neither building the statement nor its cache key.
 LINKED = (
-    select(task_links.c.task, task_links.c.role, task_links.c.ref)
+    select(task_links.c.task_id, task_links.c.role, task_links.c.ref)
     .where(
-        task_links.c.task.in_(bindparam("uuids", expanding=True)),
+        task_links.c.task_id.in_(bindparam("uuids", expanding=True)),
         task_links.c.role.in_(bindparam("roles", expanding=True)),
     )
     .order_by(task_links.c.at, task_links.c.ref)
@@ -132,7 +132,7 @@ def cited() -> Select[Any]:
     return (
         select(tasks.c.id)
         .distinct()
-        .join(task_links, task_links.c.task == tasks.c.uuid)
+        .join(task_links, task_links.c.task_id == tasks.c.uuid)
         .where(tasks.c.archived == false(), task_links.c.role.in_(("delivers", "cites")))
         .order_by(tasks.c.id)
     )
@@ -179,7 +179,7 @@ def live_criteria(done: str, since: float, only: str | None = None) -> Select[An
     """The live Tasks' Acceptance Criteria, in task and number order; `only` limits them to one Task's."""
     query = (
         select(tasks.c.id.label("task_id"), criteria.c.kind, criteria.c.text, criteria.c.checked)
-        .join(tasks, tasks.c.uuid == criteria.c.task_uuid)
+        .join(tasks, tasks.c.uuid == criteria.c.task_id)
         .where(live(done, since), criteria.c.kind == "ac")
         .order_by(tasks.c.id, criteria.c.n)
     )

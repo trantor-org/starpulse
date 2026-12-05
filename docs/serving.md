@@ -513,7 +513,7 @@ row in that transaction, in lane `archived` when the row is archived and not Don
   reader folding from a stale checkpoint adds no Criterion twice. A row already at every event of a batch, as a write that
   saves its row beside its events leaves it, is not rewritten or restated: the fold moves only its checkpoint, so it holds the
   write lock briefly. `starpulse_task_criteria` holds one row per Criterion.
-  `starpulse_task_comments` (migration 0092) holds one row per comment, keyed by task UUID and position, so a new comment
+  `starpulse_task_comments` (migration 0092) holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
   `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
   dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.

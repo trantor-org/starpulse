@@ -243,15 +243,15 @@ class Projector:
             for (flow, task), (agent, seq) in placed.items()
         ]
         named = task_uuid.of(bindparam("task"))
-        db.execute(delete(machine_tasks).where(machine_tasks.c.machine == bindparam("machine"), machine_tasks.c.task_uuid == named), values)
-        db.execute(insert(machine_tasks).values(task_uuid=named), values)
+        db.execute(delete(machine_tasks).where(machine_tasks.c.machine == bindparam("machine"), machine_tasks.c.task_id == named), values)
+        db.execute(insert(machine_tasks).values(task_id=named), values)
 
     @staticmethod
     def _load_machine(db: Connection, machine: str, task: str) -> tuple[dict | None, int]:
         """The agent a machine last placed the task as and the entry that placed it, or (None, 0) when it has no row."""
         row = db.execute(
             select(machine_tasks.c.agent, machine_tasks.c.seq).where(
-                machine_tasks.c.machine == machine, machine_tasks.c.task_uuid == task_uuid.of(task)
+                machine_tasks.c.machine == machine, machine_tasks.c.task_id == task_uuid.of(task)
             )
         ).first()
         return (row.agent, row.seq) if row else (None, 0)
