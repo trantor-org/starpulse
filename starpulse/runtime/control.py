@@ -8,6 +8,7 @@ names a different port, and finds none when `serve` is not running.
 
 import argparse
 import json
+import logging
 import sys
 import threading
 import urllib.error
@@ -20,9 +21,12 @@ from typing import Any, Protocol
 from starpulse.runtime.closure import ReloadError
 from starpulse.runtime.config import ConfigError, load
 
+logger = logging.getLogger(__name__)
+
 _LOOPBACK = "127.0.0.1"
 _TIMEOUT = 120.0  # a reload replaces every child together
 NOT_RUNNING, FAILED = 1, 2  # `starpulse reload` exit codes; success is 0
+LISTENING = "reload endpoint listening on port"  # logged with the port once a reload can reach this image
 
 
 class Reloadable(Protocol):
@@ -42,6 +46,7 @@ class Control:
     def start(self) -> None:
         self._httpd = ThreadingHTTPServer((_LOOPBACK, self._port), _handler(self._supervisor))
         self._httpd.daemon_threads = True
+        logger.info("%s %d", LISTENING, self._port)
         threading.Thread(  # `stop` waits out one poll
             target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name="starpulse-control", daemon=True
         ).start()
