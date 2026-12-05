@@ -116,7 +116,11 @@ class ReadModel:
         named = {} if only is None else {"only": to_json(list(only)).decode()}
         with self._reading() as db:
             params = {**named, "since": since, "attention": attention, **hot_sql.done_params(done)}
-            return db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).all()
+            texts, held = db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).one()
+        found = sorted(zip(from_json(held), texts.split("\x1e") if texts else [], strict=True), key=lambda row: row[0][0])
+        if not parts:
+            return [hot_sql.CardText(card) for _, card in found]
+        return [hot_sql.CardRow(card, *item) for item, card in found]
 
     def archived(
         self,
@@ -180,7 +184,8 @@ class ReadModel:
     def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict[str, Any]]:
         """The Tasks of `among` in the (kind, size) `cell`, each as `cell_of` reads its cell from, by id."""
         with self._reading() as db:
-            return {id_: {"kind": cell[0], "size": cell[1]} for (id_,) in db.exec_driver_sql(*queries.in_cell(*cell, among)).fetchall()}
+            found = from_json(db.exec_driver_sql(*queries.in_cell(*cell, among)).scalar_one())
+        return {id_: {"kind": cell[0], "size": cell[1]} for id_ in found}
 
     def spend_splits(self, task_id: str) -> list[dict[str, str]]:
         """The `umbrella`, `member` and `task` of each split-out member `task_id` is the umbrella or the new task of."""
@@ -277,7 +282,15 @@ class ReadModel:
 
     def settled_done(self, done: str, since: float, only: str | None = None) -> list[dict[str, Any]]:
         """The archived Done Tasks archived at or after `since`, in id order; `only` limits them to one."""
-        return sorted(self._summaries(queries.settled_done(done, since, only)), key=lambda row: row["id"])
+        found = queries.settled_done(done, since, only).subquery()
+        values = {column.name: column for column in found.c} | {
+            "labels": func.json(found.c.labels),
+            "updated_at": func.json(func.printf("%!.17g", found.c.updated_at)),  # 17 digits: the float whole
+        }
+        entry = func.json_object(*(part for named in values.items() for part in named))
+        with self._reading() as db:  # one row (`hot_sql.cards`)
+            listed = from_json(db.execute(select(func.json_group_array(entry))).scalar_one())
+        return sorted(listed, key=lambda row: row["id"])
 
     def settled_ids(self, done: str, since: float) -> list[str]:
         """The ids `settled_done` names, without building their summaries."""

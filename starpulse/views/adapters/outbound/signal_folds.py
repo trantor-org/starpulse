@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
+from pydantic_core import from_json
 from sqlalchemy import Connection, and_, bindparam, func, select, text
 from sqlalchemy.dialects import sqlite
 
@@ -58,12 +59,13 @@ _UNSTORED = text(
 )
 _CURSOR = select(settings.c.value).where(settings.c.key == task_spend.CURSOR)
 _ROWS = select(task_phase_spend.c.phase, task_phase_spend.c.row).where(task_phase_spend.c.task == bindparam("task"))
-#: Run on the driver's own cursor on each modal open, since SQLAlchemy would wrap every one of thousands of rows: the
-#: tasks with a row in the window, by the `last_at` index, then the window's rows of those among them in the asked
-#: task's cell
-_WINDOW_TASKS = "SELECT DISTINCT task FROM starpulse_task_phase_spend WHERE last_at >= :floor"
+#: Run on the driver's own cursor on each modal open, from the peers index alone: the tasks with a row in the window,
+#: then the window's rows of those among them in the asked task's cell. Each is one JSON array: the driver drops
+#: Python's lock around every row it steps, so beside other threads thousands of rows wait thousands of times
+_WINDOW_TASKS = "SELECT json_group_array(DISTINCT task) FROM starpulse_task_phase_spend WHERE last_at >= :floor"
 _PEERS = (
-    "SELECT task, phase, profile, wte FROM starpulse_task_phase_spend"
+    "SELECT json_group_array(json_array(task, phase, profile, json(printf('%!.17g', wte))))"  # 17 digits: wte whole
+    " FROM starpulse_task_phase_spend"
     " WHERE last_at >= :floor AND task IN (SELECT value FROM json_each(:members))"
 )
 _WINDOW = (
@@ -188,13 +190,14 @@ class SignalFolds:
                     for row, fold in zip(own, whole_spend(db, [row.result for row in own]))
                 ]
                 rows = {key: row for key, row in spend.phase_rows(folds).items() if key[0] == task}
-            among = [row[0] for row in db.connection.execute(_WINDOW_TASKS, {"floor": since})]
+            among = from_json(db.connection.execute(_WINDOW_TASKS, {"floor": since}).fetchone()[0])
             mine = titled({task})
             weighed: dict[tuple[str, str], tuple[str, float]] = {}
             peers: dict[str, Mapping[str, Any]] = {}
             for cell in {cell for cell in cells.norm_cells(mine, task) if cell is not None}:
                 peers |= (members := self._in_cell(cell, among))
-                found = db.connection.execute(_PEERS, {"floor": since, "members": json.dumps(list(members))})
+                bound = {"floor": since, "members": json.dumps(list(members))}
+                found = from_json(db.connection.execute(_PEERS, bound).fetchone()[0])
                 weighed |= {(peer, phase): (profile, wte) for peer, phase, profile, wte in found}
         return rows, weighed, {**peers, **mine}
 

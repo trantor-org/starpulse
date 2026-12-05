@@ -427,7 +427,8 @@ task_phase_spend = Table(
     Column("last_at", Float, nullable=False),
     Column("row", JSON, nullable=False),
     PrimaryKeyConstraint("task", "phase"),
-    Index("ix_starpulse_task_phase_spend_last_at", "last_at"),
+    # Holds every column the read of a window's tasks and of its peers takes, so neither opens a row and its `row`
+    Index("ix_starpulse_task_phase_spend_peers", "task", "last_at", "phase", "profile", "wte"),
 )
 
 #: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
