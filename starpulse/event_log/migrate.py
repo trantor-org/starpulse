@@ -35,6 +35,7 @@ __all__ = [
     "chain",
     "downgrade",
     "marked",
+    "pending_marked",
     "migrate",
     "migrate_chain",
     "require_migrated",
@@ -123,6 +124,20 @@ def marked() -> frozenset[str]:
     return frozenset(
         found.group(1) for source in sources if _MARK_LINE.search(source) and (found := _REVISION_LINE.search(source))
     )
+
+
+def pending_marked(engine: Engine) -> list[str]:
+    """The marked revisions a `migrate` of the store `engine` opens would run, none for a store never migrated."""
+    recorded = revision(engine)
+    if not recorded:
+        return []
+    graph, applied, below = _graph(_MIGRATIONS), set(), [recorded]
+    while below:
+        step = below.pop()
+        if step not in applied:
+            applied.add(step)
+            below.extend(graph.get(step, ()))
+    return sorted(marked() - applied)
 
 
 def _squashed(recorded: str | None) -> bool:

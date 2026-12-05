@@ -63,13 +63,17 @@ IDLE_HELP = "Seconds since the last lane move, work event or tool call of a work
 STALL_S = 300.0
 _HARNESS, _COMMAND = "harness", "TOOL_USED"
 DONE_METRIC = "starpulse_tasks_done_total"
-DONE_HELP = "Recorded lane entries into the done lane, per task type; a type the board does not declare counts as other."
+DONE_HELP = (
+    "Recorded lane entries into the done lane, per task type; a type the board does not declare counts as other."
+)
 TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
 TRANSITIONS_HELP = "Recorded moves along a transition a machine declares, per machine, source state and target state."
 LANE_SECONDS_METRIC = "starpulse_task_lane_duration_seconds"
 LANE_SECONDS_HELP = "Seconds a task stayed in a lane, observed when it left, per lane."
 JOB_SECONDS_METRIC = "starpulse_job_run_duration_seconds"
-JOB_SECONDS_HELP = "Seconds from a job's first event to its machine's final state, per machine; a job is an instance keyed by a run."
+JOB_SECONDS_HELP = (
+    "Seconds from a job's first event to its machine's final state, per machine; a job is an instance keyed by a run."
+)
 #: Upper bounds, in seconds, of a lane stay (a minute to a week) and of a job run (a second to four hours).
 LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
 JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
@@ -125,7 +129,7 @@ class _Histogram:
         self.seconds += seconds
 
     def lines(self, metric: str, label: str, value: str) -> str:
-        series = f'{label}="{_escape(value)}"'
+        series = f'{label}="{escape_label(value)}"'
         buckets = "".join(
             f'{metric}_bucket{{{series},le="{bound:g}"}} {count}\n'
             for bound, count in zip(self.bounds, self.counts, strict=True)
@@ -212,9 +216,13 @@ class Conformance:
         for name in self._names:
             if name in self._tables:
                 self._transitions.update(
-                    {(name, source, target): 0 for event in sorted(self._tables[name].moves)
-                     for source, targets in self._tables[name].moves[event].items()
-                     for target in sorted(targets) if source != target}
+                    {
+                        (name, source, target): 0
+                        for event in sorted(self._tables[name].moves)
+                        for source, targets in self._tables[name].moves[event].items()
+                        for target in sorted(targets)
+                        if source != target
+                    }
                 )
         #: When each task entered the lane it is in, for the stay observed when it leaves.
         self._lane_since: dict[str, float] = {}
@@ -224,7 +232,9 @@ class Conformance:
         #: When each run of a machine, a job, had its first event, until it reaches a final state.
         self._run_start: dict[str, dict[str, float]] = {}
         self._job_hist: dict[str, _Histogram] = {
-            name: _Histogram(JOB_BOUNDS_S) for name in self._names if self._tables.get(name) and self._tables[name].finals
+            name: _Histogram(JOB_BOUNDS_S)
+            for name in self._names
+            if self._tables.get(name) and self._tables[name].finals
         }
         self._lock = threading.Lock()
         #: The last entry of each stream when `follow` began, which the lane-entered counts are held back until read;
@@ -308,12 +318,18 @@ class Conformance:
             self._job_hist[machine].observe(max(0.0, at - started))
 
     def _exports(self) -> str:
-        done = "".join(f'{DONE_METRIC}{{type="{_escape(kind)}"}} {count}\n' for kind, count in self._done_types.items())
+        done = "".join(
+            f'{DONE_METRIC}{{type="{escape_label(kind)}"}} {count}\n' for kind, count in self._done_types.items()
+        )
         moves = "".join(
-            f'{TRANSITIONS_METRIC}{{flow="{_escape(flow)}",from="{_escape(source)}",to="{_escape(target)}"}} {count}\n'
+            f'{TRANSITIONS_METRIC}{{flow="{escape_label(flow)}",from="{escape_label(source)}",to="{escape_label(target)}"}} {count}\n'
             for (flow, source, target), count in self._transitions.items()
         )
-        text = f"# HELP {TRANSITIONS_METRIC} {TRANSITIONS_HELP}\n# TYPE {TRANSITIONS_METRIC} counter\n{moves}" if moves else ""
+        text = (
+            f"# HELP {TRANSITIONS_METRIC} {TRANSITIONS_HELP}\n# TYPE {TRANSITIONS_METRIC} counter\n{moves}"
+            if moves
+            else ""
+        )
         if self._done:
             text += f"# HELP {DONE_METRIC} {DONE_HELP}\n# TYPE {DONE_METRIC} counter\n{done}"
         for metric, help_, label, hists in (
@@ -396,19 +412,19 @@ class Conformance:
         with self._lock:
             counters = "".join(
                 f"# HELP {metric} {text}\n# TYPE {metric} counter\n"
-                + "".join(f'{metric}{{machine="{_escape(name)}"}} {counts[name]}\n' for name in self._names)
+                + "".join(f'{metric}{{machine="{escape_label(name)}"}} {counts[name]}\n' for name in self._names)
                 for metric, text, counts in (
                     (VIOLATIONS_METRIC, VIOLATIONS_HELP, self._violations),
                     (JUDGED_METRIC, JUDGED_HELP, self._judged),
                 )
             )
             occurrences = "".join(
-                f'{OCCURRENCES_METRIC}{{machine="{_escape(name)}",event="{_escape(event)}"}} {count}\n'
+                f'{OCCURRENCES_METRIC}{{machine="{escape_label(name)}",event="{escape_label(event)}"}} {count}\n'
                 for (name, event), count in self._occurrences.items()
             )
             caught_up = self.caught_up()
             entered = "".join(
-                f'{ENTERED_METRIC}{{lane="{_escape(lane)}"}} {count}\n' for lane, count in self._entered.items()
+                f'{ENTERED_METRIC}{{lane="{escape_label(lane)}"}} {count}\n' for lane, count in self._entered.items()
             )
             entered = entered if caught_up else ""
             entered_head = (
@@ -606,7 +622,7 @@ def stalled_exposition(state: Mapping[str, Any], now: float) -> str:
     # a state kept before this series existed has none until the monitor rewrites it; an entry stamped after the scrape
     # clock reads 0, never negative
     quiet = "".join(
-        f'{NO_EVENT_METRIC}{{task="{_escape(task)}"}} {max(now - last, 0.0)}\n'
+        f'{NO_EVENT_METRIC}{{task="{escape_label(task)}"}} {max(now - last, 0.0)}\n'
         for task, last in state.get("active", {}).items()
     )
     return (
@@ -614,7 +630,7 @@ def stalled_exposition(state: Mapping[str, Any], now: float) -> str:
         f"# HELP {NO_EVENT_METRIC} {NO_EVENT_HELP}\n# TYPE {NO_EVENT_METRIC} gauge\n{quiet}"
         f"# HELP {IDLE_METRIC} {IDLE_HELP}\n# TYPE {IDLE_METRIC} gauge\n"
         + "".join(
-            f'{IDLE_METRIC}{{task="{_escape(task)}"}} {max(now - last, 0.0)}\n'
+            f'{IDLE_METRIC}{{task="{escape_label(task)}"}} {max(now - last, 0.0)}\n'
             for task, last in {
                 **{task: last for task, last in state.get("idle_due", {}).items() if last + STALL_S <= now},
                 **state.get("idle", {}),
@@ -623,5 +639,5 @@ def stalled_exposition(state: Mapping[str, Any], now: float) -> str:
     )
 
 
-def _escape(value: str) -> str:
+def escape_label(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")

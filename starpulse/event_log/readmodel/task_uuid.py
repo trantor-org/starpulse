@@ -6,7 +6,7 @@ from collections.abc import Collection
 from sqlalchemy import ColumnElement, Connection, Select, bindparam, column, delete, func, select, table, update
 
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
-from starpulse.event_log.store import stream_keyed, streams_keyed
+from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
 from starpulse.event_log.tables import point_spend, stays, traces
 
 #: Each written durable table that names a task.
@@ -53,6 +53,14 @@ def key_of(uuid: ColumnElement) -> ColumnElement[str]:
     held = select(tasks.c.id).where(tasks.c.uuid == uuid).scalar_subquery()
     stamped = _uuid_tokens(tasks.c.id).where(board_keys.c.token == uuid).scalar_subquery()
     return func.coalesce(held, stamped, uuid)
+
+
+def stored_sql(key: str) -> str:
+    """The SQL of the name `tokens` groups the key the SQL `key` names under, to resolve a key inside a read of many."""
+    held, named = board_keys.name, tasks.name  # `tasks` stores its key as `key` and its UUID as `id`
+    joined = f"{named} CROSS JOIN {held} ON {held}.task_id = {named}.id"  # the key seeks first, then its names
+    uuid = f"SELECT {held}.token FROM {joined} WHERE {named}.key = {key} AND {held}.kind = 'uuid'"
+    return f"coalesce(({uuid}), ({keyed_sql(key)}), {key})"
 
 
 def move(db: Connection, moved: list[dict[str, str]]) -> None:

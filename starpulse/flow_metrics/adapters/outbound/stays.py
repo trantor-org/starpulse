@@ -9,7 +9,7 @@ that column now. Each machine's Stays hold every point of their time, so spend s
 A move adds the spend of the Stay it ends to its daily report row, and a step that arrives later adds to the same row.
 """
 
-from collections import defaultdict
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -21,10 +21,12 @@ from starpulse.event_log.tables import point_spend, stays
 from starpulse.flow_metrics.adapters.outbound import daily_report
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["enter", "of_tasks", "spend"]
+__all__ = ["enter", "of_tasks", "spend", "stay_of", "stored"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", *CLASSES, "wte")
+#: The columns of a point that a `stored` row holds, in order.
+_POINT = ("model", "effort", *_TOTALS)
 
 
 def enter(db: Connection, task: str, machine: str, state: str, at: float, last: tuple[float, str] | None) -> None:
@@ -39,15 +41,23 @@ def enter(db: Connection, task: str, machine: str, state: str, at: float, last: 
     closed = db.execute(close.returning(c.task_id, c.state, c.entered_at, c.spend)).all()
     for key, left, entered_at, own in closed:
         p = point_spend.c
-        points = db.execute(select(point_spend).where(p.task_id == key, p.at >= entered_at, p.at < at)).all()
+        points = db.execute(select(point_spend).where(p.task_id == key, p.at >= entered_at, p.at < at)).mappings().all()
         if pairs := _pairs(own or [], points):
             total = sum(pair["steps"] for pair in pairs), sum(pair["wte"] for pair in pairs)
             daily_report.spent(db, machine, at, left, state, *total)
     keyed = {"task_id": uuid, "machine": machine}
     if not closed and last is not None and last[1] and last[0] <= at:
-        before = keyed | {"state": last[1], "entered_at": last[0], "seconds": at - last[0], "reconstructed": True, "spend": None}
+        before = keyed | {
+            "state": last[1],
+            "entered_at": last[0],
+            "seconds": at - last[0],
+            "reconstructed": True,
+            "spend": None,
+        }
         db.execute(sqlite.insert(stays).values(before).on_conflict_do_nothing())
-    db.execute(sqlite.insert(stays).values(keyed | {"state": state, "entered_at": at, "spend": []}).on_conflict_do_nothing())
+    db.execute(
+        sqlite.insert(stays).values(keyed | {"state": state, "entered_at": at, "spend": []}).on_conflict_do_nothing()
+    )
 
 
 def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
@@ -88,43 +98,61 @@ def _report_late(db: Connection, uuid: Any, at: float, spent: float) -> None:
         daily_report.spent(db, machine, left_at, left, state, 1, spent)
 
 
+#: Each point inside the Stay `held`, as the JSON of its `_POINT` columns; `quote` keeps every bit of the one REAL.
+_INSIDE = (
+    f"SELECT json_group_array(json_array({', '.join(_POINT[:-1])}, quote(wte))) FROM {point_spend.name} AS point "
+    "WHERE point.task_id = held.task_id AND point.at >= held.entered_at AND point.at < held.entered_at + held.seconds"
+)
+#: One fixed statement that resolves each key and reads its Stays: a statement per step outlasts a board read's budget.
+_STORED = (
+    f"SELECT asked.value, machine, state, entered_at, seconds, reconstructed, spend, ({_INSIDE}) "
+    f"FROM json_each(:tasks) AS asked CROSS JOIN {stays.name} AS held ON task_id = {task_uuid.stored_sql('asked.value')} "
+    "WHERE seconds IS NOT NULL AND machine = coalesce(:machine, machine) ORDER BY entered_at, machine"
+)
+
+
 def of_tasks(engine: Engine, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict[str, Any]]]:
     """Each state each of `tasks` has left, oldest first, on `machine` or on every machine when None, read by UUID for all
     of them at once: when it entered it, for how many `seconds`, whether it is `reconstructed`, and its `spend` per model
     and effort pair (`[]` for none, None when unknown)."""
-    c, p = stays.c, point_spend.c
-    found: dict[str, list[dict[str, Any]]] = {task: [] for task in tasks}
+    return {task: [stay_of(row) for row in rows] for task, rows in stored(engine, tasks, machine).items()}
+
+
+def stored(engine: Engine, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[tuple]]:
+    """`of_tasks`' Stays as hashable rows, so a caller can key a cache on one: `spend` and the points inside the Stay
+    still text."""
+    found: dict[str, list[tuple]] = {task: [] for task in tasks}
     with engine.connect() as db:
-        keys = task_uuid.tokens(db, list(found))
-        held = (c.task_id.in_(list(keys)), c.seconds.is_not(None), *([c.machine == machine] if machine else ()))
-        rows = db.execute(
-            select(c.task_id, c.machine, c.state, c.entered_at.label("enteredAt"), c.seconds, c.reconstructed, c.spend)
-            .where(*held)
-            .order_by(c.entered_at, c.machine)
-        ).all()
-        points: dict[str, list[Any]] = defaultdict(list)
-        for point in db.execute(select(point_spend).where(p.task_id.in_(list(keys)))):
-            points[point.task_id].append(point)
-    for row in rows:
-        stay = dict(row._mapping)
-        uuid, own = stay.pop("task_id"), stay["spend"]
-        if own is not None:
-            since, until = stay["enteredAt"], stay["enteredAt"] + stay["seconds"]
-            inside = [point for point in points[uuid] if since <= point.at < until]
-            stay["spend"] = [_camel(pair) for pair in _pairs(own, inside)]
-        for task in keys[uuid]:
-            found[task].append(stay)
+        for task, *row in db.exec_driver_sql(_STORED, {"tasks": json.dumps(list(found)), "machine": machine or None}):
+            found[task].append(tuple(row))
     return found
 
 
-def _pairs(own: list[dict[str, Any]], points: Iterable[Any]) -> list[dict[str, Any]]:
+def stay_of(row: tuple) -> dict[str, Any]:
+    """The Stay a `stored` row holds."""
+    machine, state, entered_at, seconds, reconstructed, spent, points = row
+    own, pairs = None if spent is None else json.loads(spent), None  # an unknown spend is stored as JSON null
+    if own is not None:
+        inside = [dict(zip(_POINT, point, strict=True)) for point in json.loads(points)]
+        pairs = [_camel(pair) for pair in _pairs(own, [point | {"wte": float(point["wte"])} for point in inside])]
+    return {
+        "machine": machine,
+        "state": state,
+        "enteredAt": entered_at,
+        "seconds": seconds,
+        "reconstructed": bool(reconstructed),
+        "spend": pairs,
+    }
+
+
+def _pairs(own: list[dict[str, Any]], points: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The model and effort pairs of a Stay: its `own` with the totals of `points` added, in model then effort order."""
     pairs = {(pair["model"], pair["effort"]): dict(pair) for pair in own}
     for point in points:
-        key = point.model, point.effort or None
+        key = point["model"], point["effort"] or None
         pair = pairs.setdefault(key, {"model": key[0], "effort": key[1], **dict.fromkeys(_TOTALS, 0)})
         for name in _TOTALS:
-            pair[name] += getattr(point, name)
+            pair[name] += point[name]
     return sorted(pairs.values(), key=lambda pair: (pair["model"], pair["effort"] or ""))
 
 

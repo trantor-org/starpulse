@@ -1,4 +1,4 @@
-"""A session's ask that the task actor link a pull request to its task, and the wait for the actor's answer."""
+"""A session's ask of the task actor (link a pull request to its task, or adopt the session as its holder), and the wait for the actor's answer."""
 
 import asyncio
 import json
@@ -10,23 +10,49 @@ from nats.errors import Error as NatsError
 from starpulse.bridge import ingest
 from starpulse.bridge.publisher import Unavailable, log_nats_error
 from starpulse.contracts.adapters import CloudEvent
-from starpulse.event_log import link_events
+from starpulse.event_log import link_events, start_intents
 
-#: How long the actor has to answer before the link is unconfirmed.
+#: How long the actor has to answer before the ask is unconfirmed.
 WAIT_S = 10.0
 _SERVER_S = 5.0
+#: The CloudEvents `type` of an ask and the answer events the actor gives it, by the ask's name.
+_LINK = (link_events.EVENT, (link_events.WRITTEN, link_events.REFUSED))
+_START = (start_intents.EVENT, (start_intents.ADOPTED, start_intents.REFUSED))
 
 
 def ask(
     url: str, board: str, token: str, source: str, data: dict[str, Any], *, wait_s: float = WAIT_S
 ) -> tuple[str, dict[str, Any]]:
-    """Publish the ask `data` as producer `source` and return the answer naming it: its event (`link_events.WRITTEN` or
-    `REFUSED`) and data. Raises `Unavailable` when the server does not take the ask, and `TimeoutError` when no answer
+    """Publish the link ask `data` as producer `source` and return the answer naming it: its event (`link_events.WRITTEN`
+    or `REFUSED`) and data. Raises `Unavailable` when the server does not take the ask, and `TimeoutError` when no answer
     comes within `wait_s`."""
-    return asyncio.run(_ask(url, board, token, CloudEvent(source=source, type=link_events.EVENT, data=data), wait_s))
+    return _send(url, board, token, source, data, wait_s, _LINK)
 
 
-async def _ask(url: str, board: str, token: str, event: CloudEvent, wait_s: float) -> tuple[str, dict[str, Any]]:
+def start(
+    url: str, board: str, token: str, source: str, data: dict[str, Any], *, wait_s: float = WAIT_S
+) -> tuple[str, dict[str, Any]]:
+    """Publish the start intent `data` (the `task` and the `session` that starts it) as producer `source` and return the
+    answer naming it: its event (`start_intents.ADOPTED` or `REFUSED`) and data. Raises as `ask` does."""
+    return _send(url, board, token, source, data, wait_s, _START)
+
+
+def _send(
+    url: str,
+    board: str,
+    token: str,
+    source: str,
+    data: dict[str, Any],
+    wait_s: float,
+    kind: tuple[str, tuple[str, ...]],
+) -> tuple[str, dict[str, Any]]:
+    event, answers = kind
+    return asyncio.run(_ask(url, board, token, CloudEvent(source=source, type=event, data=data), answers, wait_s))
+
+
+async def _ask(
+    url: str, board: str, token: str, event: CloudEvent, answers: tuple[str, ...], wait_s: float
+) -> tuple[str, dict[str, Any]]:
     answered: asyncio.Future[tuple[str, dict[str, Any]]] = asyncio.get_running_loop().create_future()
 
     async def receive(message: Any) -> None:
@@ -42,10 +68,7 @@ async def _ask(url: str, board: str, token: str, event: CloudEvent, wait_s: floa
             client = await asyncio.wait_for(
                 nats.connect(url, connect_timeout=_SERVER_S, allow_reconnect=False, error_cb=log_nats_error), _SERVER_S
             )
-            for answer in (
-                link_events.WRITTEN,
-                link_events.REFUSED,
-            ):  # subscribed before the publish, so none is missed
+            for answer in answers:  # subscribed before the publish, so none is missed
                 await client.subscribe(f"starpulse.{board}.task.*.{answer}", cb=receive)
             await client.flush()
             headers = {

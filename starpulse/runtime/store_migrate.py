@@ -28,7 +28,7 @@ lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import downgrade, migrate, revision, settled as at_head
+lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision, settled as at_head
 lazy from starpulse.event_log.migration_steps import STEPS
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
@@ -69,7 +69,8 @@ _PREFIXED_POLICY_TABLE = "starpulse_operator_policy_version"
 def main(argv: Sequence[str] | None = None) -> int:
     """Migrate the store the config names, import its old files and build its summaries; 0 once it is at the head.
 
-    With `--check` it migrates nothing and exits 0 when `settled`, else 1. With `--downgrade` it takes the store back to
+    With `--check` it migrates nothing, prints the `renames_or_drops`
+    revisions a migrate would run, and exits 0 when `settled`, else 1. With `--downgrade` it takes the store back to
     that revision instead, and raises, the store unchanged, when a revision cannot go back.
     """
     parser = argparse.ArgumentParser(prog="starpulse migrate", description="bring the store to its current schema")
@@ -102,7 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"the board does not assemble: {exc}")
     if args.check:
         done = settled(url)
-        print(json.dumps({"store": shown, "settled": done}))
+        print(json.dumps({"store": shown, "settled": done, "renames_or_drops": _pending_renames(url)}))
         return 0 if done else 1
     maintain(
         url,
@@ -130,6 +131,14 @@ def _refuse_prefixed_chain(parser: argparse.ArgumentParser, settings: object, ba
             f"[board.policy]: set `version_table`, and VERSION_TABLE in {env}, to operator_policy_version, then rerun: "
             f"{_PREFIXED_POLICY_TABLE} is renamed by this migration"
         )
+
+
+def _pending_renames(url: str) -> list[str]:
+    engine = store_engine(url)
+    try:
+        return pending_marked(engine)
+    finally:
+        engine.dispose()
 
 
 def _take_back(url: str, to: str) -> None:

@@ -194,6 +194,8 @@ class Config:
     """The Board states the shipped `ci` machine is attached to as a submachine (`[ci] states`); none: it is not drawn."""
     scheduler: Scheduler = field(default_factory=Scheduler)
     """The policy the scheduler runs under (`[scheduler]`); every key is optional, so no block is the defaults."""
+    alert_owner_prefix: str | None = None
+    """The label prefix of an alert's owner task, which `/metrics` ages; none: no owner series."""
     github_token_env: str | None = None
     """The environment variable whose value `serve` exports as `GITHUB_TOKEN` and `GH_TOKEN` before any worker starts; unset, both are left as they were."""
     webhook_producer: str | None = None
@@ -491,6 +493,7 @@ def load(path: Path | None) -> Config:
         views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
         event_log_retention_days=file.event_log_retention_days,
         event_log_archive_dir=file.event_log_archive_dir,
+        alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),
         scheduler=_scheduler(file.scheduler),

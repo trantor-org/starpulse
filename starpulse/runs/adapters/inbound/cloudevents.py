@@ -23,6 +23,9 @@ A session's link ask is one too: `type` is `link-requested`, there is no `machin
 one of `ref` and `url`, `session` and `harness`; one with no `task` is refused. It lands on the `task:link-requests` stream
 with the CloudEvent id as its `request`, for the task actor to answer.
 
+A hand-started session's start intent is one too: `type` is `start-requested`, there is no `machine` and `data` carries the `task`
+and the `session` that starts it; one missing either is refused. It lands on the `task:intents` stream the same way.
+
 Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine, actor or source the producer may not
 use), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
 posts the batch again and the log keeps each entry once).
@@ -39,7 +42,7 @@ from pydantic import ValidationError
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.adapters import CloudEvent, VerdictEvent
-from starpulse.event_log import link_events, verdict_events
+from starpulse.event_log import link_events, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
 from starpulse.runs.adapters.inbound.ingest import run_event, token_owner
 from starpulse.runs.model import run_events
@@ -153,6 +156,8 @@ class CloudEventsIngest:
             return verdict_events.STREAM, f"{producer.name}/{parsed.id}", self._verdict_entry(producer, parsed)
         if parsed.machine is None and parsed.type == link_events.EVENT:
             return link_events.STREAM, f"{producer.name}/{parsed.id}", self._link_entry(producer, parsed)
+        if parsed.machine is None and parsed.type == start_intents.EVENT:
+            return start_intents.STREAM, f"{producer.name}/{parsed.id}", self._start_entry(producer, parsed)
         fields = self._machine_entry(producer, parsed)
         return STREAM, fields["event_id"], fields
 
@@ -210,6 +215,13 @@ class CloudEventsIngest:
         if not isinstance(data.get("task"), str) or not data["task"]:
             raise _Refused(400, "a link ask carries data with the task it links")
         return link_events.entry(event.id, data, self._at(event), producer.name)
+
+    def _start_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
+        """The `task:intents` fields of a start intent, which names the task and the session that starts it."""
+        data = event.data or {}
+        if not all(isinstance(data.get(key), str) and data[key] for key in ("task", "session")):
+            raise _Refused(400, "a start intent carries data with the task and the session that starts it")
+        return start_intents.entry(event.id, data, self._at(event), producer.name)
 
     def _machine_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `machine:events` fields of one machine CloudEvent."""

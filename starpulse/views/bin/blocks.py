@@ -49,5 +49,6 @@ class ApiConfig(Protocol):
     tls: tuple[Path, Path] | None
     writers: tuple[IPv4Network | IPv6Network, ...]
     views: Mapping[str, str]
+    alert_owner_prefix: str | None
 
     def session_harness(self) -> SessionHarness: ...
