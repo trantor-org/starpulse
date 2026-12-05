@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 lazy from starpulse.event_log.events import STREAM
 
 CHECKPOINT = "read-model:tasks"
-#: How far the projector has folded `machine:events` into `starpulse_machine_tasks`; it commits with each batch's rows.
+#: How far the projector has folded `machine:events` into `machine_tasks`; it commits with each batch's rows.
 MACHINE_CHECKPOINT = "read-model:machine-tasks"
 #: How far the search index holds the read model, apart from `CHECKPOINT`: any process may fold a row, and only the one
 #: holding the index writes its search row. The name carries the lane rule, so a rule change reindexes every row.
@@ -35,8 +35,8 @@ YIELD = 0.2
 
 
 class Projector:
-    """Folds Task History into `starpulse_tasks` and, given the log and the machines the page draws, `machine:events`
-    into `starpulse_machine_tasks`. Only the Board child builds one with a log."""
+    """Folds Task History into `tasks` and, given the log and the machines the page draws, `machine:events`
+    into `machine_tasks`. Only the Board child builds one with a log."""
 
     def __init__(
         self,
@@ -155,7 +155,7 @@ class Projector:
         return folded
 
     def fold_machines(self) -> None:
-        """Fold every `machine:events` entry past the machine checkpoint into `starpulse_machine_tasks`, a batch at a time."""
+        """Fold every `machine:events` entry past the machine checkpoint into `machine_tasks`, a batch at a time."""
         if self._log is None or self._drawn is None:
             return
         position, _ = self._checkpoints.load(MACHINE_CHECKPOINT)

@@ -1,7 +1,7 @@
 """The run ledger: each scheduler run's outcome, duration and resource peak, kept against its task.
 
 It is the labelled data the admission rule learns demand from. One row per run in
-the history store's `starpulse_scheduler_runs` table, so a restart keeps it and the store's snapshot carries it.
+the history store's `scheduler_runs` table, so a restart keeps it and the store's snapshot carries it.
 """
 
 import logging

@@ -52,7 +52,7 @@ _UNBLOCKED = (
     f'WHERE {_column("id", "target")} IS NULL OR target."archived" = 0 AND ({_LANE.format("target.state")} NOT IN {_DONE})))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
-#: index `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)` serves it.
+#: index `ix_tasks_live_set` on `(archived, state, updated_at)` serves it.
 _LIVE = f'{_T}."archived" = 0 AND (({_LANE.format(_T + ".state")} NOT IN {_DONE}) OR {_T}."updated_at" >= :since)'
 
 _READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state" = :state AND {_UNBLOCKED}'

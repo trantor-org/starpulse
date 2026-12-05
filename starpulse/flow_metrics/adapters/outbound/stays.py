@@ -1,4 +1,4 @@
-"""Each task's Stays, kept in `starpulse_stays` as they happen and never rebuilt.
+"""Each task's Stays, kept in `stays` as they happen and never rebuilt.
 
 The history write opens a Stay as a task enters a state on a machine and closes it with its length as the task leaves. Every
 entry is a Trajectory point of the task, and the session ledger adds each Model step once, to the point its task was at

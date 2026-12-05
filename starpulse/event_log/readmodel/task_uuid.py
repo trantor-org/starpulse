@@ -11,13 +11,13 @@ from starpulse.event_log.tables import point_spend, stays, traces
 
 #: Each written durable table that names a task.
 TABLES = (
-    "starpulse_machine_events",
-    "starpulse_latest_events",
-    "starpulse_lane_changes",
-    "starpulse_scheduler_runs",
-    "starpulse_stays",
-    "starpulse_point_spend",
-    "starpulse_traces",
+    "machine_events",
+    "latest_events",
+    "lane_changes",
+    "scheduler_runs",
+    "stays",
+    "point_spend",
+    "traces",
     "trajectory_tasks",
 )
 #: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.

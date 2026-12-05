@@ -49,7 +49,7 @@ _FIRST_OF_TYPE = (
 _HEAD = f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = :subject'
 _OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-#: The key a `TaskKeyed` Event carries, spelled as `ix_starpulse_stream_events_task_key` indexes it.
+#: The key a `TaskKeyed` Event carries, spelled as `ix_stream_events_task_key` indexes it.
 _KEY = literal_column("json_extract(payload, '$.key')")
 
 
@@ -70,18 +70,18 @@ def streams_keyed(db: Connection, keys: Collection[str]) -> dict[str, str]:
     return {key: subject for subject, key in db.execute(found)}  # the newest of several wins
 
 
-#: The `stream_keyed` of a key: the partial index `ix_starpulse_stream_events_task_key` serves it, which needs the type as a literal.
+#: The `stream_keyed` of a key: the partial index `ix_stream_events_task_key` serves it, which needs the type as a literal.
 _KEYED = (
     f"SELECT subject_id FROM {_EVENTS} WHERE type = 'TaskKeyed' AND json_extract(payload, '$.key') = :key "
     "ORDER BY id DESC LIMIT 1"
 )
-_NAMED = "SELECT subject_id AS name FROM starpulse_stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
+_NAMED = "SELECT subject_id AS name FROM stream_events WHERE subject_kind = :kind AND subject_id >= :lo{n} AND subject_id < :hi{n}"
 #: The highest N among the `name`s selected, and the newest Event id, in one row of one snapshot.
 _MAX_NUMBER = (
     f"SELECT max(CAST(substr(name, :cut) AS INTEGER)), ({NEWEST_EVENT}) FROM ({{names}}) "
     "WHERE lower(name) GLOB :glob AND substr(name, :cut) NOT GLOB '*[^0-9]*'"
 )
-_KEY_NAMES = "SELECT json_extract(payload, '$.key') FROM starpulse_stream_events WHERE "
+_KEY_NAMES = "SELECT json_extract(payload, '$.key') FROM stream_events WHERE "
 _HIGHEST = text(
     _MAX_NUMBER.format(
         names=f"{' UNION ALL '.join(_NAMED.format(n=n) for n in range(3))} UNION ALL {_KEY_NAMES}type = 'TaskKeyed'"
@@ -90,13 +90,13 @@ _HIGHEST = text(
 #: The same over the Events past `:after` alone, a rowid range read: the unary `+` keeps the planner off the indexes.
 _HIGHEST_SINCE = text(
     _MAX_NUMBER.format(
-        names="SELECT subject_id AS name FROM starpulse_stream_events WHERE id > :after AND +subject_kind = :kind "
+        names="SELECT subject_id AS name FROM stream_events WHERE id > :after AND +subject_kind = :kind "
         "AND substr(subject_id, 1, :cut - 1) IN (:lo0, :lo1, :lo2) "
         f"UNION ALL {_KEY_NAMES}id > :after AND +type = 'TaskKeyed'"
     )
 )
 _KEYS = text(
-    "SELECT subject_id, json_extract(payload, '$.key') FROM starpulse_stream_events WHERE subject_kind = 'task' AND type = 'TaskKeyed' AND subject_id IN :subjects"
+    "SELECT subject_id, json_extract(payload, '$.key') FROM stream_events WHERE subject_kind = 'task' AND type = 'TaskKeyed' AND subject_id IN :subjects"
 ).bindparams(bindparam("subjects", expanding=True))
 
 

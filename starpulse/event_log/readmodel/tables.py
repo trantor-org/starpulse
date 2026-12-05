@@ -24,7 +24,7 @@ metadata = MetaData()
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
 #: last Event folded in, which is the cursor a delta read resumes from.
 tasks = Table(
-    "starpulse_tasks",
+    "tasks",
     metadata,
     #: The key, the handle a person types. It and the `id` column keep the Task model's names, `id` and `uuid`, as their
     #: column keys, so a statement and its parameters use those while the table stores `key` and `id`; a result row is
@@ -95,25 +95,25 @@ tasks = Table(
     Column("substate", String),
     Column("skill", String),
     Column("prs", JSON, nullable=False, server_default="[]"),
-    Index("ux_starpulse_tasks_id", "id", unique=True),
-    Index("ix_starpulse_tasks_seq", "seq"),
-    Index("ix_starpulse_tasks_lower_id", text("lower(key)")),
-    Index("ix_starpulse_tasks_live_id", "id", sqlite_where=text("archived = 0")),
-    Index("ix_starpulse_tasks_live_state", "state", "id", sqlite_where=text("archived = 0")),
-    Index("ix_starpulse_tasks_live_milestone", "milestone", sqlite_where=text("archived = 0")),
-    Index("ix_starpulse_tasks_live_assignee", "assignee", sqlite_where=text("archived = 0")),
-    Index("ix_starpulse_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
-    Index("ix_starpulse_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
+    Index("ux_tasks_id", "id", unique=True),
+    Index("ix_tasks_seq", "seq"),
+    Index("ix_tasks_lower_id", text("lower(key)")),
+    Index("ix_tasks_live_id", "id", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_state", "state", "id", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_milestone", "milestone", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
+    Index("ix_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
     #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
-    Index("ix_starpulse_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
+    Index("ix_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
     #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.
-    Index("ix_starpulse_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
-    Index("ix_starpulse_tasks_source", "source"),
+    Index("ix_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
+    Index("ix_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
 #: It holds the labels too, so a labelled page or count of the whole archive rejects a Task without reading its row.
 Index(
-    "ix_starpulse_tasks_archived_updated",
+    "ix_tasks_archived_updated",
     tasks.c.updated_at.desc(),
     tasks.c.id,
     tasks.c.labels,
@@ -121,7 +121,7 @@ Index(
 )
 #: The same order within each milestone, for one milestone's pages and count.
 Index(
-    "ix_starpulse_tasks_archived_milestone",
+    "ix_tasks_archived_milestone",
     tasks.c.milestone,
     tasks.c.updated_at.desc(),
     tasks.c.id,
@@ -131,19 +131,19 @@ Index(
 #: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
 #: `task_id` is the Task's `id`.
 board_keys = Table(
-    "starpulse_board_keys",
+    "board_keys",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("token", String, nullable=False, unique=True),
     Column("task_id", String, nullable=False),
     Column("kind", String, nullable=False),
-    Index("ix_starpulse_board_keys_task", "task_id"),
+    Index("ix_board_keys_task", "task_id"),
 )
 
 #: One row per (machine, task): the state the task holds on that lifecycle machine, the drawn agent as JSON and when the
 #: machine last placed it. `seq` is the `machine:events` position folded in, the cursor a `tasks` subscription resumes from.
 machine_tasks = Table(
-    "starpulse_machine_tasks",
+    "machine_tasks",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("machine", String, nullable=False),
@@ -154,15 +154,15 @@ machine_tasks = Table(
     #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
     Column("task_id", String, nullable=False),
     UniqueConstraint("machine", "task_id"),
-    Index("ix_starpulse_machine_tasks_machine_active", "machine", "active_at"),
-    Index("ix_starpulse_machine_tasks_seq", "seq"),
-    Index("ix_starpulse_machine_tasks_active", "active_at"),
-    Index("ix_starpulse_machine_tasks_task_id", "task_id"),
+    Index("ix_machine_tasks_machine_active", "machine", "active_at"),
+    Index("ix_machine_tasks_seq", "seq"),
+    Index("ix_machine_tasks_active", "active_at"),
+    Index("ix_machine_tasks_task_id", "task_id"),
 )
 
 #: One row per Acceptance Criterion or Definition of Done item, numbered from 1 within its kind.
 criteria = Table(
-    "starpulse_task_criteria",
+    "task_criteria",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("task_id", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE"), nullable=False),
@@ -178,7 +178,7 @@ criteria = Table(
 #: A Task that takes its UUID late moves its comments before its new row is written, so their foreign key is checked at
 #: the commit.
 comments = Table(
-    "starpulse_task_comments",
+    "task_comments",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column(
@@ -199,7 +199,7 @@ comments = Table(
 #: Each change the Board writer's feed published, numbered in the order it was folded; the rows behind the retained
 #: window are pruned, so a cursor older than the first row reads the board again.
 snapshot_deltas = Table(
-    "starpulse_snapshot_deltas",
+    "snapshot_deltas",
     metadata,
     Column("seq", Integer, primary_key=True, autoincrement=False),
     Column("kind", String, nullable=False),

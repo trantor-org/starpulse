@@ -7,7 +7,8 @@ imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at 
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
-not allow, a config that cannot be read, or a board the config does not assemble.
+not allow, a config that cannot be read, a board the config does not assemble, or a policy chain that still names the
+prefixed version table.
 """
 
 import argparse
@@ -61,6 +62,8 @@ _BUSY_TIMEOUT = 600.0
 #: The stamp family recording the schema revision whose refold finished, so a migrate that committed a revision and then
 #: failed or died is found by `settled` and finished by the next one.
 _REFOLD = "refold"
+#: What a policy chain scaffolded before revision 4aec4004eced names its version table.
+_PREFIXED_POLICY_TABLE = "starpulse_operator_policy_version"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -91,6 +94,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _take_back(url, args.downgrade)
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
+    if not args.check:
+        _refuse_prefixed_chain(parser, config.board.get("policy"), base)
     try:
         board, machines, *_ = declared(config, base)
     except (OSError, ValueError) as exc:
@@ -111,6 +116,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(json.dumps({"store": shown}))
     return 0
+
+
+def _refuse_prefixed_chain(parser: argparse.ArgumentParser, settings: object, base: Path) -> None:
+    """Exit 2 while the operator's `[board.policy]` chain names the version table the migration renames: it would find
+    none, and replay every policy migration."""
+    if not isinstance(settings, dict) or "migrations" not in settings:
+        return
+    env = base / str(settings["migrations"]) / "env.py"
+    named = settings.get("version_table") == _PREFIXED_POLICY_TABLE
+    if named or (env.is_file() and _PREFIXED_POLICY_TABLE in env.read_text()):
+        parser.error(
+            f"[board.policy]: set `version_table`, and VERSION_TABLE in {env}, to operator_policy_version, then rerun: "
+            f"{_PREFIXED_POLICY_TABLE} is renamed by this migration"
+        )
 
 
 def _take_back(url: str, to: str) -> None:

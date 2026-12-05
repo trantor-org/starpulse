@@ -30,7 +30,7 @@ __all__ = [
     "write",
 ]
 
-DEFAULT_VERSION_TABLE = "starpulse_operator_policy_version"
+DEFAULT_VERSION_TABLE = "operator_policy_version"
 INI = "alembic.ini"
 
 _ENV = '''\
@@ -64,8 +64,12 @@ class DeclaredError(ValueError):
 def replace(bind: Connection, diff: Changes, side: str) -> None:
     """Make the active policy the `side` of `diff` applied to it, as a new active version; the chain may run before the store's own
     migration, so the version tables are created where missing."""
-    policy_store.create_missing(bind)
-    policy_store.write(bind, policy_of(apply(rows(policy_store.current(bind)), diff, side)))
+    # A store with the prefixed tables takes `starpulse migrate` first: new tables beside them would block their rename.
+    if inspect(bind).has_table("starpulse_policy_versions"):
+        raise RuntimeError("run `starpulse migrate` before upgrading the policy chain: the store predates this release")
+    policy_store.versions.create(bind, checkfirst=True)
+    policy_store.active.create(bind, checkfirst=True)
+    policy_store.write(bind, policy_of(apply(rows(policy_store.stored(bind)), diff, side)))
 
 
 def declared(file: Path, attr: str) -> Policy:

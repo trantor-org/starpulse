@@ -1,4 +1,4 @@
-"""Milestones as stored records: each a row of `starpulse_milestones` written with its event on the `milestone` stream.
+"""Milestones as stored records: each a row of `milestones` written with its event on the `milestone` stream.
 
 A create appends `milestone-created` with every field, an edit `milestone-edited` with the fields it changed, an archive
 `milestone-archived` and a restore `milestone-restored`, each in the transaction that writes the row, so the row is the

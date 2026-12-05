@@ -1183,7 +1183,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
 
 
 class _Retired:
-    """The board's retired tasks, rows of the history store's `starpulse_retired_tasks`, once `start` binds the store.
+    """The board's retired tasks, rows of the history store's `retired_tasks`, once `start` binds the store.
 
     A board that has not started has no store: it reads no retired task and refuses to keep one. A task is matched by
     its id in any case, as `_find` matches a file."""

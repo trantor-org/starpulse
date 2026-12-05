@@ -1,6 +1,6 @@
 """The machines the store holds, written through the API: create, upsert over a base and retire.
 
-Every version stays in `starpulse_machine_versions`; a retired machine only loses its active row. No start or reload
+Every version stays in `machine_versions`; a retired machine only loses its active row. No start or reload
 reads a definition file: `starpulse machines import` is the one way a file reaches the store.
 """
 

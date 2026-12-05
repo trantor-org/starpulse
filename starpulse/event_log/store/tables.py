@@ -9,7 +9,7 @@ metadata = MetaData()
 
 #: One row per Event, in the order appended. Nothing prunes it; only revision 0085 rewrote `subject_id`, to the UUID.
 stream_events = Table(
-    "starpulse_stream_events",
+    "stream_events",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("event_id", String, nullable=False, unique=True),
@@ -27,18 +27,14 @@ stream_events = Table(
     Column("payload", JSON, nullable=False),
     UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
     #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
-    Index(
-        "ix_starpulse_stream_events_task_key",
-        text("json_extract(payload, '$.key')"),
-        sqlite_where=text("type = 'TaskKeyed'"),
-    ),
+    Index("ix_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
     sqlite_autoincrement=True,
 )
 
 #: Every compiled definition ever activated, kept by the hash of the whole compiled definition so an Event is read
 #: under the version that wrote it. Nothing prunes or rewrites it.
 machine_versions = Table(
-    "starpulse_machine_versions",
+    "machine_versions",
     metadata,
     uuid_id(),
     Column("hash", String, nullable=False, unique=True),
@@ -49,11 +45,11 @@ machine_versions = Table(
 
 #: The version a machine's commands validate against: one row per machine.
 machine_active = Table(
-    "starpulse_machine_active",
+    "machine_active",
     metadata,
     uuid_id(),
     Column("machine", String, nullable=False, unique=True),
-    Column("machine_version_id", String, ForeignKey("starpulse_machine_versions.id"), nullable=False),
+    Column("machine_version_id", String, ForeignKey("machine_versions.id"), nullable=False),
     Column("activated_at", Float, nullable=False),
 )
 
