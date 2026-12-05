@@ -115,7 +115,9 @@ is public for the names listed here:
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
 - `starpulse.cli.lane_mcp`: `lane_argv(tool, task, arguments)`, the `starpulse` argv a lane tool runs, for a test that checks each names a command the project defines.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
-- `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume.
+- `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
+- `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `WAIT_S`, how long it waits for one.
+- `starpulse.event_log.link_events`: `REFUSED`, the event name of a refused link ask.
 - `starpulse.bridge.worker`: `run(log, publisher, board, subscriber, stop)`, the bridge loop, and `CHECKPOINT`, the name its log checkpoint is saved under, for a test that drives the bridge against its own server.
 - `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
 - `starpulse.bridge.subscriber`: `Subscriber(board, rules, store, feed)`, which keeps each holding session's subscription from the log, for that test.
@@ -251,13 +253,14 @@ A task, doc and milestone answer with `id` (its UUID, never changed by a rename)
 
 The OpenAPI document lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so neither tracked document names them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor` and `GET /api/health` answer the models the document declares for them.
 
-`PUT /api/tasks/{id}/links` and `DELETE /api/tasks/{id}/links` store and remove a task's pull request link, keyed by the task's UUID
-(`starpulse_task_links`, events `link-written` and `link-removed` on the `task-link` stream), so a renamed task keeps its links.
-The body names the `session` and `harness` asking, a `role` (`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`)
-and `url`, which the configured forge turns into a `ref`. Only the session that holds the task writes: any other is 403 `NotHolder`
-naming the holder. A `delivers` pull request another task already delivers is 409 `DeliveredElsewhere`, a `url` no forge recognises
-is 400 `UnrecognisedUrl`, and a link already stored is a 200 that writes nothing (201 when written). A `DELETE` of a link the task
-lacks is 404.
+A task's pull request link is keyed by the task's UUID (`starpulse_task_links`, events `link-written` and `link-removed` on the
+`task-link` stream), so a renamed task keeps its links. No HTTP route writes or removes one. A session publishes a
+`link-requested` CloudEvent to the bridge's ingest, whose data names the `task`, the `session` and `harness` asking, a `role`
+(`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`) and `url`, which the configured forge turns into a
+`ref`. The task actor writes it only for the session that holds the task, and answers `link-written` or `link-refused` on
+`starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
+`unknown-adapter`, `delivered-elsewhere`, `unknown-task`, `links-moved` or `invalid-request`. A link already stored is answered
+`link-written` and writes nothing. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer.
 
 ## Versioning
 

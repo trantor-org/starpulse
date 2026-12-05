@@ -14,7 +14,6 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
-from starpulse.contracts.api.dto.links import Link
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import (
     DocRecord,
@@ -31,8 +30,6 @@ from starpulse.contracts.api.dto.requests import (
     DocBatchRequest,
     DocCreateRequest,
     DocPatchRequest,
-    LinkDeleteRequest,
-    LinkPutRequest,
     MachineBatchRequest,
     MilestoneBatchRequest,
     MilestoneCreateRequest,
@@ -128,8 +125,6 @@ BODIES: dict[str, Any] = {
     "start": Started | ApiError,
     "create": Created | ApiError,
     "task_batch": TasksBatched | ApiError,
-    "task_link_put": Link | ApiError,
-    "task_link_delete": Link | ApiError,
     "task_patch": Edited
     | StaleEdit
     | Restored
@@ -224,16 +219,6 @@ ROUTES: dict[tuple[str, str], Op] = {
     ),
     ("POST", "/api/tasks/{id}/start"): _write(
         "Start a session on a task and pin it as the holder", "start", TaskStartRequest
-    ),
-    ("PUT", "/api/tasks/{id}/links"): _write(
-        "Ask the task actor to link the task to a pull request, which only the session holding the task may",
-        "task_link_put",
-        LinkPutRequest,
-    ),
-    ("DELETE", "/api/tasks/{id}/links"): _write(
-        "Ask the task actor to remove one of the task's links, which only the session holding the task may",
-        "task_link_delete",
-        LinkDeleteRequest,
     ),
     ("DELETE", "/api/tasks/{id}"): _write(
         "Archive a task, recording the `reason` its optional body names", "task_delete"

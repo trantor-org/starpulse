@@ -2,8 +2,6 @@
 
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
-- `PUT` and `DELETE /api/tasks/{id}/links` store and remove a pull request link, keyed by the task's UUID, for the
-  session that holds the task.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
 """
 
@@ -11,16 +9,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.adapters.holder_idle import started as started_by
-from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.contracts.task_keys import native_keys
-from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
-from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import whole, whole_body, written
 from starpulse.views.application.commands.duplicates import Duplicates
-from starpulse.views.application.commands.links import delete_link, put_link
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
     Onto,
@@ -78,9 +71,6 @@ def routes(api: Api) -> list[ApiRoute]:
 
     onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
 
-    # A link route builds its `TaskLinks` per request, so a test that only builds the routes runs none of its code.
-    tasks, store = ReadModel(api.history.engine), EventStore(api.history.engine)
-    forges = {"github": GitHubAdapter()}
     return [
         WriteRoute(
             "/tasks/{id:path}/start",
@@ -124,43 +114,6 @@ def routes(api: Api) -> list[ApiRoute]:
             "/tasks/batch",
             ("POST",),
             written("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create, duplicates))),
-        ),
-        WriteRoute(
-            "/tasks/{id:path}/links",
-            ("PUT",),
-            written(
-                "task_link_put",
-                lambda request: put_link(
-                    client(request),
-                    whole(request),
-                    request.path_params["id"],
-                    feed,
-                    tasks,
-                    TaskLinks(api.history.engine),
-                    forges,
-                    board.read,
-                    store,
-                    board.notices["frozen"],
-                ),
-            ),
-        ),
-        WriteRoute(
-            "/tasks/{id:path}/links",
-            ("DELETE",),
-            written(
-                "task_link_delete",
-                lambda request: delete_link(
-                    client(request),
-                    whole(request),
-                    request.path_params["id"],
-                    feed,
-                    tasks,
-                    TaskLinks(api.history.engine),
-                    forges,
-                    board.read,
-                    store,
-                ),
-            ),
         ),
         WriteRoute(
             "/tasks/{id:path}",

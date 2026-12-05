@@ -115,36 +115,6 @@
         }
       }
     },
-    "/api/tasks/{id}/links": {
-      "put": {
-        "summary": "Handle",
-        "operationId": "handle_api_tasks__id__links_put",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Handle",
-        "operationId": "handle_api_tasks__id__links_delete",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/tasks/{id}": {
       "delete": {
         "summary": "Handle",

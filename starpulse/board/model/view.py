@@ -133,7 +133,7 @@ def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) ->
     return (
         ""
         if not ran_deliver(phase, substate) or agent.get("delivered")
-        else f'{agent["id"]} ran deliver and has no `delivers` link: its pull request is on no task until its holder writes the link: PUT /api/tasks/{agent["id"]}/links with {{"role": "delivers", "url": <pull request url>, "session": <holder session>, "harness": <holder harness>}}.'
+        else f'{agent["id"]} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`starpulse command run deliver`).'
     )
 
 
