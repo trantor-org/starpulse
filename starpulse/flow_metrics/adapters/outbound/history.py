@@ -16,16 +16,10 @@ from contextlib import nullcontext
 from typing import Any
 
 from sqlalchemy import (
-    Column,
-    bindparam,
     Connection,
     Engine,
-    Float,
-    Index,
-    Integer,
-    String,
     Table,
-    Text,
+    bindparam,
     create_engine,
     func,
     or_,
@@ -46,15 +40,17 @@ from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import fold, task_uuid
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
-from starpulse.event_log.tables import LATEST_ONLY_MACHINES, latest_events as _latest_events
+from starpulse.event_log.tables import LATEST_ONLY_MACHINES
+from starpulse.event_log.tables import lane_changes as _lane_changes
+from starpulse.event_log.tables import latest_events as _latest_events
+from starpulse.event_log.tables import learned_steps as _learned_steps
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.event_log.tables import metadata
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.flow_metrics.adapters.outbound import daily_report, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
-from starpulse.machine_engine.model.transitions import Table as Transitions
 from starpulse.machine_engine.model.board_lanes import lane_id
+from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
 
@@ -72,28 +68,6 @@ _TASKS_PER_QUERY = 500
 #: of the time, few enough that its own hold stays short.
 _RECORD_BATCH = 20
 
-_lane_changes = Table(
-    "starpulse_lane_changes",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("old_status", String),
-    Column("new_status", String, nullable=False),
-    Column("observed_at", Float, nullable=False),
-    Column("actor", String),
-    Column("task_uuid", String, nullable=False),
-    Column("machine_version", String),
-    Index("ix_starpulse_lane_changes_task_uuid", "task_uuid", "observed_at"),
-)
-_learned_steps = Table(
-    "starpulse_learned_steps",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("workflow", String, nullable=False),
-    Column("step", String, nullable=False),
-    Column("depends", Text, nullable=False),
-    Index("ux_starpulse_learned_steps", "workflow", "step", unique=True),
-)
 #: A path's order: by time, and the earlier insert first when two rows share one.
 _LANE_ORDER = (_lane_changes.c.observed_at, _lane_changes.c.id)
 _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.id)
