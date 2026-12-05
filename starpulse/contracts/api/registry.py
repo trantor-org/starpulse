@@ -8,7 +8,14 @@ from starpulse.contracts import task_graphql
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
-from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, ViewShown
+from starpulse.contracts.api.dto.graphql import (
+    GraphqlBadRequest,
+    GraphqlGone,
+    GraphqlNotFound,
+    GraphqlRequest,
+    GraphqlTooLarge,
+    ViewShown,
+)
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
@@ -28,6 +35,7 @@ from starpulse.contracts.api.dto.requests import (
     MilestonePatchRequest,
     StepsRequest,
     TaskBatchRequest,
+    TaskDeleteRequest,
     TaskPatchRequest,
     TaskStartRequest,
 )
@@ -133,7 +141,7 @@ ROUTES: dict[tuple[str, str], Op] = {
         "Start a session on a task and pin it as the holder", "start", TaskStartRequest
     ),
     ("DELETE", "/api/tasks/{id}"): _write(
-        "Archive a task, recording the `reason` its optional body names", "task_delete"
+        "Archive a task, recording the `reason` its optional body names", "task_delete", TaskDeleteRequest
     ),
     ("GET", "/api/milestones/{id}"): _read("One milestone, archived or open", "milestone"),
     ("PATCH", "/api/milestones/{id}"): _write(
@@ -181,6 +189,13 @@ ROUTES: dict[tuple[str, str], Op] = {
                 _STREAM,
                 "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
             ),
+            (
+                "400",
+                "application/json",
+                "The body or the subscription is refused: `errors` says why",
+                GraphqlBadRequest,
+            ),
+            ("413", "application/json", "The body is over the size limit", GraphqlTooLarge),
             (
                 "404",
                 "application/json",

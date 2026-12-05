@@ -29,7 +29,15 @@ from starpulse.contracts.api.dto.errors import (
     UnsupportedMedia,
     WindowTooLong,
 )
-from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.graphql import (
+    GraphqlBadRequest,
+    GraphqlGone,
+    GraphqlNotFound,
+    GraphqlRequest,
+    GraphqlResponse,
+    GraphqlTooLarge,
+    ViewShown,
+)
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import (
@@ -164,6 +172,8 @@ class ApiContract(_Api):
         | Unimplemented
         | BadGateway
         | Unavailable
+        | GraphqlBadRequest
+        | GraphqlTooLarge
         | GraphqlNotFound
         | GraphqlGone
     ]

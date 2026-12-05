@@ -90,7 +90,7 @@ def lister(engine: Engines) -> MilestoneLister:
         if (bound := engine()) is None:
             return []
         with bound.connect() as db:
-            held = [record for row in db.execute(select(milestones)) if not (record := _record(row))["archived"]]
+            held = [_record(row) for row in db.execute(select(milestones).where(milestones.c.archived.is_(False)))]
         return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed

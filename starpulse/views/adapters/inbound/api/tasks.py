@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import Refusal
-from starpulse.contracts.api.dto.requests import CreateRequest, TaskBatchRequest, TaskPatchRequest, TaskStartRequest
+from starpulse.contracts.api.dto.requests import (
+    CreateRequest,
+    TaskBatchRequest,
+    TaskDeleteRequest,
+    TaskPatchRequest,
+    TaskStartRequest,
+)
 from starpulse.contracts.task_keys import native_keys
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
@@ -151,6 +157,10 @@ def routes(api: Api) -> list[ApiRoute]:
                     client(request), whole(request) or b"{}", feed.locate(request.path_params["id"])[0], feed, board
                 ),
             ),
-            op=Op("Archive a task, recording the `reason` its optional body names", BODIES["task_delete"]),
+            op=Op(
+                "Archive a task, recording the `reason` its optional body names",
+                BODIES["task_delete"],
+                TaskDeleteRequest,
+            ),
         ),
     ]

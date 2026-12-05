@@ -47,9 +47,10 @@ def _answers(op: Op, refuses: bool) -> dict[str, Any]:
         }
     if refuses:  # one model of each status, so no schema stands under two
         for status, bodies in REFUSED.items():
-            answers.setdefault(str(status), {"description": "A refusal", "content": {}})["content"][
-                "application/json"
-            ] = {"schema": _ref(list(bodies))}
+            answers.setdefault(str(status), {"description": "A refusal", "content": {}})["content"].setdefault(
+                "application/json",
+                {"schema": _ref(list(bodies))},  # a body the route declares of itself stands
+            )
     elif failed:  # each refusal extends `ApiError`, so a rich body also matches it: `anyOf`, never `oneOf`
         answers["4XX"] = {"description": "A refusal", "content": {"application/json": {"schema": _ref(failed)}}}
     return answers
@@ -69,7 +70,8 @@ def _operation(method: str, path: str, op: Op) -> dict[str, Any]:
     if isinstance(op.request, str):
         operation["requestBody"] = {"required": True, "content": {op.request: {"schema": {"type": "object"}}}}
     elif op.request is not None:
-        operation["requestBody"] = {"required": True, "content": {"application/json": {"schema": _ref([op.request])}}}
+        body = {"application/json": {"schema": _ref([op.request])}}
+        operation["requestBody"] = {"required": method != "DELETE", "content": body}  # an archive's body is optional
     return {**operation, "responses": _answers(op, method != "GET")}
 
 

@@ -51,6 +51,14 @@ class GraphqlResponse(_Api):
         return self
 
 
+class GraphqlBadRequest(GraphqlResponse):
+    """A 400: the body or the subscription is refused."""
+
+
+class GraphqlTooLarge(GraphqlResponse):
+    """A 413: the body is over the size limit."""
+
+
 class GraphqlNotFound(GraphqlResponse):
     """A 404: a subscription for something the server holds none of."""
 
