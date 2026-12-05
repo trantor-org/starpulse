@@ -54,7 +54,7 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     """
     session = args.session or environ.get("STARPULSE_SESSION", "")
     if not session:
-        raise agent_wire.CliError("usage", "no session; pass `--session` or set `STARPULSE_SESSION`")
+        raise agent_wire.CliError("usage", "no session; name one (`session`, `--session`) or set `STARPULSE_SESSION`")
     kind, key = token(args.type), token(args.key)
     if not (kind and key):
         raise agent_wire.CliError("refused", "an incident's type and key each need a letter, digit, `_` or `-`")
@@ -62,7 +62,7 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     config = bridge(args)
     if chosen(args.kinds, args.areas, config.incidents.get(kind)) is None:
         raise agent_wire.CliError(
-            "refused", f"incident {kind} selects no kind or area: pass `--kinds` or `--areas`, or declare `[bridge.incidents.{kind}]`"
+            "refused", f"incident {kind} selects no kind or area: name `kinds` or `areas`, or declare `[bridge.incidents.{kind}]`"
         )
     requested = False
     try:

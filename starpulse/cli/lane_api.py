@@ -18,7 +18,8 @@ __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 
 #: The agent-facing operations as `operationId: (tool name, whether it writes)`. A read is served in every lane; a
 #: write only in a lane a session works a task in, so a session holding a finished task reads the board and changes none of it,
-#: and to a session on no task, which files, triages and documents.
+#: and to a session on no task, which files, triages and documents. The tools of `board_tools` write no task through this
+#: document and are served in every lane, as their CLI verbs ran in any.
 OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_graphql": ("board_query", False),
     "post_api_tasks": ("board_create", True),
@@ -33,10 +34,19 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_api_milestones": ("board_milestone_create", True),
     "patch_api_milestones_id": ("board_milestone_edit", True),
     "delete_api_milestones_id": ("board_milestone_archive", True),
+    "get_api_milestones": ("board_milestones", False),
+    "get_api_docs": ("board_docs", False),
+    "get_api_machines": ("board_machines", False),
+    "get_api_machines_name": ("board_machine", False),
+    "get_api_jobs": ("board_runs", False),
+    "post_api_tasks_id_start": ("board_start", True),
 }
 WORKED = frozenset({"ready", "waiting", "in_progress", "review", "needs_attention"})
 _BODY = "body"
 _TIMEOUT_S = 10.0
+#: `board_start` answers only once the session is open.
+_START_TIMEOUT_S = 80.0
+_START = "board_start"
 
 
 #: The writer's body field and the variable naming it.
@@ -133,10 +143,12 @@ def api_request(
             query.append((key, arguments[key]))
     rest = {key: value for key, value in arguments.items() if key not in tool.params}
     writer = writer_of(environ)
+    # a start's `harness` is the one to launch, which the server defaults, never the caller's own
+    signed = {field: value for field, value in writer.items() if tool.name != _START or field != "harness"}
     if "ops" in rest:  # a batch names its writer on each op
         item = tool.schema["properties"]["ops"].get("items", {})
-        rest["ops"] = [_signed(item, op, writer) for op in rest["ops"]]
-    body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, writer)
+        rest["ops"] = [_signed(item, op, signed) for op in rest["ops"]]
+    body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
     identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
     return urllib.request.Request(
@@ -149,8 +161,9 @@ def api_request(
 
 def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
     """The status and JSON body the server answers `tool`'s call with; the text of a body that is no JSON."""
+    timeout = _START_TIMEOUT_S if tool.name == _START else _TIMEOUT_S
     try:
-        with urllib.request.urlopen(api_request(base, tool, arguments, environ), timeout=_TIMEOUT_S) as response:
+        with urllib.request.urlopen(api_request(base, tool, arguments, environ), timeout=timeout) as response:
             status, text = response.status, response.read().decode()
     except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
         status, text = exc.code, exc.read().decode()

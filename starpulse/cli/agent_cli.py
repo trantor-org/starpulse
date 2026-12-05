@@ -96,10 +96,6 @@ import json
 import os
 import re
 import time
-import tomllib
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -120,20 +116,13 @@ from starpulse.cli.agent_keys import (
 if TYPE_CHECKING:
     from starpulse.runtime.config import Config
 lazy from starpulse.board.adapters import project_machines
-lazy from starpulse.board.adapters.native import task_keys
-lazy from starpulse.cli import doctor, skill_install
-lazy from starpulse.contracts.analytics import Analytics
-lazy from starpulse.event_log.opening import open_event_log
-lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
-lazy from starpulse.machine_engine.adapters import mermaid_import
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
+lazy from starpulse.cli import board_tools, board_watch, doctor, skill_install
+lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
 lazy from starpulse.machine_engine.model.diagram import dot
 lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, refuse_unlisted
 lazy from starpulse.pulls.adapters.inbound.task_actor import ACTOR
 lazy from starpulse.runtime.config import ConfigError, discover, load
 lazy from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
-lazy from starpulse.sessions.adapters.outbound.transcript_records import records_by_task, session_records
 
 #: What each exit code means, as the manifest says it.
 EXIT_CODES = {
@@ -149,9 +138,6 @@ _ERROR_EXIT = {"refused": 1, "usage": 2, "unavailable": 3, "not_found": 4}
 
 #: Seconds `changes` waits for the ping that ends a replay before it gives up and asks for a reread.
 _CATCH_UP_S = 20
-
-#: Seconds `watch` waits for the next byte: the server pings every 15, so a longer silence is a server that is gone.
-_STREAM_TIMEOUT_S = 45.0
 
 #: A verb answers with one document, or with the stream of documents `watch` writes as they arrive.
 Verb = Callable[[argparse.Namespace, Mapping[str, str]], dict[str, Any] | Iterator[dict[str, Any]]]
@@ -202,41 +188,12 @@ class _Parser(argparse.ArgumentParser):
         raise agent_wire.CliError("usage", message)
 
 
-_LANE_TRACE = "query($id: ID!) { task(id: $id) { path: lanePath { at from to } plan_revisions: planRevisions } }"
-_MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { path { at event state } steps } } }"
-
-
 def _trace(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The task's creation and Board lane changes, or with `--machine` its events on that machine, both as the server's
-    history has them."""
+    """The task's creation and Board lane changes, or with `--machine` its events on that machine."""
     base = agent_wire.server_url(args.server, environ)
-    query, variables = (
-        (_MACHINE_TRACE, {"id": args.task, "machine": args.machine})
-        if args.machine
-        else (_LANE_TRACE, {"id": args.task})
-    )
-    status, document = agent_wire.post(base, "/graphql", {"query": query, "variables": variables})
-    errors = document.get("errors") or []
-    if args.machine and errors and "unknown machine" in str(errors[0].get("message")):
-        raise agent_wire.CliError("not_found", errors[0]["message"])
-    if status != 200 or errors or "data" not in document:
-        raise agent_wire.CliError("unavailable", f"{base} answered {status} for /graphql: is it a StarPulse server?")
-    found = document["data"]["task"] or {}
     if args.machine:
-        found = found.get("machinePath") or {"path": [], "steps": 0}
-        return {"task": args.task, "machine": args.machine, "path": found["path"], "steps": found["steps"]}
-    path = found.get("path", [])
-    from starpulse.cli import board_read  # as `_later` does: only the verb that runs pays for the module
-
-    if made := board_read.creation_of(base, args.task):
-        path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
-    return {
-        "task": args.task,
-        "machine": None,
-        "path": path,
-        "steps": len(path),
-        "plan_revisions": found.get("plan_revisions", 0),
-    }
+        return board_tools.machine_trail(base, args.task, args.machine)
+    return board_tools.trace(base, args.task)
 
 
 def _machines(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -247,7 +204,7 @@ def _machine(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
     """One machine's states with the live count and the tasks in each, and its transitions."""
     base = agent_wire.server_url(args.server, environ)
     if (flow := agent_wire.get_machine(base, args.name)) is None:
-        drawn = ", ".join(_machine_names(base))
+        drawn = ", ".join(board_watch.machine_names(base))
         raise agent_wire.CliError("not_found", f"{args.name} is not a machine; the server draws {drawn}")
     machine = flow["machine"]
     tasks: dict[str, list[str]] = {state["id"]: [] for state in machine["states"]}
@@ -267,18 +224,7 @@ def _machine(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
 
 
 def _lanes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The Board machine's lane names in machine order beside each retired name history still holds, from its file."""
-
-    path = discover(args.config)
-    try:
-        machine = tomllib.loads(path.read_text()).get("board", {}).get("machine") if path else None
-        if machine is None:
-            raise agent_wire.CliError("usage", "the config declares no board.machine: there are no lanes to print")
-        compiled = load_machine(path.resolve().parent / str(machine))
-    except (tomllib.TOMLDecodeError, MachineDefinitionError, OSError) as exc:
-        raise agent_wire.CliError("refused", str(exc)) from exc
-    lanes = {state.id: compiled.labels[state.id] for state in compiled.machine.states if not state.initial}
-    return {"lanes": list(lanes.values()), "aliases": {old: lanes[state] for old, state in compiled.aliases.items()}}
+    return board_tools.machine_lanes(args.config)
 
 
 def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -299,70 +245,9 @@ def _runs(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any
     }
 
 
-_TASK_CHANGES = """subscription ($from: Int!) { tasks(from: $from) {
-  id machine task { id: key title state } settled { id state at title labels } machineTask { machine id title task }
-} }"""
-
-
-class _Reread(Exception):
-    """The server no longer holds the deltas after the position asked for (its 410 `REREAD`): read the tasks again."""
-
-
-def _frames(base: str, position: int) -> Iterator[dict[str, Any] | None]:
-    """Each `tasks` change after `position`, and None for each keep-alive comment, which the server sends once
-    it has replayed what it missed and again while idle; the stream's end is an error, and its 410 `_Reread`."""
-    body = json.dumps({"query": _TASK_CHANGES, "variables": {"from": position}}).encode()
-    headers = {**agent_wire.auth(base), "Content-Type": "application/json", "Accept": "text/event-stream"}
-    try:
-        with urllib.request.urlopen(
-            urllib.request.Request(f"{base}/graphql", data=body, headers=headers, method="POST"),
-            timeout=_STREAM_TIMEOUT_S,
-        ) as resp:
-            name = ""
-            for raw in resp:
-                line = raw.decode().rstrip("\r\n")
-                if line.startswith(":"):
-                    yield None
-                elif line.startswith("event: "):
-                    name = line.removeprefix("event: ")
-                elif line.startswith("data: ") and name == "next":
-                    change = json.loads(line.removeprefix("data: "))
-                    if errors := change.get("errors"):
-                        raise agent_wire.CliError("unavailable", f"{base} /graphql: {errors[0].get('message')}")
-                    yield change["data"]["tasks"]
-    except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
-        if exc.code == 410:
-            raise _Reread from exc
-        if isinstance(base, agent_wire.Server) and (refusal := base.refusal(exc.code, None)):
-            raise refusal from exc
-        raise agent_wire.CliError(
-            "unavailable", f"{base} answered {exc.code} for /graphql: is it a StarPulse server?"
-        ) from exc
-    except (OSError, ValueError) as exc:
-        raise agent_wire.CliError("unavailable", f"cannot read StarPulse's changes at {base}: {exc}") from exc
-    raise agent_wire.CliError("unavailable", f"{base} closed the change stream")
-
-
-def _machine_names(base: str) -> list[str]:
-    drawn = agent_wire.graphql(base, "query { board { machines { name } } }", {})["board"]["machines"]
-    return [machine["name"] for machine in drawn]
-
-
 def _watch(args: argparse.Namespace, environ: Mapping[str, str]) -> Iterator[dict[str, Any]]:
-    """One line per task change the server announces after the position it is read at, `{event: "task", data}` with
-    `data` the `tasks` change; `--machine` keeps the changes on that machine and `--task` that task's."""
-    base = agent_wire.server_url(args.server, environ)
-    flows = _machine_names(base)
-    if args.machine and args.machine not in flows:
-        raise agent_wire.CliError("not_found", f"{args.machine} is not a machine; the server draws {', '.join(flows)}")
-    position = agent_wire.graphql(base, "query { tasks { position } }", {})["tasks"]["position"]
-    for change in filter(None, _frames(base, position)):
-        if args.machine in (None, change["machine"]) and args.task in (
-            None,
-            change["id"],
-            (change.get("machineTask") or {}).get("task"),
-        ):
-            yield {"event": "task", "data": change}
+    """One line per task change the server announces; `--machine` keeps that machine's changes, `--task` that task's."""
+    return board_watch.watch(agent_wire.server_url(args.server, environ), args.machine, args.task)
 
 
 def _changes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -376,14 +261,14 @@ def _changes(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
         try:
             changes = []
             deadline = time.monotonic() + _CATCH_UP_S
-            for frame in _frames(base, args.start):
+            for frame in board_watch.frames(base, args.start):
                 if frame is None:
                     break
                 if time.monotonic() >= deadline:
                     changes = None  # cut off before the ping: `position` is past changes not read
                     break
                 changes.append(frame)
-        except _Reread:
+        except board_watch.Reread:
             changes = None
     return {
         "position": read["position"],
@@ -443,60 +328,12 @@ def _skills_install(args: argparse.Namespace, environ: Mapping[str, str]) -> dic
         raise agent_wire.CliError("refused", str(exc)) from exc
 
 
-def _checked(path: Path) -> dict[str, Any]:
-    """One machine file's verdict: compiling it is what refuses a schema or a compile error."""
-
-    try:
-        load_machine(path)
-    except MachineDefinitionError as error:
-        errors = [{"file": str(error.file or path), "line": error.line, "message": str(error)}]
-    except (AttributeError, TypeError) as error:  # a document that is no mapping, such as an empty file
-        errors = [{"file": str(path), "line": None, "message": f"{path}: not a machine definition ({error})"}]
-    else:
-        errors = []
-    return {"path": str(path), "ok": not errors, "errors": errors}
-
-
-def _dead_migrations(path: Path, held: set[str]) -> list[dict[str, Any]]:
-    """An error per `migrations` entry of `path` whose source State no live Task holds."""
-
-    mapping = read_document(path).get("migrations", {})
-    return [
-        {
-            "file": str(path),
-            "line": None,
-            "message": f"migrations entry {source} -> {target}: no live Task holds {source}",
-        }
-        for source, target in mapping.items()
-        if source not in held
-    ]
-
-
 def _validate(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """Every machine file checked; `ok` is false, and the exit code 1, when any is refused.
-
-    With `--config`, a migrations entry no live Task of that config's event log holds is refused too.
-    """
-    machines = [_checked(path) for path in args.paths]
-    if args.config is not None:
-        path = discover(args.config)
-        log = open_event_log(load(path).database_url, path)
-        held = ReadModel(log.engine).held_states()
-        for machine in machines:
-            if machine["ok"]:
-                machine["errors"] = _dead_migrations(Path(machine["path"]), held)
-                machine["ok"] = not machine["errors"]
-    return {"ok": all(machine["ok"] for machine in machines), "machines": machines}
+    return board_tools.validate(args.paths, args.config)
 
 
 def _import_mermaid(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-
-    if not args.source.is_file():
-        raise agent_wire.CliError("not_found", f"{args.source} is not a file")
-    try:
-        return {"written": str(mermaid_import.import_file(args.source, args.out))}
-    except (MachineDefinitionError, OSError) as exc:
-        raise agent_wire.CliError("refused", f"{args.source}: {exc}") from exc
+    return board_tools.import_mermaid(args.source, args.out)
 
 
 def _plain(value: object) -> Any:
@@ -526,24 +363,7 @@ def _config_check(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
 
 
 def _session_records(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """One session's transcript records grouped by the task each belongs to, in the order the tasks are first named,
-    read from the transcript files under `--transcripts`, else `[board] transcripts`, else Claude Code's own directory."""
-    path = discover(args.config)
-    try:
-        config = load(path)
-    except (ConfigError, OSError, ValueError) as exc:
-        raise agent_wire.CliError("refused", f"{path}: {exc}") from exc
-    root = config.session_harness(args.transcripts).transcripts
-    records = session_records(root, args.session)
-    if records is None:
-        raise agent_wire.CliError("not_found", f"no transcript of session {args.session} under {root}")
-    keys = (config.claude_code or ClaudeCode()).keys(task_keys(config.board, path.parent if path else Path.cwd()))
-    groups = records_by_task(records, keys, config.analytics or Analytics())
-    return {
-        "session": args.session,
-        "records": len(records),
-        "groups": [{"task": task, "records": found} for task, found in groups.items()],
-    }
+    return board_tools.records_of_session(args.session, args.transcripts, args.config)
 
 
 def _unlisted_writers(config: Config, base: Path) -> list[str]:

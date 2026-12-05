@@ -82,8 +82,8 @@ is public for the names listed here:
 - `starpulse.runs`: the runs instance a config file declares (`RunsInstance`).
 - `starpulse.sessions`: what an agent session did: the Activity each tool call performed (`activities`, labels with no arguments).
 - `starpulse.runtime.adapter_kit`: the test kit an adapter author runs against their work, and the helpers that serve it.
-- `starpulse.runtime.ephemeral_board`: `ephemeral_board(seeds)`, which opens a task per `TaskSeed` on a scratch board and returns their records (the `starpulse task show` reply) with the `WriteInstance` that wrote them, so a project tests against a board without a harness of its own; a record is read after the Board writer has folded every verb run through the instance.
-- `starpulse.runtime.write_instance`: `write_instance(base)`, which serves the write routes over the board a config file names so a test writes tasks through StarPulse (`WriteInstance.run` calls a `starpulse` verb in-process).
+- `starpulse.runtime.ephemeral_board`: `ephemeral_board(seeds)`, which opens a task per `TaskSeed` on a scratch board and returns their records (`id`, `key`, `title`, `state`, `labels`, `description` and `criteria` from `/graphql`) with the `WriteInstance` that wrote them, so a project tests against a board without a harness of its own; a record is read after the Board writer has folded every write sent through the instance.
+- `starpulse.runtime.write_instance`: `write_instance(base)`, which serves the write routes over the board a config file names so a test writes tasks through StarPulse (`WriteInstance.create`, `.edit` and `.read` send to the write routes and `/graphql`).
 - `starpulse.runtime.config`: loading the config file and the runs adapter a `type` names.
 - `starpulse.runtime.closure`: `restarts_serve` (whether a change to the raw tables needs `serve` itself restarted).
 - `starpulse.runtime.machine_files`: `import_definitions(config, base, paths=None)` and `export_definitions(config, base, out)`, which activate machine definitions from files and write the active ones out, for a project that keeps them in its repository.
@@ -110,7 +110,7 @@ is public for the names listed here:
 - `starpulse.views.adapters.outbound.task_spend`: `TaskSpend(events)`, whose `catch_up()` relinks and resums the sessions whose spend fold was rewritten, for a seeder that fills the task spend a drawer reads.
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, query, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
 - `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
-- `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice.
+- `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
 - `starpulse.cli.agent_tasks`: `writer(environ)`, the session a write is made as, `record_call(base, path, status, reply, *, noun, missing=())`, a record route's answer or its refusal as a `CliError`, and `TASK_MISSING`, the words a task route's 404 for an absent task holds.
 - `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.
@@ -119,6 +119,7 @@ is public for the names listed here:
 - `starpulse.machine_engine.model.board_lanes`: `lane_id(name)`, the lane id of a column name.
 - `starpulse.sessions.identity`: `same_session(held, name)`, whether two names are one session.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
+- `starpulse.cli.board_watch`: `watch(base, machine=None, task=None)`, each board change as the server publishes it, for a process that follows the board.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
 - `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `WAIT_S`, how long it waits for one.
