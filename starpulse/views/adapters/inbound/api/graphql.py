@@ -66,7 +66,13 @@ from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest
+from starpulse.contracts.api.dto.graphql import (
+    GraphqlBadRequest,
+    GraphqlGone,
+    GraphqlNotFound,
+    GraphqlRequest,
+    GraphqlTooLarge,
+)
 from starpulse.contracts.api.dto.task_graph import (
     ID,
     GraphBoard,
@@ -1671,6 +1677,8 @@ _DECLARED = Op(
             "text/event-stream",
             "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
         ),
+        ("400", "application/json", "The body or the subscription is refused: `errors` says why", GraphqlBadRequest),
+        ("413", "application/json", "The body is over the size limit", GraphqlTooLarge),
         (
             "404",
             "application/json",

@@ -52,7 +52,7 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
             declared.setdefault("content", {})[media] = {"schema": {"type": "string"}}
     if method != "GET":  # one model of each status, so no schema stands under two
         for status, bodies in REFUSED.items():
-            responses.setdefault(status, {"description": "A refusal"})["model"] = _union(bodies)
+            responses.setdefault(status, {"description": "A refusal"}).setdefault("model", _union(bodies))
     elif failed:
         responses["4XX"] = {"description": "A refusal", "model": _union(failed)}
 
@@ -65,7 +65,7 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
             if isinstance(op.request, str)
             else ("application/json", {"$ref": REF.format(model=op.request.__name__)})
         )
-        extra["requestBody"] = {"required": True, "content": {media: {"schema": schema}}}
+        extra["requestBody"] = {"required": method != "DELETE", "content": {media: {"schema": schema}}}
     return {
         "summary": op.summary,
         "description": op.description or None,

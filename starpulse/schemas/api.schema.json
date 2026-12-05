@@ -3985,6 +3985,39 @@
       "title": "GraphTask",
       "type": "object"
     },
+    "GraphqlBadRequest": {
+      "description": "A 400: the body or the subscription is refused.",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+        },
+        "errors": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GraphqlError"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GraphqlBadRequest",
+      "type": "object"
+    },
     "GraphqlData": {
       "description": "The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent.",
       "properties": {
@@ -4289,6 +4322,39 @@
         }
       },
       "title": "GraphqlResponse",
+      "type": "object"
+    },
+    "GraphqlTooLarge": {
+      "description": "A 413: the body is over the size limit.",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+        },
+        "errors": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GraphqlError"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GraphqlTooLarge",
       "type": "object"
     },
     "HarnessBody": {
@@ -10353,6 +10419,20 @@
           ],
           "default": null
         },
+        "request_key": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client's key for this send: an archive sent again with it answers the first send's answer."
+        },
         "session": {
           "anyOf": [
             {
@@ -12653,6 +12733,12 @@
           },
           {
             "$ref": "#/$defs/Unavailable"
+          },
+          {
+            "$ref": "#/$defs/GraphqlBadRequest"
+          },
+          {
+            "$ref": "#/$defs/GraphqlTooLarge"
           },
           {
             "$ref": "#/$defs/GraphqlNotFound"

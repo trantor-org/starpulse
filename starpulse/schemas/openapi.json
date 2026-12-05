@@ -2369,6 +2369,16 @@
             "description": "The task's key, an alias it carries or its UUID."
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDeleteRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The answer",
@@ -4588,12 +4598,32 @@
               }
             }
           },
+          "400": {
+            "description": "The body or the subscription is refused: `errors` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphqlBadRequest"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphqlTooLarge"
+                }
+              }
+            }
+          },
           "404": {
             "description": "An `occurrences` subscription for an event no workflow is tied to",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/GraphqlNotFound"
                 }
               }
             }
@@ -4604,23 +4634,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GraphqlGone"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ]
                 }
               }
             }
@@ -4664,16 +4677,6 @@
                       "$ref": "#/components/schemas/NotLive"
                     }
                   ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
                 }
               }
             }
@@ -8643,6 +8646,39 @@
         "title": "GraphTask",
         "type": "object"
       },
+      "GraphqlBadRequest": {
+        "description": "A 400: the body or the subscription is refused.",
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphqlData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GraphqlError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "GraphqlBadRequest",
+        "type": "object"
+      },
       "GraphqlData": {
         "description": "The data a query asked for: each Query root field it selected, as its model; a field the query left out is absent.",
         "properties": {
@@ -8947,6 +8983,39 @@
           }
         },
         "title": "GraphqlResponse",
+        "type": "object"
+      },
+      "GraphqlTooLarge": {
+        "description": "A 413: the body is over the size limit.",
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphqlData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models."
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GraphqlError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "GraphqlTooLarge",
         "type": "object"
       },
       "HarnessBody": {
@@ -13183,6 +13252,20 @@
             ],
             "default": null
           },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: an archive sent again with it answers the first send's answer."
+          },
           "op": {
             "const": "archive",
             "type": "string"
@@ -13982,6 +14065,72 @@
           "checked"
         ],
         "title": "TaskCriterion",
+        "type": "object"
+      },
+      "TaskDeleteRequest": {
+        "additionalProperties": false,
+        "description": "`DELETE /api/tasks/{id}`: archive the task, recording `reason` when it is not blank; the body is optional.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The client's key for this send: an archive sent again with it answers the first send's answer."
+          }
+        },
+        "title": "TaskDeleteRequest",
         "type": "object"
       },
       "TaskLink": {

@@ -45,6 +45,8 @@ export interface ApiContract {
     | Unimplemented
     | BadGateway
     | Unavailable
+    | GraphqlBadRequest
+    | GraphqlTooLarge
     | GraphqlNotFound
     | GraphqlGone
   )[];
@@ -608,9 +610,9 @@ export interface Unavailable {
   [k: string]: unknown;
 }
 /**
- * A 404: a subscription for something the server holds none of.
+ * A 400: the body or the subscription is refused.
  */
-export interface GraphqlNotFound {
+export interface GraphqlBadRequest {
   /**
    * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
    */
@@ -2190,6 +2192,28 @@ export interface GraphqlError {
   [k: string]: unknown;
 }
 /**
+ * A 413: the body is over the size limit.
+ */
+export interface GraphqlTooLarge {
+  /**
+   * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
+   */
+  data?: GraphqlData | null;
+  errors?: GraphqlError[] | null;
+  [k: string]: unknown;
+}
+/**
+ * A 404: a subscription for something the server holds none of.
+ */
+export interface GraphqlNotFound {
+  /**
+   * Only the fields the query selected, each as the model describes it; the server sends the answer as the query shaped it, unchecked against these models.
+   */
+  data?: GraphqlData | null;
+  errors?: GraphqlError[] | null;
+  [k: string]: unknown;
+}
+/**
  * A 410: the stream position the client resumes from is no longer held; its error code is `REREAD`.
  */
 export interface GraphqlGone {
@@ -3063,6 +3087,10 @@ export interface TaskArchiveOp {
   harness?: string | null;
   op: "archive";
   reason?: string | null;
+  /**
+   * The client's key for this send: an archive sent again with it answers the first send's answer.
+   */
+  request_key?: string | null;
   session?: string | null;
   task: string;
 }

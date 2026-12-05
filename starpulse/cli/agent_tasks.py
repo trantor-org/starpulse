@@ -871,14 +871,14 @@ def task_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
     base, body = agent_wire.server_url(args.server, environ), {"reason": args.reason, **writer(args, environ)}
     if len(args.task) == 1:
         path = f"/api/tasks/{args.task[0]}"
-        status, reply = agent_wire.delete(base, path, body)
+        status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.delete)
         answer = record_call(base, path, status, reply, missing=TASK_MISSING)
         key = args.task[0]
         return {"archived": [] if answer["requested"] else [key], "requested": [key] if answer["requested"] else []}
     archived, requested, refused = [], [], {}
     for task in args.task:
         path = f"/api/tasks/{task}"
-        status, reply = agent_wire.delete(base, path, body)
+        status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.delete)
         try:
             answer = record_call(base, path, status, reply, missing=TASK_MISSING)
             (requested if answer["requested"] else archived).append(task)

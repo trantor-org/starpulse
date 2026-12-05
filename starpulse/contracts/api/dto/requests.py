@@ -150,6 +150,12 @@ class TaskDeleteRequest(_Writer):
     """`DELETE /api/tasks/{id}`: archive the task, recording `reason` when it is not blank; the body is optional."""
 
     reason: str | None = None
+    request_key: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: an archive sent again with it answers the first send's answer.",
+    )
 
 
 class CreateSpec(_Request):

@@ -362,6 +362,12 @@ def _edited(
     return _edit_reply(task, todo, written)
 
 
+def _archived(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> Archived:
+    """`_archive_one` once per `request_key`: an archive sent again under it writes nothing more."""
+    reason, who = request.reason or "", who_of(request)
+    return _REPLAYS.run(request.request_key, lambda: _archive_one(feed, board.archive, board.edit, task, reason, who))
+
+
 def _archive_one(
     feed: BoardFeed, archive: TaskArchiver, edit: TaskEditor, task: str, reason: str, who: Who
 ) -> Archived:
@@ -608,7 +614,7 @@ def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into,
             return _patch(op, onto.feed.locate(op.task)[0], onto)
         if isinstance(op, TaskArchiveOp):
             task = onto.feed.locate(op.task)[0]
-            return _archive_one(onto.feed, onto.board.archive, onto.board.edit, task, op.reason or "", who_of(op))
+            return _archived(op, task, onto.feed, onto.board)
         if op.claim and op.session in claimed:
             why = f"a session claims one task: an earlier op of this batch claimed one for {op.session}"
             raise refusal(409, {"error": why})
@@ -749,4 +755,4 @@ def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 @with_request(TaskDeleteRequest, "Archiving a task")
 def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> Archived:
     """Archive `task` as `DELETE /api/tasks/{id}` says."""
-    return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who_of(request))
+    return _archived(request, task, feed, board)

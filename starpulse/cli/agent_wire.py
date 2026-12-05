@@ -269,7 +269,7 @@ def put_keyed(
     key: str | None = None,
     send_once: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """`send_once` (`put` by default, `patch` for a task edit, `post` for a create or a batch) of `body` under `key`, else a fresh `request_key`, sent
+    """`send_once` (`put` by default, `patch` for a task edit, `delete` for a task archive, `post` for a create or a batch) of `body` under `key`, else a fresh `request_key`, sent
     again with it while the server is unavailable.
 
     A send that timed out may have applied, so only a repeat under its key is safe: the server answers it with the
