@@ -37,10 +37,10 @@ from starpulse.contracts.api.dto.requests import (
     MilestoneBatchRequest,
     MilestoneCreateRequest,
     MilestonePatchRequest,
-    StartRequest,
     StepsRequest,
     TaskBatchRequest,
     TaskPatchRequest,
+    TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
@@ -87,7 +87,6 @@ RESPONSES: dict[str, Any] = {
 
 #: Each write route's request body.
 REQUESTS: dict[str, type[BaseModel]] = {
-    "/api/start": StartRequest,
     "/api/steps": StepsRequest,
     "/api/incidents": IncidentRequest,
     "/api/tasks": CreateRequest,
@@ -96,6 +95,7 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/machines/{name}": MachineRecord,
     "/api/machines/batch": MachineBatchRequest,
     "/api/tasks/{id}": TaskPatchRequest,
+    "/api/tasks/{id}/start": TaskStartRequest,
     "/api/milestones": MilestoneCreateRequest,
     "/api/milestones/batch": MilestoneBatchRequest,
     "/api/milestones/{id}": MilestonePatchRequest,
@@ -210,7 +210,6 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("DELETE", "/api/machines/{name}"): _write("Retire a machine, keeping every version", "machine_retire"),
     ("GET", "/api/harnesses"): _read("The harnesses and their windows", "harnesses"),
     ("PUT", "/api/harnesses"): _write("Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest),
-    ("POST", "/api/start"): _write("Start a session on a task", "start", StartRequest),
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),
     ("POST", "/api/tasks"): _write("Create a task", "create", CreateRequest, "201"),
@@ -222,6 +221,9 @@ ROUTES: dict[tuple[str, str], Op] = {
         " for a freeze or unfreeze, or dispatch a session to it",
         "task_patch",
         TaskPatchRequest,
+    ),
+    ("POST", "/api/tasks/{id}/start"): _write(
+        "Start a session on a task and pin it as the holder", "start", TaskStartRequest
     ),
     ("PUT", "/api/tasks/{id}/links"): _write(
         "Ask the task actor to link the task to a pull request, which only the session holding the task may",

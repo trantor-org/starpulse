@@ -242,8 +242,8 @@ take an optional `actor`, `session` and `harness`, each non-empty text (anything
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
 operator's. The write's `board:lanes` row carries all three, and a create stamps `created_by: <harness>:<session>` in
-the task (`anonymous` when it names no session). `POST /api/start` takes an optional `actor` and calls a board writer's
-`assign` with it only when named.
+the task (`anonymous` when it names no session). `POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
+`assign` with it only when named. It pins the session it launches as the task's holder, so no second write claims the task.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
 `/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.

@@ -55,10 +55,10 @@ from starpulse.contracts.api.dto.requests import (
     MilestoneBatchRequest,
     MilestoneCreateRequest,
     MilestonePatchRequest,
-    StartRequest,
     StepsRequest,
     TaskBatchRequest,
     TaskPatchRequest,
+    TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import (
     Accepted,
@@ -109,11 +109,11 @@ class ApiContract(_Api):
     docs: Docs
     docRecord: DocRecord
     requests: list[
-        StartRequest
-        | StepsRequest
+        StepsRequest
         | CreateRequest
         | TaskBatchRequest
         | TaskPatchRequest
+        | TaskStartRequest
         | MilestoneCreateRequest
         | MachineRecord
         | MachineBatchRequest

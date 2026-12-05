@@ -65,11 +65,11 @@ export interface ApiContract {
   milestones: Milestones;
   readyReport: ReadyReport;
   requests: (
-    | StartRequest
     | StepsRequest
     | CreateRequest
     | TaskBatchRequest
     | TaskPatchRequest
+    | TaskStartRequest
     | MilestoneCreateRequest
     | MachineRecord
     | MachineBatchRequest
@@ -2603,20 +2603,6 @@ export interface ReadyComponent {
   [k: string]: unknown;
 }
 /**
- * `POST /api/start`: start a session for `task` on `profile`; `harness` defaults to `claude`.
- *
- * `assignee` is the legacy name of `profile` and is read when `profile` is absent.
- */
-export interface StartRequest {
-  actor?: string | null;
-  assignee?: string | null;
-  harness?: string | null;
-  mode?: string | null;
-  profile?: string | null;
-  session?: string | null;
-  task: string;
-}
-/**
  * `POST /api/steps`: the seconds each step of one `command` run took, and its reuse hit or miss.
  *
  * `steps` names at most 100 steps (`[a-z0-9_.:-]`, 64 characters) with their seconds; `outcome` is how the run ended.
@@ -3048,6 +3034,16 @@ export interface TaskPatchRequest {
    * The client's key for this send: an edit sent again with it answers the first send's answer.
    */
   request_key?: string | null;
+  session?: string | null;
+}
+/**
+ * `POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`.
+ */
+export interface TaskStartRequest {
+  actor?: string | null;
+  harness?: string | null;
+  mode?: string | null;
+  profile: string;
   session?: string | null;
 }
 /**

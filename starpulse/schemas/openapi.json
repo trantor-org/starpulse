@@ -1139,180 +1139,6 @@
         }
       }
     },
-    "/api/start": {
-      "post": {
-        "summary": "Start a session on a task",
-        "tags": [
-          "tasks"
-        ],
-        "operationId": "post_api_start",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Started"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UnrecognisedUrl"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Forbidden"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotHolder"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFound"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DeliveredElsewhere"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/steps": {
       "post": {
         "summary": "Record the seconds each step of an agent command took",
@@ -2242,6 +2068,191 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Archived"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillBadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnrecognisedUrl"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Forbidden"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotHolder"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeliveredElsewhere"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/start": {
+      "post": {
+        "summary": "Start a session on a task and pin it as the holder",
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "post_api_tasks_id_start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's key, an alias it carries or its UUID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
                 }
               }
             }
@@ -12749,86 +12760,6 @@
         "title": "StartCriterion",
         "type": "object"
       },
-      "StartRequest": {
-        "additionalProperties": false,
-        "description": "`POST /api/start`: start a session for `task` on `profile`; `harness` defaults to `claude`.\n\n`assignee` is the legacy name of `profile` and is read when `profile` is absent.",
-        "properties": {
-          "task": {
-            "type": "string"
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "assignee": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "harness": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "actor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "session": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "required": [
-          "task"
-        ],
-        "title": "StartRequest",
-        "type": "object"
-      },
       "Started": {
         "properties": {
           "task": {
@@ -14384,6 +14315,64 @@
           "states"
         ],
         "title": "TaskSkill",
+        "type": "object"
+      },
+      "TaskStartRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`.",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "TaskStartRequest",
         "type": "object"
       },
       "TasksBatched": {

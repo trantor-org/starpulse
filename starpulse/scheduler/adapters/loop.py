@@ -264,7 +264,7 @@ class Loop:
         }
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
-        """The In Progress tasks a live session holds that `_running` does not: one `POST /api/start` or the operator opened.
+        """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
 
         A session is live when its harness machine is in `states` with an event inside `STALE_S`. `stopped` is
         live too: every mid-turn reply sets it until the next tool result, so a session running a tool or waiting on the

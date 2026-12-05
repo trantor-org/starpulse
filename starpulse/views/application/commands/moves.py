@@ -13,7 +13,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.adapters import Move, StartFailedError
 from starpulse.contracts.api.dto.requests import (
-    StartRequest,
+    TaskStartRequest,
 )
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
@@ -30,7 +30,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 lazy from starpulse.sessions.identity import same_session
 
 
-#: Modes `POST /api/start` accepts; `interactive` is the Start-session default.
+#: Modes a start accepts; `interactive` is the Start-session default.
 _START_MODES = frozenset({"interactive", "headless"})
 
 
@@ -243,17 +243,20 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
     return f"{task} is in {agent['state']} until {' or '.join(waits)}: it starts once the event arrives"
 
 
-def start_requested(
-    request: StartRequest,
+@with_request(TaskStartRequest, "Starting a session")
+def start_task(
+    request: TaskStartRequest,
+    task: str,
     feed: BoardFeed,
     assign: AssigneeWriter,
     start_session: Callable[..., str] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
     live: Live | None = None,
+    dispatch: Dispatcher | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Start a session for the task `request` names, on the profile and harness it names: the HTTP status and JSON
-    body.
+    """`POST /api/tasks/{id}/start`: start a session for `task` on the profile and harness the request names, and pin it
+    as the task's holder: the HTTP status and JSON body.
 
     A changed profile is saved through the guarded writer first, and the start names it too, since the service reads
     the task from a board feed that can still show the old profile. `harness` selects which configured harness opens
@@ -263,14 +266,15 @@ def start_requested(
     A task In Progress starts only when no live session holds it: its claim was never made, the claim TTL released it,
     its assignee is the released marker a release leaves, or the harness confirms its holder's session ended (`live`). A Review task starts a Resume session: it reopens the
     session the task's pull request waits on and leaves the task in Review.
+
+    The pin is the session's dispatch, replacing a holder that is not running. A task whose holder runs keeps it: the
+    start reused its session. A pin the event log did not append, or one for a task still Waiting, which the task actor
+    ignores, is a 502 naming the running session.
     """
-    task = request.task
-    profile = request.profile if request.profile is not None else request.assignee
+    profile = request.profile
     harness = "claude" if request.harness is None else request.harness
     mode = "interactive" if request.mode is None else request.mode
     named = {} if request.actor is None else {"actor": request.actor.strip()}
-    if profile is None:
-        return 400, {"error": 'a start needs {"task": "TASK-N", "profile": "@agent-<tier>-<effort>"}'}
     if not harness:
         return 400, {"error": "harness must be a non-empty name from agent-harnesses.toml"}
     if mode not in _START_MODES:
@@ -295,20 +299,20 @@ def start_requested(
             session = start_session(task, harness=harness, mode=mode, profile=profile, **reopen)
         except TypeError:
             session = start_session(task)  # a one-arg starter from before harness/mode
-        return 200, {"task": task, "url": session, "at": at}
     except StartFailedError as exc:
         return 502, {"error": str(exc)}
-
-
-@with_request(StartRequest, "Starting a session")
-def start_task(
-    request: StartRequest,
-    feed: BoardFeed,
-    assign: AssigneeWriter,
-    start_session: Callable[..., str] | None,
-    harnesses: Harnesses | None = None,
-    clock: Callable[[], float] = time.time,
-    live: Live | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """`POST /api/start`: `start_requested` for the request body a page or a client posts."""
-    return start_requested(request, feed, assign, start_session, harnesses, clock, live)
+    now = held_task(feed, task) or {}  # read again: the start took a while
+    holder = str(now.get("assignee") or "")
+    # A running holder keeps its task: the start reused its session and typed nothing, so a dispatch would only arm the
+    # actor's wait for it to start.
+    kept = holder and (same_session(holder, session) or live is None or live(holder))
+    if (
+        not kept
+        and dispatch is not None
+        and (
+            not dispatch(task, session, holder, agent["state"] == feed.roles.review)
+            or now.get("state") == feed.roles.waiting
+        )
+    ):
+        return 502, {"error": f"{task} is running at {session} but was not pinned: start again"}
+    return 200, {"task": task, "url": session, "at": at}

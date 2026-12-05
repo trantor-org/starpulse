@@ -67,10 +67,10 @@
         }
       }
     },
-    "/api/start": {
+    "/api/tasks/{id}/start": {
       "post": {
         "summary": "Handle",
-        "operationId": "handle_api_start_post",
+        "operationId": "handle_api_tasks__id__start_post",
         "responses": {
           "200": {
             "description": "Successful Response",

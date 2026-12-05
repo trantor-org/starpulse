@@ -4,7 +4,7 @@
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `PUT` and `DELETE /api/tasks/{id}/links` store and remove a pull request link, keyed by the task's UUID, for the
   session that holds the task.
-- `POST /api/start` and `verdict`: a task's writes by verb, each over the seams it needs.
+- `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
 """
 
 from collections.abc import Sequence
@@ -18,12 +18,10 @@ from starpulse.event_log.store import EventStore
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import TaskWrite, whole, whole_body, written
+from starpulse.views.adapters.inbound.api.writing import whole, whole_body, written
 from starpulse.views.application.commands.duplicates import Duplicates
 from starpulse.views.application.commands.links import delete_link, put_link
-from starpulse.views.application.commands.moves import (
-    start_task,
-)
+from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
     Onto,
     create_task,
@@ -75,19 +73,8 @@ def routes(api: Api) -> list[ApiRoute]:
     def opened(task: str) -> bool:
         return any(pull.get("state") == "OPEN" for pull in cited(task))
 
-    # Every write route, by path: the handler over the seams it needs and the kind of body it answers
-    # (`contracts.api.registry.BODIES`). Each handler parses its body through the request model it is declared with.
     def started(task: str) -> bool:
         return started_by(api.history.engine, task)
-
-    writes: dict[str, tuple[TaskWrite, str]] = {
-        "/start": (
-            lambda client, raw: start_task(
-                client, raw, feed, assign, services.start_session, services.harness_config(), live=services.live
-            ),
-            "start",
-        ),
-    }
 
     onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
 
@@ -95,7 +82,24 @@ def routes(api: Api) -> list[ApiRoute]:
     tasks, store = ReadModel(api.history.engine), EventStore(api.history.engine)
     forges = {"github": GitHubAdapter()}
     return [
-        *(WriteRoute(path, ("POST",), written(kind, whole_body(handler))) for path, (handler, kind) in writes.items()),
+        WriteRoute(
+            "/tasks/{id:path}/start",
+            ("POST",),
+            written(
+                "start",
+                lambda request: start_task(
+                    client(request),
+                    whole(request),
+                    feed.locate(request.path_params["id"])[0],
+                    feed,
+                    assign,
+                    services.start_session,
+                    services.harness_config(),
+                    live=services.live,
+                    dispatch=services.dispatch,
+                ),
+            ),
+        ),
         WriteRoute(
             "/tasks",
             ("POST",),

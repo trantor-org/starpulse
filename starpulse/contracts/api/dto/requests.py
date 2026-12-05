@@ -74,15 +74,10 @@ class _Writer(_Request):
     harness: NonBlank | None = None
 
 
-class StartRequest(_Request):
-    """`POST /api/start`: start a session for `task` on `profile`; `harness` defaults to `claude`.
+class TaskStartRequest(_Request):
+    """`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`."""
 
-    `assignee` is the legacy name of `profile` and is read when `profile` is absent.
-    """
-
-    task: str
-    profile: str | None = None
-    assignee: str | None = None
+    profile: str
     harness: str | None = None
     mode: str | None = None
     actor: NonBlank | None = None

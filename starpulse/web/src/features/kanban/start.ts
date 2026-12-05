@@ -1,5 +1,5 @@
 // Starting a session from the Kanban view: the question a move to In progress asks, the profile it picks, and the card that waits
-// in In progress for its agent's claim. The session-start service opens the session; the agent's own claim moves the task.
+// in In progress for its agent's claim. The session-start service opens the session; the server pins it as the holder and the task actor moves the task.
 import { apiFetch } from "../../api/apiFetch";
 import type { Roles } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
@@ -229,7 +229,7 @@ export async function postStart(
 ): Promise<StartReply> {
   let response: Response;
   try {
-    response = await fetcher("/api/start", { method: "POST", body: JSON.stringify({ task, profile, harness }) });
+    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, { method: "POST", body: JSON.stringify({ profile, harness }) });
   } catch {
     return { ok: false, reason: "the start did not reach the server" };
   }
