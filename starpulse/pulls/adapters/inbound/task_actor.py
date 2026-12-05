@@ -148,6 +148,7 @@ TOUCH_METRIC = "starpulse_task_actor_touches_total"
 IDLE_HOLDERS_METRIC = "starpulse_task_actor_idle_holders"
 IDLE_SINCE_METRIC = "starpulse_task_actor_idle_holder_since_timestamp_seconds"
 READY_METRIC = "starpulse_task_actor_ready_tasks"
+HOOK_SINCE_METRIC = "starpulse_task_actor_hook_since_timestamp_seconds"
 HOLDER_RESUME = "HOLDER_RESUME"
 #: The wake of a holder whose answered task has a ready pull request the answer's hold keeps out of Review: the replies
 #: that release it, short enough that the wake is not cut.
@@ -685,8 +686,8 @@ class TaskActor:
         self._settling = ""
         #: The board hooks of moves already written, each task's run in the order written on notifier threads of their
         #: own: a hook runs a command for seconds, and run under `_lock` it held back the move of every task behind it.
-        #: `_lanes` holds each task's unrun notices while a notifier serves it; `_notices` the tasks waiting for one.
-        self._lanes: dict[str, deque[Callable[[], None]]] = {}
+        #: `_lanes` holds each task's notices, queued-at first and the running one included, until each returns; `_notices` the tasks waiting for one.
+        self._lanes: dict[str, deque[tuple[float, Callable[[], None]]]] = {}
         self._notices: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._noticing_ended = False
         self._noticing = threading.Lock()
@@ -814,6 +815,7 @@ class TaskActor:
                 f"# TYPE {RECOVERY_FINISHED_METRIC} gauge",
                 f"{RECOVERY_FINISHED_METRIC} {int(self.ready.is_set())}",
                 *self._held_lines(held),
+                *self._hook_since_lines(),
                 "",
             ]
         )
@@ -3950,28 +3952,38 @@ class TaskActor:
                 return  # a stopped actor drains the notices it queued and takes no more
             lane = self._lanes.get(name)
             if lane is not None:
-                lane.append(run)  # the notifier serving the task runs it after the ones ahead
+                lane.append((self._wall(), run))  # the notifier serving the task runs it after the ones ahead
                 return
-            self._lanes[name] = deque([run])
+            self._lanes[name] = deque([(self._wall(), run)])
             self._notices.put(name)
             if len(self._notifiers) < _NOTIFIERS:
                 notifier = threading.Thread(target=self._run_notices, name="task-actor-hooks", daemon=True)
                 self._notifiers.append(notifier)
                 notifier.start()
+        self.turned.set()  # a quiet board takes no turn, so the kept metrics would miss this call
 
     def _run_notices(self) -> None:
         while (name := self._notices.get()) is not None:
-            while True:
-                with self._noticing:
-                    lane = self._lanes[name]
-                    if not lane:
-                        del self._lanes[name]
-                        break
-                    notice = lane.popleft()
+            lane = self._lanes[name]
+            while lane:
                 try:
-                    notice()
+                    lane[0][1]()  # stays queued while it runs, so a hung one is still reported
                 except Exception:
                     logger.exception("task actor: a queued hook raised; the hooks behind it still run")
+                with self._noticing:
+                    lane.popleft()
+                    if not lane:
+                        del self._lanes[name]
+                self.turned.set()
+
+    def _hook_since_lines(self) -> list[str]:
+        with self._noticing:
+            oldest = min((lane[0][0] for lane in self._lanes.values()), default=0)
+        return [
+            f"# HELP {HOOK_SINCE_METRIC} When the oldest queued or running hook call was queued; 0 when none.",
+            f"# TYPE {HOOK_SINCE_METRIC} gauge",
+            f"{HOOK_SINCE_METRIC} {oldest:.0f}",
+        ]
 
     def _end_notices(self) -> None:
         """Run the notices already queued, then join the notifiers; a stop calls it."""
