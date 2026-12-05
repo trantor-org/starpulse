@@ -32,12 +32,11 @@ from starpulse.machine_engine.model.board_lanes import lane_id
 TASK_MACHINE = "Board"
 
 
-_ACTIVE_VERSION = f'SELECT "hash" FROM "{machine_active.name}" WHERE "machine" = :machine'
 _A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
-_ACTIVE_DEFINITIONS = (
-    f'SELECT {_A}."machine", {_V}."document" FROM {_A} JOIN {_V} ON {_V}."hash" = {_A}."hash" ORDER BY {_A}."machine"'
-)
-_ACTIVE_VERSIONS = f'SELECT "machine", "hash" FROM "{machine_active.name}"'
+_JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id"'
+_ACTIVE_VERSION = f'SELECT {_V}."hash" {_JOINED} WHERE {_A}."machine" = :machine'
+_ACTIVE_DEFINITIONS = f'SELECT {_A}."machine", {_V}."document" {_JOINED} ORDER BY {_A}."machine"'
+_ACTIVE_VERSIONS = f'SELECT {_A}."machine", {_V}."hash" {_JOINED}'
 
 
 def active_versions(db: Connection) -> dict[str, str]:
@@ -61,7 +60,8 @@ def recorded_version(db: Connection, history_id: str) -> str | None:
     name = machine_active.c.machine
     spelled = func.lower(func.replace(func.replace(func.replace(name, "-", ""), "_", ""), " ", ""))
     return db.execute(
-        select(machine_active.c.hash)
+        select(machine_versions.c.hash)
+        .join_from(machine_active, machine_versions)
         .where(spelled == _spelled(history_id))
         .order_by((name == history_id).desc(), name)
         .limit(1)
@@ -132,7 +132,7 @@ class MachineRegistry:
         with self._engine.begin() as db:
             if revision is not None:  # a write that changes nothing: SQLite locks out every writer from here to commit
                 own = machine_active.c.machine == name
-                db.execute(update(machine_active).where(own).values(hash=machine_active.c.hash))
+                db.execute(update(machine_active).where(own).values(machine=machine_active.c.machine))
             held = self._active(db, name)
             digest = self._version_hash(db, document)
             if base is not _ANY:
@@ -225,7 +225,7 @@ class MachineRegistry:
     def _documents(db: Connection) -> dict[str, Mapping[str, Any]]:
         rows = db.execute(
             select(machine_active.c.machine, machine_versions.c.document).join(
-                machine_versions, machine_versions.c.hash == machine_active.c.hash
+                machine_versions, machine_versions.c.id == machine_active.c.machine_version_id
             )
         )
         return {name: document for name, document in rows}
@@ -247,18 +247,21 @@ class MachineRegistry:
         """Make `digest` active in place of `held`, the version the caller read: a write that finds another active raises
         `StaleBase`. It writes before the caller's checks, so a SQLite store holds its write lock for what they read."""
         now = time.time()
-        if db.execute(select(machine_versions.c.hash).where(machine_versions.c.hash == digest)).scalar() is None:
-            db.execute(
-                insert(machine_versions).values(hash=digest, machine=machine, document=dict(document), created_at=now)
+        version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
+        if version is None:
+            added = insert(machine_versions).values(
+                hash=digest, machine=machine, document=dict(document), created_at=now
             )
+            version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
         try:
             if held is None:
-                db.execute(insert(machine_active).values(machine=machine, hash=digest, activated_at=now))
+                db.execute(insert(machine_active).values(machine=machine, machine_version_id=version, activated_at=now))
                 return
+            read = select(machine_versions.c.id).where(machine_versions.c.hash == held).scalar_subquery()
             moved = db.execute(
                 update(machine_active)
-                .where(machine_active.c.machine == machine, machine_active.c.hash == held)
-                .values(hash=digest, activated_at=now)
+                .where(machine_active.c.machine == machine, machine_active.c.machine_version_id == read)
+                .values(machine_version_id=version, activated_at=now)
             )
         except IntegrityError as error:
             raise StaleBase(f"{machine}: another version became active after {held} was read") from error

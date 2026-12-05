@@ -33,4 +33,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    ${downgrades if downgrades else "pass"}
+% if downgrades:
+    ${downgrades}
+% elif isinstance(down_revision, (tuple, list)):
+    pass  # a merge revision changes nothing
+% else:
+    raise NotImplementedError("${up_revision} has no downgrade")
+% endif

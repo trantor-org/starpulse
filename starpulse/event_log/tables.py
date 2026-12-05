@@ -27,6 +27,12 @@ metadata = MetaData()
 #: Where the database records the revision it is at, named so it never meets a host project's own Alembic table.
 VERSION_TABLE = "starpulse_alembic_version"
 
+
+def uuid_id() -> Column:
+    """A table's primary key: the UUIDv7 a new row takes; a revision backfills a stored row's."""
+    return Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7()))
+
+
 #: The append-only event log. `id` is the readers' cursor: SQLite's AUTOINCREMENT never hands a pruned id out again,
 #: so a cursor only ever moves forward.
 events = Table(
@@ -72,7 +78,8 @@ checkpoints = Table(
 settings = Table(
     "starpulse_settings",
     metadata,
-    Column("key", String, primary_key=True),
+    uuid_id(),
+    Column("key", String, nullable=False, unique=True),
     Column("value", JSON, nullable=False),
     Column("updated_at", Float, nullable=False),
 )
@@ -83,7 +90,8 @@ settings = Table(
 worker_state = Table(
     "starpulse_worker_state",
     metadata,
-    Column("name", String, primary_key=True),
+    uuid_id(),
+    Column("name", String, nullable=False, unique=True),
     Column("state", JSON, nullable=False),
     Column("version", Integer, nullable=False),
     Column("updated_at", Float, nullable=False),
@@ -93,7 +101,8 @@ worker_state = Table(
 leases = Table(
     "starpulse_leases",
     metadata,
-    Column("name", String, primary_key=True),
+    uuid_id(),
+    Column("name", String, nullable=False, unique=True),
     Column("holder", Integer, nullable=False),
     Column("taken_at", Float, nullable=False),
 )

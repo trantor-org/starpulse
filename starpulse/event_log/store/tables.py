@@ -3,6 +3,8 @@ write to a stream goes through `EventStore`."""
 
 from sqlalchemy import JSON, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, UniqueConstraint, text
 
+from starpulse.event_log.tables import uuid_id
+
 metadata = MetaData()
 
 #: One row per Event, in the order appended. Nothing prunes it; only revision 0085 rewrote `subject_id`, to the UUID.
@@ -25,7 +27,11 @@ stream_events = Table(
     Column("payload", JSON, nullable=False),
     UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
     #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
-    Index("ix_starpulse_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
+    Index(
+        "ix_starpulse_stream_events_task_key",
+        text("json_extract(payload, '$.key')"),
+        sqlite_where=text("type = 'TaskKeyed'"),
+    ),
     sqlite_autoincrement=True,
 )
 
@@ -34,7 +40,8 @@ stream_events = Table(
 machine_versions = Table(
     "starpulse_machine_versions",
     metadata,
-    Column("hash", String, primary_key=True),
+    uuid_id(),
+    Column("hash", String, nullable=False, unique=True),
     Column("machine", String, nullable=False),
     Column("document", JSON, nullable=False),
     Column("created_at", Float, nullable=False),
@@ -44,8 +51,9 @@ machine_versions = Table(
 machine_active = Table(
     "starpulse_machine_active",
     metadata,
-    Column("machine", String, primary_key=True),
-    Column("hash", String, ForeignKey("starpulse_machine_versions.hash"), nullable=False),
+    uuid_id(),
+    Column("machine", String, nullable=False, unique=True),
+    Column("machine_version_id", String, ForeignKey("starpulse_machine_versions.id"), nullable=False),
     Column("activated_at", Float, nullable=False),
 )
 
