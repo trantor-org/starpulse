@@ -14,8 +14,11 @@ reader ignores it.
 from typing import Any
 
 STREAM = "runs:events"
-#: The stream a commit status writes to name an instance (`instance`) whose source differs from the projection.
+#: The stream that names an instance (`instance`) whose source differs from the projection.
 RESYNC = "runs:resync"
+#: The stream the Woodpecker adapter writes, one entry per pipeline state change of any repository its token lists:
+#: `repository`, `number`, `event`, `status`, `commit` and `workflows` (each `name` and `state`), in the server's words.
+PIPELINES = "runs:pipelines"
 #: The Runs glossary's Step events; a run's own entry names no `step`.
 EVENTS = ("StepStarted", "StepFinished")
 

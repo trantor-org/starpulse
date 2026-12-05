@@ -17,7 +17,6 @@ import logging
 import os
 import sys
 import threading
-import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
@@ -394,17 +393,11 @@ def default_starters(
         from starpulse.event_log.head_rollups import last_rollup
         from starpulse.event_log.readmodel.read_model import ReadModel
         from starpulse.github.adapters.inbound import consumer
-        from starpulse.runs.adapters.inbound.status_resync import Resync
 
         producer = next((p for p in config.producers if p.name == "github"), None)
         token = os.environ.get(producer.token_env, "") if producer else ""
         if not token:
             raise ValueError("github-events: the producer github holds no token in the environment")
-        woodpecker = {
-            urllib.parse.urlsplit(run.url or "").path.strip("/"): run.name
-            for run in config.runs
-            if run.type == "woodpecker"
-        }
         return consumer.start(
             config,
             own,
@@ -412,7 +405,6 @@ def default_starters(
             Producer(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board, token),
             _PullLinks(ReadModel(log.engine)),
             log.signal_wake,
-            Resync(log, woodpecker),
             partial(last_rollup, log.engine),
         )
 

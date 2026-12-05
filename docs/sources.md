@@ -356,6 +356,9 @@ url = "https://github.com/trantor-org/starpulse"   # or `owner/name`
 start_url = "https://github.com/trantor-org/starpulse/actions"   # the page's Run in GitHub ↗ link
 ```
 
+- **Pipeline changes.** Each pipeline whose status or a workflow's state changed, in any repository the token lists, is
+  one `runs:pipelines` entry (`pipeline-events`), which the bridge publishes. On each connect the adapter also logs the
+  pipelines live or ended in the last 10 minutes, so a consumer may see a state again after a restart.
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker github-actions --config <this file>`). It
   beats into the event log, and with the worker down or never started the page shows the instance with the error "the
   `<name>` worker has not reported" or "last reported Ns ago" (a beat older than 60 s).
@@ -475,11 +478,13 @@ url = "http://ci.internal:8004/acme/app"
 - **Graph.** Each event's workflow draws the steps of its oldest running pipeline, else of its newest closed one. The
   mapping is below. A detail or config the adapter cannot read or draw leaves the workflow with no graph, and the page
   lists its pipelines as before.
-- **Reading.** The server pushes no change, so the adapter lists it once at start and again for each `runs:resync` entry
-  naming the instance (a commit status Woodpecker posts writes one): one listing, and one detail read for each
+- **Reading.** The adapter holds the server's event stream (`/api/stream/events`), opening it again 5 s after it ends,
+  fails or stays silent for 120 s. Each instance holds its own stream and logs every repository's changes, so a second
+  instance on one server logs each change twice. It lists the repository at start and again for each `runs:resync` entry
+  naming the instance, which the stream writes for a change of that repository: one listing, and one detail read for each
   running pipeline and for the drawn one (a closed pipeline's detail is read once; a pipeline with more than one workflow
-  also reads its config once, for the workflows' `depends_on`). A server it cannot reach shows as the instance's error, with the last reading kept, and the other
-  instances keep drawing.
+  also reads its config once, for the workflows' `depends_on`). A server it cannot reach shows as the instance's error,
+  with the last reading kept, and the other instances keep drawing.
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker
   woodpecker --config <this file>`). It is read-only: nothing triggers, cancels or retries a
   pipeline.

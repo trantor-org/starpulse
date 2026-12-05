@@ -1373,8 +1373,9 @@ class TaskActor:
                 self._tried.pop(name, None)
                 self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
-                # an operator's launch and a send-back's revive wait for room across the move that asked for them
-                if not (now[0] == working and self._waiting_verb(name) in (_LAUNCH, "revive")):
+                # the launch, revive or release resume of a move in waits for room across the record change telling of it
+                owed = self._waiting_verb(name) in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
+                if not (now[0] == working and owed):
                     self._stop_waiting(name)
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free

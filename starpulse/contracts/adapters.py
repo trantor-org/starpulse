@@ -34,6 +34,7 @@ __all__ = [
     "LinkRequest",
     "MachineEvent",
     "Move",
+    "PipelineEvent",
     "Pool",
     "RecentRun",
     "Rerun",
@@ -73,7 +74,11 @@ class RuleBreak(_Contract):
 
 def _known(model: type[BaseModel], raw: dict[str, Any]) -> dict[str, Any]:
     kept = {key: value for key, value in raw.items() if key in model.model_fields}
-    return {**kept, "warnings": [_known(RuleBreak, warning) for warning in kept["warnings"]]} if "warnings" in kept else kept
+    return (
+        {**kept, "warnings": [_known(RuleBreak, warning) for warning in kept["warnings"]]}
+        if "warnings" in kept
+        else kept
+    )
 
 
 class Verdict(_Contract):
@@ -191,11 +196,15 @@ class BoardTask(_Contract):
         description="The tier the scheduler admits the task by (`regression`, `bug`, `leverage`, `standard` or `decide`); `standard` when the board keeps none.",
     )
     adr_needed: str = Field(default="", description="Why the task needs an ADR; empty when it needs none.")
-    duplicate_search: str = Field(default="", description="The queries the task's duplicate search ran; empty when none.")
+    duplicate_search: str = Field(
+        default="", description="The queries the task's duplicate search ran; empty when none."
+    )
     duplicate_resolution: str = Field(
         default="", description="How the task's duplicate search resolved its candidates; empty when none."
     )
-    follows: str = Field(default="", description="The id of the finished task this one follows up; empty when it follows none.")
+    follows: str = Field(
+        default="", description="The id of the finished task this one follows up; empty when it follows none."
+    )
     type: str = Field(
         default="",
         description="The task's type, a name the deployment chooses (`spike`, `bug`); empty when it has none. StarPulse names no type.",
@@ -424,13 +433,17 @@ class RecentRun(_Contract):
     )
     steps: dict[str, RunStatus] = Field(description="Each step the run reached by name with its status in this run.")
     pr: int | None = Field(
-        default=None, ge=1, description="The pull request the run was started for; None when it was not started for one."
+        default=None,
+        ge=1,
+        description="The pull request the run was started for; None when it was not started for one.",
     )
     commit: str | None = Field(
         default=None, description="The commit the run built, as the engine names it; None when it names none."
     )
     attempt: int | None = Field(
-        default=None, ge=1, description="The attempt of the step the run is on (or failed on); None when the engine counts none."
+        default=None,
+        ge=1,
+        description="The attempt of the step the run is on (or failed on); None when the engine counts none.",
     )
     failure: str | None = Field(
         default=None, description="The last failure's message (the step's, or the run's); None when nothing failed."
@@ -461,13 +474,17 @@ class ActiveRun(_Contract):
         default=None, description="The Board task the run works on (`TASK-N`); None when it names none."
     )
     pr: int | None = Field(
-        default=None, ge=1, description="The pull request the run was started for; None when it was not started for one."
+        default=None,
+        ge=1,
+        description="The pull request the run was started for; None when it was not started for one.",
     )
     commit: str | None = Field(
         default=None, description="The commit the run built, as the engine names it; None when it names none."
     )
     attempt: int | None = Field(
-        default=None, ge=1, description="The attempt of the step the run is on (or failed on); None when the engine counts none."
+        default=None,
+        ge=1,
+        description="The attempt of the step the run is on (or failed on); None when the engine counts none.",
     )
     failure: str | None = Field(
         default=None, description="The last failure's message (the step's, or the run's); None when nothing failed."
@@ -563,7 +580,9 @@ class VerdictEvent(_Contract):
     task: str = Field(min_length=1, description="The task key the lens judged.")
     lens: str = Field(min_length=1, description="The lens that judged it, such as `security`, `ux`, `ui` or `code`.")
     round: int = Field(ge=1, strict=True, description="The qa round the verdict belongs to, counted from 1.")
-    outcome: Literal["PASS", "CHANGES"] = Field(description="`PASS` accepts the task; `CHANGES` asks for another round.")
+    outcome: Literal["PASS", "CHANGES"] = Field(
+        description="`PASS` accepts the task; `CHANGES` asks for another round."
+    )
     reason: str = Field(default="", description="Why the lens gave it; empty when none was given.")
     time: float = Field(ge=0, allow_inf_nan=False, description="When the verdict was given, in epoch seconds.")
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
@@ -574,9 +593,13 @@ class LinkRequest(_Contract):
 
     request: str = Field(min_length=1, description="The CloudEvent id of the ask, which the actor's answer names.")
     task: str = Field(min_length=1, description="The task key the session asks to link.")
-    role: str = Field(default="", description="How the task relates to the url, such as `delivers`; empty when none was given.")
+    role: str = Field(
+        default="", description="How the task relates to the url, such as `delivers`; empty when none was given."
+    )
     url: str = Field(default="", description="The pull request's URL; empty when the ask named a `ref` instead.")
-    ref: str = Field(default="", description="The pull request's ref (`change:<adapter>:<id>`); empty when the ask named a `url`.")
+    ref: str = Field(
+        default="", description="The pull request's ref (`change:<adapter>:<id>`); empty when the ask named a `url`."
+    )
     session: str = Field(default="", description="The harness session that asked; empty when it named none.")
     harness: str = Field(default="", description="The harness (`claude`) of that session; empty when none was named.")
     time: float = Field(ge=0, allow_inf_nan=False, description="When the ask was received, in epoch seconds.")
@@ -586,7 +609,9 @@ class LinkRequest(_Contract):
 class _Ref(_Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
-    adapter: str = Field(description="The configured adapter instance that owns the thing and turns it to and from a URL.")
+    adapter: str = Field(
+        description="The configured adapter instance that owns the thing and turns it to and from a URL."
+    )
     id: str = Field(description="The thing's id within that adapter, opaque to StarPulse.")
 
 
@@ -608,6 +633,26 @@ class SessionRef(_Ref):
     kind: Literal["session"] = Field(default="session", description="The kind of thing named: a harness session.")
 
 
+class PipelineWorkflow(_Contract):
+    """One workflow of a pipeline."""
+
+    name: str = Field(min_length=1, description="The workflow's name.")
+    state: str = Field(
+        min_length=1, description="The workflow's state in the CI server's words (`running`, `success`)."
+    )
+
+
+class PipelineEvent(_Contract):
+    """One CI pipeline's state change; the `runs:pipelines` entry's fields."""
+
+    repository: str = Field(min_length=1, description="The repository as `owner/name`.")
+    number: int = Field(ge=1, description="The pipeline's number in its repository.")
+    event: str = Field(min_length=1, description="What started the pipeline (`pull_request`, `push`, `cron`).")
+    status: str = Field(min_length=1, description="The pipeline's status in the CI server's words.")
+    commit: str = Field(min_length=1, description="The head commit the pipeline ran.")
+    workflows: list[PipelineWorkflow] = Field(description="Its workflows, by name.")
+
+
 class _Bridged(_Contract):
     event_id: str = Field(min_length=1, description="The log entry's unique id, which a subscriber dedupes on.")
     at: float = Field(ge=0, allow_inf_nan=False, description="When the log took the entry, in epoch seconds.")
@@ -623,8 +668,15 @@ class _MachineMessage(_Bridged):
     fields: MachineEvent = Field(description="The entry's record.")
 
 
-class BridgeMessage(RootModel[Annotated[_LaneMessage | _MachineMessage, Field(discriminator="stream")]]):
-    """One message the NATS bridge publishes: a `board:lanes` or `machine:events` log entry, its `fields` that stream's
+class _PipelineMessage(_Bridged):
+    stream: Literal["runs:pipelines"] = Field(description="The log stream the entry came from.")
+    fields: PipelineEvent = Field(description="The entry's record.")
+
+
+class BridgeMessage(
+    RootModel[Annotated[_LaneMessage | _MachineMessage | _PipelineMessage, Field(discriminator="stream")]]
+):
+    """One message the NATS bridge publishes: a `board:lanes`, `machine:events` or `runs:pipelines` log entry, its `fields` that stream's
     record. The bridge builds every message through this model, so a subscriber reads no shape it does not define."""
 
 
@@ -634,6 +686,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "machine-events": MachineEvent,
     "run-events": RunEvent,
     "lane-events": LaneEvent,
+    "pipeline-events": PipelineEvent,
     "verdict-events": VerdictEvent,
     "link-requests": LinkRequest,
     "bridge-messages": BridgeMessage,
@@ -649,6 +702,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
 EVENT_STREAMS: dict[str, str] = {
     "machine:events": "machine-events",
     "runs:events": "run-events",
+    "runs:pipelines": "pipeline-events",
     "board:lanes": "lane-events",
     "task:verdicts": "verdict-events",
     "task:link-requests": "link-requests",

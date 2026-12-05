@@ -1,17 +1,25 @@
 """The Woodpecker adapter: each pipeline event of a repository as a workflow, its running pipelines as active runs and its closed ones as recent runs.
 
+It holds the server's event stream (`Stream`), the one reader of it: each pipeline state change is logged on
+`runs:pipelines` for other consumers, and the listing is read again for a change of its own repository.
+
 `url` is the server's address and the repository (`http://host:8004/owner/name`); the token comes from `WOODPECKER_TOKEN`.
 """
 
 import base64
+import http.client
 import json
+import logging
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 import yaml
 
@@ -21,6 +29,9 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
+from starpulse.runs.model.run_events import PIPELINES, RESYNC
+
+logger = logging.getLogger(__name__)
 
 #: The pipeline events shown first, in the order the page lists them; any other event the server reports follows.
 EVENTS = ("pull_request", "push", "cron", "manual")
@@ -31,6 +42,14 @@ WORKER = "woodpecker"
 #: How many of the repository's newest pipelines each listing asks for.
 PIPELINE_LIMIT = 60
 _TIMEOUT = 10.0
+#: The server pings the event stream every 30 s, so a read this long without a byte is a dead stream.
+STREAM_TIMEOUT = 120
+RECONNECT_S = 5.0
+#: How far back a connect reads ended pipelines, in seconds, so a change while the stream was down is not lost.
+CATCH_UP_SECONDS = 600
+#: The pipelines whose last state is remembered; an older one only logs its state again.
+REMEMBERED = 1024
+_LIVE = ("created", "pending", "running", "blocked")
 _PULL = re.compile(r"^refs/pull/(\d+)/")
 _STATUS: dict[str, RunStatus] = {
     "running": "running",
@@ -258,9 +277,92 @@ class Poller:
                 self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
 
 
+class Stream:
+    """The reader of Woodpecker's event stream: logs each pipeline state change once on `runs:pipelines`, for every
+    repository the token lists, and asks `instance` to list again for a change of its own repository's.
+
+    Each `woodpecker` instance holds its own, so a second instance on one server logs each change twice. Woodpecker sends a message on every step update, so one whose pipeline status and workflow states did not change is
+    skipped.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        log: EventLog,
+        instance: str,
+        fetch: Callable[[str], Any] = get,
+        now: Callable[[], float] = time.time,
+    ) -> None:
+        self.server, self.repo = _split(url)
+        self.log, self.instance, self.fetch, self.now = log, instance, fetch, now
+        self.states: OrderedDict[tuple[str, int], object] = OrderedDict()
+
+    def handle(self, repository: str, pipeline: dict) -> None:
+        """Log `pipeline` of `repository` when its status or a workflow's state changed since it was last logged."""
+        key = (repository, pipeline["number"])
+        flows = sorted((w["name"], w["state"]) for w in pipeline.get("workflows") or [] if w)
+        if self.states.get(key) == (state := (pipeline["status"], flows)):
+            return
+        fields = {
+            "repository": repository,
+            "number": pipeline["number"],
+            "event": pipeline["event"],
+            "status": pipeline["status"],
+            "commit": pipeline["commit"],
+            "workflows": [{"name": name, "state": each} for name, each in flows],
+        }
+        if self.log.publish(PIPELINES, fields) is None:
+            return  # not remembered, so the next message of this state logs it
+        self.states[key] = state
+        self.states.move_to_end(key)
+        while len(self.states) > REMEMBERED:
+            self.states.popitem(last=False)
+        if repository == self.repo:
+            self.log.publish(RESYNC, {"instance": self.instance})
+
+    def catch_up(self) -> None:
+        """Handle every repository's newest pipelines that are live or ended in the last `CATCH_UP_SECONDS`."""
+        since = self.now() - CATCH_UP_SECONDS
+        for repository in self.fetch(f"{self.server}/api/user/repos"):
+            base = f"{self.server}/api/repos/{repository['id']}/pipelines"
+            try:
+                for pipe in self.fetch(f"{base}?perPage=50"):
+                    if pipe["status"] in _LIVE or (pipe.get("finished") or 0) >= since:
+                        self.handle(repository["full_name"], self.fetch(f"{base}/{pipe['number']}"))
+            except OSError, ValueError, KeyError, TypeError:
+                logger.exception("woodpecker: catch-up of %s", repository["full_name"])
+
+    def read(self, lines: Iterable[bytes], stop: StopEvent) -> None:
+        """Catch up, then handle each `data:` line of an open stream until it ends or `stop` is set."""
+        # The stream is open before the catch-up reads, so a change in between waits in it.
+        self.catch_up()
+        self.log.publish(RESYNC, {"instance": self.instance})  # the page may have missed a change while not connected
+        for line in lines:
+            if stop.is_set():
+                return
+            if line.startswith(b"data:") and (message := json.loads(line[5:])).get("pipeline"):
+                self.handle(message["repo"]["full_name"], message["pipeline"])
+
+    def run(self, stop: StopEvent) -> None:
+        """Hold the stream until `stop`, opening it again when it ends or fails."""
+        while not stop.is_set():
+            try:
+                with urllib.request.urlopen(
+                    request(f"{self.server}/api/stream/events"), timeout=STREAM_TIMEOUT
+                ) as lines:
+                    self.read(lines, stop)
+                logger.warning("woodpecker: the server closed the event stream")
+            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
+                logger.warning("woodpecker: event stream: %s", exc)
+            stop.wait(RECONNECT_S)  # adr-exempt: retry
+
+
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
-    """Show the pipelines of the repository at `url` on `runs`: listed once now, then again for each `runs:resync` entry
-    naming the instance (`follow_resync`), which a commit status Woodpecker posts writes (`runs.adapters.inbound.status_resync`)."""
+    """Show the pipelines of the repository at `url` on `runs`, and hold the server's event stream (`Stream`): listed
+    once now, then again for each `runs:resync` entry naming the instance (`follow_resync`), which the stream writes."""
+    instance = getattr(runs, "instance", None) or ""
+    stop = stop or StopEvent()
     poller = Poller(runs, get, url, keys_of(runs))
-    follow_resync(log, getattr(runs, "instance", None) or "", poller.read, stop or StopEvent())
+    follow_resync(log, instance, poller.read, stop)
     threading.Thread(target=poller.read, name="woodpecker-runs", daemon=True).start()
+    threading.Thread(target=Stream(url, log, instance).run, args=(stop,), name="woodpecker-stream", daemon=True).start()
