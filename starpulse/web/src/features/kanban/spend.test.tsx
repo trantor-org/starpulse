@@ -115,6 +115,29 @@ describe("spend", () => {
     expect(open.mock.calls).toEqual([["TASK-2"]]);
   });
 
+  it("reads a split-out task's failed spend again and fills in its total", async () => {
+    vi.useFakeTimers();
+    try {
+      const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }];
+      let down = true;
+      vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
+        const id: string = JSON.parse(init.body as string).variables.id;
+        if (id === "TASK-2" && down) return { ok: false } as Response;
+        return { ok: true, json: async () => ({ data: { task: { spend: [phase({ task: id, task_wte: 4200 })], spendSplits } } }) } as unknown as Response;
+      }));
+      await draw(<SpendRail task="TASK-1" open={() => {}} />);
+      const bar = () => document.querySelector('.spend-row[data-phase="split"]')?.textContent;
+      expect(bar()).toContain("spend unavailable");
+
+      down = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+
+      expect(bar()).toBe("Split out4.2K1 task, billed on its own");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("draws no split bar on a task with nothing split out of it", async () => {
     vi.stubGlobal("fetch", answer([phase({})]));
     await draw(<SpendRail task="TASK-1" open={() => {}} />);

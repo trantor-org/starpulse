@@ -282,6 +282,7 @@ def follow_holder_idle(
             in_progress = set(tasks) - set(attention)  # a Ready task may be one released with its session alive: no pin
             # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard
             since = parked_since()
+            replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
             for task, (event, newest_data, _at) in newest.items():
                 if event == DISPATCHED:
                     data: dict[str, str] | None = newest_data
@@ -290,11 +291,14 @@ def follow_holder_idle(
                 else:
                     data = None
                 if data is not None:
+                    replaced[task] = str(data.get("replaces") or "")
                     dispatch(task, data)
             holders = {
                 task: holder
                 for task in tasks
-                if newest[task][0] not in ("", ENDED, DISPATCHED) and (holder := gone(task))
+                if newest[task][0] not in ("", ENDED, DISPATCHED)
+                and (holder := gone(task))
+                and holder != replaced.get(task)  # its dispatch ends that lease; an end here would revive the task
             }
             # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
             lost = {

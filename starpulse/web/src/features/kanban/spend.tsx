@@ -123,7 +123,7 @@ function SplitRows({ task, splits, split, open }: { task: string; splits: SpendS
   </div>;
 }
 
-/** The task's spend and split-out members, and each split-out task's own spend total, read once per minute per task; until the read answers a skeleton of the phase rows' loaded height (the split rows, which few tasks have, appear below them), "Spend unavailable" when it fails, read again after `FAILED_TTL_MS` until it answers. */
+/** The task's spend and split-out members, and each split-out task's own spend total, read once per minute per task; until the read answers a skeleton of the phase rows' loaded height (the split rows, which few tasks have, appear below them), "Spend unavailable" when it fails; a failed read, its own or a split-out task's, is read again after `FAILED_TTL_MS` until it answers. */
 export function SpendRail({ task, open }: { task: string; open: (id: string) => void }) {
   const [read, setRead] = useState<(TaskSpend & { split: SplitSpend }) | null | "unavailable">(null);
   const [attempt, setAttempt] = useState(0);
@@ -138,7 +138,7 @@ export function SpendRail({ task, open }: { task: string; open: (id: string) => 
       }));
       if (!live) return;
       setRead(found ? { ...found, split: Object.fromEntries(totals) } : "unavailable");
-      if (found === null) retry = setTimeout(() => setAttempt((n) => n + 1), FAILED_TTL_MS);
+      if (found === null || totals.some(([, total]) => total === null)) retry = setTimeout(() => setAttempt((n) => n + 1), FAILED_TTL_MS);
     });
     return () => { live = false; clearTimeout(retry); };
   }, [task, attempt]);

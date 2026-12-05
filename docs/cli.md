@@ -439,6 +439,10 @@ Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the 
 `STARPULSE_SESSION`, with `STARPULSE_HARNESS=claude`. An `env` entry or a `${...}` reference in `.mcp.json` is expanded from
 the harness's own environment instead, which does not hold the session's ID.
 
+The server reads that variable once, at launch. `/clear` gives the session a new ID that the running server does not see,
+so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
+write, a lane's exit tools included, takes none and records the launch session until the server restarts.
+
 ## Migrating the store
 
 `starpulse migrate --config <c>` brings the event log to the head of its Alembic chain, builds it when empty, and runs the

@@ -1,6 +1,6 @@
 """The ports of the `events` consumer: its queue over the inbox, the ingest it posts to, and the links from a pull request to a task."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -54,6 +54,11 @@ class Queue(Protocol):
 
     def due_in(self) -> float | None:
         """Seconds until the earliest pending delivery is due (0 when one is due now), or `None` with none pending."""
+        ...
+
+    def waiting(self, like: Collection[str]) -> list[tuple[Entry, str, float]]:
+        """The pending deliveries not yet due whose last error is `like` one of these patterns, oldest first, each with
+        that error and the epoch second it is due."""
         ...
 
     def batch(self) -> AbstractContextManager[None]:

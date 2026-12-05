@@ -7,8 +7,8 @@ digest are point lookups, and a task placed again unchanged, as every task is on
 Each task's text is cut into pieces of about `_PIECE_CHARS` (its title alone when it has no other text), and the
 embeddings service (`[search] embeddings_url`) makes a vector of each piece prefixed by the title, so words found only
 in a note or a comment still find the task. A search embeds the query, ranks every held piece by the bits of its vector
-(one sign bit a number, held in memory), and scores the nearest tasks again by the full vectors, a task by its best
-piece. Embedding never runs on the feed's path: `index` writes the text row and `embed_pending` (run by
+(one sign bit a number), and scores every piece of the nearest tasks again by their full vectors, a task by its best
+piece. Both are held in memory, about 4 KB a piece at 1,024 dimensions. Embedding never runs on the feed's path: `index` writes the text row and `embed_pending` (run by
 `keep_embedding`) catches the vectors up. A server naming no embeddings service, or one that does not answer, fails the
 search with `EmbeddingError` saying so: there is no search by words (the Board Search Ranks by Meaning Alone ADR).
 """
@@ -21,9 +21,11 @@ import logging
 import os
 import re
 import threading
+import urllib.error
 import urllib.request
 from collections import OrderedDict
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import chain
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -77,8 +79,7 @@ _MATCHED = _one_row(
     f"SELECT {', '.join(_FIELDS)} FROM {_TABLE} WHERE task_row IN (SELECT value FROM json_each(:rows))", *_FIELDS
 )
 #: A row per piece: its task, which field and character span of it the piece is, the hash of the text embedded (so an
-#: unchanged piece keeps its vector when its task changes) and its vector's sign bits, which is all a search holds in
-#: memory. `id` only grows (AUTOINCREMENT), so a piece stored again never takes an old row's id: a search tells what
+#: unchanged piece keeps its vector when its task changes) and its vector's sign bits. `id` only grows (AUTOINCREMENT), so a piece stored again never takes an old row's id: a search tells what
 #: changed from the newest id alone. The full vector, as float16, is the row of `_VALUES` under the same id.
 _VECTORS = "starpulse_task_vectors"
 _CREATE_VECTORS = (
@@ -111,42 +112,46 @@ _EMBEDDED_TEXT = "title+pieces"
 #: cut into at most: the comments of the longest threads past that are not embedded.
 _PIECE_CHARS = 2000
 _PIECES_MAX = 64
-#: The pieces stored after id `newest` whose bits are `:width` bytes, as one row: their tasks, their ids and their bits
-#: end to end. As ids only grow, these are every piece stored since the held ones were read (all of them from `newest`
-#: 0).
+#: The pieces stored after id `newest` whose bits are `:width` bytes and full vectors `:bytes`, as one row: their tasks,
+#: their ids, ascending, and their bits end to end. As ids only grow, these are every piece stored since the held ones
+#: were read (all of them from `newest` 0).
 _EMBEDDED_SINCE = (
     "SELECT json_group_array(task_row), json_group_array(id), unhex(group_concat(hex(bits), '')) FROM (SELECT "
-    f"task_row, id, bits FROM {_VECTORS} WHERE model = :model AND id > :newest AND length(bits) = :width ORDER BY id)"
+    f"piece.task_row, piece.id, piece.bits FROM {_VECTORS} AS piece CROSS JOIN {_VALUES} AS value ON value.id = piece.id "
+    "WHERE piece.model = :model AND piece.id > :newest AND length(piece.bits) = :width "
+    "AND length(value.vector) = :bytes ORDER BY piece.id)"
 )
-#: The tasks stored after id `newest` whose bits are of another width, which no search of this width holds.
+#: The tasks stored after id `newest` whose bits or vectors are of another size, which no search of this size holds.
 _ODD_SINCE = (
-    f"SELECT json_group_array(DISTINCT task_row) FROM {_VECTORS} "
-    "WHERE model = :model AND id > :newest AND length(bits) != :width"
+    f"SELECT json_group_array(DISTINCT piece.task_row) FROM {_VECTORS} AS piece "
+    f"LEFT JOIN {_VALUES} AS value ON value.id = piece.id WHERE piece.model = :model AND piece.id > :newest "
+    "AND (length(piece.bits) != :width OR length(value.vector) IS NOT :bytes)"
 )
-#: Of the tasks given nearest first as `[task row, [piece id, ...]]`, those still indexed that pass a search's
-#: `_filtered` clause, cut to `:limit`, as one row: their rows in that order, then the given pieces of them still stored
-#: whose full vectors are `:width` bytes, `[task, field, start, stop]` a piece, and those vectors end to end. One
-#: statement, as each lets a busy thread take the GIL.
+#: Pieces whose full vectors one statement reads, so a first read of them all never builds one string of every vector.
+_BATCH = 4096
+#: The full vectors of `:bytes` bytes of the pieces `:ids` names, as one row: their ids and the vectors end to end.
+_VALUES_OF = (
+    "SELECT json_group_array(id), unhex(group_concat(hex(vector), '')) FROM (SELECT id, vector "
+    f"FROM {_VALUES} WHERE id IN (SELECT value FROM json_each(:ids)) AND length(vector) = :bytes ORDER BY id)"
+)
+#: Of the tasks given nearest first, those still indexed that pass a search's `_filtered` clause, cut to `:limit`, as one
+#: row: their rows in that order.
 _NEAR_KEPT = (
-    f"WITH kept AS MATERIALIZED (SELECT near.key AS at, {_TABLE}.task_row AS row, near.value -> 1 AS ids "
-    f"FROM json_each(:candidates) AS near JOIN {_TABLE} ON {_TABLE}.task_row = near.value ->> 0 "
-    "WHERE 1{filtered} ORDER BY near.key LIMIT :limit) "
-    "SELECT (SELECT json_group_array(row) FROM (SELECT row FROM kept ORDER BY at)), "
-    "json_group_array(json_array(piece.task_row, piece.field, piece.start, piece.stop)), "
-    "unhex(group_concat(hex(value.vector), '')) "
-    f"FROM kept JOIN json_each(kept.ids) AS id JOIN {_VECTORS} AS piece ON piece.id = id.value "
-    f"JOIN {_VALUES} AS value ON value.id = piece.id WHERE length(value.vector) = :width"
+    f"SELECT json_group_array(row) FROM (SELECT {_TABLE}.task_row AS row FROM json_each(:candidates) AS near "
+    f"JOIN {_TABLE} ON {_TABLE}.task_row = near.value WHERE 1{{filtered}} ORDER BY near.key LIMIT :limit)"
 )
-_SPAN = "substr({field}, (near.value ->> 2) + 1, (near.value ->> 3) - (near.value ->> 2))"
-#: The hits, given as `[task row, field, start, stop]` best first, with the text of the piece each was found by.
+_SPAN = "substr({field}, piece.start + 1, piece.stop - piece.start)"
+#: The hits, given as `[task row, piece id]` best first, with the field and text of the piece each was found by; its
+#: title when that piece was replaced since it was scored.
 _HITS = _one_row(
-    "SELECT task, title, lane, CASE near.value ->> 1 "
+    "SELECT task, title, lane, ifnull(piece.field, 'title') AS field, CASE piece.field "
     + " ".join(f"WHEN '{field}' THEN {_SPAN.format(field=field)}" for field in _BODY)
     + f" ELSE title END AS snippet FROM json_each(:hits) AS near JOIN {_TABLE} ON {_TABLE}.task_row = near.value ->> 0 "
-    "ORDER BY near.key",
+    f"LEFT JOIN {_VECTORS} AS piece ON piece.id = near.value ->> 1 ORDER BY near.key",
     "task",
     "title",
     "lane",
+    "field",
     "snippet",
 )
 #: The tasks that may lack vectors, a row each: a changed task adds itself, storing its pieces removes it, and `open`
@@ -164,7 +169,8 @@ _MARK_UNEMBEDDED = text(
 )
 _PENDING = text(
     f"SELECT {_TABLE}.task_row AS row, title, {', '.join(_BODY)}, digest FROM {_PENDING_TABLE} CROSS JOIN {_TABLE} "
-    f"ON {_TABLE}.task_row = {_PENDING_TABLE}.task_row LIMIT 1"
+    f"ON {_TABLE}.task_row = {_PENDING_TABLE}.task_row "
+    f"WHERE {_TABLE}.task_row NOT IN (SELECT value FROM json_each(:refused)) LIMIT 1"
 )
 #: The pieces a task holds now, keyed by the hash of their text, so a piece its change left alone is not embedded again.
 _HELD_PIECES = text(
@@ -189,9 +195,6 @@ _STORE_VALUE = text(
 _RECALL_FLOOR = 0.55
 #: Tasks past `limit` a search scores by their full vectors, so a task the bits rank low can still rise into the cut.
 _POOL = 50
-#: Pieces of a scored task read by their full vectors, its nearest by bits: a task's best piece by bits is its best by
-#: vector, or the next.
-_READ = 2
 #: Pieces the first batch of `_Near.ranked` covers per task a search wants; each further batch covers four times as
 #: many. Three cover about twice the tasks wanted (2,000-character pieces, 21,000 tasks), and the filter's cost grows
 #: faster than its batch: 300 tasks 0.7 ms, 800 tasks 3 ms.
@@ -201,15 +204,18 @@ _FIRST_PIECES = 3
 _SPARE = 0.25
 #: The recipe's embedded task count and the table's newest id. Other processes write it (`starpulse worker search`
 #: stores pieces, the board worker's fold drops them), and as ids only grow, no write leaves both unchanged: an unchanged
-#: pair keeps the held bits without reading one, and a count the held and unheld tasks exceed is a drop.
+#: pair keeps the held pieces without reading one, and a count the held and unheld tasks exceed is a drop.
 _SHAPE = (
     f"SELECT (SELECT count(*) FROM {_VECTORS} WHERE model = :model AND piece = 0), "
     f"(SELECT coalesce(max(id), 0) FROM {_VECTORS})"
 )
 #: Every task the recipe holds pieces for, one JSON row, read when a task's pieces were dropped.
 _EMBEDDED_TASKS = f"SELECT json_group_array(task_row) FROM {_VECTORS} WHERE model = :model AND piece = 0"
-#: The bytes of one stored piece's bits, which `warm` reads before it knows what a search would ask for.
-_WIDTH = f"SELECT length(bits) FROM {_VECTORS} WHERE model = :model LIMIT 1"
+#: The numbers in one stored piece's vector, which `warm` reads before it knows what a search would ask for.
+_SIZE = (
+    f"SELECT length(value.vector) / 2 FROM {_VECTORS} AS piece JOIN {_VALUES} AS value ON value.id = piece.id "
+    "WHERE piece.model = :model LIMIT 1"
+)
 _TEXT_LIMIT = 8000
 _TIMEOUT = 10.0
 #: Seconds each attempt at a search query's vector waits, and the attempts made. A healthy embedder answers in 1 to 3 s
@@ -222,6 +228,7 @@ _QUERY_VECTORS = 256
 _RERANK_TIMEOUT = 30.0
 #: Seconds `keep_embedding` waits after a failed pass before the next.
 _RETRY = 60.0
+_REFUSING = frozenset({400, 413, 422})  # statuses that refuse the text itself: sending it again cannot succeed
 
 
 def _filtered(
@@ -329,36 +336,41 @@ def _snippet(text: str, query: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class _Near:
     """The embedded pieces a query is ranked against, a row each: its task row (`rows`), its id (`ids`), its sign bits
-    (a row of `matrix`, so one pass ranks them all) and whether it is still one of its task's pieces (`live`);
-    `position` is each held task's rows.
+    (a row of `matrix`, so one pass ranks them all), its full vector (`values`) and whether it is still one of its
+    task's pieces (`live`); `position` is each held task's rows.
 
-    A refresh returns a new one, appending the pieces stored since past this one's rows of the shared `rows` and
-    `buffer` and marking the rows they replace dead in its own `live`, so a search holding this one is unaffected: the
+    `buffer` is column-major: `ranked` then reads each word of every piece as one run of memory.
+
+    A refresh returns a new one, appending the pieces stored since past this one's rows of the shared `rows`, `values`
+    and `buffer` and marking the rows they replace dead in its own `live`, so a search holding this one is unaffected: the
     rows it reads never change."""
 
     rows: np.ndarray
     ids: np.ndarray
     buffer: np.ndarray
+    values: np.ndarray
     live: np.ndarray
     position: dict[int, list[int]]
 
     @classmethod
-    def copied(cls, held: _Near | None, extra: int, words: int) -> _Near:
+    def copied(cls, held: _Near | None, extra: int, size: int) -> _Near:
         """`held`'s live rows alone (none without one), in a new buffer with room for `extra` more and `_SPARE` of
-        them all besides."""
+        them all besides; `size` is the numbers in a vector."""
         kept = np.flatnonzero(held.live) if held is not None else np.empty(0, dtype=np.int64)
-        size = len(kept) + extra
-        buffer = np.empty((size + int(size * _SPARE), words), dtype=np.uint64)
+        count = len(kept) + extra
+        buffer = np.empty((count + int(count * _SPARE), (size + 63) // 64), dtype=np.uint64, order="F")
+        values = np.empty((len(buffer), size), dtype=np.float32)
         rows = np.empty(len(buffer), dtype=np.int64)
         ids = np.empty(len(buffer), dtype=np.int64)
         if held is not None:
-            np.take(held.buffer, kept, axis=0, out=buffer[: len(kept)])
+            buffer[: len(kept)] = held.buffer[kept]  # `np.take` would first copy all of a column-major `buffer`
+            np.take(held.values, kept, axis=0, out=values[: len(kept)])
             rows[: len(kept)] = held.rows[kept]
             ids[: len(kept)] = held.ids[kept]
         position: dict[int, list[int]] = {}
         for at, task in enumerate(rows[: len(kept)].tolist()):
             position.setdefault(task, []).append(at)
-        return cls(rows, ids, buffer, np.ones(len(kept), dtype=bool), position)
+        return cls(rows, ids, buffer, values, np.ones(len(kept), dtype=bool), position)
 
     @property
     def matrix(self) -> np.ndarray:
@@ -389,12 +401,11 @@ class _Near:
             live[position.pop(task)] = False
         return dataclasses.replace(self, live=live, position=position)
 
-    def ranked(self, query: np.ndarray, first: int) -> Iterator[dict[int, list[int]]]:
-        """The held tasks, nearest `query`'s bits first by their nearest piece, each with the ids of its `_READ`
-        nearest pieces of those ranked so far, in batches: the tasks of the `first` nearest pieces, then of four times
-        as many each batch, never one twice. Only the pieces a batch covers are sorted, so a search satisfied by the
-        first batch never sorts the rest; each pass over every piece is one numpy call, as each lets a busy thread take
-        the GIL."""
+    def ranked(self, query: np.ndarray, first: int) -> Iterator[list[int]]:
+        """The held tasks, nearest `query`'s bits first by their nearest piece, in batches: the tasks of the `first`
+        nearest pieces, then of four times as many each batch, never one twice. Only the pieces a batch covers are
+        sorted, so a search satisfied by the first batch never sorts the rest; each pass over every piece is one numpy
+        call, as each lets a busy thread take the GIL."""
         distance = np.bitwise_count(self.matrix ^ query).sum(axis=1, dtype=np.uint16)
         seen, count = set[int](), first
         while len(distance):
@@ -402,11 +413,8 @@ class _Near:
             nearest = np.argpartition(distance, count - 1)[:count] if count < len(distance) else np.arange(count)
             order = nearest[np.argsort(distance[nearest], kind="stable")]
             order = order[self.live[order]]
-            batch: dict[int, list[int]] = {}
-            for task, piece in zip(self.rows[order].tolist(), self.ids[order].tolist(), strict=True):
-                if task not in seen and len(pieces := batch.setdefault(task, [])) < _READ:
-                    pieces.append(piece)
-            seen |= batch.keys()
+            batch = [task for task in dict.fromkeys(self.rows[order].tolist()) if task not in seen]
+            seen.update(batch)
             if batch:
                 yield batch
             if count == len(distance):
@@ -414,8 +422,25 @@ class _Near:
             count *= 4
 
 
+def _fill(connection: Connection, ids: np.ndarray, values: np.ndarray) -> None:
+    """Read the full vector of each piece of `ids`, ascending, into its row of `values`; one dropped since its id was
+    read keeps zeros, which no query is near."""
+    values[:] = 0
+    for start in range(0, len(ids), _BATCH):
+        chunk = ids[start : start + _BATCH]
+        found, blob = connection.exec_driver_sql(
+            _VALUES_OF, {"ids": json.dumps(chunk.tolist()), "bytes": values.shape[1] * 2}
+        ).one()
+        at = start + np.searchsorted(chunk, np.array(json.loads(found), dtype=np.int64))
+        values[at] = np.frombuffer(blob or b"", dtype=np.float16).reshape(-1, values.shape[1])
+
+
 class EmbeddingError(RuntimeError):
     """The embeddings or reranking service did not answer, or none is configured; the message names which."""
+
+
+class _TextRefused(EmbeddingError):
+    """The service answered that it will not embed the text sent."""
 
 
 class SearchIndex:
@@ -424,11 +449,11 @@ class SearchIndex:
     def __init__(self, engine: Engine, settings: Search | None = None) -> None:
         self._engine = engine
         self._lock = threading.Lock()
-        #: The embedded pieces' bits, read once, with the `_SHAPE` they were read at: the next search reads only the
+        #: The embedded pieces, read once, with the `_SHAPE` they were read at: the next search reads only the
         #: pieces stored since, whichever process wrote them.
         self._near: _Near | None = None
         self._shape: tuple[int, int] = (0, 0)
-        #: The tasks whose stored bits are of another width than the held ones: the table counts them, the matrix not.
+        #: The tasks whose stored vectors are of another size than the held ones: the table counts them, the matrix not.
         self._unheld: set[int] = set()
         #: Held by the one search refreshing `_near`, which reads outside `_lock` so a write never waits for it.
         self._refreshing = threading.Lock()
@@ -565,9 +590,9 @@ class SearchIndex:
         prefix with a lower number, created before it; every filter applies before `limit` cuts.
 
         Raises `EmbeddingError` when no embeddings service is configured or the query cannot be embedded. Under a
-        request's trace the query's vector is an `embed` span, catching the held bits up with the stored pieces
-        `vectors`, ranking and filtering the tasks by them and reading their nearest pieces `near`, and scoring and
-        reading the hits `read`."""
+        request's trace the query's vector is an `embed` span, catching the held pieces up with the stored ones
+        `vectors`, ranking and filtering the tasks by their bits `near`, and scoring them and reading the hits
+        `read`."""
         query = " ".join(query.split())
         if not query:
             return []
@@ -576,84 +601,68 @@ class SearchIndex:
         with tracer.start_as_current_span("embed"):
             unit, bits = self._query_vector(query)
         with tracer.start_as_current_span("vectors"):
-            near = self._near_vectors(bits.nbytes)
+            near = self._near_vectors(unit.size)
         filtered, narrowing = _filtered(labels, finished_since, before)
         with self._engine.connect() as connection:
             with tracer.start_as_current_span("near"):
                 wanted = limit + _POOL
                 ranked = near.ranked(bits, wanted * _FIRST_PIECES)
-                kept, pieces, vectors = self._kept(connection, ranked, wanted, unit.size * 2, filtered, narrowing)
+                kept = self._kept(connection, ranked, wanted, filtered, narrowing)
             with tracer.start_as_current_span("read"):
-                return self._scored(connection, kept, pieces, vectors, unit, query, limit, located)
+                return self._scored(connection, near, kept, unit, query, limit, located)
 
     @staticmethod
     def _kept(
-        connection: Connection,
-        ranked: Iterator[dict[int, list[int]]],
-        wanted: int,
-        width: int,
-        filtered: str,
-        narrowing: dict,
-    ) -> tuple[list[int], list[list], bytes]:
+        connection: Connection, ranked: Iterator[list[int]], wanted: int, filtered: str, narrowing: dict
+    ) -> list[int]:
         """The first `wanted` `ranked` tasks still indexed that pass `filtered`, checked a batch at a time (most pass,
-        so the first batch usually suffices), and their nearest pieces read with them: `[task, field, start, stop]` a
-        piece and their full vectors, `width` bytes each, end to end."""
+        so the first batch usually suffices)."""
         kept: list[int] = []
-        pieces: list[list] = []
-        vectors = b""
         for batch in ranked:
-            passed, listing, blob = connection.exec_driver_sql(
+            passed = connection.exec_driver_sql(
                 _NEAR_KEPT.format(filtered=filtered),
-                {
-                    "candidates": json.dumps(list(batch.items())),
-                    "limit": wanted - len(kept),
-                    "width": width,
-                    **narrowing,
-                },
-            ).one()
+                {"candidates": json.dumps(batch), "limit": wanted - len(kept), **narrowing},
+            ).scalar_one()
             kept += json.loads(passed)
-            pieces += json.loads(listing)
-            vectors += blob or b""
             if len(kept) == wanted:
                 break
-        return kept, pieces, vectors
+        return kept
 
     def _scored(
         self,
         connection: Connection,
+        near: _Near,
         kept: list[int],
-        pieces: list[list],
-        vectors: bytes,
         unit: np.ndarray,
         query: str,
         limit: int,
         located: bool,
     ) -> list[dict]:
-        """The `limit` best of `kept` by the full `vectors` of their `pieces`, each scored by its nearest one, in the
-        order `search` returns."""
-        if not pieces:
+        """The `limit` best of `kept`, each scored by the nearest of all the pieces `near` holds of it, in the order
+        `search` returns."""
+        if not kept:
             return []
-        values = np.frombuffer(vectors, dtype=np.float16).reshape(-1, unit.size).astype(np.float32)
+        held = [near.position[task] for task in kept]
+        at = np.fromiter(chain.from_iterable(held), dtype=np.intp)
         # einsum, not `@`: a product through BLAS fans out over every core, which on a busy host costs more than it saves
-        similarities = np.einsum("ij,j->i", values, unit).tolist()
-        best: dict[int, tuple[float, str, int, int]] = {}
-        for (task, field, start, stop), similarity in zip(pieces, similarities, strict=True):
-            if task not in best or similarity > best[task][0]:
-                best[task] = (similarity, field, start, stop)
-        rank = {task: at for at, task in enumerate(kept)}
-        hits = sorted((task for task in best if best[task][0] >= _RECALL_FLOOR), key=lambda t: (-best[t][0], rank[t]))
-        hits = hits[:limit]
+        similarities = np.einsum("ij,j->i", near.values[at], unit)
+        starts = np.cumsum([0, *map(len, held[:-1])])
+        best = np.maximum.reduceat(similarities, starts)
+        above = np.flatnonzero(best >= _RECALL_FLOOR)
+        hits = above[np.argsort(-best[above], kind="stable")][:limit].tolist()  # stable: a tie keeps the bits' order
         if not hits:
             return []
+        nearest = [int(starts[hit] + similarities[starts[hit] : starts[hit] + len(held[hit])].argmax()) for hit in hits]
+        pieces = near.ids[at[nearest]].tolist()
         found = json.loads(
             connection.exec_driver_sql(
-                _HITS, {"hits": json.dumps([[task, *best[task][1:]] for task in hits])}
+                _HITS, {"hits": json.dumps([[kept[hit], piece] for hit, piece in zip(hits, pieces, strict=True)])}
             ).scalar_one()
         )
         return [
-            {"task": hit["task"], "title": hit["title"], "lane": hit["lane"], "score": best[task][0]}
-            | ({"field": best[task][1], "snippet": _snippet(hit["snippet"] or hit["title"], query)} if located else {})
-            for task, hit in zip(hits, found, strict=True)
+            {"task": row["task"], "title": row["title"], "lane": row["lane"], "score": float(best[hit])}
+            | ({"field": row["field"], "snippet": _snippet(row["snippet"] or row["title"], query)} if located else {})
+            for hit, row in zip(hits, found, strict=True)
         ]
 
     def titled(self, title: str) -> list[dict]:
@@ -684,26 +693,25 @@ class SearchIndex:
         return {task: fields for task, fields in held.items() if fields}
 
     def warm(self) -> None:
-        """Read the stored pieces' bits now, so the first search of a new process does not pay for it; a no-op with
-        none."""
+        """Read the stored pieces now, so the first search of a new process does not pay for it; a no-op with none."""
         with self._engine.connect() as connection:
-            width = connection.exec_driver_sql(_WIDTH, {"model": self._recipe}).scalar()
-        if width:
-            self._near_vectors(width)
+            size = connection.exec_driver_sql(_SIZE, {"model": self._recipe}).scalar()
+        if size:
+            self._near_vectors(size)
 
-    def _near_vectors(self, width: int) -> _Near:
-        """Every embedded piece whose bits are `width` bytes, read again only for the pieces any process has stored or
+    def _near_vectors(self, size: int) -> _Near:
+        """Every embedded piece whose vector is `size` numbers, read again only for the pieces any process has stored or
         dropped since the last read (all of them the first time). The shape is read before the pieces, so a write
         between the two is read again next time, never missed."""
         with self._refreshing:
             held = self._near
-            if held is not None and held.buffer.shape[1] * 8 != width:
+            if held is not None and held.values.shape[1] != size:
                 held = None
             with self._engine.connect() as connection:
                 shape = tuple(connection.exec_driver_sql(_SHAPE, {"model": self._recipe}).one())
                 if held is not None and shape == self._shape:
                     return held
-            near, odd = self._read_near(held, 0 if held is None else self._shape[1], width)
+            near, odd = self._read_near(held, 0 if held is None else self._shape[1], size)
             unheld = odd | (set() if held is None else self._unheld - near.position.keys())
             if len(near.position) + len(unheld) > shape[0]:  # a task's pieces were dropped since
                 with self._engine.connect() as connection:
@@ -714,18 +722,19 @@ class SearchIndex:
             self._near, self._shape, self._unheld = near, shape, unheld
             return near
 
-    def _read_near(self, held: _Near | None, newest: int, width: int) -> tuple[_Near, set[int]]:
+    def _read_near(self, held: _Near | None, newest: int, size: int) -> tuple[_Near, set[int]]:
         """`held` with the pieces stored after id `newest` appended, or every piece when nothing is held, and the tasks
-        read whose bits are of another width, which it holds no longer."""
-        bounds = {"model": self._recipe, "newest": newest, "width": width}
+        read whose vectors are of another size, which it holds no longer."""
+        words = (size + 63) // 64
+        bounds = {"model": self._recipe, "newest": newest, "width": words * 8, "bytes": size * 2}
         with self._engine.connect() as connection:
             tasks, ids, blob = connection.exec_driver_sql(_EMBEDDED_SINCE, bounds).one()
             odd = set(json.loads(connection.exec_driver_sql(_ODD_SINCE, bounds).scalar_one()))
-        rows = np.array(json.loads(tasks), dtype=np.int64)
-        bits = np.frombuffer(blob or b"", dtype=np.uint64).reshape(-1, width // 8)
-        if held is None or len(held.live) + len(rows) > len(held.buffer):
-            held = _Near.copied(held, len(rows), width // 8)
-        near = held.appended(rows, np.array(json.loads(ids), dtype=np.int64), bits)
+            rows, ids = np.array(json.loads(tasks), dtype=np.int64), np.array(json.loads(ids), dtype=np.int64)
+            if held is None or len(held.live) + len(rows) > len(held.buffer):
+                held = _Near.copied(held, len(rows), size)
+            _fill(connection, ids, held.values[len(held.live) :][: len(rows)])
+        near = held.appended(rows, ids, np.frombuffer(blob or b"", dtype=np.uint64).reshape(-1, words))
         return near.without(odd & near.position.keys()), odd
 
     def drop_pending(self) -> None:
@@ -736,11 +745,13 @@ class SearchIndex:
     def embed_pending(self) -> int:
         """Embed the pieces of every task changed since its pieces were stored, reusing a piece whose text is
         unchanged, and return how many tasks were stored; 0 with no embeddings service configured. A service that
-        fails raises `EmbeddingError` and leaves the rest pending."""
+        fails raises `EmbeddingError` and leaves the rest pending; a task whose text it refuses stays pending for a
+        later pass while this one goes on to the others."""
         stored = 0
+        refused: list[int] = []
         while self._url:
             with self._engine.connect() as connection:
-                task = connection.execute(_PENDING).one_or_none()
+                task = connection.execute(_PENDING, {"refused": json.dumps(refused)}).one_or_none()
                 if task is None:
                     break
                 held = {
@@ -750,24 +761,32 @@ class SearchIndex:
                     )
                 }
             fields = task._mapping
-            pieces = []
-            for at, (field, start, stop) in enumerate(_pieces(fields)):
-                embedded = _piece_text(fields, field, start, stop)
-                digest = hashlib.blake2b(embedded.encode(), digest_size=16).hexdigest()
-                if digest not in held:  # one text a request: a query waits behind one at most
-                    held[digest] = _coded(self._embed([embedded])[0])
-                bits, vector = held[digest]
-                pieces.append(
-                    {
-                        "piece": at,
-                        "field": field,
-                        "start": start,
-                        "stop": stop,
-                        "hash": digest,
-                        "bits": bits,
-                        "vector": vector,
-                    }
-                )
+            try:
+                pieces = []
+                for at, (field, start, stop) in enumerate(_pieces(fields)):
+                    embedded = _piece_text(fields, field, start, stop)
+                    digest = hashlib.blake2b(embedded.encode(), digest_size=16).hexdigest()
+                    if digest not in held:  # one text a request: a query waits behind one at most
+                        held[digest] = _coded(self._embed([embedded])[0])
+                    bits, vector = held[digest]
+                    pieces.append(
+                        {
+                            "piece": at,
+                            "field": field,
+                            "start": start,
+                            "stop": stop,
+                            "hash": digest,
+                            "bits": bits,
+                            "vector": vector,
+                        }
+                    )
+            except _TextRefused as exc:
+                if not refused:
+                    # Refused too: the service refuses every text, so this raises and the caller backs off.
+                    self._embed(["ok"])
+                logger.warning("StarPulse: cannot embed task row %s for search: %s", task.row, exc)
+                refused.append(task.row)
+                continue
             keys = {"row": task.row, "model": self._recipe}
             with self._engine.begin() as connection:
                 if not connection.execute(_CLAIM, {**keys, "digest": task.digest}).rowcount:
@@ -855,7 +874,9 @@ class SearchIndex:
                 data = sorted(json.load(response)["data"], key=lambda item: item["index"])
             vectors = [item["embedding"] for item in data]
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
-            raise EmbeddingError(f"the embeddings service at {self._url} failed: {exc}") from exc
+            refused = isinstance(exc, urllib.error.HTTPError) and exc.code in _REFUSING
+            failure = _TextRefused if refused else EmbeddingError
+            raise failure(f"the embeddings service at {self._url} failed: {exc}") from exc
         numbers = all(isinstance(v, list) and v and all(isinstance(x, int | float) for x in v) for v in vectors)
         if len(vectors) != len(texts) or not numbers:
             raise EmbeddingError(

@@ -99,7 +99,9 @@ is public for the names listed here:
 - `starpulse.github.adapters.outbound.queue`: `SqlQueue(engine, consumer)`, the per-consumer queue over the durable GitHub
   inbox, for a consumer outside the package. Method contract: `claim(limit)` returns the due `Entry` list, oldest first;
   `complete(delivery_id)`, `skip(delivery_id, reason)` and `fail(delivery_id, error, fatal=, exhausted=)` settle one
-  (`fail` returns the new status); `requeue(delivery_id)` and `dismiss(delivery_id)` return whether a row changed.
+  (`fail` returns the new status); `defer(delivery_id, error, until)` puts one off with no attempt spent;
+  `waiting(like)` returns each not-yet-due `(Entry, last error, due time)` whose error is `like` a pattern;
+  `requeue(delivery_id)` and `dismiss(delivery_id)` return whether a row changed.
 - `starpulse.github.adapters.outbound.inbox`: the `github_inbox` table and `SqlInbox`.
 - `starpulse.github.ports.events`: `Entry`, the `delivery` and its `attempts`, and the `Queue` protocol.
 - `starpulse.github.model.events`: `CONSUMER`, the queue name the GitHub inbox consumer registers under, for a consumer outside the package.
