@@ -72,5 +72,39 @@ machine_states = Table(
     UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
 )
 
+#: Every policy ever written, by name: its id outlives an archive. `hash` is the version that governs, NULL while the
+#: policy is archived.
+policies = Table(
+    "policies",
+    metadata,
+    uuid_id(),
+    Column("name", String, nullable=False, unique=True),
+    Column("hash", String),
+)
+
+#: One row per accepted write of a policy, kept: a version is read by its hash, which several writes may share.
+policy_writes = Table(
+    "policy_writes",
+    metadata,
+    uuid_id(),
+    Column("policy_id", String(36), ForeignKey("policies.id"), nullable=False),
+    Column("hash", String, nullable=False, index=True),
+    Column("document", JSON, nullable=False),
+    Column("created_at", Float, nullable=False),
+)
+
+#: The state each end of a governing policy's Transition hooks named, by id. A machine write replaces its state rows
+#: under the same ids, so `machine_state_id` declares no constraint.
+policy_states = Table(
+    "policy_states",
+    metadata,
+    uuid_id(),
+    Column("policy_id", String(36), ForeignKey("policies.id"), nullable=False),
+    Column("binding", String, nullable=False),
+    Column("end", String, nullable=False),
+    Column("machine_state_id", String(36), nullable=False),
+    UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
+)
+
 #: The newest Task Event id, as a statement for `EventLog.run_on_wake`'s `signal`.
 NEWEST_EVENT = f"SELECT max(id) FROM {stream_events.name}"

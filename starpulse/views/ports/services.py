@@ -11,6 +11,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.board.adapters.search import SearchIndex
     from starpulse.contracts.analytics import Analytics
     from starpulse.event_log.machine_store import MachineStore
+    from starpulse.event_log.store.policy_registry import PolicyRegistry
     from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness_telemetry.model.harnesses import Harnesses
     from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -60,6 +61,8 @@ class Services:
     documents: Callable[[], dict[str, Mapping[str, Any]]] | None = None
     #: The machines the store holds, which the machine write routes change; None refuses them.
     machines: MachineStore | None = None
+    #: The named policies the policy routes read and write; None refuses them.
+    policy_registry: PolicyRegistry | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.
     scrape_cache_s: float = 0.0
     actor_metrics: Callable[[], str] | None = None

@@ -43,6 +43,7 @@ from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
+from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.machine_engine.model.replay import initial
@@ -219,6 +220,7 @@ def serve_page(
     )
     services = Services(
         machines=MachineStore(log.engine),
+        policy_registry=PolicyRegistry(log.engine),
         harnesses=config.harnesses,
         harness_settings=HarnessSettings(log, config.harnesses) if config.harnesses else None,
         harness=config.harness,

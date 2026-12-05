@@ -402,6 +402,21 @@ POST /api/machines/batch
                    single write's. 200 with `{results}`: per op, in order, what its single route answers, applied in its
                    own transaction, so a refused op leaves the others applied. A refused op's result is the `{error}` body
                    alone, with no status: `error` says why. A malformed batch is 422 and applies none
+GET /api/policies  {items, total}: a page of the policies by name, each `{id, name, on, bindings, version}`, `version`
+                   the hash of the policy as written. The query is `offset`, `limit` (default 50), `name` and `on`
+GET /api/policies/{name}
+                   One policy; 404 for a name no policy has, a deleted one included
+PUT /api/policies/{name}
+                   Write a policy whole, `{name, on, bindings}`, creating or replacing it; `on` false switches it off.
+                   It governs at once, with no `base` and no guard, and every version is kept by its hash; nothing runs a
+                   binding yet. A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
+                   and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
+                   machine, event or state the server lacks (the message names the binding and the key), a body named
+                   apart from its path, or a binding name listed twice; a `task_change` field is not checked.
+                   503 where the server keeps no policy store (the reads then answer empty and 404)
+DELETE /api/policies/{name}
+                   Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
+                   back under the same `id`
 POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
                    {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}],
                    `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the

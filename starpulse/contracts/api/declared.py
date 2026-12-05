@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
+from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
     Accepted,
@@ -55,6 +56,10 @@ BODIES: dict[str, Any] = {
     "machine_put": MachineAccepted | ApiError,
     "machine_retire": MachineRetired | ApiError,
     "machine_batch": MachinesBatched | ApiError,
+    "policies": PolicyPage | ApiError,
+    "policy": Policy | ApiError,
+    "policy_put": Policy | ApiError,
+    "policy_retire": PolicyRetired | ApiError,
     "spend": Spend | ApiError | WindowTooLong,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
@@ -140,6 +145,7 @@ TAGS = {
     "board": "The board snapshot, its flows, machines, harnesses and history",
     "milestones": "Milestones",
     "docs": "Docs",
+    "policies": "Policies, each a named, versioned list of bindings",
     "jobs": "Workflows, their runs, and Admin's settings (the scheduler, display and theme)",
     "ingest": "Events and webhooks that feed the board",
     "ops": "Health and the diagnostics of the server",
@@ -157,6 +163,7 @@ _SEGMENT_TAG = {
     **dict.fromkeys("doctor health steps".split(), "ops"),
     "milestones": "milestones",
     "docs": "docs",
+    "policies": "policies",
     **dict.fromkeys("graphql views".split(), "graphql"),
 }
 

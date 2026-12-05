@@ -39,6 +39,7 @@ from starpulse.contracts.api.dto.milestones import (
     Milestones,
 )
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
+from starpulse.contracts.api.dto.policy_definition import Policy, PolicyDocument, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
@@ -90,6 +91,8 @@ class ApiContract(_Api):
     machines: MachinePage
     dailyReports: DailyReports
     machineDetail: MachineRecord
+    policies: PolicyPage
+    policyDetail: Policy
     graphqlResponse: GraphqlResponse
     viewShown: ViewShown
     spend: Spend
@@ -113,6 +116,7 @@ class ApiContract(_Api):
         | MilestoneCreateRequest
         | MachineRecord
         | MachineBatchRequest
+        | PolicyDocument
         | MilestonePatchRequest
         | MilestoneBatchRequest
         | DocCreateRequest
@@ -136,6 +140,7 @@ class ApiContract(_Api):
         | TasksBatched
         | MachineAccepted
         | MachineRetired
+        | PolicyRetired
         | MachinesBatched
         | DocsBatched
         | MilestonesBatched

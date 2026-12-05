@@ -30,7 +30,7 @@ from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.machine_shape import Documents, document, parents_of, record
 
 
-def _known(documents: Callable[[], Documents] | None, store: MachineStore | None) -> Documents:
+def known_machines(documents: Callable[[], Documents] | None, store: MachineStore | None) -> Documents:
     """The declared documents by file stem, each overlaid by the store's version of the name its file declares."""
     files = documents() if documents else {}
     stem = {doc.get("name", key): key for key, doc in files.items()}
@@ -40,7 +40,7 @@ def _known(documents: Callable[[], Documents] | None, store: MachineStore | None
     }
 
 
-def _stored(name: str, known: Documents) -> str:
+def stored_name(name: str, known: Documents) -> str:
     """The name the store keys `name` by: the one its document declares, as `review_fix.yaml` declares `ReviewFix`."""
     return str(known[name].get("name", name)) if name in known else name
 
@@ -66,7 +66,7 @@ def machines_list(
     """The page of the machines the `query` asks for, by name, each with its `type` and parent links, and how many its
     `name` keeps; 422 for a query the list does not take."""
     asked = checked_query(MachineListRequest, query)
-    known = _known(documents, store)
+    known = known_machines(documents, store)
     kept = sorted(name for name in known if asked.name in (None, name))
     return MachinePage(
         items=[
@@ -93,10 +93,10 @@ def machine_record(
 ) -> MachineRecord:
     """`name`'s definition in the structured shape, the Board's with the governing `policies` rows, and the `hash` of
     what the store runs it under, definition and rows; 404 for a name that is no machine."""
-    known = _known(documents, store)
+    known = known_machines(documents, store)
     if name not in known:
         raise refusal(404, {"error": f"{name} is not a machine here"})
-    stored = _stored(name, known)
+    stored = stored_name(name, known)
     # Read before the rows: a policy written between the two makes this base stale, never one that covers unseen rows.
     policy = store.read(lambda db: _policy_version(db, stored)) if store else None
     rows = policies() if policies and stored == TASK_MACHINE else {}
@@ -142,7 +142,7 @@ def create_machine(
     an active machine of the name, 422 for a definition or rows that do not validate."""
     store = _held(store)
     try:
-        doc, within = _written(request, _known(documents, store))
+        doc, within = _written(request, known_machines(documents, store))
         revision = store.create(doc, within, _revising(doc["name"]))
     except (MachineDefinitionError, StaleVersion, ValueError) as error:
         raise _refusal(error) from error
@@ -157,10 +157,10 @@ def put_machine(
     also once its policy rows changed) or a change that strands a live task, 422 for a definition or rows that do not validate."""
     store = _held(store)
     try:
-        known = _known(documents, store)
+        known = known_machines(documents, store)
         doc, within = _written(request, known, name)
-        stored = _stored(name, known)
-        doc |= {"name": _stored(request.name, known)}
+        stored = stored_name(name, known)
+        doc |= {"name": stored_name(request.name, known)}
         revision = store.put(stored, doc, request.base, within, _revising(stored))
     except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         raise _refusal(error) from error
