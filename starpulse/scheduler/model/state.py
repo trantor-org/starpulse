@@ -87,9 +87,9 @@ class SchedulerState:
         ]
         # only a want the pass's time covers: one recorded later in the pass must still count as new to the next
         try:
-            wants = [row["at"] for row in start_requests.wanted(self.log).values()]
+            wants = [row["at"] for row in start_requests.waiting(self.log).values()]
         except Exception as exc:
-            logger.warning("scheduler state: reading %s failed: %s", start_requests.WANTED, exc)
+            logger.warning("scheduler state: reading %s failed: %s", start_requests.WAITING, exc)
             wants = []
         answered = max((want for want in wants if want <= at), default=None)
         self.save(SAMPLE_KEY, {"readings": readings, "at": at}, [compared, answered])
