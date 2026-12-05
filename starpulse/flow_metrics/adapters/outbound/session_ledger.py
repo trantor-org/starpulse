@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterable
 from itertools import chain
 from typing import Any, NamedTuple
 
-from sqlalchemy import Connection, Select, delete, insert, select, text, update
+from sqlalchemy import Connection, Select, bindparam, delete, insert, select, text, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -73,6 +73,12 @@ _SETTLED = text(
     " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(:keys)) ORDER BY part"
 ).columns(signal_fold_parts.c.harness, signal_fold_parts.c.session, signal_fold_parts.c.result)
 
+_PARTS = (
+    select(signal_fold_parts.c.view, signal_fold_parts.c.part, signal_fold_parts.c.result)
+    .where(signal_fold_parts.c.harness == bindparam("harness"), signal_fold_parts.c.session == bindparam("session"))
+    .order_by(signal_fold_parts.c.part)
+)
+
 
 def whole_spend(db: Connection, folds: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """`folds`, `spend` results as their `signal_folds` rows hold them, each whole: its settled steps from its parts,
@@ -87,12 +93,7 @@ def whole_spend(db: Connection, folds: list[dict[str, Any]]) -> list[dict[str, A
 
 def _parts(db: Connection, harness: str, session: str) -> dict[str, dict[int, list[dict[str, Any]]]]:
     held: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(dict)
-    found = db.execute(
-        select(signal_fold_parts.c.view, signal_fold_parts.c.part, signal_fold_parts.c.result)
-        .where(signal_fold_parts.c.harness == harness, signal_fold_parts.c.session == session)
-        .order_by(signal_fold_parts.c.part)
-    )
-    for row in found:
+    for row in db.execute(_PARTS, {"harness": harness, "session": session}):
         held[row.view][row.part] = row.result
     return held
 
