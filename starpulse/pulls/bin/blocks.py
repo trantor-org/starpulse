@@ -25,6 +25,8 @@ class PullsConfig(Protocol):
     ci: tuple[str, ...]
     sequences: Mapping[str, tuple[str, ...]]
     awaits: tuple[str, ...]
+    scheduler: object
+    session_start_url: str | None
 
 
 def pulls_fixed_blocks(config: PullsConfig) -> tuple:
@@ -34,4 +36,17 @@ def pulls_fixed_blocks(config: PullsConfig) -> tuple:
 
 def pulls_delivery_blocks(config: PullsConfig) -> tuple:
     """What of `config` the Delivery loops are built from; a change to anything else needs no rebuild."""
-    return (config.task_actor, config.board_repo, config.gitmodules, config.owner_source, config.release, config.repos, config.pull_requests, config.ci, config.sequences, config.awaits)
+    return (
+        config.task_actor,
+        config.board_repo,
+        config.gitmodules,
+        config.owner_source,
+        config.release,
+        config.repos,
+        config.pull_requests,
+        config.ci,
+        config.sequences,
+        config.awaits,
+        config.scheduler,
+        config.session_start_url,
+    )

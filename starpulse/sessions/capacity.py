@@ -1,0 +1,83 @@
+"""Whether a new session process may start: the session cap, and CPU and memory headroom.
+
+Sessions asks only where a process would be started; a message to a live one and a card's move ask nothing. A refused
+start is kept waiting in the event log, where the actor that wants it and the scheduler that ranks Ready work read it.
+"""
+
+import time
+from collections.abc import Callable, Collection, Mapping
+
+from starpulse.contracts.adapters import StartFailedError
+from starpulse.event_log import start_requests
+from starpulse.event_log.event_log import EventLog
+
+HEADROOM = ("cpu", "memory")
+
+
+class Capacity:
+    """`limits` holds the session cap as `sessions` beside the `cpu` and `memory` percent limits, `probe` the host's use
+    of the latter two, and `holders` the tasks that hold a session slot."""
+
+    def __init__(
+        self,
+        log: EventLog,
+        limits: Callable[[], Mapping[str, float]],
+        probe: Callable[[], Mapping[str, float]],
+        holders: Callable[[], Collection[str]],
+    ) -> None:
+        self._log = log
+        self._limits = limits
+        self._probe = probe
+        self._holders = holders
+
+    def admit(self, task: str, verb: str, slot: bool = True, keep: bool = False) -> bool:
+        """Whether `task`'s `verb` start may be sent now; a refused one is kept waiting, in the place it first had.
+
+        `keep` leaves an admitted one waiting too until `withdraw`, so a start not yet sent survives a restart.
+        """
+        refused = self.refused(task, slot)
+        if refused is None and not keep:
+            self.withdraw(task)
+            return True
+        kept = start_requests.waiting(self._log).get(task)
+        row = {"verb": verb, "at": kept["at"] if kept else time.time(), "slot": slot}
+        row["dimension"] = refused[0] if refused else ""
+        if row != kept:  # each write wakes every waiter's retry
+            start_requests.wait(self._log, task, row)
+        return refused is None
+
+    def gated(self, start: Callable[..., str]) -> Callable[..., str]:
+        """`start` refusing with `StartFailedError`, which names why, while there is no room for the task's process."""
+
+        def gate(task: str, **options: object) -> str:
+            if refused := self.refused(task):
+                raise StartFailedError(refused[1])
+            return start(task, **options)
+
+        return gate
+
+    def withdraw(self, task: str) -> None:
+        """Stop `task`'s start waiting: it was sent, or is no longer needed."""
+        start_requests.stop_waiting(self._log, task)
+
+    def refused(self, task: str, slot: bool = True) -> tuple[str, str] | None:
+        """The dimension with no room for `task`'s process and the reason that names it; none when it can start. `slot`
+        is whether it counts against the session cap.
+
+        A waiting task holds no slot, and a slot that frees goes to the start refused first.
+        """
+        if slot and (full := self._cap_full(task)):
+            return "sessions", full
+        limits, use = self._limits(), self._probe()
+        for name in HEADROOM:
+            if use[name] >= limits[name]:
+                return name, f"no {name} headroom: {use[name]:.0f}% used of a {limits[name]:.0f}% limit"
+        return None
+
+    def _cap_full(self, task: str) -> str | None:
+        waiting = start_requests.waiting(self._log)
+        mine = waiting.get(task, {}).get("at", float("inf"))
+        earlier = sum(name != task and row["slot"] and row["at"] < mine for name, row in waiting.items())
+        live = len(set(self._holders()) - waiting.keys() - {task})
+        cap = int(self._limits()["sessions"])
+        return f"{live} of {cap} task sessions are live" if live + earlier >= cap else None

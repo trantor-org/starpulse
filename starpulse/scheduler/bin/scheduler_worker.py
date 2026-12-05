@@ -24,6 +24,7 @@ from starpulse.scheduler.adapters.remote import follow_wakes, publisher
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.bin.blocks import SchedulerConfig, scheduler_fixed_blocks, scheduler_live_blocks
 from starpulse.scheduler.bin.scheduler_service import start_scheduler
+from starpulse.sessions.capacity import Capacity
 
 logger = logging.getLogger(__name__)
 
@@ -45,11 +46,13 @@ class Scheduler:
         starter: Callable[..., Any],
         delivered: Callable[[EventLog, Mapping[str, Any]], bool],
         rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
+        capacity: Callable[..., Capacity] | None = None,
     ) -> None:
         self._config = config
         self._starter = starter
         self._delivered = delivered
         self._rooms = rooms
+        self._capacity = capacity
         self._built = (base, board, feed, log)
         self._probe = probe
         self._stop = StopEvent()
@@ -73,6 +76,7 @@ class Scheduler:
             starter=self._starter,
             delivered=self._delivered,
             rooms=self._rooms,
+            capacity=self._capacity,
         )
         follow_wakes(log, self._wake, stop)
 
@@ -120,9 +124,10 @@ def start(
     starter: Callable[..., Any],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
+    capacity: Callable[..., Capacity] | None = None,
 ) -> Callable[[], None]:
-    """Start the sampler and the dispatch loop over `log` and return their reload once the loop's first tick has granted
-    what was held, so nothing started after this competes with it; the threads are daemons that end with the process.
+    """Start the sampler and the dispatch loop over `log` and return their reload once the loop has ticked once, so
+    nothing started after this competes with that pass; the threads are daemons that end with the process.
     Raises `ValueError` as `worker_board` does."""
     board, feed = worker_board(config, base, log, stop)
     scheduler = Scheduler(
@@ -134,6 +139,7 @@ def start(
         starter=starter,
         delivered=delivered,
         rooms=rooms,
+        capacity=capacity,
     )
     scheduler.start()
     if scheduler.runtime is not None and scheduler.runtime.loop is not None:
@@ -161,6 +167,7 @@ def main(
     starter: Callable[..., Any],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
+    capacity: Callable[..., Capacity] | None = None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -184,6 +191,7 @@ def main(
             starter=starter,
             delivered=delivered,
             rooms=rooms,
+            capacity=capacity,
         )
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")

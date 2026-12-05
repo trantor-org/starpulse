@@ -17,8 +17,9 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.adapters.pressure import watch
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.adapters.runtime import build as build_scheduler
-from starpulse.scheduler.adapters.starter import builtin_starter
 from starpulse.scheduler.bin.blocks import SchedulerConfig
+from starpulse.sessions.adapters.outbound.builtin_start import scheduler_starter
+from starpulse.sessions.capacity import Capacity
 
 
 def _aside(end: Callable[[str, str], bool] | None) -> Callable[[str], None]:
@@ -42,11 +43,13 @@ def start_scheduler(
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     clock: Callable[[], float] = time.time,
+    capacity: Callable[..., Capacity] | None = None,
 ) -> Runtime:
     """The scheduler's runtime with its sampler and dispatch loop running on daemon threads until `stop` is set.
 
     The loop admits from the lane `[scheduler] lane` names (else the board's initial lane), starts a session through
-    `session_start_url` (else the built-in tmux starter in `base`). `runtime` passes `starter`, `delivered` and `rooms` (the check that an account has room, which wakes the loop when room frees), as no context imports them.
+    `session_start_url` (else the built-in tmux starter in `base`), refused by the Sessions `capacity` while it has no room.
+    `runtime` passes `capacity`, `starter`, `delivered` and `rooms` (the check that an account has room, which wakes the loop when room frees), as no context imports them.
     """
 
     def claim(task: str, comment: str) -> Written:
@@ -65,12 +68,15 @@ def start_scheduler(
         if started and started[0].loop is not None:
             started[0].loop.wake()
 
+    start = scheduler_starter(config.session_start_url, base, harness)
+    if capacity is not None:  # Sessions refuses a Ready dispatch it has no room for
+        start = capacity(config.scheduler, log, feed).gated(start)
     runtime = build_scheduler(
         config.scheduler,
         log,
         feed,
         probe,
-        start=starter(config.session_start_url, by="scheduler") or builtin_starter(base, harness),
+        start=start,
         claim=claim,
         merged=merged,
         lane=lane,

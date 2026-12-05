@@ -53,8 +53,8 @@ from starpulse.scheduler.model.inputs import STALE_S, points
 from starpulse.scheduler.model.ledger import Ledger, RunRecord
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
-from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
 from starpulse.scheduler.model.settings import SETTINGS
+from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
 from starpulse.scheduler.model.state import START_COOLDOWN, SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
 from starpulse.scheduler.model.usage_limit import until as usage_until
@@ -178,7 +178,6 @@ class Loop:
         self._starts: dict[str, float] = {}
         self._kept: dict[str, Any] = {}
         self._parked: dict[str, _Run] = {}
-        self._granted: dict[str, tuple[float, str, Mapping[str, float]]] = {}
         self._held: set[str] = self._load_held()
         self._paused: dict[str, dict[str, Any]] = self._load_pauses()
         self._skip_logged: str | None = None  # the last reason a tick logged for skipping admission
@@ -191,9 +190,7 @@ class Loop:
             str, str | None
         ] = {}  # the Ready tasks whose refusal is already logged, with its cause
         self._blocked = False  # the last pass was refused for capacity: only a capacity event retries it
-        self._refused = False  # a resume or nudge want the last grant pass left pending for headroom: the next fresh sample retries it
         self._sampled_at: float | None = None  # the sample of the last `scheduler` status the loop was offered
-        self._ticked = 0.0  # when the last tick began: a start cooling then may still be waiting on that end
         self._restore()
 
     def selected_harness(self) -> str:
@@ -218,14 +215,7 @@ class Loop:
         for task, run in list(self._running.items()):
             if self._at_work(task, run, agents, now):
                 use[run.harness] = use.get(run.harness, 0.0) + 1
-        working = self._feed.roles.working
-        # A granted entry holds its slot until the task moves In Progress, where `_held_outside` counts it.
-        entering = {
-            task
-            for task, (_, verb, demand) in list(self._granted.items())
-            if demand.get("sessions") and task in agents and (verb == "revive" or agents[task]["state"] != working)
-        }
-        for task in self._held_outside() | entering:
+        for task in self._held_outside():
             harness = parked.harness if (parked := self._parked.get(task)) else DEFAULT_HARNESS
             use[harness] = use.get(harness, 0.0) + 1
         return use
@@ -253,17 +243,20 @@ class Loop:
     def _held_outside(self) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
-        task sent back with no live session is Ready work (`_candidate`) or waits for its `revive`, not a held one."""
+        task sent back with no live session is Ready work (`_candidate`) or waits for its start, not a held one."""
         live = self._live()
-        wants = start_requests.wanted(self._log) if self._log is not None else {}
-        reviving = {task for task, row in wants.items() if row["verb"] == "revive"}
+        waiting = self._waiting()
         return {
             agent["id"]
             for agent in self._feed.scheduled_tasks()
             if agent["state"] == self._working
             and agent["id"] not in self._running
-            and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in reviving)
+            and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in waiting)
         }
+
+    def _waiting(self) -> set[str]:
+        """The tasks whose start Sessions keeps waiting for room; the task actor sends each."""
+        return set(start_requests.waiting(self._log)) if self._log is not None else set()
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -300,8 +293,7 @@ class Loop:
 
     def wants(self, kind: str, data: Mapping[str, Any]) -> bool:
         """Whether a feed event (or a `wake`) can free or fill capacity: a task entering the eligible lane, a running task's
-        own change, a harness session stopping, or the `scheduler` status of a new sample whose next pick would start or while a
-        resume or nudge want waits for room.
+        own change, a harness session stopping, or the `scheduler` status of a new sample whose next pick would start.
         Every tool use is a harness move too, so only a stop counts. A tick publishes its status too, over the sample it
         ticked on, so a status wakes the loop once per sample: a start that keeps failing waits for the next sample."""
         if kind == "wake":
@@ -309,9 +301,7 @@ class Loop:
         if kind == "scheduler":
             fresh = data["sampledAt"] != self._sampled_at
             self._sampled_at = data["sampledAt"]
-            return fresh and (
-                self._refused or data["enabled"] and (data.get("next") or {}).get("verdict") == "starting"
-            )
+            return fresh and data["enabled"] and (data.get("next") or {}).get("verdict") == "starting"
         if kind == "task":
             if data["id"] in self._running or (self._blocked and data["id"] in self._parked):
                 return not self._blocked or self._leaves(data["agent"]) and self._capacity_event()
@@ -361,7 +351,6 @@ class Loop:
 
     def _tick(self, admit: bool) -> list[str]:
         now = self._clock()
-        self._ticked = now
         agents = self._open_agents()
         self._observe()
         self._finish(now, agents)
@@ -369,7 +358,6 @@ class Loop:
         self._release(now, agents)
         if not admit:
             return []
-        self._grant()
         if (why := self._admission_off(now)) is not None:
             if why != self._skip_logged:
                 logger.info("StarPulse scheduler: admission skipped: %s", why)
@@ -377,102 +365,6 @@ class Loop:
             return []
         self._skip_logged = None
         return self._admit(now)
-
-    def _grant(self) -> None:
-        """Admit the resumes and nudges the task actor wants, each while the room left fits what it draws. A start
-        admitted stays admitted until its want changes; a refused one waits for the next capacity event. The switch and
-        quiet hours gate dispatch, not a session the task already holds, so they do not apply. A Needs attention task's
-        resume draws no session, as that lane holds no slot. A want of a Done or archived task is withdrawn."""
-        if self._log is None:
-            return
-        open_tasks = self._feed.scheduled_tasks()
-        working = {agent["id"]: agent for agent in open_tasks if agent["state"] == self._working}
-        wants = start_requests.wanted(self._log)
-        roles = self._feed.roles
-        done, attention_lane = roles.done, roles.attention  # each is a scan of the machine's States: look up once
-        unfinished = {agent["id"] for agent in open_tasks if agent["state"] != done}
-        for task in wants.keys() - unfinished:  # an archived task is in no open lane
-            if self._finished(task):
-                start_requests.withdraw(self._log, task)
-                del wants[task]
-        attention = {agent["id"] for agent in open_tasks if agent["state"] == attention_lane}
-        entering = {
-            agent["id"]
-            for agent in open_tasks
-            if wants.get(agent["id"], {}).get("verb") == ("revive" if agent["id"] in working else "enter")
-        }
-        entering -= working.keys() & (self._running.keys() | self._live())  # the cap already counts these: no draw
-        parked = {task for task in attention if wants.get(task, {}).get("verb") in ("resume", "revive")}
-        asked = {task: row for task, row in wants.items() if task in working.keys() | entering | parked}
-        grants = {
-            task: at for task, at in start_requests.admitted(self._log).items() if asked.get(task, {}).get("at") == at
-        }
-        urls = {url_task: url for url_task in grants if (url := start_requests.session_url(self._log, url_task))}
-        now = self._clock()
-        pending = {
-            task for task in set(asked) - set(grants) if asked[task]["verb"] != "start" or not self._cooling(task, now)
-        }  # an unanswered start may still be launching; a nudge or resume right after one is not that start
-        rows = [{**agent, "workable": True} if agent["id"] in pending else agent for agent in open_tasks]
-        self._granted = {
-            task: grant
-            for task, grant in self._granted.items()
-            if (task in asked.keys() | working.keys() or (task in attention and grant[1] in ("resume", "revive")))
-            and not self._counted(task)
-            and asked.get(task, {}).get("at") in (None, grant[0])
-        }
-        readings = self.readings() if pending else []
-        while pending:
-            decisions = decide(
-                rows,
-                self._lane,
-                readings,
-                self._policy,
-                self._ledger,
-                log=False,
-                starting={task: asked[task]["at"] for task in pending},
-                entering=entering,
-            )
-            if (picked := next((d for d in decisions if d.admitted and d.task in pending), None)) is None:
-                break
-            pending.discard(picked.task)
-            if asked[picked.task]["verb"] == "start":
-                if (session := self._launch(picked, working[picked.task])) is None:
-                    if self._full[1] > self._clock():  # a full machine refuses every start
-                        break
-                    continue
-                urls[picked.task] = session
-            else:
-                self._granted[picked.task] = (asked[picked.task]["at"], asked[picked.task]["verb"], picked.demand)
-            grants[picked.task] = asked[picked.task]["at"]
-            readings = [replace(r, use=r.use + picked.demand[r.name]) for r in readings]
-        start_requests.admit(self._log, grants, urls)
-        self._refused = bool(pending)
-
-    def _finished(self, task: str) -> bool:
-        """Whether a read taken now says `task` is Done or archived: the tick's list may predate a reopening."""
-        agent = self._feed.task(task, lean=True)
-        return self._feed.is_archived(task) if agent is None else agent["state"] == self._feed.roles.done
-
-    def _launch(self, picked: Decision, agent: Mapping[str, Any]) -> str | None:
-        """Start the session of an admitted `start` the operator asked for, past the switch: its url, or None when the
-        session starter refused. A refusal the next start may pass keeps the want for the next capacity event; any other
-        hands the task actor the failure, which parks the task."""
-        now, harness = self._clock(), self.selected_harness()
-        self._starts[picked.task] = now
-        self._remember()
-        try:
-            session = self._start(picked.task, harness=harness)
-        except StartFailedError as exc:
-            if not exc.unanswered:
-                self._starts.pop(picked.task)
-                self._remember()
-            self._refused_start(picked.task, exc, now, harness)
-            if self._log is not None and not start_requests.transient(str(exc)):
-                start_requests.withdraw(self._log, picked.task)
-                start_requests.fail(self._log, picked.task, str(exc))
-            return None
-        self._began(picked, agent, session, harness, now)
-        return session
 
     def _refused_start(self, task: str, exc: StartFailedError, now: float, harness: str) -> bool:
         """Log and note a refused start; whether the refusal says the machine's sessions are full."""
@@ -536,21 +428,12 @@ class Loop:
 
     def _next_due(self, now: float) -> float | None:
         """Seconds to the earliest deadline the loop must wake for with no event, or None: the end of a
-        sessions-full wait, a credit pause, an unanswered start's cooldown, or a started session's `STALE_S` without a move
+        sessions-full wait, a credit pause, or a started session's `STALE_S` without a move
         (`_gone` closes its run on that tick; a tool use is no wanted event, so a session that died unclaimed wakes none).
         A move since the deadline was read only makes that tick find the run still at work, and the next call re-reads.
         A stale deadline that fell between two calls is due now when `_gone` would close its run, so the tick is not lost."""
         due = [self._full[1]] if self._full[1] > now else []
         due += [row["until"] for row in self._paused.values() if row["until"] > now]
-        if (
-            self._log is not None
-        ):  # a start cooling at the last tick was not pending then: its end wakes the loop, at once if it has passed
-            wants, granted = start_requests.wanted(self._log), start_requests.admitted(self._log)
-            due += [
-                self._starts[task] + START_COOLDOWN
-                for task, row in wants.items()
-                if row["verb"] == "start" and row["at"] != granted.get(task) and self._cooling(task, self._ticked)
-            ]
         for task, run in list(self._running.items()):
             if not run.claimed:
                 seen = self._feed.machine_task(HARNESS.name, task)
@@ -735,11 +618,7 @@ class Loop:
             self._sampler.sample()
             readings, _ = self._sampler.readings()
         taken: dict[str, float] = {}
-        # A grant stays reserved after the task actor dispatches it, until the sampler counts the session or the task leaves work.
-        held = {
-            **{task: demand for task, (*_, demand) in self._granted.items()},
-            **{task: run.demand for task, run in list(self._running.items())},
-        }  # the loop thread changes both
+        held = {task: run.demand for task, run in list(self._running.items())}  # the loop thread changes it
         for task, needs in held.items():
             if not self._counted(task):
                 for name, need in needs.items():
@@ -773,9 +652,7 @@ class Loop:
         now = self._clock()
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
-        wants = start_requests.wanted(self._log) if self._log is not None else {}
-        held |= {task for task, row in wants.items() if row.get("verb") == "revive"}  # the task actor starts these
-        held |= {task for task, (_, verb, _) in list(self._granted.items()) if verb == "revive"}
+        held |= self._waiting()
         live = self._live()
         tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
         decisions = decide(

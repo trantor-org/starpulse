@@ -13,6 +13,9 @@ from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.toggle import KEY as TOGGLE_KEY
 from starpulse.scheduler.model.toggle import Toggle
 
+#: The worker state `serve` writes after a setting, which wakes whatever runs under it.
+WAKE = "scheduler.wake"
+
 #: The keys the settings are kept under, for a caller reading them together (`EventLog.holding`).
 SETTINGS = (TOGGLE_KEY, HARNESS_KEY, QUIET_HOURS_KEY, SESSION_CAPS_KEY, CAPACITY_LIMITS_KEY)
 

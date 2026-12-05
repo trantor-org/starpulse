@@ -58,7 +58,7 @@ export interface KanbanTask {
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
   awaiting?: { event: string; pr?: number | null } | null;
-  /** The task actor holds the task's resume: with no `awaiting` event, it waits for the scheduler's session slot. */
+  /** The task actor holds the task's resume: with no `awaiting` event, it waits for room to start a session. */
   slotHeld?: boolean | null;
   /** The verdict on each Board column the task may move to, by state id; a column absent here has no transition. */
   moves: Record<string, Move>;

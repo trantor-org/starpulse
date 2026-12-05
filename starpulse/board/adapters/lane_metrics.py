@@ -45,11 +45,12 @@ def start(log: EventLog, stop: StopEvent) -> None:
 
 def held_busy(board: Any, log: EventLog) -> Callable[[str], bool]:
     """Whether a task is held busy: a running shell holds its settled session, the task actor awaits an event (a CI
-    result, a merge) that wakes it, or its resume or nudge waits for the scheduler's admission gate, so a quiet session
+    result, a merge) that wakes it, or its start waits for room, so a quiet session
     there is no idle one."""
-    return lambda task: bool(
-        {"busy", "awaited"} & ((board.read(task) or {}).get("actorMemory") or {}).keys()
-    ) or task in start_requests.wanted(log)
+    return lambda task: (
+        bool({"busy", "awaited"} & ((board.read(task) or {}).get("actorMemory") or {}).keys())
+        or task in start_requests.waiting(log)
+    )
 
 
 def held_running(board: Any) -> Callable[[str], bool]:

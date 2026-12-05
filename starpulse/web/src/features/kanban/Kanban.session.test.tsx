@@ -62,7 +62,7 @@ describe("a working card's session activity", () => {
     expect(sess("TASK-2")?.textContent).toBe("awaiting deliver machine");
     expect(sess("TASK-3")).toBeNull();
     expect(sess("TASK-4")?.textContent).toBe("session idle 2m");
-    expect(sess("TASK-5")?.textContent).toBe("waiting for a session slot");
+    expect(sess("TASK-5")?.textContent).toBe("waiting for room");
     expect(sess("TASK-6")?.textContent).toBe("awaiting checks on #8");
   });
 });

@@ -126,7 +126,7 @@ class RawTask(_Api):
     )
     slot_held: bool | None = Field(
         default=None,
-        description="A card whose start or resume the task actor holds until a session slot is free; null otherwise.",
+        description="A card whose start or resume the task actor holds until there is room for its session; null otherwise.",
     )
     holds: list[str] | None = Field(
         default=None,

@@ -3640,7 +3640,7 @@
             }
           ],
           "default": null,
-          "description": "The task actor holds the task's start or resume until a session slot is free."
+          "description": "The task actor holds the task's start or resume until there is room for its session."
         },
         "source": {
           "description": "Where the task came from: the `source` its creation recorded, empty for none.",
@@ -7264,7 +7264,7 @@
             }
           ],
           "default": null,
-          "description": "A card whose start or resume the task actor holds until a session slot is free; null otherwise."
+          "description": "A card whose start or resume the task actor holds until there is room for its session; null otherwise."
         },
         "source": {
           "anyOf": [

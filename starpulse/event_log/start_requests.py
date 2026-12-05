@@ -1,15 +1,11 @@
-"""The start a task actor wants sent and the scheduler's admission gate lets through, and the start the scheduler could not make:
-three states in the event log.
+"""The starts waiting for room and the starts that failed: two states in the event log.
 
-The task actor (Delivery) keeps a `want` for a resume, a revive (the resume of a task sent back with no session), a nudge
-or a restart it has to send, or a `start` when the operator
-moved an unheld task to In Progress; the scheduler loop decides each wanted start against the room left and keeps the
-`admitted` ones, launching a `start` itself and keeping the session's url beside its admission. The two contexts meet only
-here, so a refused start waits on the log's write that admits it, never on a clock.
+Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
+scheduler leaves it out of Ready work, so Sessions refuses a Ready dispatch the slot it waits for. The scheduler keeps a start it could not make as `failed` for the task
+actor to park. The contexts meet only here, so a refused start waits on an event, never on a clock.
 """
 
 import re
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -17,70 +13,52 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.wake import StopEvent
 
-WANTED = "starts.wanted"
-ADMITTED = "starts.admitted"
+WAITING = "starts.waiting"
 FAILED = "starts.failed"
-#: The starts the task actor wants of the gate, by the verb its want carries.
-VERBS = ("enter", "resume", "revive", "nudge", "restart", "start")
+#: The starts that can wait for room, by the verb each carries.
+VERBS = ("resume", "revive", "restart", "launch")
 
-_TRANSIENT = re.compile(r"did not answer|timed out|is still starting|claim was not recorded", re.I)
+_TRANSIENT = re.compile(
+    r"did not answer|timed out|is still starting|claim was not recorded|no \w+ headroom|task sessions are live", re.IGNORECASE
+)
 
 
-def wanted(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each task whose start waits for the gate: its `verb` (`resume`, `revive` for the resume of a task sent back with no session, which draws a session slot, `nudge`, `restart`, `start` for a task the operator
-    moved to In Progress, or `enter` for a task outside In Progress an automatic move would put there) and the `at` it was
-    wanted."""
-    _, kept = log.state(WANTED)
+def waiting(log: EventLog) -> dict[str, dict[str, Any]]:
+    """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
+    session, `restart`, or `launch` for a task the operator moved to In Progress unheld), the `at` it was first refused,
+    whether it needs a `slot`, and the `dimension` that was full."""
+    _, kept = log.state(WAITING)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 
 
-def _admissions(log: EventLog) -> dict[str, dict[str, Any]]:
-    _, kept = log.state(ADMITTED)
-    if not isinstance(kept, dict):
-        return {}
-    return {str(task): row if isinstance(row, dict) else {"at": row} for task, row in kept.items()}
+def wait(log: EventLog, task: str, row: dict[str, Any]) -> None:
+    """Keep `task`'s refused start waiting as `row`."""
+    log.put_state_entry(WAITING, task, row)
 
 
-def admitted(log: EventLog) -> dict[str, float]:
-    """Each task the gate admitted, with the `at` of the want it admitted: a later want of the same task is a new ask."""
-    return {task: float(row["at"]) for task, row in _admissions(log).items()}
+def stop_waiting(log: EventLog, task: str) -> None:
+    """Take `task`'s waiting start back."""
+    if task in waiting(log):
+        log.put_state_entry(WAITING, task, None)
 
 
-def session_url(log: EventLog, task: str) -> str | None:
-    """The url of the session the scheduler launched for `task`'s admitted `start`, which the page reads from the stream."""
-    return _admissions(log).get(task, {}).get("url")
+def follow_waiting(changed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
+    """Call `changed` at each change of the waiting starts and once now: a start newly refused holds no slot, so one
+    refused before it may now fit."""
+    adopt_gated_launches(log)
+    log.follow_state(WAITING, changed, stop, thread_name="task-actor-waiting", catch_up=True)
 
 
-def want(log: EventLog, task: str, verb: str) -> None:
-    """Ask the gate for `task`'s `verb` start; a want already kept is left as it is, so the loop is not woken again."""
-    if (kept := wanted(log).get(task)) is None or kept["verb"] != verb:
-        log.put_state_entry(WANTED, task, {"verb": verb, "at": time.time()})
-
-
-def is_admitted(log: EventLog, task: str, verb: str) -> bool:
-    """Whether the gate admitted the `verb` start now wanted for `task`."""
-    kept = wanted(log).get(task)
-    return kept is not None and kept["verb"] == verb and admitted(log).get(task) == kept["at"]
-
-
-def withdraw(log: EventLog, task: str) -> None:
-    """Take `task`'s want back: its start was sent, or no longer needed."""
-    if task in wanted(log):
-        log.put_state_entry(WANTED, task, None)
-
-
-def admit(log: EventLog, grants: dict[str, float], urls: dict[str, str] | None = None) -> None:
-    """Keep `grants` as the admitted starts, each with the session url `urls` holds for it, writing only a change, since
-    each write wakes the task actor."""
-    urls = urls or {}
-    rows = {task: {"at": at, **({"url": urls[task]} if task in urls else {})} for task, at in grants.items()}
-    if _admissions(log) != rows:
-        log.put_state(ADMITTED, rows)
-
-
-def follow_admitted(admitted: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
-    """Call `admitted` at each admission and once now, for a start admitted while the actor was down."""
-    log.follow_state(ADMITTED, admitted, stop, thread_name="task-actor-admitted", catch_up=True)
+def adopt_gated_launches(log: EventLog) -> None:
+    """Keep waiting each operator launch an upgraded install's removed admission gate still held: no event derives it
+    again, as one does every other start it held."""
+    _, held = log.state("starts.wanted")
+    if not held or not isinstance(held, dict):
+        return
+    for task, row in held.items():
+        if isinstance(row, dict) and row.get("verb") == "start":
+            wait(log, task, {"verb": "launch", "at": row["at"], "slot": True, "dimension": ""})
+    log.put_state("starts.wanted", {})
 
 
 def failed(log: EventLog) -> dict[str, str]:
@@ -101,9 +79,9 @@ def forgive(log: EventLog, task: str) -> None:
 
 
 def transient(text: str) -> bool:
-    """Whether `text` names the board or the session-start service not answering or timing out, the task's first start
-    still under way, or a started session whose claim a locked store dropped: the next start may pass, so neither the
-    scheduler nor the task actor parks the task on it."""
+    """Whether `text` names the board or the session-start service not answering or timing out, no room for the
+    process, the task's first start still under way, or a started session whose claim a locked store dropped: the next
+    start may pass, so neither the scheduler nor the task actor parks the task on it."""
     return _TRANSIENT.search(text) is not None
 
 
