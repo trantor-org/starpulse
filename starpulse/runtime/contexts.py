@@ -51,6 +51,7 @@ SWITCH_INTERVAL_S = 0.0005
 #: The context that starts first: the others wait for its first start, so a replaced process folds the Board before
 #: anything else competes for it (the Board Writer Folds Through a Deploy: a writer down is a page stale).
 LEADER = "board"
+SECOND = "scheduler"  # grants held starts, so it starts right after the leader, alone
 
 #: The contexts that always run here, in start order; the run Adapters follow them (`adapter_contexts`).
 BACKGROUND_CONTEXTS = (
@@ -441,6 +442,7 @@ def _keep(
     backoff: tuple[float, float],
     started: Callable[[str], None] | None = None,
     *,
+    ahead: Sequence[threading.Event] = (),
     gate: threading.Event | None = None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -449,15 +451,16 @@ def _keep(
     thread until the process stops. A failed start's stop event is set, so what it began before raising ends. `started`
     is told the name once `starter` returns; a failure of its own is logged, never a failed start.
 
-    The `LEADER` sets `gate` once its first start attempt has returned or raised; every other context waits for `gate`
-    before its first start, so the leader's start is never one of several competing for the process.
+    A context waits for every event of `ahead` before its first start, and sets its own `gate` once that attempt has
+    returned or raised: `run_contexts` gives the `LEADER`, then the `SECOND`, a `gate` the contexts after it wait on, so
+    neither start is one of several competing for the process.
 
     A standby process (`go`) is a replacement preparing beside the process it replaces: the leader's start is its
     prepare, `prepared` is told once it returns, and every other context waits for `go` before its first start. The
     leader's stop event is set by `run_contexts` after every other context ended, so the Board stays the last to go."""
     leads = name == LEADER
-    if gate is not None and not leads:
-        gate.wait()
+    for event in ahead:
+        event.wait()
     if go is not None and not leads:
         go.wait()
     wait = backoff[0]
@@ -469,7 +472,7 @@ def _keep(
         except Exception:
             logger.exception("%s: start failed; starting again in %.1f s", name, wait)
             own.set()
-            if gate is not None and leads:
+            if gate is not None:
                 gate.set()
             # adr-exempt: retry
             if stop.wait(wait):
@@ -477,7 +480,7 @@ def _keep(
             wait = min(wait * 2, backoff[1])
             continue
         logger.info("%s: started", name)
-        if leads and gate is not None:
+        if gate is not None:
             gate.set()
         if leads and prepared:
             prepared()
@@ -530,12 +533,18 @@ def run_contexts(
         from starpulse.runtime.hold import hold
     reloads: dict[str, Callable[[], None]] = {}
     stops: dict[str, threading.Event] = {}
-    first = threading.Event() if LEADER in names else None  # the Board writer folds before any other context competes
+    order = [name for name in (LEADER, SECOND) if name in names]  # each starts before the contexts after it
+    gates = {name: threading.Event() for name in order}
     threads = [
         threading.Thread(
             target=_keep,
             args=(name, starters[name], stop, reloads, stops, backoff, started),
-            kwargs={"gate": first, "go": go, "prepared": prepared},
+            kwargs={
+                "ahead": [gates[first] for first in (order[: order.index(name)] if name in gates else order)],
+                "gate": gates.get(name),
+                "go": go,
+                "prepared": prepared,
+            },
             name=f"ctx-{name}",
             daemon=True,
         )
@@ -543,7 +552,7 @@ def run_contexts(
     ]
     for thread in threads:
         thread.start()
-    if prepared and first is None:  # no Board writer to prepare: the process is as ready as it will be
+    if prepared and LEADER not in names:  # no Board writer to prepare: the process is as ready as it will be
         prepared()
 
     def reload_all() -> None:
@@ -557,8 +566,8 @@ def run_contexts(
         hold(stop, reload_all)
     finally:
         stop.set()
-        if first is not None:
-            first.set()
+        for gate in gates.values():
+            gate.set()
         if go is not None:
             go.set()  # a context still waiting to start sees the stop
         for name, own in list(stops.items()):
