@@ -588,8 +588,6 @@ class TaskActor:
         self._clock = clock
         #: Epoch seconds, which a task's `entered` and `expect_by` are in; `clock` is monotonic and has no date.
         self._wall = wall
-        #: When each holder's last nudge was sent, so a settle that came before it is not nudged again.
-        self._nudged: dict[str, float] = {}
         #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
         self._awake: set[str] = set()
         #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
@@ -2386,9 +2384,13 @@ class TaskActor:
     def answered_since(self, name: str, at: float) -> bool:
         """Whether the holder was nudged, or its closed-lane end launched, at or after `at`: a settle then (the Stop hook's
         second turn, which ends before the first settle's nudge returns) is answered by that nudge, and a second would wake
-        the session twice; a settle before an end is answered by it, the busy session it kept settling again once idle."""
+        the session twice; a settle before an end is answered by it, the busy session it kept settling again once idle. A
+        nudge answers only an In Progress task, and its kept time answers across a restart."""
         with self._lock:
-            return max(self._nudged.get(name, 0.0), self._ended.get(name, 0.0)) >= at
+            agent = self._feed.task(name, lean=True)
+            working = agent is not None and agent["state"] == self._feed.roles.working
+            nudged = (working and self._memory.of(name).get("nudged")) or 0.0
+            return max(nudged, self._ended.get(name, 0.0)) >= at
 
     def session_moved(self, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
@@ -2461,7 +2463,6 @@ class TaskActor:
                 self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None, nudged=None)
-                self._nudged.pop(name, None)
                 self._unwant(name)
                 self._end_closed(name)
                 return
@@ -3362,7 +3363,6 @@ class TaskActor:
             self._nudge_failed(name, error)
             return
         with self._lock:
-            self._nudged[name] = self._wall()
             count()
         self._unwant(name)
 
