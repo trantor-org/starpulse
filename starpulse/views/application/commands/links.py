@@ -80,7 +80,7 @@ def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
 def _require_holder(feed: BoardFeed, handle: str, session: str, harness: str) -> None:
     """Raises `LinkRefused` for a session that does not hold `handle`."""
     if (agent := held_task(feed, handle)) is None:
-        raise LinkRefused("unknown-task", not_held(feed, handle)[1])
+        raise LinkRefused("unknown-task", not_held(feed, handle).model.model_dump(by_alias=True, exclude_unset=True))
     holder = str(agent.get("assignee") or "")
     if holder and holder != RELEASED_ASSIGNEE and same_session(holder, session):
         return
@@ -150,7 +150,9 @@ def write_link(
         }
         raise LinkRefused("delivered-elsewhere", body) from None
     except StaleVersion:
-        raise LinkRefused("links-moved", {"error": f"{handle}'s links moved while this was written: send it again"}) from None
+        raise LinkRefused(
+            "links-moved", {"error": f"{handle}'s links moved while this was written: send it again"}
+        ) from None
     if written and (read(handle) or {}).get("frozen"):  # the file, not the read model, which lags a committed freeze
         try:
             frozen(handle)
@@ -175,10 +177,16 @@ def answer_link(
     is published under and its data, naming the `request`."""
     token = str(ask["task"])
     try:
-        request = LinkAsk.model_validate({key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask})
+        request = LinkAsk.model_validate(
+            {key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask}
+        )
         link = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
     except (LinkRefused, ValidationError) as fault:
-        refused = fault if isinstance(fault, LinkRefused) else LinkRefused("invalid-request", {"error": "; ".join(e["msg"] for e in fault.errors())})
+        refused = (
+            fault
+            if isinstance(fault, LinkRefused)
+            else LinkRefused("invalid-request", {"error": "; ".join(e["msg"] for e in fault.errors())})
+        )
         found = tasks.task(token)
         detail = {key: value for key, value in refused.body.items() if key != "error"}
         data = {

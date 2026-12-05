@@ -457,8 +457,9 @@ an add, writes no data migration, and misses a new expression index and a change
 that rebuilds a table silently loses its expression indexes: re-create them in the same revision (a test fails a store
 missing a declared index). The revision gets a generated id, so two pull requests
 adding one from the same parent never take the same id. Two
-heads on `main` merge as the policy chain's do: `reconcile-alembic-heads` writes the merge revision. The numbered revisions up to
-`0119` keep their names; nothing orders revisions by id.
+heads on `main` merge as the policy chain's do: `reconcile-alembic-heads` writes the merge revision. `reconcile-alembic-heads --check`
+refuses a revision file the branch adds under an id that was not generated, comparing against the merge-base with
+`origin/main` (`LINT_DIFF_BASE` in CI). Numbered revisions already on `main` keep their names; nothing orders revisions by id.
 
 ## Backing up the store
 

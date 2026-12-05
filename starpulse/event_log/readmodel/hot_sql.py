@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection
 from functools import lru_cache
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Column, Float
+from sqlalchemy import JSON, Boolean, ColumnElement, Float
 
 from starpulse.contracts.tiers import DEFAULT_TIER
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY
@@ -29,8 +29,14 @@ def done_params(done: str) -> dict[str, str]:
     return dict(zip(("done", "completed"), done_lanes(done), strict=True))
 
 
-def _column(name: str) -> str:
-    return f'{_T}."{name}"'
+def _column(field: str, table: str = _T) -> str:
+    """The stored column of the Task model's `field`, of the tasks table or the alias `table`."""
+    return f'{table}."{tasks.c[field].name}"'
+
+
+def _named(field: str) -> str:
+    """`_column`, selected under the field's name."""
+    return f'{_column(field)} AS "{field}"'
 
 
 def _q(text: str) -> str:
@@ -41,16 +47,16 @@ def _q(text: str) -> str:
 #: has not imported yet.
 _UNBLOCKED = (
     f'NOT (EXISTS (SELECT 1 FROM json_each({_T}."dependencies") AS dependency '
-    f'LEFT OUTER JOIN {_T} AS target ON target."id" = dependency.value '
-    f'WHERE target."id" IS NULL OR target."archived" = 0 AND ({_LANE.format("target.state")} NOT IN {_DONE})))'
+    f"LEFT OUTER JOIN {_T} AS target ON {_column('id', 'target')} = dependency.value "
+    f'WHERE {_column("id", "target")} IS NULL OR target."archived" = 0 AND ({_LANE.format("target.state")} NOT IN {_DONE})))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
 #: index `ix_starpulse_tasks_live_set` on `(archived, state, updated_at)` serves it.
 _LIVE = f'{_T}."archived" = 0 AND (({_LANE.format(_T + ".state")} NOT IN {_DONE}) OR {_T}."updated_at" >= :since)'
 
-_READY = f'SELECT {_T}."id" FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state" = :state AND {_UNBLOCKED}'
-_READY_ONE = f'{_READY} AND {_T}."id" = :only ORDER BY {_T}."id"'
-_READY_ALL = f'{_READY} ORDER BY {_T}."id"'
+_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state" = :state AND {_UNBLOCKED}'
+_READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
+_READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
 
 def ready(only: bool = False) -> str:
@@ -60,7 +66,7 @@ def ready(only: bool = False) -> str:
 
 
 #: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
-POSITION = f'SELECT max({_column("seq")}) FROM {_T}'
+POSITION = f"SELECT max({_column('seq')}) FROM {_T}"
 #: Every link of the Task with the bound UUID, of any role, oldest first.
 LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WHERE "task" = ? ORDER BY "at", "ref"'
 
@@ -75,7 +81,7 @@ def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
 def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
     """The id and `prs` of each of the Tasks `ids`: the SQL and its parameters."""
     params: dict[str, Any] = {}
-    return f"SELECT {_column('id')}, {_column('prs')} FROM {_T} WHERE {_in_ids(ids, params)}", params
+    return f"SELECT {_named('id')}, {_named('prs')} FROM {_T} WHERE {_in_ids(ids, params)}", params
 
 
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:
@@ -102,7 +108,7 @@ def _card_criteria(shape: Shape) -> str:
     item = _keyed(shape, {"kind": "anon_1.kind", "text": "anon_1.text", "checked": checked}.__getitem__)
     rows = (
         f'SELECT "kind", "text", "checked" FROM "{criteria.name}" '
-        f'WHERE "task_uuid" = {_T}."uuid" AND "kind" = \'ac\' ORDER BY "n"'
+        f'WHERE "task_uuid" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
     )
     return f"(SELECT json_group_array({item}) FROM ({rows}) AS anon_1)"
 
@@ -219,7 +225,7 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
     columns = [card]
     if parts:
         columns += [
-            _column("id"),
+            _named("id"),
             f"{_LANE.format(_column('state'))} AS lane",
             f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END AS waiting",
             _column("assignee"),
@@ -247,9 +253,9 @@ def _in_ids(ids: Collection[str], params: dict[str, Any]) -> str:
     return f"{_column('id')} IN ({', '.join(f':{name}' for name in named)})"
 
 
-def _json_value(column: Column[Any]) -> str:
+def _json_value(column: ColumnElement[Any]) -> str:
     """The column of a one-row statement's `anon_2` rows as a JSON value, by its type."""
-    cell = f'anon_2."{column.name}"'
+    cell = f'anon_2."{column.key}"'
     if isinstance(column.type, JSON):
         return f"json({cell})"
     if isinstance(column.type, Boolean):
@@ -263,9 +269,9 @@ def listed(
     """The live Tasks (changed since the bound `since`), those of `only` when given, as one JSON array in id order, each
     holding only `columns`, whether it is `ready` when `workable` and its `criteria` when asked: the SQL and the
     parameters it binds besides `since` and `done_params`."""
-    chosen = [column for column in (*CARD, tasks.c.prs) if column.name in columns]
-    selected = [_column(column.name) for column in chosen]
-    fields = [f"{_q(column.name)}, {_json_value(column)}" for column in chosen]
+    chosen = [column for column in (*CARD, tasks.c.prs) if column.key in columns]
+    selected = [_named(column.key) for column in chosen]
+    fields = [f"{_q(column.key)}, {_json_value(column)}" for column in chosen]
     if workable:
         selected.append(f"({_UNBLOCKED}) AS ready")
         fields.append("'ready', json(CASE WHEN anon_2.ready THEN 'true' ELSE 'false' END)")
@@ -319,9 +325,9 @@ def archived(
         order += f", {_column('id')}"
     else:
         params["limit"], params["offset"] = limit, offset
-    selected = ", ".join(_column(column.name) for column in SUMMARY)
+    selected = ", ".join(_named(column.key) for column in SUMMARY)
     page = "" if limit is None else " LIMIT :limit OFFSET :offset"
     rows = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}{page}"
-    members = ", ".join(f"'{column.name}', {_json_value(column)}" for column in SUMMARY)
+    members = ", ".join(f"'{column.key}', {_json_value(column)}" for column in SUMMARY)
     # an outer aggregate keeps an ordered subquery's order: SQLite never flattens the two together
     return f"SELECT json_group_array(json_object({members})) FROM ({rows}) AS anon_2", params

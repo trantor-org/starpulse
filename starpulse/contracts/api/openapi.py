@@ -2,50 +2,27 @@
 
 import json
 import re
-import types
 import typing
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from pydantic.json_schema import models_json_schema
 
+from starpulse.contracts.api.declared import REF, TAGS, Op, bounded, components, models_of, parameters, tag
 from starpulse.contracts.api.dto.errors import REFUSED, ApiError
-from starpulse.contracts.api.registry import ROUTES, Op
+from starpulse.contracts.api.registry import ROUTES
 from starpulse.contracts.api.schema import _Generator
 
 #: Where the document is written, beside `api.schema.json`.
 OPENAPI = Path(__file__).parents[2] / "schemas" / "openapi.json"
-
-REF = "#/components/schemas/{model}"
-
-#: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.
-_BOUNDS = {"gt": "exclusiveMinimum", "ge": "minimum", "lt": "exclusiveMaximum", "le": "maximum"}
-
-
-def _bounded(node: Any) -> Any:
-    if isinstance(node, dict):
-        return {_BOUNDS.get(key, key): _bounded(value) for key, value in node.items()}
-    if isinstance(node, list):
-        return [_bounded(item) for item in node]
-    return node
-
-
-def models_of(annotation: Any) -> list[type[BaseModel]]:
-    """The models an annotation names, through unions."""
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return [annotation]
-    if isinstance(annotation, types.UnionType) or typing.get_origin(annotation) is typing.Union:
-        return [model for arg in typing.get_args(annotation) for model in models_of(arg)]
-    return []
 
 
 def schema_of(model: type[BaseModel], mode: typing.Literal["validation", "serialization"]) -> dict[str, Any]:
     """`model`'s JSON schema as its component holds it: nested models are referenced, not inlined."""
     found = model.model_json_schema(by_alias=True, ref_template=REF, schema_generator=_Generator, mode=mode)
     found.pop("$defs", None)
-    return _bounded(found)
+    return bounded(found)
 
 
 def _ref(models: list[type[BaseModel]]) -> dict[str, Any]:
@@ -78,63 +55,17 @@ def _answers(op: Op, refuses: bool) -> dict[str, Any]:
     return answers
 
 
-#: The tag of each route by the first segment of its path after `/api`, and what the tag groups.
-TAGS = {
-    "tasks": "One task and every write that moves or edits tasks",
-    "board": "The board snapshot, its flows, machines, harnesses and history",
-    "milestones": "Milestones",
-    "docs": "Docs",
-    "jobs": "Workflows, their runs, and Admin's settings (the scheduler, display and theme)",
-    "ingest": "Events and webhooks that feed the board",
-    "ops": "Health and the diagnostics of the server",
-    "graphql": "Task reads by a GraphQL query, and the queries views store",
-}
-_SEGMENT_TAG = {
-    **dict.fromkeys(
-        "task task-diff task-cost-to-go tasks move start edit archive verdict rating "
-        "miss restore dispatch review complete reopen incidents".split(),
-        "tasks",
-    ),
-    **dict.fromkeys("machines harnesses history daily-reports".split(), "board"),
-    **dict.fromkeys("jobs admin".split(), "jobs"),
-    "intake": "ingest",
-    **dict.fromkeys("doctor health steps".split(), "ops"),
-    "milestones": "milestones",
-    "docs": "docs",
-    **dict.fromkeys("graphql views".split(), "graphql"),
-}
-
-
-def _tag(path: str) -> str:
-    return _SEGMENT_TAG[path.split("/")[2 if path.startswith("/api/") else 1]]
-
-
-_TASK_PARAM = "The task's key, an alias it carries or its UUID."
-
-
-def _path_parameter(name: str, path: str) -> dict[str, Any]:
-    parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-    if path.startswith("/api/tasks/"):
-        parameter["description"] = _TASK_PARAM
-    return parameter
-
-
 def _operation(method: str, path: str, op: Op) -> dict[str, Any]:
-    names = re.findall(r"\{(\w+)\}", path)
-    parameters = (
-        [_path_parameter(n, path) for n in names]
-        + [{"name": n, "in": "query", "required": n in op.required, "schema": {"type": "string"}} for n in op.query]
-        + [{"name": n, "in": "header", "required": True, "schema": {"type": "string"}} for n in op.headers]
-    )
+    listed = parameters(path, op)
     operation: dict[str, Any] = {
         "summary": op.summary,
-        "tags": [_tag(path)],
+        "tags": [tag(path)],
         "operationId": f"{method.lower()}_{re.sub(r'\W+', '_', path).strip('_')}",
     }
     if op.description:
         operation["description"] = op.description
-    if parameters:
-        operation["parameters"] = parameters
+    if listed:
+        operation["parameters"] = listed
     if isinstance(op.request, str):
         operation["requestBody"] = {"required": True, "content": {op.request: {"schema": {"type": "object"}}}}
     elif op.request is not None:
@@ -147,31 +78,13 @@ def _document() -> dict[str, Any]:
     paths: dict[str, Any] = {}
     for (method, path), op in ROUTES.items():
         paths.setdefault(path, {})[method.lower()] = _operation(method, path, op)
-    requests = {m for op in ROUTES.values() if not isinstance(op.request, str) for m in models_of(op.request)}
-    refusals = [model for models in REFUSED.values() for model in models]
-    answered = {
-        model
-        for (method, _), op in ROUTES.items()
-        for model in [
-            *models_of(op.body),
-            *(refusals if method != "GET" else ()),
-            *(m for e in op.extra for m in e[3:]),
-        ]
-    }
-    _, defs = models_json_schema(
-        [(m, "validation") for m in requests] + [(m, "serialization") for m in answered - requests],
-        by_alias=True,
-        ref_template=REF,
-        schema_generator=_Generator,
-    )
-    schemas = _bounded(dict(sorted(defs.get("$defs", {}).items())))
     return {
         "openapi": "3.1.0",
         "info": {"title": "StarPulse API", "version": "1", "description": "Every route `starpulse serve` answers."},
         "servers": [{"url": "/"}],
         "tags": [{"name": name, "description": text} for name, text in TAGS.items()],
         "paths": paths,
-        "components": {"schemas": schemas},
+        "components": {"schemas": components((method, op) for (method, _), op in ROUTES.items())},
     }
 
 

@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
+from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.search import EmbeddingError
@@ -34,6 +35,7 @@ from starpulse.board.model.seam import (
     TaskRetirer,
     Written,
 )
+from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     CREATE_LISTS,
     CREATE_TEXT,
@@ -46,6 +48,18 @@ from starpulse.contracts.api.dto.requests import (
     TaskPatchOp,
     TaskPatchRequest,
 )
+from starpulse.contracts.api.dto.results import (
+    Archived,
+    Completed,
+    Created,
+    Dispatched,
+    Edited,
+    FreezeRequested,
+    Reopened,
+    Restored,
+    Retired,
+    TasksBatched,
+)
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import fallback_ask, in_description, paragraph_in
 from starpulse.contracts.task_events import FrozenEdit
@@ -55,10 +69,12 @@ from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     REPLAY_WAIT_S,
     Who,
+    batched,
     held_task,
     holder_refusal,
     not_held,
     record_written,
+    taken,
     who_of,
     with_request,
 )
@@ -103,8 +119,8 @@ def _board_sections(description: str, names: tuple[str, ...] = _BOARD_SECTIONS) 
     return "\n\n".join(kept)
 
 
-def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader) -> tuple[int, dict[str, Any]]:
-    """The full record of `task` from the board's reader: the HTTP status and JSON body.
+def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader) -> dict[str, Any]:
+    """The full record of `task` from the board's reader.
 
     The record is keyed by the task's editable fields, which the snapshot's small entry does not carry; the page
     opens it with this and sends back the value of each field it changes as the `base` of an edit. Reading is not LAN-limited, like the snapshot. An
@@ -117,11 +133,11 @@ def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: Tas
         task, held, archived, entered = feed.locate(task)
     archived = not held and archived
     if not held and not archived:
-        return not_held(feed, task)
+        raise not_held(feed, task)
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
-        return 404, {"error": f"{task} has no record to read"}
-    return 200, {
+        raise refusal(404, {"error": f"{task} has no record to read"})
+    return {
         "id": record.get("uuid") or "",
         "key": task,
         "aliases": record.get("aliases", []),
@@ -179,10 +195,10 @@ def _move_refused(
     started: Callable[[str], bool],
     reasoned: bool,
     resume: bool,
-) -> tuple[int, dict[str, Any]] | None:
+) -> Refusal | None:
     if reasoned:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
         if lane != feed.roles.done:
-            return 400, {"error": "a reason goes only with a move to Done"}
+            return refusal(400, {"error": "a reason goes only with a move to Done"})
         # a close sent again to a task already Done holds, like any move to its own lane
         return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
     if lane == agent["state"] or resume:
@@ -211,18 +227,15 @@ def _expanded_brief(changes: Mapping[str, Any], current: Mapping[str, Any]) -> d
 
 def _field_refusal(
     task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any]
-) -> tuple[int, dict[str, Any]] | None:
+) -> Refusal | None:
     for field in fields:
         if field not in current:
-            return 400, {"error": f"{field} is not an editable field of {task}"}
+            return refusal(400, {"error": f"{field} is not an editable field of {task}"})
         if field not in base:
-            return 400, {"error": f"the edit has no base for {field}"}
+            return refusal(400, {"error": f"the edit has no base for {field}"})
     if stale := [field for field in fields if _spelled(field, current[field]) != _spelled(field, base[field])]:
-        return 409, {
-            "error": f"{task} changed since it was opened: {', '.join(stale)}",
-            "stale": stale,
-            "current": {field: current[field] for field in stale},
-        }
+        changed = f"{task} changed since it was opened: {', '.join(stale)}"
+        return refusal(409, {"error": changed, "stale": stale, "current": {field: current[field] for field in stale}})
     return None
 
 
@@ -272,16 +285,15 @@ def _request_move(todo: dict[str, Any], comment: str, lane: str, who: Who, *, mo
     return f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
 
 
-def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> tuple[int, dict[str, Any]]:
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
+def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
+    taken(written)
     changed = ("notes" if field == _APPEND_NOTES else field for field in todo if field != _PLAN_REASON)
-    return 200, {
-        "task": task,
-        "changed": list(dict.fromkeys(changed)),
+    return Edited(
+        task=task,
+        changed=list(dict.fromkeys(changed)),
         **({"advice": written.advice} if written.advice else {}),
         **({"warnings": list(written.warnings)} if written.warnings else {}),
-    }
+    )
 
 
 def _edited(
@@ -293,7 +305,7 @@ def _edited(
     *,
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
-) -> tuple[int, dict[str, Any]]:
+) -> Edited:
     """One edit, as `patch_task` runs it.
 
     `base` holds the value each changed field had when the page read the task. The edit is refused 409 when any
@@ -307,15 +319,15 @@ def _edited(
     """
     base, changes, comment = dict(request.base), request.changes, request.comment or ""
     if not changes and not comment.strip():
-        return 400, {"error": 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'}
+        raise refusal(400, {"error": 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'})
     who = who_of(request)
     if (agent := held_task(feed, task)) is None:
-        return not_held(feed, task)
+        raise not_held(feed, task)
     lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
     resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
     reasoned = request.reason is not None
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
-        return refused
+        raise refused
     if reasoned and agent["state"] != lane:
         closing = f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}"
         comment = "\n".join(filter(None, (closing, comment.strip())))
@@ -323,15 +335,15 @@ def _edited(
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
     with EDIT_LOCK:
         if (current := read(task)) is None:
-            return 404, {"error": f"{task} has no record to read"}
+            raise refusal(404, {"error": f"{task} has no record to read"})
         if (brief := changes.get("brief")) is not None:
             if "description" in changes:
-                return 400, {"error": "an edit names a brief or a description, not both"}
+                raise refusal(400, {"error": "an edit names a brief or a description, not both"})
             changes = _expanded_brief(changes, current)
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON)}
         if refused := _field_refusal(task, fields, current, base):
-            return refused
+            raise refused
         todo = _changed(
             fields,
             changes,
@@ -342,19 +354,19 @@ def _edited(
         )
         comment = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if not todo and not comment.strip():
-            return 200, {"task": task, "changed": []}
+            return Edited(task=task, changed=[])
         written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
     return _edit_reply(task, todo, written)
 
 
 def _archive_one(
     feed: BoardFeed, archive: TaskArchiver, edit: TaskEditor, task: str, reason: str, who: Who
-) -> tuple[int, dict[str, Any]]:
-    """Archive one `task` for `delete_task`: the HTTP status and JSON body it answers."""
+) -> Archived:
+    """Archive one `task` for `delete_task`."""
     if (agent := held_task(feed, task)) is None:
         if feed.is_archived(task):
-            return 200, {"task": task, "requested": False}  # a retry of a write that applied
-        return not_held(feed, task)
+            return Archived(task=task, requested=False)  # a retry of a write that applied
+        raise not_held(feed, task)
     requested = who.actor == AGENT and agent["state"] != feed.roles.done
     if requested:
         written = record_written(
@@ -362,18 +374,15 @@ def _archive_one(
         )
     else:
         written = record_written(feed, task, who, lambda: archive(task, reason, actor=who.actor))
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task, "requested": requested}
+    taken(written)
+    return Archived(task=task, requested=requested)
 
 
-def _completed(task: str, feed: BoardFeed, complete: TaskCompleter) -> tuple[int, dict[str, Any]]:
+def _completed(task: str, feed: BoardFeed, complete: TaskCompleter) -> Completed:
     if held_task(feed, task) is None:
-        return not_held(feed, task)
-    written = complete(task)
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task}
+        raise not_held(feed, task)
+    taken(complete(task))
+    return Completed(task=task)
 
 
 def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
@@ -389,11 +398,11 @@ def _freeze_requested(
     edit: TaskEditor,
     started: Callable[[str], bool],
     live: Live | None,
-) -> tuple[int, dict[str, Any]]:
+) -> FreezeRequested:
     """Record a request that the task actor freeze `task`, or lift its freeze (`freeze` None): the actor alone writes
     `frozen`."""
     if (agent := held_task(feed, task)) is None:
-        return not_held(feed, task)
+        raise not_held(feed, task)
     freezing = freeze is not None
     first = f"{FREEZE_REQUEST} {freeze['reason']}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
@@ -401,21 +410,18 @@ def _freeze_requested(
     if (
         not freezing
         and frozen
-        and (refusal := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
+        and (why := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
     ):
-        return 409, {"error": refusal}
+        raise refusal(409, {"error": why})
     comment = f"{first}\n{REQUESTED_BY} {by}"
     written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task, "request": "freeze" if freezing else "unfreeze"}
+    taken(written)
+    return FreezeRequested(task=task, request="freeze" if freezing else "unfreeze")
 
 
-def _restored(task: str, who: Who, feed: BoardFeed, restore: TaskRestorer) -> tuple[int, dict[str, Any]]:
-    written = record_written(feed, task, who, lambda: restore(task))
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task}
+def _restored(task: str, who: Who, feed: BoardFeed, restore: TaskRestorer) -> Restored:
+    taken(record_written(feed, task, who, lambda: restore(task)))
+    return Restored(task=task)
 
 
 def _dispatched(
@@ -426,11 +432,11 @@ def _dispatched(
     started: bool,
     entrypoint: Entrypoint | None,
     live: Live | None,
-) -> tuple[int, dict[str, Any]]:
+) -> Dispatched:
     """The dispatch an `assignee` change names: it stands alone, and names the session to pin."""
     session = request.changes["assignee"]
     if set(request.changes) != {"assignee"} or not isinstance(session, str) or not session.strip():
-        return 400, {"error": "a dispatch changes only `assignee`, to the session to pin"}
+        raise refusal(400, {"error": "a dispatch changes only `assignee`, to the session to pin"})
     replaces = request.base.get("assignee")
     replaces = replaces if isinstance(replaces, str) else ""
     return dispatch_task(
@@ -446,21 +452,17 @@ def _reopened(
     reopen: TaskReopener,
     landed: Callable[[str], bool],
     opened: Callable[[str], bool],
-) -> tuple[int, dict[str, Any]]:
+) -> Reopened:
     if landed(task):
-        return 409, {"error": f"{task} has a merged pull request: its work shipped"}
+        raise refusal(409, {"error": f"{task} has a merged pull request: its work shipped"})
     who = who._replace(actor=TASK_ACTOR) if who.actor == AGENT else who
-    written = record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, ready=opened(task)))
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task}
+    taken(record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, ready=opened(task))))
+    return Reopened(task=task)
 
 
-def _retired(task: str, retire: TaskRetirer) -> tuple[int, dict[str, Any]]:
-    written = retire(task)
-    if not written.ok:
-        return 409, {"error": written.output, "skill": written.skill}
-    return 200, {"task": task}
+def _retired(task: str, retire: TaskRetirer) -> Retired:
+    taken(retire(task))
+    return Retired(task=task)
 
 
 def _create_details(request: CreateSpec) -> dict[str, Any]:
@@ -477,11 +479,9 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     return details
 
 
-def _searched(
-    spec: CreateSpec, who: Who, details: dict[str, Any], duplicates: Duplicates | None
-) -> tuple[int, dict[str, Any]] | str | None:
-    """The duplicate search of the create `spec` names: its record, which `details` then carries as `duplicate_search`,
-    or the refusal; None when the create is no search's to judge.
+def _searched(spec: CreateSpec, who: Who, details: dict[str, Any], duplicates: Duplicates | None) -> str | None:
+    """The duplicate search of the create `spec` names: its record, which `details` then carries as `duplicate_search`;
+    None when the create is no search's to judge. Raises the search's refusal.
 
     An agent's create names queries, or a `duplicateSearch` it was given, or a `source` the board holds one task for;
     one with none is refused, since the guard on its resolution has no candidates to hold it to.
@@ -489,22 +489,21 @@ def _searched(
     queries = spec.duplicateQueries or []
     if not queries and not spec.source:
         if duplicates is not None and who.actor == AGENT and not spec.duplicateSearch:
-            return 409, {
-                "error": "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`): words to search the board for a task that does this work"
-            }
+            named = "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`)"
+            raise refusal(409, {"error": f"{named}: words to search the board for a task that does this work"})
         return None
     if duplicates is None:
         if queries:
-            return 409, {"error": "this server keeps no search index, so it cannot search for a duplicate"}
+            raise refusal(409, {"error": "this server keeps no search index, so it cannot search for a duplicate"})
         return None
     text = "\n".join([spec.title, details["description"], *details.get("references", [])])
     try:
-        record = duplicate_search(duplicates, queries, text, source=spec.source or "")
+        return duplicate_search(duplicates, queries, text, source=spec.source or "")
     except Linked as linked:
-        return 409, {"error": f"LINKED {linked}; not filing a second task for the work an open task carries"}
+        why = f"LINKED {linked}; not filing a second task for the work an open task carries"
+        raise refusal(409, {"error": why}) from linked
     except EmbeddingError as exc:
-        return 409, {"error": f"the duplicate search failed: {type(exc).__name__}: {exc}"}
-    return record
+        raise refusal(409, {"error": f"the duplicate search failed: {type(exc).__name__}: {exc}"}) from exc
 
 
 class _Into(NamedTuple):
@@ -519,24 +518,21 @@ class _Into(NamedTuple):
     live: Live | None
 
 
-def _claim_refusal(session: str, status: str | None, into: _Into) -> tuple[int, dict[str, str]] | None:
+def _claim_refusal(session: str, status: str | None, into: _Into) -> Refusal | None:
     """Why `session` may not file a task as held by it, asked before the create so a refused one leaves no task."""
     if into.feed is None or into.dispatch is None:
-        return 501, {"error": "this deployment publishes no dispatch events, so a create takes no claim"}
+        return refusal(501, {"error": "this deployment publishes no dispatch events, so a create takes no claim"})
     roles = into.feed.roles
     if roles.ready is None or (status and lane_id(status) not in (roles.ready, roles.attention, roles.working)):
-        return 409, {
-            "error": "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
-        }
+        only = "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
+        return refusal(409, {"error": only})
     task = "the new task"
     return claimer_refusal(task, session, False, into.entrypoint, into.live) or holding_refusal(
         into.feed, task, session
     )
 
 
-def _create(
-    spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohort: bool = False
-) -> tuple[int, dict[str, Any]]:
+def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohort: bool = False) -> Created:
     """Create the task `spec` names, in the lane its `status` names or else the board's starting lane, with each
     `ref:<label>` dependency replaced by the id `siblings` holds for the label, then add it to the dependencies of each
     task its `blocks` names, and publish its `claim`; what could not be done once the task was filed is named under
@@ -544,25 +540,24 @@ def _create(
     who = who_of(spec)
     feed, board = into.feed, into.board
     if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
-        return refused
+        raise refused
     details = _create_details(spec)
-    searched = _searched(spec, who, details, into.duplicates)
-    if isinstance(searched, tuple):
-        return searched
-    if searched:
+    if searched := _searched(spec, who, details, into.duplicates):
         details["duplicateSearch"] = searched
     if "dependencies" in details:
         dependencies = [
             siblings.get(item[len(_REF) :], item) if item.startswith(_REF) else item for item in details["dependencies"]
         ]
         if unresolved := [item for item in dependencies if item.startswith(_REF)]:
-            return 409, {"error": f"depends on {', '.join(unresolved)}, which no earlier task in the batch created"}
+            missing = ", ".join(unresolved)
+            raise refusal(409, {"error": f"depends on {missing}, which no earlier task in the batch created"})
         details["dependencies"] = dependencies
     if spec.blocks:
         if feed is None or board is None:
-            return 409, {"error": "this board takes no blocks: it has no feed to check the blocked tasks against"}
+            why = "this board takes no blocks: it has no feed to check the blocked tasks against"
+            raise refusal(409, {"error": why})
         if refused := blocks_refusal(feed, spec.blocks, details.get("dependencies", [])):
-            return refused
+            raise refused
     # the id is the writer's to choose, so the lane is recorded under the id the write returns
     extra = {"cohort": True} if cohort else {}
     try:
@@ -575,56 +570,46 @@ def _create(
     except OperationalError as error:
         if "database is locked" not in str(error):
             raise
-        return 503, {"error": "the database is locked; send the create again"}
+        raise refusal(503, {"error": "the database is locked; send the create again"}) from error
     if not written.ok:
-        return 409, {
-            "error": written.output,
-            "skill": written.skill,
-            **({"duplicateSearch": searched} if searched else {}),
-        }
-    answer: dict[str, Any] = {"task": written.output}
+        raise refusal(
+            409,
+            {"error": written.output, "skill": written.skill, **({"duplicateSearch": searched} if searched else {})},
+        )
+    left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
     blocks = spec.blocks if feed is not None and board is not None else None
     if blocks and (unblocked := block_tasks(feed, written.output, blocks, who, board.read, board.edit)):
-        answer["unblocked"] = unblocked
+        left["unblocked"] = unblocked
     if spec.claim and feed is not None:
-        status, body = dispatch_task(
-            written.output, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live
-        )
-        if status != 200:
-            answer["unheld"] = body["error"]
-    return 201, answer
+        try:
+            dispatch_task(written.output, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live)
+        except Refusal as refused:
+            left["unheld"] = refused.model.error
+    return Created(task=written.output, **left)
 
 
-def _batched(
-    ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into, onto: Onto
-) -> tuple[int, dict[str, Any]]:
+def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into, onto: Onto) -> TasksBatched:
     siblings: dict[str, str] = {}
     claimed: set[str] = set()
     cohort = sum(isinstance(op, TaskCreateOp) for op in ops) > 1
-    results = []
-    for op in ops:
+
+    def applied(op: TaskCreateOp | TaskPatchOp | TaskArchiveOp) -> BaseModel:
         if isinstance(op, TaskPatchOp):
-            _, body = _patch(op, onto.feed.locate(op.task)[0], onto)
-        elif isinstance(op, TaskArchiveOp):
-            _, body = _archive_one(
-                onto.feed,
-                onto.board.archive,
-                onto.board.edit,
-                onto.feed.locate(op.task)[0],
-                op.reason or "",
-                who_of(op),
-            )
-        elif op.claim and op.session in claimed:
-            body = {"error": f"a session claims one task: an earlier op of this batch claimed one for {op.session}"}
-        else:
-            status, body = _REPLAYS.run(op.request_key, lambda op=op: _create(op, into, siblings, cohort=cohort))
-            if status == 201:
-                if op.ref:
-                    siblings[op.ref] = body["task"]
-                if op.claim and "unheld" not in body:
-                    claimed.add(str(op.session))
-        results.append(body)
-    return 200, {"results": results}
+            return _patch(op, onto.feed.locate(op.task)[0], onto)
+        if isinstance(op, TaskArchiveOp):
+            task = onto.feed.locate(op.task)[0]
+            return _archive_one(onto.feed, onto.board.archive, onto.board.edit, task, op.reason or "", who_of(op))
+        if op.claim and op.session in claimed:
+            why = f"a session claims one task: an earlier op of this batch claimed one for {op.session}"
+            raise refusal(409, {"error": why})
+        made = _REPLAYS.run(op.request_key, lambda: _create(op, into, siblings, cohort=cohort))
+        if op.ref:
+            siblings[op.ref] = made.task
+        if op.claim and made.unheld is None:
+            claimed.add(str(op.session))
+        return made
+
+    return TasksBatched(results=batched(ops, applied))
 
 
 def _board_keys(
@@ -648,8 +633,8 @@ def create_task(
     dispatch: Dispatcher | None = None,
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Create the task `request` names: 201 with the new task's id, or the refusal, which files nothing.
+) -> Created:
+    """Create the task `request` names: its id, or the refusal raised, which files nothing.
 
     `blocks` names tasks that gain the new task as a dependency, a Ready one moving to Waiting; a blocked task Done,
     archived, absent or closing a cycle refuses the create, and one whose write fails is named in `unblocked` beside the
@@ -689,7 +674,7 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
     return request.reason is not None and status is not None and lane_id(status) in back
 
 
-def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[str, Any]]:
+def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
@@ -701,13 +686,12 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[
         return _retired(task, board.retire)
     if _reopens(request, feed):
         if comment or changes.keys() - {"status", "archived"}:
-            return 400, {"error": "a reopen changes only `status`, and `archived` when it was archived"}
+            raise refusal(400, {"error": "a reopen changes only `status`, and `archived` when it was archived"})
         return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
     if "archived" in changes:
         if "status" in changes:
-            return 409, {
-                "error": f"only a Done task reopens, into {feed.roles.working} or {feed.roles.ready}: {task} does not"
-            }
+            lanes = f"{feed.roles.working} or {feed.roles.ready}"
+            raise refusal(409, {"error": f"only a Done task reopens, into {lanes}: {task} does not"})
         return _restored(task, who, feed, board.restore)
     if "assignee" in changes:
         return _dispatched(task, request, feed, onto.dispatch, onto.started(task), onto.entrypoint, onto.live)
@@ -730,8 +714,8 @@ def write_tasks(
     onto: Onto,
     create: TaskCreator,
     duplicates: Duplicates | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Run each op of `request.ops` as its own route does: 200 with one result per op, in order, that route's body or
+) -> TasksBatched:
+    """Run each op of `request.ops` as its own route does: one result per op, in order, that route's body or
     the `error` that refused it. One refusal leaves the others written.
 
     A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create naming
@@ -745,12 +729,12 @@ def write_tasks(
 @with_request(
     TaskPatchRequest, "Writing a task", context=lambda task, onto: {"keys": getattr(onto.board, "keys", None)}
 )
-def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[int, dict[str, Any]]:
-    """Change `task` as `PATCH /api/tasks/{id}` says: the HTTP status and JSON body of what the changed fields do."""
+def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
+    """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
     return _patch(request, task, onto)
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")
-def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> tuple[int, dict[str, Any]]:
+def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> Archived:
     """Archive `task` as `DELETE /api/tasks/{id}` says."""
     return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who_of(request))

@@ -57,5 +57,24 @@ machine_active = Table(
     Column("activated_at", Float, nullable=False),
 )
 
+#: Every machine ever activated, by the name it declares: its id outlives a retire.
+machines = Table(
+    "machines",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String, nullable=False, unique=True),
+)
+
+#: One row per state of the version each machine last activated, written in the activating transaction.
+machine_states = Table(
+    "machine_states",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
+    Column("key", String, nullable=False),
+    Column("role", String),
+    UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
+)
+
 #: The newest Task Event id, as a statement for `EventLog.run_on_wake`'s `signal`.
 NEWEST_EVENT = f"SELECT max(id) FROM {stream_events.name}"

@@ -1,6 +1,8 @@
 """The Task read model's tables. Only this package imports them (the `readmodel-table-private` import contract), so
 every row is written by the projector and read through `ReadModel`."""
 
+import uuid
+
 from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, Text, text
 
 metadata = MetaData()
@@ -10,8 +12,10 @@ metadata = MetaData()
 tasks = Table(
     "starpulse_tasks",
     metadata,
-    #: The key, the handle a person types; the stream is stored under `uuid`.
-    Column("id", String, nullable=False),
+    #: The key, the handle a person types. It and the `id` column keep the Task model's names, `id` and `uuid`, as their
+    #: column keys, so a statement and its parameters use those while the table stores `key` and `id`; a result row is
+    #: keyed by the stored name, so a read by name labels both.
+    Column("key", String, key="id", nullable=False),
     Column("seq", Integer, nullable=False),
     Column("version", Integer, nullable=False),
     Column("created_at", Float, nullable=False),
@@ -69,7 +73,7 @@ tasks = Table(
     #: Frozen since revision 0092, which carried it into `comments`: kept only for the release before it, so a new row holds [].
     Column("comments", JSON, nullable=False),
     #: The item's stored UUID (the key for a stream that has none): the stream's `subject_id`.
-    Column("uuid", String, primary_key=True),
+    Column("id", String, key="uuid", primary_key=True),
     #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
     #: and skill flow a working task holds in the machines (null off the working lane), its pull requests as `[{repo, number,
     #: state}]`.
@@ -79,7 +83,7 @@ tasks = Table(
     Column("prs", JSON, nullable=False, server_default="[]"),
     Index("ux_starpulse_tasks_id", "id", unique=True),
     Index("ix_starpulse_tasks_seq", "seq"),
-    Index("ix_starpulse_tasks_lower_id", text("lower(id)")),
+    Index("ix_starpulse_tasks_lower_id", text("lower(key)")),
     Index("ix_starpulse_tasks_live_id", "id", sqlite_where=text("archived = 0")),
     Index("ix_starpulse_tasks_live_state", "state", "id", sqlite_where=text("archived = 0")),
     Index("ix_starpulse_tasks_live_milestone", "milestone", sqlite_where=text("archived = 0")),
@@ -111,10 +115,12 @@ Index(
 )
 
 #: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
+#: `task_id` is the Task's `id`.
 board_keys = Table(
     "starpulse_board_keys",
     metadata,
-    Column("token", String, primary_key=True),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("token", String, nullable=False, unique=True),
     Column("task_id", String, nullable=False),
     Column("kind", String, nullable=False),
     Index("ix_starpulse_board_keys_task", "task_id"),
@@ -142,7 +148,7 @@ machine_tasks = Table(
 criteria = Table(
     "starpulse_task_criteria",
     metadata,
-    Column("task_uuid", String, ForeignKey("starpulse_tasks.uuid", ondelete="CASCADE"), primary_key=True),
+    Column("task_uuid", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE"), primary_key=True),
     Column("kind", String, primary_key=True),
     Column("n", Integer, primary_key=True),
     Column("text", Text, nullable=False),

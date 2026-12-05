@@ -192,7 +192,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.writers = writers
     machine.citations = _citations(document["events"])
     machine.source = document.get("source")
-    roles = {name: _role(state) for name, state in document["states"].items()}
+    roles = {name: declared_role(state) for name, state in document["states"].items()}
     machine.roles = roles
     labels = {name: state.get("label", name) for name, state in document["states"].items()}
     aliases = {old: name for name, state in document["states"].items() for old in state.get("aliases", ())}
@@ -305,5 +305,5 @@ def _sources(transition: Mapping[str, Any]) -> list[str]:
     return [transition["from"]] if isinstance(transition["from"], str) else transition["from"]
 
 
-def _role(declared: Mapping[str, Any]) -> str | None:
+def declared_role(declared: Mapping[str, Any]) -> str | None:
     return "initial" if declared.get("initial") else "final" if declared.get("final") else declared.get("role")

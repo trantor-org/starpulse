@@ -10,10 +10,13 @@ from typing import TYPE_CHECKING
 
 from starlette.requests import Request
 
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.requests import IncidentRequest
+from starpulse.contracts.api.dto.results import Accepted
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole
+from starpulse.views.adapters.inbound.api.writing import returned, whole
 from starpulse.views.application.commands.guard import with_request
 
 if TYPE_CHECKING:  # annotation only
@@ -24,14 +27,14 @@ def routes(api: Api) -> list[ApiRoute]:
     feed, open_incident = api.feed, api.services.open_incident
 
     @with_request(IncidentRequest, "Opening an incident")
-    def request(incident: IncidentRequest) -> tuple[int, dict]:
+    def request(incident: IncidentRequest) -> Accepted:
         if open_incident is None:
-            return 501, {"error": "this server opens no incident: its task actor is off"}
+            raise refusal(501, {"error": "this server opens no incident: its task actor is off"})
         if not incident.session:
-            return 400, {"error": "an incident open names the finder's `session`"}
+            raise refusal(400, {"error": "an incident open names the finder's `session`"})
         owner = feed.task(feed.locate(incident.owner)[0], lean=True) if incident.owner else None
         if incident.owner and (owner is None or owner["state"] == feed.roles.done):
-            return 404, {"error": f"the incident owner {incident.owner} is not an open task"}
+            raise refusal(404, {"error": f"the incident owner {incident.owner} is not an open task"})
         row = {
             "type": incident.type,
             "key": incident.key,
@@ -42,9 +45,16 @@ def routes(api: Api) -> list[ApiRoute]:
             **({"areas": incident.areas} if incident.areas else {}),
         }
         open_incident(f"incident.{incident.type}.{incident.key}", row)
-        return 202, {"accepted": True}
+        return Accepted(accepted=True)
 
-    def write(http: Request) -> tuple[int, dict]:
+    def write(http: Request) -> Accepted:
         return request(client(http), whole(http))
 
-    return [WriteRoute("/incidents", ("PUT",), written("ingest", write))]
+    return [
+        WriteRoute(
+            "/incidents",
+            ("PUT",),
+            returned("ingest", write, 202),
+            op=Op("Open an incident through the task actor", BODIES["ingest"], IncidentRequest, status=("202",)),
+        )
+    ]

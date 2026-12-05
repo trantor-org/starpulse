@@ -88,6 +88,17 @@ def classified(row: Row) -> list[NewEvent]:
 step("shape-fields-from-edited-labels")(classified)
 
 
+@step("decide-kind-field")
+def decided(row: Row) -> list[NewEvent]:
+    """The kind alone of `classified`, for a `kind-decide` Task: ADR010 reads the field of a decide task archived before
+    the first step ran."""
+    if row["legacy"]:
+        raise CannotUpcast(row["legacy"])
+    if row.get("kind") is not None or from_labels(row["labels"]).get("kind") != "decide":
+        return []
+    return [NewEvent("FieldsEdited", {"changes": {"kind": "decide"}}, MIGRATION, MIGRATION)]
+
+
 @step("strip-shape-labels")
 def stripped(row: Row) -> list[NewEvent]:
     """The edit that takes the `kind-`, `size-` and `mode-` labels off an open Task, whose fields hold what they named

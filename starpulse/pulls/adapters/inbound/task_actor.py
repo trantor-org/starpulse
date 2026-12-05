@@ -146,7 +146,7 @@ MERGED_WAITING_METRIC = "starpulse_task_actor_merged_review_waiting"
 DERIVE_METRIC = "starpulse_task_actor_derive_seconds"
 TOUCH_METRIC = "starpulse_task_actor_touches_total"
 IDLE_HOLDERS_METRIC = "starpulse_task_actor_idle_holders"
-IDLE_SECONDS_METRIC = "starpulse_task_actor_idle_holder_seconds"
+IDLE_SINCE_METRIC = "starpulse_task_actor_idle_holder_since_timestamp_seconds"
 READY_METRIC = "starpulse_task_actor_ready_tasks"
 HOLDER_RESUME = "HOLDER_RESUME"
 #: The wake of a holder whose answered task has a ready pull request the answer's hold keeps out of Review: the replies
@@ -832,8 +832,8 @@ class TaskActor:
 
     def _idle_holders(self) -> tuple[int, float, int]:
         """The In Progress tasks whose session reads settled with no event awaited (a settle the actor left to a resume
-        that did not wake it, an attended task's excepted: its operator drives that session), the seconds the oldest has
-        been so, and the Ready tasks waiting."""
+        that did not wake it, an attended task's excepted: its operator drives that session), when the oldest became so
+        (0 when none; a time, not an age, since the text is rewritten only after a turn), and the Ready tasks waiting."""
         since, ready = [], 0
         for agent in self._feed.open_tasks():
             if agent["state"] == self._feed.roles.ready:
@@ -842,7 +842,7 @@ class TaskActor:
                 placed = self._feed.machine_task(HARNESS_MACHINE, agent["id"])
                 if placed and placed["state"] != "active" and not self._awaits(agent):
                     since.append(placed["active"])
-        return len(since), max(time.time() - min(since), 0.0) if since else 0.0, ready
+        return len(since), min(since, default=0.0), ready
 
     def _merged_waiting(self) -> int:
         counted_at, waiting = self._waiting
@@ -875,7 +875,7 @@ class TaskActor:
     def _held_lines(held: tuple[int, int, tuple[int, float, int]] | None) -> list[str]:
         if held is None:
             return []
-        pin_held, waiting, (idle, idle_s, ready) = held
+        pin_held, waiting, (idle, idle_since, ready) = held
         return [
             f"# HELP {PIN_HELD_METRIC} Waiting tasks whose dependencies are done but wait for a pin bump to merge.",
             f"# TYPE {PIN_HELD_METRIC} gauge",
@@ -886,9 +886,9 @@ class TaskActor:
             f"# HELP {IDLE_HOLDERS_METRIC} In Progress tasks whose session is settled with no CI check or awaited machine to wait on.",
             f"# TYPE {IDLE_HOLDERS_METRIC} gauge",
             f"{IDLE_HOLDERS_METRIC} {idle}",
-            f"# HELP {IDLE_SECONDS_METRIC} Seconds the longest such session has been settled; 0 when none.",
-            f"# TYPE {IDLE_SECONDS_METRIC} gauge",
-            f"{IDLE_SECONDS_METRIC} {idle_s:.0f}",
+            f"# HELP {IDLE_SINCE_METRIC} Epoch seconds the longest-settled such session became so; 0 when none.",
+            f"# TYPE {IDLE_SINCE_METRIC} gauge",
+            f"{IDLE_SINCE_METRIC} {int(idle_since)}",
             f"# HELP {READY_METRIC} Tasks in the Ready lane.",
             f"# TYPE {READY_METRIC} gauge",
             f"{READY_METRIC} {ready}",

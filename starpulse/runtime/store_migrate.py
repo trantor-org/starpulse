@@ -28,6 +28,7 @@ lazy from sqlalchemy.engine import make_url
 lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, revision, settled as at_head
+lazy from starpulse.event_log.migration_steps import STEPS
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
@@ -151,7 +152,7 @@ def maintain(
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
     With `fold` (the `starpulse migrate` run) it folds the Task History and the `machine:events` the store holds past
     the read model's checkpoints, placing machine tasks with `keys`, then runs the migration steps over the open Tasks
-    and folds what they append, and once per store gives back the criteria revision 0113 deleted
+    (and gives an archived `kind-decide` Task its kind) and folds what they append, and once per store gives back the criteria revision 0113 deleted
     (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
     a migration, and `starpulse replay` repairs a named Task. The stored snapshot is emptied only when its own table
     definition changed.
@@ -164,6 +165,11 @@ def maintain(
             projector = Projector(engine, EventStore(engine), log=log, drawn=machines, keys=keys)
             projector.catch_up()
             report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
+            decide = {"decide-kind-field": STEPS["decide-kind-field"]}
+            archived = run_steps(EventStore(engine), ReadModel(engine).archived_unkinded_decide_uuids(), decide)
+            logger.info("migrate: gave archived decide tasks their kind in %d events", archived.appended)
+            if archived.legacy:
+                logger.warning("migrate: archived decide tasks left legacy: %s", ", ".join(archived.legacy))
             logger.info(
                 "migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy)
             )

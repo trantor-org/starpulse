@@ -36,7 +36,7 @@ _VALUED = ("autopilot", "harness", "theme", "prefs", "board")
 
 def _taken[M: BaseModel](model: type[M], what: str, source: str, raw: bytes) -> M:
     if not may_write(source):
-        raise refusal(*source_refusal(what, source))
+        raise source_refusal(what, source)
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 

@@ -5,19 +5,18 @@
   `state` when named, paged by `offset` and `limit` (422 for a missing machine or range, or a range backwards).
 """
 
-
 from starlette.requests import Request
-from starlette.responses import Response
 
-from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.pages import DailyReports
+from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.daily_reports import daily_reports_list
-from starpulse.views.model.encoding import encode
 
 
-@reading
-def listed(request: Request) -> Response:
-    return answer(request, encode("daily_reports", daily_reports_list(query(request), seams(request).history)), 200)
+@answers("daily_reports")
+def listed(request: Request) -> DailyReports:
+    return daily_reports_list(query(request), seams(request).history)
 
 
 routes: list[ApiRoute] = [
@@ -25,5 +24,10 @@ routes: list[ApiRoute] = [
         "/daily-reports",
         listed,
         frozenset({"offset", "limit", "machine", "since", "until", "state", "bucket"}),
+        op=Op(
+            "One machine's daily report of counts and durations",
+            BODIES["daily_reports"],
+            required=("machine", "since", "until"),
+        ),
     )
 ]

@@ -50,6 +50,7 @@ from starpulse.runtime.config_model import (
     RunsInstanceFile,
     memory_limit,
 )
+from starpulse.runtime.hold import REHEARSE_ENV
 from starpulse.runtime.nats_server import Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
 from starpulse.sessions.harness import ADAPTERS, configured
@@ -413,10 +414,6 @@ def _board(table: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raise ConfigError(f"board type {kind!r} is not native")
     return kind, board
 
-
-#: Set to `{"database_url", "archive_dir"}` as JSON by `starpulse rehearse`: every process it starts then loads the config
-#: as `rehearsal` reshapes it.
-REHEARSE_ENV = "STARPULSE_REHEARSE"
 
 #: The keys that reach a service beyond the store or answer on a network address: a rehearsal drops each.
 _OUTBOUND = (

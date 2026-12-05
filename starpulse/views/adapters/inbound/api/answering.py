@@ -5,11 +5,11 @@ import functools
 import ipaddress
 import logging
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 from anyio import to_thread
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import compile_path
@@ -23,7 +23,9 @@ if TYPE_CHECKING:  # annotation only
 logger = logging.getLogger(__name__)
 
 PLACE = "starpulse.place"  # in a request's scope: its place among the streams open
-WORKERS = "starpulse.workers"  # in a request's scope: the limiter of the threads it runs on, the reserve for a light one
+WORKERS = (
+    "starpulse.workers"  # in a request's scope: the limiter of the threads it runs on, the reserve for a light one
+)
 CAUGHT_UP_S = "starpulse.caught_up_s"  # in a request's scope: the seconds it waited to apply what the workers keep
 ROUTE = "starpulse.route"  # in a traced request's scope: its route template, the label a metric may carry
 RAN = "starpulse.ran"  # in a traced request's scope: what its worker thread calls once it has the request
@@ -110,7 +112,9 @@ def _built[T](request: Request, work: Callable[[], T]) -> T | Response:
 async def on_worker(request: Request, work: Callable[[], Response]) -> Response:
     """Run `work` for `request` on a worker thread."""
     return await to_thread.run_sync(
-        lambda: _built(request, work), abandon_on_cancel=True, limiter=request.scope.get(WORKERS, request.app.state.workers)
+        lambda: _built(request, work),
+        abandon_on_cancel=True,
+        limiter=request.scope.get(WORKERS, request.app.state.workers),
     )
 
 
@@ -122,3 +126,21 @@ def reading(work: Callable[[Request], Response]) -> Callable[[Request], Awaitabl
         return await on_worker(request, lambda: work(request))
 
     return endpoint
+
+
+def answers(
+    kind: str, status: Callable[[Any], int] = lambda _: 200
+) -> Callable[[Callable[[Request], BaseModel | Encoded]], Callable[[Request], Awaitable[Response]]]:
+    """The decorated read, which returns a `kind` model (or one `Encoded` already) and raises its refusals, as an
+    endpoint on a worker thread, answered with the `status` of what it returned."""
+
+    def decorate(work: Callable[[Request], BaseModel | Encoded]) -> Callable[[Request], Awaitable[Response]]:
+        @functools.wraps(work)
+        def handle(request: Request) -> Response:
+            made = work(request)
+            body = made if isinstance(made, Encoded) else encode(kind, made)
+            return answer(request, body, status(made))
+
+        return reading(handle)
+
+    return decorate

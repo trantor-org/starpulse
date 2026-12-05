@@ -1175,8 +1175,9 @@ lists the sessions, the loop still settles and records them, and a task it alrea
 logs `StarPulse scheduler: restored N in-flight`. A start still inside 15 minutes (`START_COOLDOWN`) is not admitted
 even when the in-flight row is missing, so a restart that lost that row does not send a second `started`.
 Each row is written only when it changed. The sample's time and the host's CPU and memory percentages move on every
-pass, so the kept sample is rewritten only when a session or review count or a limit changes, or a dimension becomes
-full or stops being full. A restart shows that sample, with its own `sampledAt`, until the first live pass.
+pass, so the kept sample is rewritten only when a session or review count or a limit changes, a dimension becomes
+full or stops being full, or it is the first pass since a start was wanted, which moves
+`starpulse_autopilot_sampled_timestamp_seconds` past that want. A restart shows that sample, with its own `sampledAt`, until the first live pass.
 Held `session-ended` tasks and harness pauses live in the history store, so a restart still keeps those tasks out of
 admission and keeps that harness paused.
 
@@ -1395,11 +1396,13 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   actor has tried or been refused a move for them; compare with the moves landed, the `starpulse_task_actor_latency_seconds_count`
   rate. The actor reads its lock-held series (this one and `pin_held`) with a 2 s timed acquire and
   omits them when it cannot, so a stuck turn never blocks the scrape; the recovery gauge needs no lock.
-- `starpulse_task_actor_idle_holders`, `starpulse_task_actor_idle_holder_seconds` and `starpulse_task_actor_ready_tasks`:
-  the In Progress tasks whose session reads settled (the harness machine not `active`) with no event to wait on (no open
-  pull request with pending checks, no awaited machine placement), the seconds the oldest has been settled (0 when none),
-  and the Ready tasks. They are read from the board at each scrape, so a resume that wakes the session clears them. The
-  `starpulse-idle-holders-block-ready` rule notifies when the oldest has idled over an hour, they are half or more of
+- `starpulse_task_actor_idle_holders`, `starpulse_task_actor_idle_holder_since_timestamp_seconds` and
+  `starpulse_task_actor_ready_tasks`: the In Progress tasks whose session reads settled (the harness machine not
+  `active`) with no event to wait on (no open pull request with pending checks, no awaited machine placement), when the
+  oldest settled (epoch seconds, 0 when none), and the Ready tasks. The actor rewrites them after each of its turns, so
+  a resume that wakes the session clears them; the holder's age is `time()` minus the timestamp, which keeps growing
+  while nothing changes. The `starpulse-idle-holders-block-ready` rule notifies when the oldest has idled over an hour,
+  they are half or more of
   `starpulse_board_in_progress_tasks`, and Ready work waits; it never moves a task.
 
 A hold or flag comment lists the first three reasons and a count of the rest, and is clipped to 4000 characters

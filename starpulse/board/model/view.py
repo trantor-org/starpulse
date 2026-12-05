@@ -7,6 +7,7 @@ from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
 from starpulse.github.model.pulls import pull_url
+from starpulse.machine_engine.model.board_lanes import ARCHIVED
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
 
@@ -109,13 +110,16 @@ def skill_of(substate: str | None, flow: dict[str, Any] | None) -> dict[str, Any
     }
 
 
-def _lane(agent: dict[str, Any], phase: str | None) -> str:
-    """The lane a task reads in: a task whose In Progress phase is `parked` waits, whatever lane the board still holds."""
-    return "waiting" if agent["state"] == "in_progress" and phase == "parked" else agent["state"]
+def read_lane(state: str, phase: str | None = None, *, archived: bool = False, done: str | None = None) -> str:
+    """The lane a task in the `state` column reads in: `archived` for an archived one outside the `done` column, else
+    `waiting` while its In Progress phase is `parked`, whatever lane the board still holds."""
+    if archived and state != done:
+        return ARCHIVED
+    return "waiting" if state == "in_progress" and phase == "parked" else state
 
 
 def lanes_read_in(column: str) -> list[str]:
-    """The lanes whose tasks may read in `column`, the reverse of `_lane`."""
+    """The lanes whose tasks may read in `column`, the reverse of `read_lane`."""
     return [column, "in_progress"] if column == "waiting" else [column]
 
 
@@ -156,7 +160,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
     return {
         "id": agent["id"],
         "title": agent["title"],
-        "lane": _lane(agent, phase),
+        "lane": read_lane(agent["state"], phase),
         "phase": phase,
         "substate": substate,
         "skill": skill,

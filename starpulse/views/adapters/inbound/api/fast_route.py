@@ -1,16 +1,22 @@
 """A route of the page's API as FastAPI serves and documents it: the Starlette endpoint of the table, its own middleware, and
 a HEAD answered as the GET it follows."""
 
+import functools
+import operator
 from collections.abc import Sequence
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
+from starpulse.contracts.api.declared import REF, Op, components, models_of, parameters, tag
+from starpulse.contracts.api.dto.errors import REFUSED, ApiError
 from starpulse.views.adapters.inbound.api.table import Endpoint
 
 
@@ -20,13 +26,82 @@ def _shim(handler: Endpoint) -> Endpoint:
     async def endpoint(request: Request) -> Response:
         return await handler(request)
 
-    endpoint.__name__, endpoint.__module__ = handler.__name__, handler.__module__  # the route's name and its resource module
+    endpoint.__name__, endpoint.__module__ = (
+        handler.__name__,
+        handler.__module__,
+    )  # the route's name and its resource module
     return endpoint
 
 
+def _union(models: Sequence[type[BaseModel]]) -> Any:
+    return functools.reduce(operator.or_, models)
+
+
+def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
+    """The `APIRoute` options that document `op`. None of them changes what the route reads or answers: its endpoint
+    reads the request itself and returns a built response."""
+    path = path.replace(":path}", "}")
+    failed = [model for model in models_of(op.body) if issubclass(model, ApiError)]
+    answer = _union([model for model in models_of(op.body) if model not in failed])
+    responses: dict[int | str, dict[str, Any]] = {}
+    for status, media, description, *model in op.extra:
+        declared = responses.setdefault(int(status), {"description": description})
+        if media == "application/json":
+            declared["model"] = model[0] if model else answer
+        else:
+            declared.setdefault("content", {})[media] = {"schema": {"type": "string"}}
+    if method != "GET":  # one model of each status, so no schema stands under two
+        for status, bodies in REFUSED.items():
+            responses.setdefault(status, {"description": "A refusal"})["model"] = _union(bodies)
+    elif failed:
+        responses["4XX"] = {"description": "A refusal", "model": _union(failed)}
+
+    extra: dict[str, Any] = {}
+    if listed := parameters(path, op):
+        extra["parameters"] = listed
+    if op.request is not None:
+        media, schema = (
+            (op.request, {"type": "object"})
+            if isinstance(op.request, str)
+            else ("application/json", {"$ref": REF.format(model=op.request.__name__)})
+        )
+        extra["requestBody"] = {"required": True, "content": {media: {"schema": schema}}}
+    return {
+        "summary": op.summary,
+        "description": op.description or None,
+        "tags": [tag(path)],
+        "status_code": int(op.status[0]),
+        "response_model": answer,
+        "responses": responses,
+        "openapi_extra": extra,
+    }
+
+
+class DocumentedApp(FastAPI):
+    """FastAPI, whose document holds the component schemas of what its routes declare as `components` makes them:
+    FastAPI's own pass drops a null default and holds no request model, since no endpoint declares one."""
+
+    def openapi(self) -> dict[str, Any]:
+        document = super().openapi()
+        declared = [route.declared for route in self.routes if isinstance(route, FastRoute) and route.declared]
+        document["components"] = {"schemas": components(declared)}
+        return document
+
+
 class FastRoute(APIRoute):
-    def __init__(self, path: str, handler: Endpoint, *, middleware: Sequence[Middleware] = (), **options: Any) -> None:
-        super().__init__(path, _shim(handler), response_model=None, **options)
+    def __init__(
+        self,
+        path: str,
+        handler: Endpoint,
+        *,
+        op: Op | None = None,
+        middleware: Sequence[Middleware] = (),
+        **options: Any,
+    ) -> None:
+        method = next(iter(options["methods"]))
+        self.declared = None if op is None else (method, op)
+        documented = {"response_model": None} if op is None else _documented(method, path, op)
+        super().__init__(path, _shim(handler), **documented, **options)
         for layer, args, kwargs in reversed(middleware):
             self.app = layer(self.app, *args, **kwargs)
 

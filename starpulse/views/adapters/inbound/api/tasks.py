@@ -9,10 +9,13 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.adapters.holder_idle import started as started_by
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.api.dto.requests import CreateRequest, TaskBatchRequest, TaskPatchRequest, TaskStartRequest
 from starpulse.contracts.task_keys import native_keys
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import whole, whole_body, written
+from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_body
 from starpulse.views.application.commands.duplicates import Duplicates
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
@@ -41,8 +44,13 @@ def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
 
 
 def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
+    found: dict[str, tuple[int, dict[str, Any]]] = {}
     with api.feed.pinned_rows(together), api.board.reading(together):
-        found = {name: task_record(api.feed, api.board.read, name, api.board.read_archived) for name in names}
+        for name in names:
+            try:
+                found[name] = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
+            except Refusal as refused:  # the task query reads a refusal as its status and body
+                found[name] = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
         links = api.feed.cited_each([name for name, (status, _) in found.items() if status == 200])
     for name, pulls in cited_pulls(api.services.pulls, links).items():
         if pulls:
@@ -75,7 +83,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/{id:path}/start",
             ("POST",),
-            written(
+            returned(
                 "start",
                 lambda request: start_task(
                     client(request),
@@ -89,11 +97,12 @@ def routes(api: Api) -> list[ApiRoute]:
                     dispatch=services.dispatch,
                 ),
             ),
+            op=Op("Start a session on a task and pin it as the holder", BODIES["start"], TaskStartRequest),
         ),
         WriteRoute(
             "/tasks",
             ("POST",),
-            written(
+            returned(
                 "create",
                 whole_body(
                     lambda client, raw: create_task(
@@ -108,31 +117,40 @@ def routes(api: Api) -> list[ApiRoute]:
                         live=services.live,
                     )
                 ),
+                201,
             ),
+            op=Op("Create a task", BODIES["create"], CreateRequest, status=("201",)),
         ),
         WriteRoute(
             "/tasks/batch",
             ("POST",),
-            written("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create, duplicates))),
+            returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create, duplicates))),
+            op=Op("Create, patch and archive many tasks, in order", BODIES["task_batch"], TaskBatchRequest),
         ),
         WriteRoute(
             "/tasks/{id:path}",
             ("PATCH",),
-            written(
+            returned(
                 "task_patch",
                 lambda request: patch_task(
                     client(request), whole(request), feed.locate(request.path_params["id"])[0], onto
                 ),
             ),
+            op=Op(
+                "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, ask for a freeze or unfreeze, or dispatch a session to it",
+                BODIES["task_patch"],
+                TaskPatchRequest,
+            ),
         ),
         WriteRoute(
             "/tasks/{id:path}",
             ("DELETE",),
-            written(
+            returned(
                 "task_delete",
                 lambda request: delete_task(
                     client(request), whole(request) or b"{}", feed.locate(request.path_params["id"])[0], feed, board
                 ),
             ),
+            op=Op("Archive a task, recording the `reason` its optional body names", BODIES["task_delete"]),
         ),
     ]

@@ -65,6 +65,8 @@ from starpulse.board.model.feed.views import CARD_FIELDS, with_model
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest
 from starpulse.contracts.api.dto.task_graph import (
     ID,
     GraphBoard,
@@ -1659,7 +1661,36 @@ async def serve(request: Request) -> Response:
         request_durations.observe("/graphql", frozenset(), b"", client, time.monotonic() - started, *labels)
 
 
-routes: list[ApiRoute] = [WriteRoute("/graphql", ("POST",), serve)]
+_DECLARED = Op(
+    "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
+    BODIES["graphql"],
+    GraphqlRequest,
+    extra=(
+        (
+            "200",
+            "text/event-stream",
+            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
+        ),
+        (
+            "404",
+            "application/json",
+            "An `occurrences` subscription for an event no workflow is tied to",
+            GraphqlNotFound,
+        ),
+        (
+            "410",
+            "application/json",
+            "The `from` position is no longer held: the error code is `REREAD`, and the client reads the task list again",
+            GraphqlGone,
+        ),
+    ),
+    description=(
+        "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, "
+        "`occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. "
+        f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```"
+    ),
+)
+routes: list[ApiRoute] = [WriteRoute("/graphql", ("POST",), serve, op=_DECLARED)]
 
 
 if __name__ == "__main__":  # python -m starpulse.views.adapters.inbound.api.graphql writes schemas/tasks.graphql

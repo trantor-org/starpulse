@@ -19,7 +19,7 @@ from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import RETRY_AFTER_S, checked, may_write, source_refusal, write_refusal
 from starpulse.views.model.encoding import encode
 
-TaskWrite = Callable[[str, bytes], tuple[int, dict]]
+TaskWrite = Callable[[str, bytes], object]
 Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
@@ -75,14 +75,7 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
     return endpoint
 
 
-def answered(request: Request, kind: str, body: dict, status: int) -> Response:
-    """The write's answer, raising its refusal for a status of 400 or more."""
-    if status >= 400:
-        raise refusal(status, body)
-    return answer(request, encode(kind, body), status)
-
-
-def _cross_site(request: Request) -> tuple[int, dict[str, str]] | None:
+def _cross_site(request: Request) -> Refusal | None:
     headers = request.headers
     return write_refusal(headers.get("Origin"), headers.get("Host"), headers.get("Content-Type"))
 
@@ -90,7 +83,7 @@ def _cross_site(request: Request) -> tuple[int, dict[str, str]] | None:
 def refused(request: Request) -> Response | None:
     """The refusal of a write another web page may have sent, or None; `/graphql` takes it for its POST."""
     found = _cross_site(request)
-    return None if found is None else answer(request, encode("error", found[1]), found[0])
+    return None if found is None else answer(request, encode("error", found.model), found.status)
 
 
 def body(request: Request, size: int) -> bytes:
@@ -121,33 +114,27 @@ def create_body[M: BaseModel](request: Request, model: type[M], listing: Callabl
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 
-def written(kind: str, work: Callable[[Request], tuple[int, dict]]) -> Callable[[Request], Awaitable[Response]]:
-    """`work` as a `kind` body, on a worker; `write_guard` has refused a write it must not answer before it runs."""
+def returned(
+    kind: str, work: Callable[[Request], object], status: int = 200
+) -> Callable[[Request], Awaitable[Response]]:
+    """`work`, which returns a `kind` model and raises its refusals, answered with `status`, on a worker; None where a
+    deployment leaves the route unconfigured. `write_guard` has refused a write it must not answer before it runs."""
 
-    def handle(request: Request) -> Response:
-        status, answered_body = work(request)
-        return answered(request, kind, answered_body, status)
-
-    return writing(handle)
-
-
-def returned(kind: str, work: Callable[[Request], object], status: int = 200) -> Callable[[Request], Awaitable[Response]]:
-    """`work`, which returns a `kind` model and raises its refusals, answered with `status`, on a worker."""
-
-    def handle(request: Request) -> Response:
-        return answer(request, encode(kind, work(request)), status)
+    def handle(request: Request) -> Response | None:
+        made = work(request)
+        return None if made is None else answer(request, encode(kind, made), status)
 
     return writing(handle)
 
 
-def whole_body(handler: TaskWrite) -> Callable[[Request], tuple[int, dict]]:
+def whole_body(handler: TaskWrite) -> Callable[[Request], object]:
     """`handler` over the client's address and the request's whole body."""
     return lambda request: handler(client(request), whole(request))
 
 
-def pushed(request: Request, kind: str, ingest: Pushed, limit: int) -> Response:
-    """Answer one token-guarded push; a body over `limit` is refused unread and the connection closed, since the body
-    it left cannot be skipped."""
+def pushed(request: Request, ingest: Pushed, limit: int) -> dict:
+    """What `ingest` answers one token-guarded push, raising its refusal; a body over `limit` is refused unread and the
+    connection closed, since the body it left cannot be skipped."""
     try:
         declared = int(request.headers.get("Content-Length") or 0)
     except ValueError:
@@ -155,7 +142,9 @@ def pushed(request: Request, kind: str, ingest: Pushed, limit: int) -> Response:
     if declared > limit:
         raise refusal(413, {"error": f"a body is at most {limit} bytes"}, close=True)
     status, result = ingest(request.headers.get("Authorization"), body(request, max(declared, 0)))
-    return answered(request, kind, result, status)
+    if status >= 400:
+        raise refusal(status, result)
+    return result
 
 
 async def write_guard(request: Request) -> None:
@@ -165,7 +154,7 @@ async def write_guard(request: Request) -> None:
     if refused is None and not may_write(source := client(request)):
         refused = source_refusal("A write", source)
     if refused is not None:
-        raise refusal(*refused)
+        raise refused
 
 
 async def refuse(request: Request, refusal: Refusal) -> Response:

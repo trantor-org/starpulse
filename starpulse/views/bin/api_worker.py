@@ -28,6 +28,7 @@ from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
+from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
@@ -241,7 +242,11 @@ def serve_page(
         if config.webhook_producer and cloudevents
         else None,
         policies=lambda: policy_rows(log.engine, config.board, base),
-        documents=lambda: host.documents(config, base),
+        documents=project_machines.Watched(
+            lambda: host.documents(config, base),
+            base,
+            base / str(config.board["machine"]) if "machine" in config.board else None,
+        ),
         scrape_cache_s=SCRAPE_CACHE_S,
         actor_metrics=actor_metrics,
         # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep

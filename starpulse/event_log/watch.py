@@ -185,6 +185,10 @@ class _InotifyDirectories:
                 added = True
         return added
 
+    def covers_all(self) -> bool:
+        """Whether every wanted directory, or its nearest existing ancestor, is watched."""
+        return all(_nearest(directory) in self._watched.values() for directory in self._wanted)
+
     def fileno(self) -> int:
         return self._fd
 
@@ -262,7 +266,7 @@ class _KqueueDirectories:
 
 def open_directory_watch(directories: Iterable[Path]) -> DirectoryWatch | None:
     """A watch on `directories` (each made later is watched once `sync` finds it), or None on a platform with neither
-    inotify nor kqueue."""
+    inotify nor kqueue, or where the kernel refuses one of them."""
     wanted = tuple(Path(directory).absolute() for directory in directories)
     if sys.platform.startswith("linux"):
         try:
@@ -270,7 +274,13 @@ def open_directory_watch(directories: Iterable[Path]) -> DirectoryWatch | None:
             fd = libc.inotify_init1(_IN_NONBLOCK | _IN_CLOEXEC)
         except (OSError, AttributeError):
             return None
-        return _InotifyDirectories(libc, fd, wanted) if fd >= 0 else None
+        if fd < 0:
+            return None
+        opened = _InotifyDirectories(libc, fd, wanted)
+        if opened.covers_all():
+            return opened
+        opened.close()
+        return None
     if hasattr(select, "kqueue"):
         try:
             return _KqueueDirectories(wanted)

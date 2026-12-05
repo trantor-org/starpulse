@@ -40,7 +40,9 @@ Done when each failure carries one of those three labels and the run that shows 
 ## 4. Fix a branch fault
 
 1. A failure that changes behavior gets a failing test first, then the fix; rerun with
-   `starpulse command run test --task PROJ-45 -- <test paths>`.
+   `starpulse command run test --task PROJ-45 -- <test files>`,
+   only a deliberate broad run takes the project's whole-run
+   option (such as `--whole`), with the reason stated.
 2. Run `starpulse command run check -- <changed paths>`; once it passes, the change goes back to delivery, which
    pushes it and waits for green checks again. Never wait on it with a sleep, a poll, a loop on a file or `pgrep`, or a
    `Monitor`: the delivery's exit is the wake, so end the turn. Return to step 1 after it.

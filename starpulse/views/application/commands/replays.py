@@ -12,19 +12,16 @@ from typing import Any
 
 __all__ = ["Replays"]
 
-type _Answer = tuple[int, Any]
-
-
 class Replays:
-    """The successful answer of each write run under a key, the oldest dropped past `kept`. A repeat that arrives
-    while the first still runs waits for it; a write that is refused or raises is not kept, so its repeat runs."""
+    """The answer of each write run under a key, the oldest dropped past `kept`. A repeat that arrives while the
+    first still runs waits for it; a write that is refused raises and is not kept, so its repeat runs."""
 
     def __init__(self, kept: int = 512) -> None:
         self._kept = kept
         self._lock = threading.Lock()
-        self._runs: OrderedDict[str, Future[_Answer]] = OrderedDict()
+        self._runs: OrderedDict[str, Future[Any]] = OrderedDict()
 
-    def run(self, key: str | None, work: Callable[[], _Answer]) -> _Answer:
+    def run[T](self, key: str | None, work: Callable[[], T]) -> T:
         if key is None:
             return work()
         with self._lock:
@@ -44,12 +41,10 @@ class Replays:
             self._drop(key, held)
             held.set_exception(exc)
             raise
-        if not 200 <= answer[0] < 300:
-            self._drop(key, held)
         held.set_result(answer)
         return answer
 
-    def _drop(self, key: str, held: Future[_Answer]) -> None:
+    def _drop(self, key: str, held: Future[Any]) -> None:
         with self._lock:
             if self._runs.get(key) is held:
                 del self._runs[key]

@@ -1,35 +1,26 @@
 """The route tables: the model of each event, response, request and body the API names."""
 
-from typing import Any, NamedTuple
+from typing import Any
 
 from pydantic import BaseModel
 
 from starpulse.contracts import task_graphql
+from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
-from starpulse.contracts.api.dto.errors import (
-    ApiError,
-    StaleEdit,
-    WindowTooLong,
-)
-from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.graphql import GraphqlGone, GraphqlNotFound, GraphqlRequest, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.milestones import (
-    DocRecord,
-    Docs,
-    MilestoneRecord,
-    Milestones,
-)
+from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import (
-    HarnessesRequest,
-    IncidentRequest,
     CreateRequest,
     DocBatchRequest,
     DocCreateRequest,
     DocPatchRequest,
+    HarnessesRequest,
+    IncidentRequest,
     MachineBatchRequest,
     MilestoneBatchRequest,
     MilestoneCreateRequest,
@@ -38,30 +29,6 @@ from starpulse.contracts.api.dto.requests import (
     TaskBatchRequest,
     TaskPatchRequest,
     TaskStartRequest,
-)
-from starpulse.contracts.api.dto.results import (
-    Accepted,
-    Archived,
-    Completed,
-    Created,
-    Dispatched,
-    DocsBatched,
-    Edited,
-    FreezeRequested,
-    MachineAccepted,
-    MachineRetired,
-    MachinesBatched,
-    MilestonesBatched,
-    Parked,
-    Reopened,
-    Restored,
-    Retired,
-    Started,
-    TasksBatched,
-)
-from starpulse.contracts.api.dto.trajectories import Trajectories
-from starpulse.contracts.api.dto.transitions import (
-    Spend,
 )
 
 #: Each GET route's `200` body, by path, or by its prefix for a path ending `/`.
@@ -104,73 +71,6 @@ REQUESTS: dict[str, type[BaseModel]] = {
     "/api/harnesses": HarnessesRequest,
 }
 
-#: Every body a route may send, by route: what `encode` validates a body against.
-BODIES: dict[str, Any] = {
-    "error": ApiError,
-    "machines": MachinePage | ApiError,
-    "daily_reports": DailyReports | ApiError,
-    "machine": MachineRecord | ApiError,
-    "machine_create": MachineAccepted | ApiError,
-    "machine_put": MachineAccepted | ApiError,
-    "machine_retire": MachineRetired | ApiError,
-    "machine_batch": MachinesBatched | ApiError,
-    "spend": Spend | ApiError | WindowTooLong,
-    "trajectories": Trajectories | ApiError | WindowTooLong,
-    "harnesses": Harnesses | ApiError,
-    "admin": Admin | ApiError,
-    "doctor": ContractReport,
-    "ready": ReadyReport,
-    "jobs": Jobs | ApiError,
-    "job": DagBody | ApiError,
-    "start": Started | ApiError,
-    "create": Created | ApiError,
-    "task_batch": TasksBatched | ApiError,
-    "task_patch": Edited
-    | StaleEdit
-    | Restored
-    | Retired
-    | Reopened
-    | Completed
-    | Parked
-    | FreezeRequested
-    | Dispatched
-    | ApiError,
-    "task_delete": Archived | ApiError,
-    "milestones": Milestones | ApiError,
-    "milestone": MilestoneRecord | ApiError,
-    "milestone_create": Accepted | ApiError,
-    "milestone_patch": Accepted | ApiError,
-    "milestone_archive": Accepted | ApiError,
-    "milestone_batch": MilestonesBatched | ApiError,
-    "docs": Docs | ApiError,
-    "doc": DocRecord | ApiError,
-    "doc_create": Accepted | ApiError,
-    "doc_patch": Accepted | ApiError,
-    "doc_archive": Accepted | ApiError,
-    "doc_batch": DocsBatched | ApiError,
-    "graphql": GraphqlResponse | ApiError,
-    "view": ViewShown | ApiError,
-    "ingest": Accepted | ApiError,
-}
-
-
-class Op(NamedTuple):
-    """One method of one route: what it does, the model of the request body (a media type for a body no model
-    describes), the models of its answer and its query names; `headers` the request
-    headers the route requires, `required` the query names it requires, `status` the codes the handler answers
-    success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
-    `description` what the route's document shows beyond its summary."""
-
-    summary: str
-    body: Any = None
-    request: Any = None
-    query: tuple[str, ...] = ()
-    headers: tuple[str, ...] = ()
-    required: tuple[str, ...] = ()
-    status: tuple[str, ...] = ("200",)
-    extra: tuple[tuple[Any, ...], ...] = ()
-    description: str = ""
-
 
 def _read(summary: str, kind: str | None = None, *query: str) -> Op:
     return Op(summary, None if kind is None else BODIES[kind], None, query)
@@ -195,7 +95,9 @@ ROUTES: dict[tuple[str, str], Op] = {
         extra=(("503", "application/json", "A component is not ready yet"),),
     ),
     ("GET", "/api/jobs/{name}"): _read("One job, with its runner's start page", "job"),
-    ("GET", "/api/machines/{name}"): _read("One machine's declared definition, the Board's with its policy rows", "machine"),
+    ("GET", "/api/machines/{name}"): _read(
+        "One machine's declared definition, the Board's with its policy rows", "machine"
+    ),
     ("GET", "/api/machines"): _read("A page of the declared machines by name", "machines", "offset", "limit", "name"),
     ("POST", "/api/machines"): _write("Add a machine to the store", "machine_create", MachineRecord, "201"),
     ("POST", "/api/machines/batch"): _write("Apply many machine writes in order", "machine_batch", MachineBatchRequest),
@@ -204,7 +106,9 @@ ROUTES: dict[tuple[str, str], Op] = {
     ),
     ("DELETE", "/api/machines/{name}"): _write("Retire a machine, keeping every version", "machine_retire"),
     ("GET", "/api/harnesses"): _read("The harnesses and their windows", "harnesses"),
-    ("PUT", "/api/harnesses"): _write("Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest),
+    ("PUT", "/api/harnesses"): _write(
+        "Change the tiers and any harness, naming only the harnesses that change", "harnesses", HarnessesRequest
+    ),
     ("POST", "/api/steps"): _write("Record the seconds each step of an agent command took", "ingest", StepsRequest),
     ("PUT", "/api/incidents"): _write("Open an incident through the task actor", "ingest", IncidentRequest, "202"),
     ("POST", "/api/tasks"): _write("Create a task", "create", CreateRequest, "201"),
@@ -252,8 +156,12 @@ ROUTES: dict[tuple[str, str], Op] = {
     ("POST", "/api/docs"): _write("Create a doc", "doc_create", DocCreateRequest, "201"),
     ("POST", "/api/docs/batch"): _write("Apply many doc writes in order", "doc_batch", DocBatchRequest),
     ("GET", "/api/jobs"): _read("A page of the jobs, at a stream position", "jobs", "offset", "limit"),
-    ("GET", "/api/admin"): _read("Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"),
-    ("PUT", "/api/admin"): _write("Change any of Admin's settings, naming only those; it answers them all", "admin", Admin),
+    ("GET", "/api/admin"): _read(
+        "Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs", "admin"
+    ),
+    ("PUT", "/api/admin"): _write(
+        "Change any of Admin's settings, naming only those; it answers them all", "admin", Admin
+    ),
     ("GET", "/api/views/{id}"): _read("The GraphQL document a view stores", "view"),
     ("POST", "/graphql"): Op(
         "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",

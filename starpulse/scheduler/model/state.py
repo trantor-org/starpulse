@@ -1,8 +1,9 @@
 """Scheduler rows in the history store that a restart restores: in-flight runs (a stopped one marked), start times, last sample.
 
 A row is written only when it changed, since every write takes the store's one write lock. The sample's time and the
-host's load percentages move on every pass, so only a session or review count or a limit changing, or a dimension
-becoming full or ceasing to be, writes it.
+host's load percentages move on every pass, so only a session or review count or a limit changing, a dimension
+becoming full or ceasing to be, or the first pass since a start was wanted writes it. That last write moves the
+sample's time past the want, which is how the not-sampling alert tells a running scheduler from a stopped one.
 """
 
 import json
@@ -10,6 +11,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.capacity_limits import NAMES
 
@@ -83,4 +85,11 @@ class SchedulerState:
             [row["name"], row["limit"], row["use"] >= row["limit"], None if row["name"] in NAMES else row["use"]]
             for row in readings
         ]
-        self.save(SAMPLE_KEY, {"readings": readings, "at": at}, compared)
+        # only a want the pass's time covers: one recorded later in the pass must still count as new to the next
+        try:
+            wants = [row["at"] for row in start_requests.wanted(self.log).values()]
+        except Exception as exc:
+            logger.warning("scheduler state: reading %s failed: %s", start_requests.WANTED, exc)
+            wants = []
+        answered = max((want for want in wants if want <= at), default=None)
+        self.save(SAMPLE_KEY, {"readings": readings, "at": at}, [compared, answered])

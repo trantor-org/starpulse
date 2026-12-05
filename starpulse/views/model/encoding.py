@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, TypeAdapter
 
 from starpulse.board.model.feed.shared import LIVE_WINDOW_S
-from starpulse.contracts.api.registry import BODIES
+from starpulse.contracts.api.declared import BODIES
 from starpulse.machine_engine.model.board_lanes import done_lanes
 
 _ADAPTERS: dict[int, TypeAdapter[Any]] = {}

@@ -15,8 +15,8 @@ from sqlalchemy import JSON, Boolean, Table
 
 
 def columns(table: Table, *without: str) -> str:
-    """`table`'s columns quoted for a SELECT list, in table order, less those in `without`."""
-    return ", ".join(f'"{column.name}"' for column in table.c if column.name not in without)
+    """`table`'s columns quoted for a SELECT list under their column keys, in table order, less those in `without`."""
+    return ", ".join(f'"{column.name}" AS "{column.key}"' for column in table.c if column.name not in without)
 
 
 def loads(value: Any) -> Any:
@@ -28,7 +28,7 @@ def loads(value: Any) -> Any:
 @cache
 def _decoders(table: Table) -> dict[str, Callable[[Any], Any]]:
     return {
-        column.name: loads if isinstance(column.type, JSON) else bool
+        column.key: loads if isinstance(column.type, JSON) else bool
         for column in table.c
         if isinstance(column.type, JSON | Boolean)
     }

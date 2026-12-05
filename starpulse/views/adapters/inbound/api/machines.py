@@ -13,11 +13,12 @@
 from typing import TYPE_CHECKING
 
 from starlette.requests import Request
-from starlette.responses import Response
 
+from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.requests import MachineBatchRequest
-from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
+from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -36,15 +37,14 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
-@reading
-def listed(request: Request) -> Response:
+@answers("machines")
+def listed(request: Request) -> MachinePage:
     services = seams(request).services
-    page = machines_list(query(request), services.documents, services.machines)
-    return answer(request, encode("machines", page), 200)
+    return machines_list(query(request), services.documents, services.machines)
 
 
-@reading
-def record(request: Request) -> Response:
+@answers("machine")
+def record(request: Request) -> Encoded:
     api, name = seams(request), request.path_params["name"]
     services = api.services
     # Read before the record: a write between the two leaves older inputs held, so the next read builds it again.
@@ -53,7 +53,7 @@ def record(request: Request) -> Response:
     if held is None or held[0] != inputs:
         found = machine_record(name, services.documents, services.policies, services.machines)
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
-    return answer(request, held[1], 200)
+    return held[1]
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -72,10 +72,43 @@ def routes(api: Api) -> list[ApiRoute]:
         return batch_machines(model_body(request, MachineBatchRequest), documents, store)
 
     return [
-        ReadRoute("/machines", listed, frozenset({"offset", "limit", "name"})),
-        ReadRoute("/machines/{name}", record),
-        WriteRoute("/machines", ("POST",), returned("machine_create", created, 201)),
-        WriteRoute("/machines/batch", ("POST",), returned("machine_batch", batched)),
-        WriteRoute("/machines/{name}", ("PUT",), returned("machine_put", put)),
-        WriteRoute("/machines/{name}", ("DELETE",), returned("machine_retire", archived)),
+        ReadRoute(
+            "/machines",
+            listed,
+            frozenset({"offset", "limit", "name"}),
+            op=Op("A page of the declared machines by name", BODIES["machines"]),
+        ),
+        ReadRoute(
+            "/machines/{name}",
+            record,
+            op=Op("One machine's declared definition, the Board's with its policy rows", BODIES["machine"]),
+        ),
+        WriteRoute(
+            "/machines",
+            ("POST",),
+            returned("machine_create", created, 201),
+            op=Op("Add a machine to the store", BODIES["machine_create"], MachineRecord, status=("201",)),
+        ),
+        WriteRoute(
+            "/machines/batch",
+            ("POST",),
+            returned("machine_batch", batched),
+            op=Op("Apply many machine writes in order", BODIES["machine_batch"], MachineBatchRequest),
+        ),
+        WriteRoute(
+            "/machines/{name}",
+            ("PUT",),
+            returned("machine_put", put),
+            op=Op(
+                "Write a machine's next version over the base named, with its policy rows",
+                BODIES["machine_put"],
+                MachineRecord,
+            ),
+        ),
+        WriteRoute(
+            "/machines/{name}",
+            ("DELETE",),
+            returned("machine_retire", archived),
+            op=Op("Retire a machine, keeping every version", BODIES["machine_retire"]),
+        ),
     ]
