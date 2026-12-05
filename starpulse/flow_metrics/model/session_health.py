@@ -13,7 +13,7 @@ A shell command's claim is read twice, so a change to `claims` reaches rows stor
 ingest, which stores a `claim` signal, and `session_signals` matches each stored shell command against the current patterns,
 adding the claim a stored command names when the same tool result has no stored claim row (one claim per tool result).
 A `Skill` call's claim is ingest-only: its arguments are never stored, so a claim pattern added later reaches only the
-calls exported after it, and a stored command is matched as stored, after redaction.
+calls exported after it, and a stored command is matched as stored: after redaction, or as a hash, which names no task.
 """
 
 import re

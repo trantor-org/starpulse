@@ -10,7 +10,7 @@ moves the session through the port's `events` map:
     python -m starpulse.runtime.claude_code [--host ADDR] [--port 4318] [--config FILE] [--key RE --branch RE --key-format FMT]
 
 With `--redactor MODULE:FUNCTION`, each shell command's text is also kept on its tool signal, passed through that
-function with every heredoc body replaced by its length and SHA-256; without one no command text is kept.
+function with every heredoc body replaced by its length and SHA-256; without one only a hash of the command is kept.
 
 What a session's events say about its own work is read against the `[analytics]` table of that config: a prompt's
 opening labels it `human` or `injected` (the text is read once and never stored), and a shell command or a `Skill`
@@ -269,7 +269,7 @@ def main(
     parser.add_argument(
         "--redactor",
         metavar="MODULE:FUNCTION",
-        help="the filter a shell command's text passes through before it is stored; without one none is stored",
+        help="the filter a shell command's text passes through before it is stored; without one only its hash is stored",
     )
     args = parser.parse_args(argv)
     settings = ClaudeCode(args.host, args.port, args.key, args.branch, args.key_format, args.redactor)

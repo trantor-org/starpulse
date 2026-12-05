@@ -7,8 +7,8 @@ it maps to the event log; without it no adapter runs. Every key is optional.
 - `port`: the port to bind (default 4318, the OTLP/HTTP port).
 - `key`, `branch`, `key_format`: how a session's branch names its task (default the board's own: `<prefix>-<n>` from a
   `<prefix>-<n>` branch, `prefix` being its `task_prefix`).
-- `redactor`: `MODULE:FUNCTION`, the filter a shell command's text passes through before it is stored; without one no
-  command text is kept.
+- `redactor`: `MODULE:FUNCTION`, the filter a shell command's text passes through before it is stored; without one only
+  the command's hash is kept.
 """
 
 import re
