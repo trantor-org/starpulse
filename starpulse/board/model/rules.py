@@ -555,16 +555,16 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
     return holds
 
 
-_ARCHIVE_CITED_KEYS = ("prefixes", "superseded", "obsolete", "exempt")
+_ARCHIVE_CITED_KEYS = ("prefixes", "exempt")
+#: Accepted and ignored: a stored row still carries them until its policy migration runs, after the new server is up.
+_ARCHIVE_CITED_RETIRED = ("superseded", "obsolete")
 
 
 def _archive_cited(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, set(_ARCHIVE_CITED_KEYS), where, "archive_cited")
+    _unknown(spec, {*_ARCHIVE_CITED_KEYS, *_ARCHIVE_CITED_RETIRED}, where, "archive_cited")
     if missing := [key for key in _ARCHIVE_CITED_KEYS if not spec.get(key)]:
         raise ValueError(f"{where}: archive_cited needs {', '.join(missing)}")
     asking = re.compile(rf"(?:{'|'.join(map(re.escape, spec['prefixes']))})[ \t]*(.*)", re.S)
-    superseded = re.compile(rf"{re.escape(spec['superseded'])}\s+(\w+-\d+)", re.I)
-    obsolete = re.compile(rf"{re.escape(spec['obsolete'])}\s*\S", re.I)
     exempt = {state.casefold() for state in spec["exempt"]}
 
     def holds(record: Record) -> bool:
@@ -572,14 +572,10 @@ def _archive_cited(spec: Mapping[str, Any], where: str) -> Primitive:
         asked = asking.fullmatch(latest[0].strip()) if latest else None
         if asked is None or record.state.casefold() in exempt:
             return True
-        pulls = [pull for pull in _pulls(record) if pull is not None]
-        if not any(pull["state"] != "CLOSED" for pull in pulls):
+        states = [pull["state"] for pull in _pulls(record) if pull is not None]
+        if all(state == "CLOSED" for state in states):
             return True
-        reason = asked.group(1)
-        own = str(record.front.get("id") or "").lower()
-        cites = superseded.search(reason)
-        cited = bool(cites and cites[1].lower() != own and record.state_of(cites[1]) is not None)
-        return not any(pull["state"] == "MERGED" for pull in pulls) and (cited or bool(obsolete.search(reason)))
+        return "MERGED" not in states and bool(asked.group(1).strip())
 
     return holds
 
