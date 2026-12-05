@@ -17,7 +17,6 @@ import logging
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
-from types import MappingProxyType
 from typing import Any
 
 from starpulse.contracts.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
@@ -146,16 +145,11 @@ def _dependents(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
     return counts
 
 
-def _enforced_key(
-    task: Mapping[str, Any], dependents: int, decision: Decision, started: float | None
-) -> tuple[Any, ...]:
-    """Where `task` goes in the enforced order: a task with a start time first, oldest first; then a blocker; then
-    a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
+def _enforced_key(task: Mapping[str, Any], dependents: int, decision: Decision) -> tuple[Any, ...]:
+    """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
     default tier), then the heaviest weight, dependents, depth and id."""
     tier = task.get("tier")
     return (
-        started is None,
-        started or 0.0,
         not _blocker(task),
         _leftover(task),
         TIERS.index(tier if tier in TIERS else DEFAULT_TIER),
@@ -226,8 +220,6 @@ def decide(
     ledger: Ledger,
     *,
     log: bool = True,
-    starting: Mapping[str, float] = MappingProxyType({}),
-    entering: Collection[str] = (),
     refusals_logged: dict[str, str | None] | None = None,
     incidents: Collection[Mapping[str, Any]] = (),
 ) -> list[Decision]:
@@ -238,7 +230,7 @@ def decide(
     A frozen task is refused `FROZEN` and holds no room. A task an open incident holds
     (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
     and holds no room; the owner and the tasks it depends on stay admissible, and a verify-lane pass holds none. A task whose profile names no tier in the policy's weights is
-    refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task but a `starting` one is priced against the headroom less the demand of every
+    refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task is priced against the headroom less the demand of every
     blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
     leftover-tier task is priced against the headroom less the demand of every other task admitted, so it starts only
@@ -248,13 +240,6 @@ def decide(
     logged unless `log` is off, as for a read that only looks. A refusal is logged once while its cause lasts:
     `refusals_logged`, kept by the caller across passes, maps each task already logged to its cause and is trimmed to the
     ones still refused, so a task that is admitted and refused again, or refused for another cause, logs again.
-
-    A task of `starting` (a resume or a nudge the task actor wants sent, with the time it asked) is decided whatever its
-    lane: it draws no session (it holds its slot already, or is in Needs attention, which holds none), and the room it
-    needs is the rest of its demand. A dimension a task draws none of never refuses it, so held sessions over the cap
-    never keep an idle holder from being woken to free its slot. It ranks ahead of Ready work, first come first served by that time. A task of `entering` is
-    a `starting` one outside In Progress that an automatic move would put there: it holds no slot yet, so it draws its
-    session.
     """
     depths, dependents = _depths(tasks), _dependents(tasks)
     dependencies = {task["id"]: task["dependencies"] for task in tasks}
@@ -263,30 +248,22 @@ def decide(
     decisions, keys = [], {}
     reserved = dict.fromkeys(DIMENSIONS, 0.0)
     held = dict.fromkeys(DIMENSIONS, 0.0)  # what the blockers need, kept from every other Ready task
-    workable = [task for task in tasks if task["workable"] and (task["state"] == lane or task["id"] in starting)]
+    workable = [task for task in tasks if task["workable"] and task["state"] == lane]
     means: dict[tuple[str, int], dict[str, float] | None] = {}
 
     # the blockers first, so the room they hold is known; the decisions last, after the room the others take is known
     for task in sorted(workable, key=lambda task: (not _blocker(task), _leftover(task))):
         need = demand(task, policy, ledger, means)
-        first = _blocker(task) and task["id"] not in starting
-        if task["id"] in starting and task["id"] not in entering:
-            need = {**need, "sessions": 0}
+        first = _blocker(task)
         room = {
-            name: headroom[name]
-            - (0 if first or task["id"] in starting else held[name])
-            - (reserved[name] if _leftover(task) else 0)
+            name: headroom[name] - (0 if first else held[name]) - (reserved[name] if _leftover(task) else 0)
             for name in DIMENSIONS
         }
         overfit = tuple(name for name in _REFUSAL_ORDER if need[name] and need[name] > room[name])
         if task.get("frozen"):
             blocked_by: str | None = FROZEN
             overfit = ()
-        elif (
-            task["id"] not in starting
-            and lane != policy.verify_lane
-            and (owner := _held_by(task, incidents, dependencies))
-        ):
+        elif lane != policy.verify_lane and (owner := _held_by(task, incidents, dependencies)):
             blocked_by = owner
             overfit = ()
         elif tier_of(task) not in policy.tier_weights:
@@ -306,9 +283,7 @@ def decide(
         decision = Decision(
             task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit
         )
-        keys[decision.task] = _enforced_key(
-            task, dependents.get(decision.task, 0), decision, starting.get(decision.task)
-        )
+        keys[decision.task] = _enforced_key(task, dependents.get(decision.task, 0), decision)
         decisions.append(decision)
     admitted = [d for d in decisions if d.admitted]
     enforced = sorted(admitted, key=lambda d: keys[d.task])

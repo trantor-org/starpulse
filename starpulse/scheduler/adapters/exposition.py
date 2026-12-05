@@ -24,8 +24,7 @@ def autopilot_exposition(log: EventLog) -> str:
     gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
     switched = log.setting_updated_at(SWITCH_KEY) or 0
     sample = SchedulerState(log).sample()
-    granted = start_requests.admitted(log)
-    held = {task: row for task, row in sorted(start_requests.wanted(log).items()) if granted.get(task) != row["at"]}
+    held = dict(sorted(start_requests.waiting(log).items()))
     return "\n".join(
         [
             "# HELP starpulse_autopilot_enabled Whether the autopilot switch is on (1) or off (0).",
@@ -51,13 +50,13 @@ def autopilot_exposition(log: EventLog) -> str:
                 for gate in GATES
                 for verdict in ("admitted", "refused")
             ),
-            "# HELP starpulse_autopilot_held_starts Starts the task actor wants that the session gate has not admitted, by verb.",
+            "# HELP starpulse_autopilot_held_starts Session starts waiting for room, by verb.",
             "# TYPE starpulse_autopilot_held_starts gauge",
             *(
                 f'starpulse_autopilot_held_starts{{verb="{verb}"}} {sum(row["verb"] == verb for row in held.values())}'
                 for verb in start_requests.VERBS
             ),
-            "# HELP starpulse_autopilot_held_start_since_timestamp_seconds When each held start was first wanted.",
+            "# HELP starpulse_autopilot_held_start_since_timestamp_seconds When each held start was first refused.",
             "# TYPE starpulse_autopilot_held_start_since_timestamp_seconds gauge",
             *(
                 f'starpulse_autopilot_held_start_since_timestamp_seconds{{task="{task}",verb="{row["verb"]}"}} {int(row["at"])}'

@@ -1383,7 +1383,7 @@ type Task {
   awaiting: Awaiting
 
   """
-  The task actor holds the task's start or resume until a session slot is free.
+  The task actor holds the task's start or resume until there is room for its session.
   """
   slotHeld: Boolean
 

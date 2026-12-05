@@ -18,6 +18,7 @@ import argparse
 import logging
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,19 @@ logger = logging.getLogger(__name__)
 
 #: The run Adapters that run as their own workers (`starpulse.runs.bin.adapter_worker`): `serve`'s `contexts` child runs one as a thread for each that a `[[runs]]` instance names.
 OPT_IN = ("github-actions", "systemd", "woodpecker")
-CONTEXTS = ("api", "pulls", "scheduler", "runs", "flow-metrics", "search", "board", *OPT_IN, "contexts", "conformance", "github")
+CONTEXTS = (
+    "api",
+    "pulls",
+    "scheduler",
+    "runs",
+    "flow-metrics",
+    "search",
+    "board",
+    *OPT_IN,
+    "contexts",
+    "conformance",
+    "github",
+)
 
 
 def worker_parser() -> argparse.ArgumentParser:
@@ -126,6 +139,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(1, f"{path}: {exc}\n")
     if args.context == "scheduler":
         from starpulse.bridge.account_room import account_room
+        from starpulse.runtime.capacity import session_capacity
         from starpulse.scheduler.bin import scheduler_worker
         from starpulse.sessions.adapters.outbound.session_start import starter
 
@@ -138,6 +152,7 @@ def main(argv: list[str] | None = None) -> None:
             starter=starter,
             delivered=own_pull_merged,
             rooms=account_room,
+            capacity=session_capacity,
         )
     if args.context == "runs":
         from starpulse.runs.bin import runs_worker
@@ -204,7 +219,7 @@ def main(argv: list[str] | None = None) -> None:
         **loader,
         worker_board=worker_board,
         history_store=history_store,
-        start_delivery=start_delivery,
+        start_delivery=partial(start_delivery, base=args.config.parent if args.config else Path.cwd()),
         hold=hold,
         go=go_event(os.environ),
         prepared=lambda: announce_ready(os.environ),

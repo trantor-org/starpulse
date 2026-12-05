@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.adapters.holder_idle import follow_holder_idle, started
@@ -18,7 +19,7 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events, link_events
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.start_requests import follow_admitted, follow_failed
+from starpulse.event_log.start_requests import follow_failed, follow_waiting
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
@@ -33,9 +34,12 @@ from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, 
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
+from starpulse.runtime.capacity import follow_room, session_capacity
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
+from starpulse.scheduler.model.harness_setting import HarnessSetting
+from starpulse.sessions.adapters.outbound.builtin_start import scheduler_starter
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from sqlalchemy import Engine
@@ -121,6 +125,12 @@ def archiving(board: Board) -> tuple[Callable[..., Any], Callable[..., Any]]:
     return edit, judge
 
 
+def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], Any]:
+    """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
+    start = scheduler_starter(config.session_start_url, base, harness)
+    return lambda task: start(task, harness=selected())
+
+
 def start_delivery(
     config: Config,
     board: Board,
@@ -131,6 +141,7 @@ def start_delivery(
     stop: StopEvent,
     *,
     after_project: Callable[[], None] | None = None,
+    base: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
     """Start the Delivery context: the task actor, the projection of the pull store to the Board, and the unblock of
     dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store changed), each None
@@ -212,6 +223,8 @@ def start_delivery(
             create=owner_creator(board, ACTOR),
             remember=board.remember,
             incidents=config.bridge.incidents,
+            capacity=session_capacity(config.scheduler, log, feed),
+            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
@@ -238,7 +251,8 @@ def start_delivery(
             turn_ended=turn_ended(harness, feed),
             queue=actor.queued,
         )
-        follow_admitted(actor.admitted, log, stop)
+        follow_waiting(actor.capacity_changed, log, stop)
+        follow_room(actor.capacity_changed, log, stop)
         follow_failed(actor.start_failed, log, stop)
         follow_requested(actor.incidents_requested, log, stop)
         link_events.follow(actor.link_requested, log, stop)

@@ -51,7 +51,7 @@ SWITCH_INTERVAL_S = 0.0005
 #: The context that starts first: the others wait for its first start, so a replaced process folds the Board before
 #: anything else competes for it (the Board Writer Folds Through a Deploy: a writer down is a page stale).
 LEADER = "board"
-SECOND = "scheduler"  # grants held starts, so it starts right after the leader, alone
+SECOND = "scheduler"  # starts Ready work, so it starts right after the leader, alone
 
 #: The contexts that always run here, in start order; the run Adapters follow them (`adapter_contexts`).
 BACKGROUND_CONTEXTS = (
@@ -205,16 +205,17 @@ def default_starters(
         )  # fmt: skip
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
-        from starpulse.runtime.assembly import scheduler_board
-        from starpulse.scheduler.bin import scheduler_worker
         from starpulse.bridge.account_room import account_room
+        from starpulse.runtime.assembly import scheduler_board
+        from starpulse.runtime.capacity import session_capacity
+        from starpulse.scheduler.bin import scheduler_worker
         from starpulse.sessions.adapters.outbound.session_start import starter
 
         return scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
             starter=starter, delivered=own_pull_merged,
-            rooms=account_room,
+            rooms=account_room, capacity=session_capacity,
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:
@@ -318,7 +319,8 @@ def default_starters(
             if built is None:
                 return None
             return next(
-                (row["id"] for row in built[1].open_tasks({"assignee"}) if same_session(row.get("assignee"), session)), None
+                (row["id"] for row in built[1].open_tasks({"assignee"}) if same_session(row.get("assignee"), session)),
+                None,
             )
 
         harness = config.session_harness()
@@ -327,11 +329,11 @@ def default_starters(
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:
+            from starpulse.event_log.readmodel.projector import Projector
+            from starpulse.event_log.store import EventStore
             from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
             from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
             from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
-            from starpulse.event_log.readmodel.projector import Projector
-            from starpulse.event_log.store import EventStore
             from starpulse.runtime.assembly import declared
 
             board, machines, *_ = declared(config, base)
@@ -340,7 +342,9 @@ def default_starters(
                 ingest_tokens(config.producers, os.environ),
                 log,
                 {**machines, **GITHUB_MACHINES},
-                placed=Projector(log.engine, EventStore(log.engine), log=log, drawn=machines, keys=board.keys).place_through,
+                placed=Projector(
+                    log.engine, EventStore(log.engine), log=log, drawn=machines, keys=board.keys
+                ).place_through,
             )
         return worker.start(
             config.bridge.port,

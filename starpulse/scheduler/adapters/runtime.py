@@ -12,22 +12,22 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
+from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Written
+from starpulse.event_log.event_log import EventLog
+from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
-from starpulse.board.model.board_feed import BoardFeed
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import review_points, sessions_held
-from starpulse.scheduler.model.settings import admin_settings
 from starpulse.scheduler.model.ledger import Ledger
-from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
-from starpulse.scheduler.adapters.probe import LocalProbe
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
-from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.sampler import Crossing, Reading, Sampler
+from starpulse.scheduler.model.session_caps import SessionCapSetting
+from starpulse.scheduler.model.settings import admin_settings
 from starpulse.scheduler.model.state import SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
-from starpulse.event_log.event_log import EventLog
+from starpulse.sessions.adapters.outbound.probe import LocalProbe
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +220,9 @@ def build(
         policy.effective_limits,
         probe or LocalProbe(),
         sessions=lambda: sessions_held(feed.scheduled_tasks(), feed.roles.working),
-        review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review), policy.unsized_points),
+        review=lambda: review_points(
+            feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review), policy.unsized_points
+        ),
         on_crossing=crossed,
         clock=clock,
         remember=remember_sample,
@@ -254,4 +256,6 @@ def build(
             end=end,
             room=room,
         )
-    return Runtime(toggle, sampler, quiet_hours, harness, policy, session_caps, capacity_limits, loop, reading=feed.one_read)
+    return Runtime(
+        toggle, sampler, quiet_hours, harness, policy, session_caps, capacity_limits, loop, reading=feed.one_read
+    )

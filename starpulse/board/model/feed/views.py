@@ -367,7 +367,7 @@ class ViewMethods:
         if name == "pauseReason":
             return needs_attention_reason(row.waiting) if row.waiting else ""
         if name == "slotHeld":
-            return True if row.resume_held or row.slot_wanted else None  # any lane: a held move waits at the gate too
+            return True if row.resume_held or row.slot_wanted else None  # any lane: a held resume waits for room too
         awaited = from_json(row.awaited) if held and row.awaited else None
         return awaited if isinstance(awaited, dict) else None
 

@@ -7818,7 +7818,7 @@
               }
             ],
             "default": null,
-            "description": "The task actor holds the task's start or resume until a session slot is free."
+            "description": "The task actor holds the task's start or resume until there is room for its session."
           },
           "frozen": {
             "anyOf": [

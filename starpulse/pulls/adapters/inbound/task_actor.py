@@ -118,6 +118,8 @@ from starpulse.pulls.model.task_actor.derivation import (
 if TYPE_CHECKING:  # annotation only: the pull store and the event log open the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.sessions.capacity import Capacity
+lazy from starpulse.sessions.capacity import HEADROOM
 lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)
@@ -281,16 +283,15 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
-#: The facts whose move into In Progress the session cap does not hold: the operator's own word, the task's session
-#: resuming a phase, or a not-green pull request, which must leave Review at once (with no session, its `revive` waits for
-#: admission instead); every other move in waits for admission.
-_UNGATED_ENTRIES = frozenset(
+#: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
+#: or a not-green pull request.
+_OWN_ENTRIES = frozenset(
     {"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive", "pr_unfinished_restart"}
 )
 #: The line `backlog-task answer --text` records for an agent's answer, which wakes the holder as an operator's does.
 _AGENT_ANSWER = "Operator answer (agent:message#answer)"
-_ENTER = "enter"
-_START = "start"  # the operator moved an unheld task in: the scheduler launches its session
+_LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
+_ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
 
@@ -469,6 +470,8 @@ class TaskActor:
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
         submodules: Callable[[], Sequence[tuple[str, str]]] | None = None,
         log: EventLog | None = None,
+        capacity: Capacity | None = None,
+        launch: Callable[[str], object] | None = None,
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
@@ -533,11 +536,6 @@ class TaskActor:
         self._retrying: dict[str, Callable[[], None]] = {}
         #: The session whose dispatch to a task is mid-write, so its retry runs only while that session still holds it.
         self._dispatching: dict[str, str] = {}
-        #: The `at` of each answered want whose withdrawal a locked store refused, so its next admission only withdraws it
-        #: again: resent, it would count as a second loss.
-        self._refused_at: dict[str, float] = {}
-        #: The verb of each task's start want a locked store refused, written again off the lock until it lands.
-        self._unwritten: dict[str, str] = {}
         #: Whether a session was ever dispatched to a task, given its id, which the start event answers.
         self._started = started
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
@@ -666,6 +664,9 @@ class TaskActor:
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
+        self._capacity, self._launch = capacity, launch
+        self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
+        self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: When each task's closed-lane end last launched (`_ENDED`).
         self._ended: dict[str, float] = kept(log, _ENDED, dict)() if log is not None else {}
         #: Digest of the waits, moves and sequences the checkpoint is valid under.
@@ -996,6 +997,10 @@ class TaskActor:
             if again is not None:
                 self._queue(task, again)
             return
+        if name == _ROOM:
+            self._room_armed = False
+            self.capacity_changed()
+            return
         if name.startswith(_REAP):
             with self._lock:
                 self._end_closed(name.removeprefix(_REAP))
@@ -1138,12 +1143,21 @@ class TaskActor:
         settled = set(merged)
         derived += derive([name for name in names if name not in settled], len(merged))
         self.checkpoint()
+        self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
         logger.info(
             "task actor: start recovery finished: %d tasks in %.1fs, %d unchanged since the checkpoint",
             derived,
             self._clock() - started,
             len(names) - derived,
         )
+
+    def _resume_dropped(self, names: Sequence[str]) -> None:
+        """Resume each In Progress task a stop left owed its release hook or its session's revival."""
+        memories = self._memories() if self._memories else None  # one read, not one per open task
+        for name in names:
+            kept = self._memory.of(name) if memories is None else memories.get(name) or {}
+            if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
+                self._queue(name, lambda name=name: self.holder_ended(name))
 
     def _ported(self, known: Mapping[str, dict[str, Any]] | None) -> ActorFacts:
         return self._port if known is None else ActorFacts(self, known)
@@ -1357,12 +1371,11 @@ class TaskActor:
                 self._tried.pop(name, None)
                 self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
-                if not (
-                    now[0] == working and self._wanted_verb(name) in (_START, "revive")
-                ):  # an operator start waits for its launch, a send-back's revive for its admission
-                    self._unwant(
-                        name
-                    )  # a want to enter In Progress is spent by the move in, and stale once the task goes elsewhere
+                # an operator's launch and a send-back's revive wait for room across the move that asked for them
+                if not (now[0] == working and self._waiting_verb(name) in (_LAUNCH, "revive")):
+                    self._stop_waiting(name)
+                if before is not None and before[0] == working:
+                    self.capacity_changed()  # the task left In Progress: its slot is free
                 kept: dict[str, Any] = (
                     {} if now[0] == working else {"busy": None, "resumes": None, "reply_owed": None, "revive": None}
                 )
@@ -2145,14 +2158,11 @@ class TaskActor:
                 target = self._moves.get((agent["state"], f"{event}:{derivation.requested_lane(evidence)}"))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
-            entering = target == self._feed.roles.working and target != agent["state"] and fact not in _UNGATED_ENTRIES
-            released = entering and agent["state"] == self._feed.roles.waiting and fact != "move_requested"
-            if released and self._park_on_covering(name):  # before it draws an admission it would only give back
+            released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
+            if (
+                released and fact not in _OWN_ENTRIES and self._park_on_covering(name)
+            ):  # before it moves in to park again
                 return False
-            if entering and not self._admitted(name, _ENTER):
-                self._unsettled = True  # its facts digest only once admitted: the admission derives it again
-                self._note_hold(agent, ("its move to In Progress waits for the scheduler's admission",), FLAGGED)
-                continue
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
                 continue
@@ -2416,6 +2426,7 @@ class TaskActor:
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
                 self._memory.keep(name, resumed=None, release_due=None, revive=None)
+                self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
 
@@ -2463,7 +2474,7 @@ class TaskActor:
                 self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None, nudged=None)
-                self._unwant(name)
+                self._stop_waiting(name)
                 self._end_closed(name)
                 return
             if self._idle is None or agent.get("frozen"):  # a frozen task's session is halted, never idle
@@ -2639,10 +2650,10 @@ class TaskActor:
             if agent is None or agent["state"] not in (roles.working, roles.attention):
                 self._end_closed(name)
                 self._memory.keep(name, release_due=None, revive=None)
-                self._unwant(name)
+                self._stop_waiting(name)
                 return
             if self._idle is None or agent.get("frozen"):
-                self._unwant(name)
+                self._stop_waiting(name)
                 return
             if wait_ended and name in self._awake:
                 return
@@ -2686,11 +2697,12 @@ class TaskActor:
                     name, "its session ended again after its one resume with no progress", "keeps ending"
                 )
                 return
-        if not self._admitted(name, "revive" if self._memory.has(name, "revive") else "resume"):
-            logger.info("task actor: %s has no live session and its resume waits for the scheduler's admission", name)
+        verb = "revive" if self._memory.has(name, "revive") else "resume"
+        if not self._room(name, verb, slot=not parked):  # an answered or just-parked task takes no slot
+            logger.info("task actor: %s has no live session and its resume waits for room", name)
             with (
                 self._lock
-            ):  # held: a reconciler reading the task row leaves it to the gate rather than starting a session past it
+            ):  # held: a reconciler reading the task row leaves it to the actor rather than starting a session past it
                 self._memory.keep(
                     name,
                     resume_held=True,
@@ -2721,7 +2733,6 @@ class TaskActor:
         try:
             self._idle(name, "resume")
         except Exception as error:
-            self._unwant(name)
             if start_requests.held_elsewhere(str(error)):
                 logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
                 with self._lock:
@@ -2731,8 +2742,7 @@ class TaskActor:
                 logger.warning("task actor: %s has no live session and its resume is tried again: %s", name, error)
                 with self._lock:
                     self._memory.keep(name, resumed=None)
-                    self._retrying[name] = again
-                self._deadlines.arm(_RETRY + name, self._wall() + _START_BOUND_S)
+                self._retry_later(name, again)
                 return None
             logger.warning("task actor: %s has no live session and could not be resumed: %s", name, error)
             with self._lock:
@@ -2746,15 +2756,14 @@ class TaskActor:
                         ("start a session on it by hand", "rescope the task"),
                     )
             return False
-        self._unwant(name)
         self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
         return True
 
     def _restarted(self, name: str, agent: dict[str, Any], before: str) -> bool:
         """Whether the board's one restart of a dispatch that never started is spent at `agent`'s progress and criteria, so
-        the caller moves the task to Needs attention. Otherwise, or while a restart still waits for its admission, the
-        restart is kept for the caller to send once it releases the lock (`_send_restart`): a `resume` through the
-        scheduler's admission, whose park on a failure names why after `before`."""
+        the caller moves the task to Needs attention. Otherwise, or while a restart still waits for room, the restart is
+        kept for the caller to send once it releases the lock (`_send_restart`): a `resume` once Sessions has room,
+        whose park on a failure names why after `before`."""
         memory = self._memory.of(name)
         key = digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
         if memory.get("restart") is None and memory.get("restarted") == key:
@@ -2764,16 +2773,19 @@ class TaskActor:
         return False
 
     def _send_restart(self, name: str) -> None:
-        if not self._admitted(name, "restart"):
-            logger.info("task actor: %s's restart waits for the scheduler's admission", name)
-            return
         with self._lock:
             before = self._memory.of(name).get("restart")
-            self._memory.keep(name, restart=None)
             now = self._feed.task(name, lean=True)
         if before is None or now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
-            self._unwant(name)  # sent already, or the task left In Progress or was frozen while the admission waited
+            self._stop_waiting(name)  # sent already, or the task left In Progress or was frozen while it waited
+            with self._lock:
+                self._memory.keep(name, restart=None)
             return
+        if not self._room(name, "restart"):
+            logger.info("task actor: %s's restart waits for room", name)
+            return
+        with self._lock:
+            self._memory.keep(name, restart=None)
         if self._resume(name, lambda: self._restart_again(name, before), before) is False:
             # parked: a return to In Progress starts its nudges and restart afresh
             with self._lock:
@@ -3108,7 +3120,7 @@ class TaskActor:
         return parked, locked
 
     def start_failed(self, only: str = "") -> None:
-        """The scheduler could not start a Ready task, or an In Progress one the operator started: park it in Needs
+        """A Ready task, or an In Progress one the operator started, could not be started: park it in Needs
         attention with the reason, then take the failure back. A task that left those lanes meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
         lock that persists never multiplies the scan's timers."""
         if self._log is None:
@@ -3117,7 +3129,6 @@ class TaskActor:
             if only and name != only:
                 continue
             with self._lock:
-                self._memory.keep(name, slot_wanted=None)  # the scheduler withdrew the want: the card waits for nothing
                 agent = self._feed.task(name, lean=True)
                 if (
                     agent is not None
@@ -3138,105 +3149,115 @@ class TaskActor:
                     continue  # the failure stays until the retry parks the task
             start_requests.forgive(self._log, name)
 
-    def _admitted(self, name: str, verb: str) -> bool:
-        """Whether the scheduler's admission gate lets `name`'s `verb` start now. A start it has not yet admitted is kept as
-        a want, and the gate's admit wakes `admitted`, so a refused start waits for room and no clock retries it."""
-        if self._log is None or start_requests.is_admitted(self._log, name, verb):
-            return True
-        self._want(name, verb)
-        return False
-
-    def _want(self, name: str, verb: str) -> None:
-        self._refused_at.pop(
-            name, None
-        )  # asked again: a kept want of the same verb, whose withdrawal failed, is this ask
-        if self._log is None:
-            return
-        armed = self._unwritten.pop(name, None) is not None  # its timer writes whichever verb is held by then
+    def _room(self, name: str, verb: str, slot: bool = True, keep: bool = False) -> bool:
+        """Whether Sessions has room for the process `name`'s `verb` start runs; `slot` is whether it counts against the
+        session cap. A refused one waits, and `capacity_changed` sends it once room frees."""
         try:
-            start_requests.want(self._log, name, verb)
+            admitted = self._capacity is None or self._log is None or self._capacity.admit(name, verb, slot, keep)
         except Exception as error:
             if "database is locked" not in str(error):
                 raise
-            # a busy store is no fault of the task: raised, it would park the task and skip what follows the want
-            logger.warning("task actor: the %s want of %s is written again: %s", verb, name, error)
-            self._unwritten[name] = verb
-            if not armed:
-                _later(max(LOCK_BACKOFF_S, default=0.0), self._want_again, name)
-            return
-        # the card draws "waiting for a session slot" from its own read; a working holder waits for none
-        self._memory.keep(name, slot_wanted=None if name in self._awake else True)
-
-    def _want_again(self, name: str) -> None:
-        with self._lock:
-            if (verb := self._unwritten.pop(name, None)) is not None:  # None: written or withdrawn since
-                self._want(name, verb)
-
-    def _unwant(self, name: str) -> None:
-        with self._lock:  # a write `_want_again` has under way lands first, so the withdrawal below takes it
-            self._unwritten.pop(name, None)
-        if self._log is None:
-            return
-        row = None
-        try:
-            row = start_requests.wanted(self._log).get(name)
-            start_requests.withdraw(self._log, name)
+            # a busy store is no fault of the task: raised, it would park the task
+            logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
+            self._blocked.add(name)
+            _later(max(LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb))
+            return False
+        if admitted:
+            self._blocked.discard(name)
             self._memory.keep(name, slot_wanted=None)
-        except Exception as error:  # the start stands: the want's next admission withdraws it again and sends nothing
-            logger.warning("task actor: the start want of %s was not withdrawn: %s", name, error)
-            if row is not None:
-                self._refused_at[name] = row["at"]
-        else:
-            self._refused_at.pop(name, None)
+            return True
+        self._blocked.add(name)
+        self._await_headroom(start_requests.waiting(self._log)[name]["dimension"])
+        # the card draws "waiting for room" from its own read; a working holder waits for none
+        self._memory.keep(name, slot_wanted=None if name in self._awake else True)
+        return False
 
-    def _live_since(self, name: str, at: float) -> bool:
-        """Whether `name`'s session moved after `at` and has not ended: a resume wanted at `at` is answered, which a restart
-        that forgot the refused withdrawal (`_refused_at`) still reads from the harness machine."""
+    def _await_headroom(self, dimension: str) -> None:
+        """No event says CPU or memory freed, so a start refused for either is tried again once the start bound passes."""
+        if dimension in HEADROOM and not self._room_armed:
+            self._room_armed = True
+            self._deadlines.arm(_ROOM, self._wall() + _START_BOUND_S)
+
+    def _stop_waiting(self, name: str) -> None:
+        if self._capacity is None:
+            return
+        try:
+            self._capacity.withdraw(name)
+            self._memory.keep(name, slot_wanted=None)
+        except Exception as error:  # the next change of room finds the start no longer needed and takes it back
+            logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
+
+    def _session_live(self, name: str, since: float = 0.0) -> bool:
+        """Whether `name`'s session moved after `since` and has not ended."""
         placed = self._feed.machine_task(HARNESS_MACHINE, name)
-        return placed is not None and placed["state"] != "ended" and placed["active"] > at
+        return placed is not None and placed["state"] != "ended" and placed["active"] > since
 
-    def _wanted_verb(self, name: str) -> str | None:
-        if self._log is None:
-            return None
-        return self._unwritten.get(name) or start_requests.wanted(self._log).get(name, {}).get("verb")
+    def _waiting_verb(self, name: str) -> str | None:
+        return None if self._log is None else start_requests.waiting(self._log).get(name, {}).get("verb")
 
-    def admitted(self) -> None:
-        """The gate admitted a start: send each wanted one it has admitted, the resume from `holder_ended` and the nudge
-        from `holder_settled`, which derive again whether it is still needed. An admission that sends nothing (the work
-        is gone) is spent, so its want goes; an automatic move in keeps its want until the task changes lane."""
+    def capacity_changed(self) -> None:
+        """Room may have freed: try each waiting start again, the one refused first first."""
         if self._log is None:
             return
-        for name, row in start_requests.wanted(self._log).items():
-            if start_requests.is_admitted(self._log, name, row["verb"]):
-                self._queue(name, lambda name=name, row=row: self._start_admitted(name, row))
+        for name, row in sorted(start_requests.waiting(self._log).items(), key=lambda item: item[1]["at"]):
+            self._queue(name, lambda name=name, row=row: self._start_waiting(name, row))
 
-    def _start_admitted(self, name: str, row: dict[str, Any]) -> None:
-        if self._log is None or name in self._unwritten or start_requests.wanted(self._log).get(name) != row:
-            return  # withdrawn or replaced while the admission was queued: it no longer asks for this start
-        with self._lock:
-            self._memory.keep(name, slot_wanted=None)  # granted, whatever the start then does
-        if (
-            self._refused_at.get(name) == row["at"]
-            or row["verb"] in ("resume", "revive")
-            and self._live_since(name, row["at"])
-        ):
+    def _start_waiting(self, name: str, row: dict[str, Any]) -> None:
+        """Run the path that wanted `name`'s waiting start, which derives again whether it is still needed."""
+        if self._capacity is None or self._log is None or start_requests.waiting(self._log).get(name) != row:
+            return  # sent, withdrawn or replaced while this call was queued
+        if row["verb"] in ("resume", "revive") and self._session_live(name, row["at"]):
             with self._lock:
                 self._memory.keep(name, resume_held=None)
-            self._unwant(name)  # answered already (sent, or a session since): a refused withdrawal kept it
+            self._stop_waiting(name)  # answered already: a session since
             return
-        if row["verb"] == "restart":
+        if row["verb"] == _LAUNCH and name in self._retrying:
+            return  # its retry sends it
+        if refused := self._capacity.refused(name, row["slot"]):
+            self._await_headroom(refused[0])
+            return  # still no room: it keeps its place
+        self._blocked.discard(name)
+        self._send(name, row["verb"])
+        if row["verb"] != _LAUNCH and name not in self._blocked and start_requests.waiting(self._log).get(name) == row:
+            self._stop_waiting(name)  # the path sent nothing: the work is gone
+
+    def _send(self, name: str, verb: str) -> None:
+        """Run the path that sends `name`'s `verb` start, which derives again whether it is still needed."""
+        if verb == "restart":
             self._send_restart(name)
-        elif row["verb"] == _ENTER:
-            # its move may wait on a hold read off the lock, so the move in spends the want, not this derivation
-            self.touch(self._dependency_touched([name], "admitted"))
-            return
-        elif row["verb"] in ("resume", "revive"):
+        elif verb == _LAUNCH:
+            self._send_launch(name)
+        else:
             self.holder_ended(name)
-        elif row["verb"] != _START:  # the scheduler launched a start itself: its dispatch pins the session
-            self.holder_settled(name)
-        # a want the locked store refused meanwhile replaces this one, so it is not spent with it
-        if name not in self._unwritten and start_requests.wanted(self._log).get(name) == row:
-            self._unwant(name)
+
+    def _send_launch(self, name: str) -> None:
+        """Start a session on an unheld task the operator moved to In Progress, once Sessions has room for it."""
+        if self._launch is None:
+            return
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        if now is None or now["state"] != self._feed.roles.working or now.get("frozen") or now["assignee"]:
+            self._stop_waiting(name)
+            return
+        if not self._room(name, _LAUNCH, keep=True):  # waits until sent, so a restart sends it
+            return
+        try:
+            self._launch(name)
+        except Exception as error:
+            if start_requests.transient(str(error)):
+                logger.warning("task actor: %s's session start is tried again: %s", name, error)
+                self._retry_later(name, lambda: self._send_launch(name))
+                return
+            logger.warning("task actor: no session could be started for %s: %s", name, error)
+            if self._log is not None:  # `start_failed` parks it with the reason
+                start_requests.fail(self._log, name, str(error))
+        self._stop_waiting(name)
+
+    def _retry_later(self, name: str, again: Callable[[], None]) -> None:
+        """Run `again` once the start bound has passed, unless a session starts first."""
+        with self._lock:
+            self._retrying[name] = again
+        self._deadlines.arm(_RETRY + name, self._wall() + _START_BOUND_S)
 
     def _apply_unseen_merge(self, name: str) -> None:
         """Before the settle that would park `name`, store the merge GitHub reports now for a ready pull request of its
@@ -3344,19 +3365,12 @@ class TaskActor:
 
     def _send_nudge(self, name: str, count: Callable[[], None]) -> None:
         """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
-        holder whose nudge was lost settles no more and no later settle comes; a timeout is wanted again, not lost. A sent
-        nudge is counted before its want is withdrawn, so a settle that sees the want gone sees the count."""
-        if not self._admitted(name, "nudge"):
-            return
+        holder whose nudge was lost settles no more and no later settle comes; a timeout is sent again, not lost."""
         try:
             self._idle(name, "nudge")
-        except subprocess.TimeoutExpired as error:  # the board is restarting: ask the gate again, never park
+        except subprocess.TimeoutExpired as error:  # the board is restarting: settle it again, never park
             logger.info("task actor: %s settled but its holder's nudge timed out: %s", name, error)
-            if self._log is None:
-                self._nudge_failed(name, error)
-            else:
-                self._unwant(name)
-                self._want(name, "nudge")
+            self._retry_later(name, lambda: self.holder_settled(name))
             return
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
@@ -3364,7 +3378,6 @@ class TaskActor:
             return
         with self._lock:
             count()
-        self._unwant(name)
 
     def _nudge(self, name: str, opened: list[tuple[int, str]], key: tuple[Any, ...], wait_ended: bool) -> None:
         """Nudge an idle holder whose criteria are open; its hook's message names them. The next idle with no progress
@@ -3665,23 +3678,18 @@ class TaskActor:
                 self._released_visit.add(name)
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
                 if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
-                    self._memory.keep(name, release_due=True)  # until answered; kept first, so an admission reads it
-                    self._want(name, "resume")  # admission sends it when a stop drops the notice
+                    self._memory.keep(name, release_due=True)  # until answered; `_resume_dropped` reads it
                 self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
                     self._release if target == roles.working else lambda task: self._released(task, target),
                     name,
                     "was released but its holder was not told",
                     on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
                 )
-            if (
-                start and self._log is not None
-            ):  # the operator moved an unheld task in: the scheduler starts its session
-                self._want(name, _START)
-            elif (
-                revive and self._log is not None
-            ):  # no session to tell: its start draws a slot the gate has yet to give
+            if start and self._launch is not None:  # the operator moved an unheld task in
+                self._queue(name, lambda: self._send_launch(name))
+            elif revive and self._log is not None:  # no session to tell: its start needs room
                 self._memory.keep(name, revive=True, resume_held=True, unreachable=True)
-                self._want(name, "revive")
+                self._queue(name, lambda: self.holder_ended(name, unreachable=True))
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,
@@ -3856,21 +3864,21 @@ class TaskActor:
         # hook killed at its timeout does not prove none did (its start goes on without it), so the release stays owed
         # until one is heard, and `holder_ended` resumes it once the start bound has passed. Parking on a timeout
         # would leave that session running on a Waiting task.
+        if not self._session_live(name) and not self._room(name, "resume"):
+            logger.info("task actor: %s is released and its session waits for room", name)
+            return  # `holder_ended` starts it, as the release is still owed
         try:
-            try:
-                self._released(name, self._feed.roles.working)
-            except Exception as error:
-                if not start_requests.transient(str(error)):
-                    with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
-                        self._memory.keep(name, release_due=None)
-                    raise
-                logger.warning("task actor: the release of %s is unanswered, not failed: %s", name, error)
-            with self._lock:
-                if self._memory.has(name, "release_due"):  # no SESSION_STARTED yet
-                    self._retrying[name] = lambda: self._release_unheard(name)
-                    self._deadlines.arm(_RETRY + name, self._wall() + _START_BOUND_S)
-        finally:
-            self._unwant(name)
+            self._released(name, self._feed.roles.working)
+        except Exception as error:
+            if not start_requests.transient(str(error)):
+                with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
+                    self._memory.keep(name, release_due=None)
+                raise
+            logger.warning("task actor: the release of %s is unanswered, not failed: %s", name, error)
+        with self._lock:
+            owed = self._memory.has(name, "release_due")  # no SESSION_STARTED yet
+        if owed:
+            self._retry_later(name, lambda: self._release_unheard(name))
 
     def _release_unheard(self, name: str) -> None:
         with self._lock:

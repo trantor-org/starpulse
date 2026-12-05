@@ -1,4 +1,4 @@
-"""The built-in session starter: what the scheduler starts a task's session with when no `session_start_url` is set.
+"""The built-in session starter: what Sessions starts a task's session with when no `session_start_url` is set.
 
 It opens the configured harness's launch command in a detached tmux session named for the task, in the config's directory, so a fresh
 `starpulse serve` board needs no start service. It uses the default model and effort; a deployment that routes a task to
@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import SessionHarness
+
+
+def scheduler_starter(url: str | None, cwd: Path, adapter: SessionHarness) -> Callable[..., str]:
+    """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
+    return starter(url, by="scheduler") or builtin_starter(cwd, adapter)
 
 
 def builtin_starter(
@@ -30,7 +36,12 @@ def builtin_starter(
     """
 
     def start(
-        task: str, *, harness: str | None = None, mode: str = "interactive", verb: str = "Start", profile: str | None = None
+        task: str,
+        *,
+        harness: str | None = None,
+        mode: str = "interactive",
+        verb: str = "Start",
+        profile: str | None = None,
     ) -> str:
         _ = mode
         if harness not in (None, adapter.name):

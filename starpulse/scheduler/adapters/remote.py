@@ -28,13 +28,12 @@ from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.session_caps import SessionCapSetting
-from starpulse.scheduler.model.settings import SETTINGS, admin_settings
+from starpulse.scheduler.model.settings import SETTINGS, WAKE, admin_settings
 from starpulse.scheduler.model.toggle import Toggle
 
 logger = logging.getLogger(__name__)
 
 STATUS = "scheduler.status"
-WAKE = "scheduler.wake"
 #: Seconds a new sample alone waits before it is kept: each kept status rewrites two large rows of the store.
 SAMPLE_KEPT_S = 60.0
 
@@ -123,9 +122,9 @@ def follow_status(log: EventLog, feed: BoardFeed, stop: StopEvent) -> None:
 
 
 def follow_wakes(log: EventLog, wake: Callable[[], None], stop: StopEvent) -> None:
-    """Call `wake` for each setting `serve` writes and each start the task actor wants from now on, on threads until `stop`."""
+    """Call `wake` for each setting `serve` writes and each change of the starts waiting for room, on threads until `stop`."""
     log.follow_state(WAKE, wake, stop, thread_name="scheduler-wakes")
-    log.follow_state(start_requests.WANTED, wake, stop, thread_name="scheduler-start-wants")
+    log.follow_state(start_requests.WAITING, wake, stop, thread_name="scheduler-start-waiting")
 
 
 class Remote:

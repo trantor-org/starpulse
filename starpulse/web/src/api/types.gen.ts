@@ -1590,7 +1590,7 @@ export interface GraphTask {
    */
   skill?: TaskSkill | null;
   /**
-   * The task actor holds the task's start or resume until a session slot is free.
+   * The task actor holds the task's start or resume until there is room for its session.
    */
   slotHeld?: boolean | null;
   /**
@@ -3453,7 +3453,7 @@ export interface RawTask {
    */
   skill?: HeldSkill | null;
   /**
-   * A card whose start or resume the task actor holds until a session slot is free; null otherwise.
+   * A card whose start or resume the task actor holds until there is room for its session; null otherwise.
    */
   slot_held?: boolean | null;
   /**
