@@ -113,7 +113,6 @@ is public for the names listed here:
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `get(base, path, timeout=10.0)`, `graphql(base, query, variables)` and `put(base, path, body)`, the server address, JSON read, query and JSON write a command that reads or links a task on the server makes.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
-- `starpulse.cli.lane_mcp`: `lane_argv(tool, task, arguments)`, the `starpulse` argv a lane tool runs, for a test that checks each names a command the project defines.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
 - `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `WAIT_S`, how long it waits for one.

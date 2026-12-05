@@ -1,21 +1,22 @@
-"""The MCP server a session holding a task talks to: it lists only the exit tools of the lane the task is in.
+"""The MCP server an agent session talks to: the board tools, and for a session holding a task the exit tools of its lane.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
-lands the task in a lane answers with that lane's bound skill. FastMCP owns the protocol; `LaneTools` owns the lane.
+lands the task in a lane answers with that lane's bound skill. A session on no task is served every board tool and no
+exit. FastMCP owns the protocol; `LaneTools` owns the lane.
 """
 
-import contextlib
-import io
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, cast
 
+import anyio.to_thread
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.providers import Provider
@@ -26,35 +27,56 @@ from jsonschema.exceptions import best_match
 from mcp.types import TextContent, ToolListChangedNotification
 from pydantic import Field
 
-lazy from starpulse.cli import agent_cli, agent_wire
-lazy from starpulse.cli.lane_api import ApiTool, api_tools, send
+lazy from starpulse.cli import agent_commands, agent_wire
+lazy from starpulse.cli.agent_tasks import start_criteria
+lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.board.model.policy_diff import policy_of
 lazy from starpulse.contracts.task_keys import native_keys
 
-__all__ = ["LaneTools", "lane_argv", "lane_server", "main", "unavailable_server", "served_lanes"]
+__all__ = [
+    "LaneTools",
+    "LocalTool",
+    "command_tools",
+    "lane_server",
+    "main",
+    "unavailable_server",
+    "served_lanes",
+]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class LocalTool(NamedTuple):
+    """A tool the server runs itself, in every lane: `call` answers with the reply document and whether it is an error."""
+
+    description: str
+    schema: dict[str, Any]
+    call: Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]
 
 
 class LaneTools:
     def __init__(
         self,
-        task: str,
+        task: str | None,
         lanes: Callable[[], dict[str, Any]],
         lane_of: Callable[[], str | None],
-        run: Callable[[list[str]], dict[str, Any]],
+        write: Callable[[dict[str, Any]], tuple[int, dict[str, Any]]],
         skill_text: Callable[[str], str],
         scoped: Callable[[list[str]], None] = lambda tools: None,
         api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
+        local: Mapping[str, LocalTool] | None = None,
     ) -> None:
-        self._task, self._lanes, self._lane_of, self._run, self._skill_text = task, lanes, lane_of, run, skill_text
-        self._scoped, self._api, self._send = scoped, api, send
+        self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
+        self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
+        self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
 
     def start(self) -> str:
         """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
+        if self._task is None:
+            return "This session holds no task: it is served the board's reads and writes, and no lane's exit tools."
         lane = self._lane_of()
         self._scope(lane)
         return self._entered(lane)
@@ -64,12 +86,15 @@ class LaneTools:
         return [
             *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits()),
             *((t.name, t.description, t.schema) for t in self._api(self._lane_of())),
+            *((name, t.description, t.schema) for name, t in self._local.items()),
         ]
 
     def _scope(self, lane: str | None) -> None:
         """Scope the harness's tools to `lane`; a lane that cannot be read leaves the scope as it was."""
         if lane:
-            self._scoped(self._lanes().get(lane, {}).get("tools", []))
+            tools = self._lanes().get(lane, {}).get("tools", [])
+            with self._scoping:
+                self._scoped(tools)
 
     def _entered(self, lane: str | None) -> str:
         """What the session is told on holding `lane`: where its task is and the lane's bound skill."""
@@ -92,12 +117,13 @@ class LaneTools:
         api = self._api(lane)
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
-            held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api]) or "none"
-            return f"{name} is not a tool of the lane {self._task} holds; its tools: {held}", True, False
+            held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api] + list(self._local)) or "none"
+            holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
+            return f"{name} is not a tool {holder}; its tools: {held}", True, False
         refusal = _refused(tool.schema, arguments)
         if refusal:
             return f"{name}: {refusal}", True, False
-        status, body = self._send(tool, dict(arguments))  # type: ignore[arg-type]
+        status, body = self._send(tool, dict(cast(Mapping[str, Any], arguments)))
         text = body if isinstance(body, str) else json.dumps(body)
         if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
             return text, status >= 400, False
@@ -106,15 +132,27 @@ class LaneTools:
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
+        if local := self._local.get(name):
+            refusal = _refused(local.schema, arguments)
+            if refusal:
+                return f"{name}: {refusal}", True, False
+            document, error = local.call(dict(cast(Mapping[str, Any], arguments)))
+            return json.dumps(document), error, False
         tool = next((tool for tool in self._exits() if tool["name"] == name), None)
         if tool is None:
             return self._call_api(name, arguments)
         refusal = _refused(tool["schema"], arguments)
         if refusal:
             return f"{name}: {refusal}", True, False
-        document = self._run(lane_argv(tool, self._task, arguments))  # type: ignore[arg-type]
-        if "error" in document or document.get("ok") is False:
-            return json.dumps(document), True, False
+        # exit tools are listed only for a held task, and their schema admits an object alone
+        try:
+            body = exit_body(tool, cast(str, self._task), self._lane_of(), cast(Mapping[str, Any], arguments))
+            status, reply = self._write(body)
+        except agent_wire.CliError as exc:
+            return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
+        if status != 200:
+            reason = reply.get("error") or f"the server answered {status}"
+            return json.dumps({"ok": False, "reason": reason, "skill": reply.get("skill", "")}), True, False
         lane = self._lane_of()
         self._scope(lane)
         return self._entered(lane), False, True
@@ -129,7 +167,8 @@ class _LaneTool(Tool):
         return super().to_mcp_tool(**{"title": None, "_meta": None, **overrides})
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
-        text, error, entered = self.lane.call(self.name, arguments)
+        # off the event loop: a command step can run for minutes while the session calls other tools
+        text, error, entered = await anyio.to_thread.run_sync(self.lane.call, self.name, arguments)
         if entered:
             await get_context().send_notification(ToolListChangedNotification())
         return ToolResult(content=[TextContent(type="text", text=text)], is_error=error)
@@ -186,16 +225,94 @@ def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
             return error.message
 
 
-def lane_argv(tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any]) -> list[str]:
+def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
+    """`command_run` and `command_show` for the repository `root` is a checkout of; `task` fills `{task}` when a call names none."""
+
+    def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
+        directory = Path(arguments.get("cwd") or root)
+        try:
+            # the server's own directory needs no repository; any other must share its one
+            if directory.resolve() != root.resolve() and not (
+                (shared := _repository(directory)) and shared == _repository(root)
+            ):
+                raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
+            document = step(directory)
+        except agent_wire.CliError as exc:
+            return {"error": str(exc), "code": exc.code, **exc.extra}, True
+        return document, document.get("ok") is False and not document["pending"]
+
+    def run(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        return answered(
+            arguments,
+            lambda directory: agent_commands.run(
+                directory,
+                arguments["name"],
+                task=arguments.get("task") or task,
+                values=arguments.get("args", {}),
+                extra=arguments.get("extra", []),
+            ),
+        )
+
+    def show(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        return answered(arguments, lambda directory: agent_commands.show(directory, arguments["name"]))
+
+    text = {"type": "string"}
+    step = {
+        "name": {"type": "string", "description": "the step's name (`deliver`)"},
+        "cwd": {"type": "string", "description": "the checkout to run in, as an absolute path (default: the server's)"},
+    }
+    return {
+        "command_run": LocalTool(
+            "Run the argv `[project.commands]` maps `name` to, with no shell, and answer with its exit and the end of "
+            "its output; `pending` true is the step still waiting, and an unknown name answers with a `fallback`.",
+            {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    **step,
+                    "task": {"type": "string", "description": "fills {task} (default: the task the session holds)"},
+                    "args": {"type": "object", "additionalProperties": text, "description": "fills each {NAME}"},
+                    "extra": {"type": "array", "items": text, "description": "spliced where the argv has {args}"},
+                },
+            },
+            run,
+        ),
+        "command_show": LocalTool(
+            "What `command_run` of `name` needs before you write its files: the `args` its argv holds and, for a step "
+            "with a `{body}`, the project's pull request template.",
+            {"type": "object", "required": ["name"], "properties": step},
+            show,
+        ),
+    }
+
+
+def _repository(directory: Path) -> str:
+    """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
+    done = subprocess.run(  # noqa: S603 - a fixed argv
+        ["git", "-C", str(directory), "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip()
+
+
+def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The `PATCH /api/tasks/{id}` body that fires the exit `tool` for `task`, which is in `lane`: a park names what it
+    waits on, a defer the operator's question, and any other exit the status it moves from and to."""
     match tool["name"]:
         case "board_park":
-            until = arguments.get("until", "")
-            flag = "--until-task" if _task_ref(task, until) else "--until"
-            return ["task", "park", task, f"--comment={arguments['reason']}", *([f"{flag}={until}"] if until else [])]
+            until = arguments["until"].strip()
+            waits = {"dependencies": [until]} if _task_ref(task, until) else {"startCriteria": start_criteria([until])}
+            return {"changes": waits, "comment": arguments["reason"]}
         case "board_defer":
-            return ["task", "park", task, f"--operator={arguments['question']}"]
+            return {"changes": {"needsAttention": arguments["question"]}}
         case _:
-            return ["task", "move", task, tool["to"]]
+            return {"base": {"status": _status(lane or "")}, "changes": {"status": _status(tool["to"])}}
+
+
+def _status(lane: str) -> str:
+    return lane.replace("_", " ").title()
 
 
 def _task_ref(task: str, until: str) -> bool:
@@ -203,25 +320,16 @@ def _task_ref(task: str, until: str) -> bool:
     return re.fullmatch(rf"{re.escape(task.rpartition('-')[0])}-\d+(\.\d+)*(#\d+)?", until) is not None
 
 
-def lane_of(task: str) -> str | None:
-    """The lane `task show` reports for `task`, None when it reports none."""
-    return _in_process(["task", "show", task]).get("lane")
+_LANE = "query Lane($ids: [ID!]) { tasks(filter: {ids: $ids}) { items { state } } }"
 
 
-def _in_process(argv: list[str]) -> dict[str, Any]:
-    """One agent CLI verb run here, and the JSON document it printed."""
-
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        status = agent_cli.main(argv)
-    lines = out.getvalue().strip().splitlines()
+def lane_of(base: str, task: str) -> str | None:
+    """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked."""
     try:
-        document = json.loads(lines[-1]) if lines else {}
-    except ValueError:
-        document = {}
-    if not isinstance(document, dict):
-        document = {}
-    return document if status == 0 else {**document, "error": document.get("error", out.getvalue())}
+        items = agent_wire.graphql(base, _LANE, {"ids": [task]})["tasks"]["items"]
+    except agent_wire.CliError:
+        return None
+    return items[0]["state"] if items else None
 
 
 def _skill_text(root: Path, name: str) -> str:
@@ -247,7 +355,8 @@ def _unavailable(reason: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    """Serve the lane tools of the task the current branch is for over stdio, or no tool and the reason when it cannot start."""
+    """Serve the tools of the task the current branch is for over stdio, every board tool when it is for none, or no tool and
+    the reason when it cannot start."""
 
     root = Path.cwd()
     branch = subprocess.run(  # noqa: S603 - a fixed argv
@@ -264,26 +373,30 @@ def main(argv: list[str]) -> int:
         return _unavailable(f"the board's task prefix is unread: {refused}")
     keys = native_keys(prefix)
     task = os.environ.get("STARPULSE_TASK") or keys.for_branch(branch)
-    if task is None or not keys.matches(task):
-        return _unavailable(f"{task or branch!r} names no task; set STARPULSE_TASK to {prefix}-<n>")
-    task = keys.canonical(task)
+    if task is not None:
+        if not keys.matches(task):
+            return _unavailable(f"STARPULSE_TASK {task!r} names no task; set it to {prefix}-<n>")
+        task = keys.canonical(task)
 
     document: dict[str, Any] = {}
 
     def lane_api(lane: str | None) -> list[ApiTool]:
         if not document:
             document.update(agent_wire.get(base, "/api/openapi")[1] or {})
-        return api_tools(document, lane)
+        return api_tools(document, lane, held=task is not None)
 
+    writer = {"actor": "agent", **writer_of(os.environ)}
     tools = LaneTools(
         task,
         lambda: served_lanes(base),
-        lambda: lane_of(task),
-        _in_process,
+        lambda: lane_of(base, task) if task else None,
+        # only an exit tool writes through this, and a session on no task is listed none
+        lambda body: agent_wire.patch(base, f"/api/tasks/{task}", {**body, **writer}),
         lambda name: _skill_text(root, name),
         lambda allowed: scope(root, allowed),
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
+        command_tools(root, task),
     )
     lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0

@@ -35,8 +35,8 @@ _SCHEMAS: dict[str, dict[str, Any]] = {
     "board_park": {
         "reason": {**_TEXT, "description": "what is outstanding, recorded with the move"},
         "until": {
-            "type": "string",
-            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert or deploy event subject whose first arrival releases the task",
+            **_TEXT,
+            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert or deploy event subject whose first arrival releases the task; to ask the operator instead, use board_defer",
         },
     },
     "board_defer": {
@@ -46,7 +46,7 @@ _SCHEMAS: dict[str, dict[str, Any]] = {
         }
     },
 }
-_REQUIRED = {"board_park": ["reason"], "board_defer": ["question"]}
+_REQUIRED = {"board_park": ["reason", "until"], "board_defer": ["question"]}
 
 
 def surface(policy: Policy, lane: str) -> LaneSurface:

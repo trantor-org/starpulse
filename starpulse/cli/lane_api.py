@@ -14,18 +14,25 @@ from typing import Any
 
 from starpulse.cli import agent_wire
 
-__all__ = ["ApiTool", "api_request", "api_tools", "send"]
+__all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 
 #: The agent-facing operations as `operationId: (tool name, whether it writes)`. A read is served in every lane; a
-#: write only in a lane a session works a task in, so a session holding a finished task reads the board and changes none of it.
+#: write only in a lane a session works a task in, so a session holding a finished task reads the board and changes none of it,
+#: and to a session on no task, which files, triages and documents.
 OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_graphql": ("board_query", False),
     "post_api_tasks": ("board_create", True),
     "post_api_tasks_batch": ("board_batch", True),
     "patch_api_tasks_id": ("board_edit", True),
+    "delete_api_tasks_id": ("board_archive", True),
     "get_api_docs_id": ("board_doc", False),
     "patch_api_docs_id": ("board_doc_edit", True),
     "post_api_docs": ("board_doc_create", True),
+    "delete_api_docs_id": ("board_doc_archive", True),
+    "get_api_milestones_id": ("board_milestone", False),
+    "post_api_milestones": ("board_milestone_create", True),
+    "patch_api_milestones_id": ("board_milestone_edit", True),
+    "delete_api_milestones_id": ("board_milestone_archive", True),
 }
 WORKED = frozenset({"ready", "waiting", "in_progress", "review", "needs_attention"})
 _BODY = "body"
@@ -34,6 +41,11 @@ _TIMEOUT_S = 10.0
 
 #: The writer's body field and the variable naming it.
 _WRITER = (("session", "STARPULSE_SESSION"), ("harness", "STARPULSE_HARNESS"))
+
+
+def writer_of(environ: Mapping[str, str]) -> dict[str, str]:
+    """The writer's body fields that `environ` names."""
+    return {field: value for field, variable in _WRITER if (value := environ.get(variable))}
 
 
 @dataclass(frozen=True)
@@ -49,15 +61,15 @@ class ApiTool:
     whole: bool = False
 
 
-def api_tools(document: Mapping[str, Any], lane: str | None) -> list[ApiTool]:
-    """The tools `lane` allows, in the document's order."""
+def api_tools(document: Mapping[str, Any], lane: str | None, *, held: bool = True) -> list[ApiTool]:
+    """The tools `lane` allows, in the document's order; every tool for a session that holds no task (`held` false)."""
     tools = []
     for path, methods in document.get("paths", {}).items():
         for method, operation in methods.items():
             if not isinstance(operation, dict):
                 continue
             name, writes = OPERATIONS.get(operation.get("operationId", ""), ("", False))
-            if name and (not writes or lane in WORKED):
+            if name and (not writes or not held or lane in WORKED):
                 tools.append(_tool(document, name, method.upper(), path, operation))
     return tools
 
@@ -120,7 +132,7 @@ def api_request(
         else:
             query.append((key, arguments[key]))
     rest = {key: value for key, value in arguments.items() if key not in tool.params}
-    writer = {field: value for field, variable in _WRITER if (value := environ.get(variable))}
+    writer = writer_of(environ)
     if "ops" in rest:  # a batch names its writer on each op
         item = tool.schema["properties"]["ops"].get("items", {})
         rest["ops"] = [_signed(item, op, writer) for op in rest["ops"]]
