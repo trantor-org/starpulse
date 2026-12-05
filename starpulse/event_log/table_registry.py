@@ -64,6 +64,7 @@ _DURABLE = _t(
     "traces",
     "stays",
     "milestones",
+    "point_spend",
 ) + (  # unprefixed: the inbox's names are the readers' own, and new tables take no prefix
     "github_inbox",
     "github_inbox_state",
@@ -116,6 +117,7 @@ READERS: dict[str, str] = {
     "trajectory_points": "a task's Trajectory, machine path and drawer events",
     "trajectory_tasks": "a task's Trajectory, machine path and drawer events",
     "trajectory_codes": "a task's Trajectory, machine path and drawer events",
+    "starpulse_point_spend": "spend per state and per task",
     "starpulse_signal_folds": "task spend and the skill series on `/metrics`",
     "starpulse_signal_fold_parts": "the session ledger's next fold and task spend",
     "starpulse_task_sessions": "task spend",

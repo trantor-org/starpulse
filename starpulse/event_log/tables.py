@@ -225,6 +225,8 @@ daily_report = Table(
     Column("to_state", String, nullable=False),
     Column("count", Integer, nullable=False, server_default="0"),
     Column("seconds", Float, nullable=False, server_default="0"),
+    Column("steps", Integer, nullable=False, server_default="0"),
+    Column("wte", Float, nullable=False, server_default="0"),
     PrimaryKeyConstraint("machine", "day", "from_state", "to_state", name="pk_starpulse_daily_report"),
 )
 
@@ -339,10 +341,10 @@ traces = Table(
     Index("ix_starpulse_traces_task_id", "task_id", "started_at"),
 )
 
-#: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it), and in
-#: `spend`, per model and effort, the Model step count, the four token classes and the WTE of the steps in it (`[]` for
-#: none; null when unknown, for a state entered before this table). The history write opens and closes it
-#: (`flow_metrics.adapters.outbound.stays`), and the session ledger adds the steps.
+#: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it). `spend`
+#: is, per model and effort, the Model step count, the four token classes and the WTE the Stay held before spend moved to
+#: `starpulse_point_spend` (`[]` for none; null when unknown, for a state entered before this table); nothing adds to it.
+#: The history write opens and closes it (`flow_metrics.adapters.outbound.stays`).
 stays = Table(
     "starpulse_stays",
     metadata,
@@ -389,6 +391,27 @@ trajectory_codes = Table(
     metadata,
     Column("code", Integer, primary_key=True),
     Column("text", String, nullable=False, unique=True),
+)
+
+#: What the Model requests of a task spent while it was at one Trajectory point, per model and effort ('' when the
+#: harness recorded none): `at` is the entry of the newest Stay of the task, on any machine, at or before the request's
+#: own time, so each request is held once. A Stay's spend is the points inside it. Added to as requests arrive and never
+#: rebuilt.
+point_spend = Table(
+    "starpulse_point_spend",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, nullable=False),
+    Column("at", Float, nullable=False),
+    Column("model", String, nullable=False),
+    Column("effort", String, nullable=False),
+    Column("steps", Integer, nullable=False),
+    Column("input", Integer, nullable=False),
+    Column("output", Integer, nullable=False),
+    Column("cache_read", Integer, nullable=False),
+    Column("cache_write", Integer, nullable=False),
+    Column("wte", Float, nullable=False),
+    UniqueConstraint("task_id", "at", "model", "effort"),
 )
 
 #: The task the board dispatched each session to, by the session's own (transcript) id: its spend bills to it. One row

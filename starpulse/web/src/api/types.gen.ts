@@ -2038,7 +2038,7 @@ export interface SpendSplit {
   [k: string]: unknown;
 }
 /**
- * One state a task held on a machine, stored with its length and its spend as the task left it.
+ * One state a task held on a machine, with its length and the spend recorded while the task held it.
  */
 export interface Stay {
   /**
@@ -2220,12 +2220,15 @@ export interface DailyReports {
   [k: string]: unknown;
 }
 /**
- * One bucket of a daily report: the transitions counted and the summed length of the Stays they ended.
+ * One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays
+ * they ended.
  */
 export interface DailyReportItem {
   bucket: string;
   count: number;
   seconds: number;
+  steps: number;
+  wte: number;
   [k: string]: unknown;
 }
 /**

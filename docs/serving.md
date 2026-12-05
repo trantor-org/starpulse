@@ -371,11 +371,13 @@ GET /api/machines  {items, total}: a page of the declared machines by name, each
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 GET /api/daily-reports
-                   {items}: one machine's counts and summed durations of its moves, read from the stored daily rows
+                   {items}: one machine's counts, summed durations and spend of its moves, read from the stored daily rows
                    (`starpulse_daily_report`, one per machine, local day and transition, days cut at America/Phoenix
                    midnight) and never from an event table. The query requires `machine`, `since` and `until` (inclusive
                    local dates); `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
-                   `month`, `year` or the whole `range` (the default); each item is `{bucket, count, seconds}`, `limit`
+                   `month`, `year` or the whole `range` (the default); each item is `{bucket, count, seconds, steps, wte}`, where
+                   `steps` and `wte` are the Model steps spent in the states those moves left (0 before spend was recorded
+                   there), a step arriving after its move adding to the same row; `limit`
                    (default 1000, at most 10000) buckets from `offset`. A range with no move is an empty `items`; a missing
                    required parameter, another parameter or `since` after `until` is 422
 GET /api/machines/{name}
@@ -406,7 +408,10 @@ POST /graphql      a Task's history is six fields of the Task detail: `lanePath`
                    task's sessions oldest first, read by the task's UUID from the Trace rows its session ledger stored, and
                    `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
                    output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
-                   `machine` is null, read by the task's UUID from its Stay rows; `spend` is [] for a Stay no session spent
+                   `machine` is null, read by the task's UUID from its Stay rows; spend is stored once per Trajectory point
+                   (`starpulse_point_spend`), a Stay's being the points inside it, so spend sums within one machine
+                   without counting a request twice, and leaves out the open Stay and any time the task was off that
+                   machine; `spend` is [] for a Stay no session spent
                    in and null when unknown.
                    An unknown `machine` is a GraphQL error, and an id the board does not
                    hold, a run id included, answers `task: null`. The machine events are copied from their stream as they
