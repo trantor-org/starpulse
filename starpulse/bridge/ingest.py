@@ -79,6 +79,7 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
             logger.exception("ingest: applying a message failed, it is delivered again")
             return await message.nak(delay=RETRY_DELAY)
         if status == 503:
+            logger.warning("ingest: the log did not take a message, it is delivered again: %s", body.get("error", ""))
             return await message.nak(delay=RETRY_DELAY)
         if status != 201:
             logger.warning("ingest: dropped a message the server refused (%s): %s", status, body.get("error", ""))

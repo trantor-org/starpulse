@@ -717,18 +717,30 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
       return { x0, y0: y - bh / 2, x1: x0 + bw, y1: y + bh / 2 };
     };
     const countAt = (t: Spot) => ({ x: t.x + Math.cos(l.a) * h * 4, y: t.y + Math.sin(l.a) * h * 4 });
-    const hits = (box: Block) => solid.filter((o) => overlaps(box, o)).length + pins.filter((p) => p !== l.pin && inBox(p, box, h / 4)).length;
-    // a station's stacked count prints with its name, so a spot is clear only where both are, and apart
-    const score = (t: Spot) => {
-      const name = boxAt(t.x, t.y, w, h, t.align);
-      if (!more) return hits(name);
-      const c = countAt(t), count = boxAt(c.x, c.y, mw, mh, "center");
-      return hits(name) + hits(count) + (overlaps(name, count) ? 1 : 0);
+    // counting stops at `max`, since a spot covering as much as the best one so far is not taken
+    const hits = (box: Block, max: number) => {
+      let n = 0;
+      for (const o of solid) if (overlaps(box, o) && ++n >= max) return n;
+      for (const p of pins) if (p !== l.pin && inBox(p, box, h / 4) && ++n >= max) return n;
+      return n;
     };
-    // at each distance a name may also move a line up or down, before it moves further out; scoring stops at the first clear spot, since this runs every frame
+    // a station's stacked count prints with its name, so a spot is clear only where both are, and apart
+    const score = (t: Spot, max: number) => {
+      const name = boxAt(t.x, t.y, w, h, t.align);
+      if (!more) return hits(name, max);
+      const c = countAt(t), count = boxAt(c.x, c.y, mw, mh, "center");
+      return hits(name, max) + hits(count, max) + (overlaps(name, count) ? 1 : 0);
+    };
+    // at each distance a name may also move a line up or down, before it moves further out, and a name that must print and still has no clear
+    // spot moves up to four lines, nearest first; scoring stops at the first clear spot, since this runs every frame
+    const far = l.rank < 2 ? [-2, 2, -3, 3, -4, 4] : [], line = (o: Spot, n: number) => ({ ...o, y: o.y + n * h });
+    function* spots() {
+      for (const o of l.ts) for (const n of [0, -1, 1]) yield line(o, n);
+      for (const n of far) for (const o of l.ts) yield line(o, n);
+    }
     let t = l.ts[0], least = Infinity;
-    for (const o of l.ts.flatMap((o) => [0, -h, h].map((dy) => ({ ...o, y: o.y + dy })))) {
-      const n = score(o);
+    for (const o of spots()) {
+      const n = score(o, least);
       if (n < least) [t, least] = [o, n];
       if (!least) break;
     }

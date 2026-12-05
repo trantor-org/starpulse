@@ -1,7 +1,7 @@
 """StarPulse's event log: an append-only table in the history store that producers write and readers tail.
 
 Every producer on the host appends one row (`EventLog.publish`), which never raises, so reporting an event never
-fails the work that caused it. Every reader keeps its own cursor, the `id` of the last row it passed, and
+fails the work that caused it; it waits out a locked store, so contention delays an event and never drops it. Every reader keeps its own cursor, the `id` of the last row it passed, and
 reads `id > cursor` (`Tail`); there are no consumer groups. A tail without a cursor replays the retained log, one
 given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which `starpulse event-log prune` (`runtime.assembly.prune_event_log`) runs, after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread, and the reader resumes at the oldest retained row.
 
@@ -58,7 +58,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import Connection, make_url
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 from starpulse.event_log import fixed_sql
@@ -81,7 +81,7 @@ _NO_WATCH_LOGGED = threading.Event()
 #: The read of a setting's value, as fixed SQL a cold worker runs with no statement compile (`fixed_sql`).
 _SETTING = f'SELECT "value" FROM "{settings.name}" WHERE "key" = :key'
 
-#: How long SQLite waits on another process's write lock before an append gives up and fails open, in seconds. It
+#: How long SQLite waits on another process's write lock before a write gives up, in seconds; `publish` then tries again. It
 #: outlasts the multi-second disk stalls of the host's weekly snapshot backup, which held writes past a 5 s wait.
 _SQLITE_BUSY_TIMEOUT = 30.0
 
@@ -636,6 +636,7 @@ class EventLog:
         then: Callable[[Connection, int], None] | None = None,
     ) -> int | None:
         """Append one event and return its cursor, or None when it was not appended; never raises.
+        A store another writer holds locked is waited out, so the call blocks until the lock clears.
 
         `event_id` is the caller's, else the fields', else minted; a row with that `event_id` already in the log
         is not appended again and its cursor is returned. Encoding sits inside the `try`: fields JSON refuses must
@@ -644,18 +645,27 @@ class EventLog:
         SQLite rolled back the whole transaction, which fails the append.
         """
         try:
-            engine = self.engine
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
-            with engine.begin() as db:
-                cursor = insert_event(db, stream, fields, key)
-                if then is not None and cursor is not None:
-                    try:
-                        with db.begin_nested():
-                            then(db, cursor)
-                    except Exception:
-                        if not cast("sqlite3.Connection", db.connection.dbapi_connection).in_transaction:  # the append went too
-                            raise
-                        logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
+            while True:
+                try:
+                    with self.engine.begin() as db:
+                        cursor = insert_event(db, stream, fields, key)
+                        if then is not None and cursor is not None:
+                            try:
+                                with db.begin_nested():
+                                    then(db, cursor)
+                            except Exception:
+                                dbapi = cast("sqlite3.Connection", db.connection.dbapi_connection)
+                                if not dbapi.in_transaction:  # the append went too
+                                    raise
+                                logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
+                    break
+                except (OperationalError, sqlite3.OperationalError) as exc:  # the second from opening the store
+                    reason = getattr(exc, "orig", exc)  # without the statement and its parameters
+                    if "database is locked" not in str(reason):
+                        raise
+                    logger.warning("EventLog: append to %s waits on a locked store: %s", stream, reason)
+                    time.sleep(RETRY_DELAY)  # adr-exempt: retry
         except Exception as exc:  # fail open, see module docstring
             logger.warning("EventLog: append to %s failed (event dropped): %s", stream, exc)
             return None
