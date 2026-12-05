@@ -3,7 +3,8 @@
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from starpulse.contracts.api.dto.dag import Jobs
+from starpulse.contracts.api.dto.dag import DagBody, Jobs
+from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.requests import JobListRequest
 from starpulse.views.application.commands.guard import checked_query
 
@@ -26,8 +27,8 @@ def jobs_list(query: Mapping[str, list[str]], read: Callable[[], dict[str, Any]]
     )
 
 
-def job_record(read: Callable[[], dict[str, Any]], name: str) -> tuple[int, dict[str, Any]]:
-    """The job `name` (`<instance>/<workflow>`) with its runner's start page: the HTTP status and JSON body."""
+def job_record(read: Callable[[], dict[str, Any]], name: str) -> DagBody:
+    """The job `name` (`<instance>/<workflow>`) with its runner's start page."""
     if (job := next((dag for dag in read()["dags"] if dag["name"] == name), None)) is None:
-        return 404, {"error": f"{name} is not a job here"}
-    return 200, job
+        raise refusal(404, {"error": f"{name} is not a job here"})
+    return DagBody.model_validate(job)

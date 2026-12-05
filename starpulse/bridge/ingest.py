@@ -3,7 +3,7 @@
 A message is the HTTP ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
 actors and the append are the same ones the route makes. The stream keeps a message until `apply` settles it: an
-accepted event is acknowledged, a refused one is logged and dropped (no producer is waiting to be told), and one the
+accepted event is acknowledged, a refused one is logged with its type, machine and subject and dropped (no producer is waiting to be told), and one the
 event log did not take is delivered again. One message is in flight at a time and the backlog waits in the stream: a
 message queued in the client behind a slow apply would pass its ack wait and be delivered, and applied, again. A message the log never takes therefore holds back those behind it.
 """
@@ -65,6 +65,17 @@ class Producer:
         self._link.close()
 
 
+def _named(raw: bytes) -> str:
+    try:
+        event = json.loads(raw)
+    except ValueError:
+        return ""
+    if not isinstance(event, dict):
+        return ""
+    named = " ".join(f"{key}={event[key]!r}" for key in ("type", "machine", "subject") if key in event)
+    return f" [{named}]"
+
+
 def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
     """Apply what producers publish to `board`'s ingest through `ingest` until `stop` is set, waiting for a server that is down."""
     link = Publisher(url, stream(board), [subject(board)], work_queue=True)
@@ -82,7 +93,10 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
             logger.warning("ingest: the log did not take a message, it is delivered again: %s", body.get("error", ""))
             return await message.nak(delay=RETRY_DELAY)
         if status != 201:
-            logger.warning("ingest: dropped a message the server refused (%s): %s", status, body.get("error", ""))
+            reason = body.get("error", "")
+            logger.warning(
+                "ingest: dropped a message the server refused (%s): %s%s", status, reason, _named(message.data)
+            )
         await message.ack()
 
     async def subscribe(js: Any) -> Any:

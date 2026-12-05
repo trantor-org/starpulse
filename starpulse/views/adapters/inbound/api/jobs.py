@@ -5,26 +5,32 @@
 - `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
 """
 
-
 from starlette.requests import Request
-from starlette.responses import Response
 
-from starpulse.views.adapters.inbound.api.answering import answer, query, reading, seams
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.dag import DagBody, Jobs
+from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.jobs import job_record, jobs_list
-from starpulse.views.model.encoding import encode
 
 
-@reading
-def listed(request: Request) -> Response:
+@answers("jobs")
+def listed(request: Request) -> Jobs:
     api = seams(request)
-    return answer(request, encode("jobs", jobs_list(query(request), api.feed.run_list, api.snapshots.position)), 200)
+    return jobs_list(query(request), api.feed.run_list, api.snapshots.position)
 
 
-@reading
-def job(request: Request) -> Response:
-    status, body = job_record(seams(request).feed.run_list, request.path_params["name"])
-    return answer(request, encode("job", body), status)
+@answers("job")
+def job(request: Request) -> DagBody:
+    return job_record(seams(request).feed.run_list, request.path_params["name"])
 
 
-routes: list[ApiRoute] = [ReadRoute("/jobs/{name:path}", job), ReadRoute("/jobs", listed, frozenset({"offset", "limit"}))]
+routes: list[ApiRoute] = [
+    ReadRoute("/jobs/{name:path}", job, op=Op("One job, with its runner's start page", BODIES["job"])),
+    ReadRoute(
+        "/jobs",
+        listed,
+        frozenset({"offset", "limit"}),
+        op=Op("A page of the jobs, at a stream position", BODIES["jobs"]),
+    ),
+]

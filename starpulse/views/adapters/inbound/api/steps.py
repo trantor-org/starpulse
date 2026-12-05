@@ -6,22 +6,31 @@
 
 from starlette.requests import Request
 
+from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.requests import StepsRequest
+from starpulse.contracts.api.dto.results import Accepted
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import written, whole
+from starpulse.views.adapters.inbound.api.writing import returned, whole
 from starpulse.views.adapters.outbound import agent_steps
 from starpulse.views.application.commands.guard import with_request
 
 
 @with_request(StepsRequest, "Recording step times")
-def record(steps: StepsRequest) -> tuple[int, dict]:
+def record(steps: StepsRequest) -> Accepted:
     agent_steps.observe(steps)
-    return 200, {"accepted": True}
+    return Accepted(accepted=True)
 
 
-def _write(request: Request) -> tuple[int, dict]:
+def _write(request: Request) -> Accepted:
     return record(client(request), whole(request))
 
 
-routes: list[ApiRoute] = [WriteRoute("/steps", ("POST",), written("ingest", _write))]
+routes: list[ApiRoute] = [
+    WriteRoute(
+        "/steps",
+        ("POST",),
+        returned("ingest", _write),
+        op=Op("Record the seconds each step of an agent command took", BODIES["ingest"], StepsRequest),
+    )
+]

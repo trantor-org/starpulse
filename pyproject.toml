@@ -177,7 +177,8 @@ layers = ["(bin)", "(adapters)", "(application.commands) | (application.queries)
 [tool.pytest.ini_options]
 # `tests/e2e/` runs only when asked for, `uv run pytest -m e2e`, and nightly tests only in the nightly suite,
 # `-m "not e2e"`: a later `-m` replaces this one.
-addopts = ["--import-mode=importlib", "-m", "not e2e and not nightly"]
+# `-p gh_guard` (ci/): a test reaches live GitHub only with `@pytest.mark.live_github`.
+addopts = ["--import-mode=importlib", "-p", "gh_guard", "-m", "not e2e and not nightly"]
 markers = [
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",
     "nightly: a budget test (leak, latency, soak) too slow for the gate's 5 s ceiling; only the nightly suite runs it",

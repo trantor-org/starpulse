@@ -121,8 +121,9 @@ scheduler_runs = Table(
 retired_tasks = Table(
     "starpulse_retired_tasks",
     metadata,
-    Column("uuid", String, primary_key=True),
-    Column("task", String, nullable=False),
+    #: Stored as `id` and `key`; a result row is keyed by the stored name, so a read of the task key by name labels it.
+    Column("id", String, key="uuid", primary_key=True),
+    Column("key", String, key="task", nullable=False),
     Column("name", String, nullable=False),
     Column("text", Text, nullable=False),
     Column("retired_at", Float, nullable=False),

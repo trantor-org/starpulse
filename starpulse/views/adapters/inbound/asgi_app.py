@@ -42,7 +42,7 @@ from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS, operation_key
-from starpulse.views.adapters.inbound.api.fast_route import FastRoute
+from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
@@ -403,7 +403,7 @@ class PageApp:
             _Admitted, workers=self._workers, reserve=self._reserve, streams=self._streams, inflight=self._inflight
         )
         fresh = [] if caught_up is None else [Middleware(_CaughtUp, caught_up=caught_up, workers=self._workers)]
-        self._app = FastAPI(
+        self._app = DocumentedApp(
             routes=table,
             middleware=[Middleware(Gzip), admitted, *fresh],
             lifespan=self._scrape_rendered,
@@ -533,19 +533,27 @@ class PageApp:
         at = route.path
         traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
         match route:
-            case ReadRoute(_, handler, params):
+            case ReadRoute(_, handler, params, op):
+                declared = op and op._replace(query=tuple(sorted(params)))
                 listed = ("GET", prefix + at) not in EXCLUDED
                 # a route the OpenAPI document leaves out keeps its bare path, so the latency table drops it
                 label = operation_key("GET", prefix + at) if listed else prefix + at
                 observed = Middleware(_Observed, route=label, params=params)
                 return FastRoute(
-                    prefix + at, handler, methods=["GET"], middleware=[observed, traced], include_in_schema=listed
+                    prefix + at,
+                    handler,
+                    op=declared,
+                    methods=["GET"],
+                    middleware=[observed, traced],
+                    include_in_schema=listed,
                 )
-            case WriteRoute(_, methods, handler):
+            case WriteRoute(_, methods, handler, op):
                 guard = (
                     [Depends(write_guard)] if prefix else []
                 )  # `prefix` is `/api`: the intake and `/graphql` answer to their own
-                return FastRoute(prefix + at, handler, methods=list(methods), dependencies=guard, middleware=[traced])
+                return FastRoute(
+                    prefix + at, handler, op=op, methods=list(methods), dependencies=guard, middleware=[traced]
+                )
 
     async def _page(self, request: Incoming) -> Reply:
         return await self._files.get_response("index.html", request.scope)

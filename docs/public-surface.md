@@ -111,7 +111,13 @@ is public for the names listed here:
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, query, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
 - `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice.
-- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `get(base, path, timeout=10.0)`, `graphql(base, query, variables)` and `put(base, path, body)`, the server address, JSON read, query and JSON write a command that reads or links a task on the server makes.
+- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
+- `starpulse.cli.agent_tasks`: `writer(environ)`, the session a write is made as, `record_call(base, path, status, reply, *, noun, missing=())`, a record route's answer or its refusal as a `CliError`, and `TASK_MISSING`, the words a task route's 404 for an absent task holds.
+- `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.
+- `starpulse.board.model.plain_text`: `render(record, *, done)`, a task record as the plain-text page `task show --text` prints.
+- `starpulse.board.model.view`: `read_lane(state, phase=None, *, archived=False, done=None)`, the lane a task reads in.
+- `starpulse.machine_engine.model.board_lanes`: `lane_id(name)`, the lane id of a column name.
+- `starpulse.sessions.identity`: `same_session(held, name)`, whether two names are one session.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
 - `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.

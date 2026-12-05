@@ -6,7 +6,7 @@ The SDL in `schemas/tasks.graphql` is Strawberry's printed output (`python -m st
 from functools import cache
 from pathlib import Path
 
-from graphql import (
+lazy from graphql import (
     DocumentNode,
     GraphQLError,
     GraphQLSchema,

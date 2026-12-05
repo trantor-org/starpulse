@@ -71,6 +71,8 @@ _DURABLE = _t(
     "trajectory_points",
     "trajectory_tasks",
     "trajectory_codes",
+    "machines",
+    "machine_states",
 )
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
@@ -101,6 +103,8 @@ READERS: dict[str, str] = {
     "starpulse_pull_requests": "the task's pull request state",
     "starpulse_machine_versions": "the machine registry",
     "starpulse_machine_active": "the machine registry",
+    "machines": "the machine registry",
+    "machine_states": "the machine record's state ids",
     "starpulse_policy_versions": "the policy store",
     "starpulse_policy_active": "the policy store",
     "starpulse_session_tasks": "billing a session's spend to its dispatched task",

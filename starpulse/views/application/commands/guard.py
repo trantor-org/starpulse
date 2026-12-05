@@ -78,7 +78,7 @@ def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
     try:
         return validate()
     except ValidationError as error:
-        raise refusal(*_invalid(error, model)) from error
+        raise _invalid(error, model) from error
 
 
 def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[Any]:
@@ -110,13 +110,13 @@ def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], f
         raise refusal(409, {"error": changed, "stale": stale, "current": {name: held.get(name) for name in stale}})
 
 
-def not_held(feed: BoardFeed, task: str) -> tuple[int, dict[str, str]]:
+def not_held(feed: BoardFeed, task: str) -> Refusal:
     """The refusal for a task `held_task` did not find: 503, which a client sends again, while the replay has not ended,
     else 404."""
     if feed.wait_replayed(0):
         logger.warning("%s not on the board: 404 from pid %d", task, os.getpid())
-        return 404, {"error": f"{task} is not on the board"}
-    return 503, {"error": f"{task} is not on the board yet: the board is replaying its feed, retry"}
+        return refusal(404, {"error": f"{task} is not on the board"})
+    return refusal(503, {"error": f"{task} is not on the board yet: the board is replaying its feed, retry"})
 
 
 def may_write(source: str) -> bool:
@@ -127,24 +127,26 @@ def may_write(source: str) -> bool:
     return any(address in net for net in writers)
 
 
-def source_refusal(what: str, source: str) -> tuple[int, dict[str, str]]:
+def source_refusal(what: str, source: str) -> Refusal:
     """The 403 for `what` written from `source`, an address outside `writers`."""
-    return 403, {"error": f"{what} answers only the networks this server's writers setting names, not {source or 'an unknown address'}"}
+    named = source or "an unknown address"
+    return refusal(403, {"error": f"{what} answers only the networks this server's writers setting names, not {named}"})
 
 
-def _invalid(error: ValidationError, model: type[BaseModel]) -> tuple[int, dict[str, Any]]:
+def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     """The 422 for a body its request model refuses: its first fault, a key the route does not take before any other,
     with the field it is in, the model's name and the JSON schema a valid value of that field meets, and every fault
     as FastAPI words it under `detail`."""
     faults = error.errors()
     fault = next((f for f in faults if f["type"] == "extra_forbidden"), faults[0])
     where = ".".join(str(part) for part in fault["loc"])
-    return 422, {
+    body = {
         "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}",
         "detail": [{"loc": list(f["loc"]), "msg": f["msg"], "type": f["type"]} for f in faults],
         "model": error.title,
         "schema": _schema_at(model.model_json_schema(), fault["loc"]),
     }
+    return refusal(422, body)
 
 
 def _schema_at(schema: dict[str, Any], loc: tuple[int | str, ...]) -> dict[str, Any]:
@@ -157,7 +159,10 @@ def _schema_at(schema: dict[str, Any], loc: tuple[int | str, ...]) -> dict[str, 
 
     def child(node: dict[str, Any], part: int | str) -> dict[str, Any] | None:
         branches = [resolved(branch) for branch in node.get("anyOf", [node])]
-        found = (branch.get("items") if isinstance(part, int) else branch.get("properties", {}).get(part) for branch in branches)
+        found = (
+            branch.get("items") if isinstance(part, int) else branch.get("properties", {}).get(part)
+            for branch in branches
+        )
         return next((step for step in found if step is not None), None)
 
     node = schema
@@ -169,26 +174,23 @@ def _schema_at(schema: dict[str, Any], loc: tuple[int | str, ...]) -> dict[str, 
     return {**node, "$defs": defs} if node is not schema and "$ref" in json.dumps(node) else node
 
 
-type _Answer = tuple[int, Any]
-
-
-def with_request[R: BaseModel, **P](
+def with_request[R: BaseModel, **P, T](
     model: type[R], what: str, context: Callable[..., dict[str, Any]] | None = None
-) -> Callable[[Callable[Concatenate[R, P], _Answer]], Callable[Concatenate[str, bytes, P], _Answer]]:
+) -> Callable[[Callable[Concatenate[R, P], T]], Callable[Concatenate[str, bytes, P], T]]:
     """Make a handler of a parsed `model` into a write route's: `what` is refused 403 from a source outside `writers`, a body
     `model` refuses is the one 422 `_invalid` words, and the handler takes the parsed request in the body's place.
     `context` reads the validation context (the board's task `keys`) from the handler's own arguments."""
 
-    def decorate(handler: Callable[Concatenate[R, P], _Answer]) -> Callable[Concatenate[str, bytes, P], _Answer]:
+    def decorate(handler: Callable[Concatenate[R, P], T]) -> Callable[Concatenate[str, bytes, P], T]:
         @functools.wraps(handler)
-        def parsed(source: str, raw: bytes, *args: P.args, **kwargs: P.kwargs) -> _Answer:
+        def parsed(source: str, raw: bytes, *args: P.args, **kwargs: P.kwargs) -> T:
             if not may_write(source):
-                return source_refusal(what, source)
+                raise source_refusal(what, source)
             try:
                 read = context(*args, **kwargs) if context is not None else None
                 request = model.model_validate_json(raw, strict=True, context=read)
             except ValidationError as error:
-                return _invalid(error, model)
+                raise _invalid(error, model) from error
             return handler(request, *args, **kwargs)
 
         return parsed
@@ -196,7 +198,7 @@ def with_request[R: BaseModel, **P](
     return decorate
 
 
-def write_refusal(origin: str | None, host: str | None, content_type: str | None) -> tuple[int, dict[str, str]] | None:
+def write_refusal(origin: str | None, host: str | None, content_type: str | None) -> Refusal | None:
     """The refusal of a write that may have been sent by another web page, or None when it may go on.
 
     A page the operator opens reaches this server from the operator's own address, so the source check alone lets it
@@ -205,9 +207,11 @@ def write_refusal(origin: str | None, host: str | None, content_type: str | None
     `text/plain` post, the cross-site requests a browser sends without asking first, is 415. The CLI sends no origin.
     """
     if origin is not None and (not (netloc := urlsplit(origin).netloc) or netloc != host):
-        return 403, {"error": "A write answers only a page this server served: its origin is not this server's"}
+        return refusal(
+            403, {"error": "A write answers only a page this server served: its origin is not this server's"}
+        )
     if (content_type or "").partition(";")[0].strip().lower() != "application/json":
-        return 415, {"error": "A write must be sent as Content-Type: application/json"}
+        return refusal(415, {"error": "A write must be sent as Content-Type: application/json"})
     return None
 
 
@@ -237,22 +241,33 @@ def who_of(request: _Writer) -> Who:
 def is_holder(agent: dict, who: Who) -> bool:
     """Whether `who` is the agent session that holds `agent`."""
     holder = agent.get("assignee") or ""
-    return who.actor == AGENT and bool(who.session) and holder not in ("", RELEASED_ASSIGNEE) and same_session(holder, who.session)
+    return (
+        who.actor == AGENT
+        and bool(who.session)
+        and holder not in ("", RELEASED_ASSIGNEE)
+        and same_session(holder, who.session)
+    )
 
 
-def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> tuple[int, dict[str, str]] | None:
+def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
     """The 409 for an agent session writing a task another session holds In Progress, naming the holder, else None.
 
     The operator, a workflow and a write that names no session are never refused, nor is a task nobody holds or one
     resting in another lane, where a handoff is the usual write.
     """
     holder = agent.get("assignee") or ""
-    if who.actor != AGENT or not who.session or holder in ("", RELEASED_ASSIGNEE) or agent["state"] != feed.roles.working:
+    if (
+        who.actor != AGENT
+        or not who.session
+        or holder in ("", RELEASED_ASSIGNEE)
+        or agent["state"] != feed.roles.working
+    ):
         return None
 
     if same_session(holder, who.session):
         return None
-    return 409, {"error": f"{task} is held by {holder}, not by this session ({who.session}): only its holder writes it"}
+    held = f"{task} is held by {holder}, not by this session ({who.session}): only its holder writes it"
+    return refusal(409, {"error": held})
 
 
 def record_written(feed: BoardFeed | None, task: str | None, who: Who, write: Callable[[], Written]) -> Written:

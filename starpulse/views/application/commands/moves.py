@@ -12,15 +12,18 @@ from starpulse.board.model.seam import (
     AssigneeWriter,
 )
 from starpulse.contracts.adapters import Move, StartFailedError
+from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
+from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
     RELEASED_ASSIGNEE,
     Who,
     held_task,
     not_held,
+    taken,
     with_request,
 )
 
@@ -29,11 +32,8 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 
 lazy from starpulse.sessions.identity import same_session
 
-
 #: Modes a start accepts; `interactive` is the Start-session default.
 _START_MODES = frozenset({"interactive", "headless"})
-
-
 
 
 def column_status(column: str) -> str:
@@ -41,29 +41,26 @@ def column_status(column: str) -> str:
     return column.replace("_", " ").title()
 
 
-def started_refusal(
-    feed: BoardFeed, task: str, column: str, started: Callable[[str], bool]
-) -> tuple[int, dict[str, str]] | None:
+def started_refusal(feed: BoardFeed, task: str, column: str, started: Callable[[str], bool]) -> Refusal | None:
     """The 409 for a move into Ready, which holds only new work, of a task a session was dispatched to, else None."""
     if column == feed.roles.ready and started(task):
-        return 409, {
-            "error": f"{task} was started, and Ready holds only new work: move it to In Progress or Needs attention"
-        }
+        only = f"{task} was started, and Ready holds only new work: move it to In Progress or Needs attention"
+        return refusal(409, {"error": only})
     return None
 
 
-def move_refusal(agent: dict, task: str, column: str, who: Who) -> tuple[int, dict[str, str]] | None:
+def move_refusal(agent: dict, task: str, column: str, who: Who) -> Refusal | None:
     """The 409 for a move to `column` that the machine does not offer `who` from the task's state, else None."""
     moves = agent.get("moves", {})
     if column not in moves:
         offered = f"its moves are {', '.join(sorted(moves))}" if moves else "it has no moves"
-        return 409, {"error": f"{task} cannot move from {agent['state']} to {column}: {offered}"}
+        return refusal(409, {"error": f"{task} cannot move from {agent['state']} to {column}: {offered}"})
     if not (move := Move.read(agent["moves"][column])).permits(who.actor):
-        return 409, {"error": move.for_actor(who.actor).reason, "skill": move.skill}
+        return refusal(409, {"error": move.for_actor(who.actor).reason, "skill": move.skill})
     return None
 
 
-def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> tuple[int, dict[str, str]] | None:
+def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
     """The refusal of a close of `task` to Done with a reason, which skips the machine's writers, else None.
 
     The board's machine `policy.close_with_reason` names the roles that close so (`operator`, `actor`, `holder`,
@@ -76,10 +73,8 @@ def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> tuple[in
     if "anyone" in allowed or role in allowed:
         return None
     named = ", ".join(sorted(allowed)) or "no one"
-    return 409, {
-        "error": f"a close of {task} with a reason is for {named} (its board's policy.close_with_reason): "
-        f"this write is {role or 'no named role'}"
-    }
+    only = f"a close of {task} with a reason is for {named} (its board's policy.close_with_reason): "
+    return refusal(409, {"error": f"{only}this write is {role or 'no named role'}"})
 
 
 def _closing_role(agent: dict, who: Who) -> str:
@@ -93,11 +88,10 @@ def _closing_role(agent: dict, who: Who) -> str:
     return "holder" if holder not in ("", RELEASED_ASSIGNEE) and same_session(holder, who.session) else "non_holder"
 
 
-def done_hint(refused: tuple[int, dict[str, str]], task: str) -> tuple[int, dict[str, str]]:
+def done_hint(refused: Refusal, task: str) -> Refusal:
     """`refused`, an agent's refused move to Done, naming the reasoned close `who` may make."""
-    status, body = refused
     hint = f"; you may close {task} with a reason: `starpulse task move {task} done --reason '<why>'`"
-    return status, {**body, "error": body["error"] + hint}
+    return Refusal(refused.status, refused.model.model_copy(update={"error": refused.model.error + hint}))
 
 
 #: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)`; whether the log appended it.
@@ -117,9 +111,7 @@ def is_remote_control(session: str, entrypoint: Entrypoint | None) -> bool:
     return bool(session) and entrypoint is not None and entrypoint(session) == REMOTE_CONTROL
 
 
-def remote_control_refusal(
-    task: str, session: str, entrypoint: Entrypoint | None, started: bool
-) -> tuple[int, dict[str, str]] | None:
+def remote_control_refusal(task: str, session: str, entrypoint: Entrypoint | None, started: bool) -> Refusal | None:
     """The 409 for a claim of `task` by a project-thread session, else None: only a board-dispatched session claims a task.
 
     A started task is never filed Ready, so its answer names the move the actor accepts instead.
@@ -131,25 +123,24 @@ def remote_control_refusal(
         if started
         else "file it Ready and the scheduler dispatches a VM session, which can then claim it"
     )
-    return 409, {"error": f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims {task}: {way}"}
+    only = f"{session} is a Remote Control project-thread session, and only a board-dispatched session claims {task}"
+    return refusal(409, {"error": f"{only}: {way}"})
 
 
 def claimer_refusal(
     task: str, session: str, started: bool, entrypoint: Entrypoint | None = None, live: Live | None = None
-) -> tuple[int, dict[str, str]] | None:
+) -> Refusal | None:
     """Why `session` may claim no task, judged from the session alone: a project-thread one, or one its harness cannot
     confirm live."""
     if refused := remote_control_refusal(task, session, entrypoint, started):
         return refused
     if live is not None and not live(session):
-        return 409, {
-            "error": f"{session} is not a session its harness confirms live: only a running session holds {task}",
-            "not_live": session,
-        }
+        only = f"{session} is not a session its harness confirms live: only a running session holds {task}"
+        return refusal(409, {"error": only, "not_live": session})
     return None
 
 
-def holding_refusal(feed: BoardFeed, task: str, session: str) -> tuple[int, dict[str, str]] | None:
+def holding_refusal(feed: BoardFeed, task: str, session: str) -> Refusal | None:
     """The 409 for a session that already holds a task In Progress other than `task`: a session holds one."""
     others = [
         a["id"]
@@ -158,9 +149,8 @@ def holding_refusal(feed: BoardFeed, task: str, session: str) -> tuple[int, dict
     ]
     if not others:
         return None
-    return 409, {
-        "error": f"this session already holds {others[0]} In Progress: park it, defer it or finish it before dispatching to {task}"
-    }
+    holds = f"this session already holds {others[0]} In Progress"
+    return refusal(409, {"error": f"{holds}: park it, defer it or finish it before dispatching to {task}"})
 
 
 def dispatch_task(
@@ -173,9 +163,8 @@ def dispatch_task(
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
     rebind: bool = False,
-) -> tuple[int, dict[str, str]]:
-    """Publish the dispatch of `session` to `task`, which `PATCH /api/tasks/{id}` names as an `assignee` change: the HTTP
-    status and JSON body.
+) -> Dispatched:
+    """Publish the dispatch of `session` to `task`, which `PATCH /api/tasks/{id}` names as an `assignee` change.
 
     The task actor pins the session and moves the lane, or, for a `rebind` (a parked session resumed under a new id),
     leaves a Needs attention or Review task where it is; this writes nothing. It refuses, 409, what the actor
@@ -185,27 +174,27 @@ def dispatch_task(
     502, never a 202.
     """
     if dispatch is None:
-        return 501, {"error": "this deployment publishes no dispatch events"}
+        raise refusal(501, {"error": "this deployment publishes no dispatch events"})
     if refused := claimer_refusal(task, session, started, entrypoint, live):
-        return refused
+        raise refused
     if (agent := held_task(feed, task)) is None:
-        return not_held(feed, task)
+        raise not_held(feed, task)
     roles, holder = feed.roles, str(agent.get("assignee") or "")
     if frozen := agent.get("frozen"):
-        return 409, {
-            "error": f"{task} is frozen by {frozen['by']}: {frozen['reason']}; it takes no dispatch until they or the operator lift the freeze"
-        }
+        why = f"{task} is frozen by {frozen['by']}: {frozen['reason']}"
+        raise refusal(409, {"error": f"{why}; it takes no dispatch until they or the operator lift the freeze"})
     if agent["state"] not in (roles.ready, roles.attention, roles.working, *([roles.review] if rebind else [])):
-        return 409, {
-            "error": f"{task} is in {agent['state']}: a session is dispatched only to a Ready, Needs attention or In Progress task, or a Review one it resumes"
-        }
+        only = (
+            "a session is dispatched only to a Ready, Needs attention or In Progress task, or a Review one it resumes"
+        )
+        raise refusal(409, {"error": f"{task} is in {agent['state']}: {only}"})
     if holder and not same_session(holder, session) and not (replaces and same_session(holder, replaces)):
-        return 409, {"error": f"{task} is already In Progress, held by {holder}"}
+        raise refusal(409, {"error": f"{task} is already In Progress, held by {holder}"})
     if refused := holding_refusal(feed, task, session):
-        return refused
+        raise refused
     if not dispatch(task, session, replaces, rebind):
-        return 502, {"error": f"the event log refused the dispatch of {session} to {task}: dispatch again"}
-    return 200, {"task": task, "session": session}
+        raise refusal(502, {"error": f"the event log refused the dispatch of {session} to {task}: dispatch again"})
+    return Dispatched(task=task, session=session)
 
 
 def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live | None) -> str | None:
@@ -254,9 +243,9 @@ def start_task(
     clock: Callable[[], float] = time.time,
     live: Live | None = None,
     dispatch: Dispatcher | None = None,
-) -> tuple[int, dict[str, Any]]:
+) -> Started:
     """`POST /api/tasks/{id}/start`: start a session for `task` on the profile and harness the request names, and pin it
-    as the task's holder: the HTTP status and JSON body.
+    as the task's holder.
 
     A changed profile is saved through the guarded writer first, and the start names it too, since the service reads
     the task from a board feed that can still show the old profile. `harness` selects which configured harness opens
@@ -276,23 +265,23 @@ def start_task(
     mode = "interactive" if request.mode is None else request.mode
     named = {} if request.actor is None else {"actor": request.actor.strip()}
     if not harness:
-        return 400, {"error": "harness must be a non-empty name from agent-harnesses.toml"}
+        raise refusal(400, {"error": "harness must be a non-empty name from agent-harnesses.toml"})
     if mode not in _START_MODES:
-        return 400, {"error": 'mode must be "interactive" or "headless"'}
+        raise refusal(400, {"error": 'mode must be "interactive" or "headless"'})
     if start_session is None:
-        return 404, {"error": "no session-start service is configured (session_start_url)"}
+        raise refusal(404, {"error": "no session-start service is configured (session_start_url)"})
     if harnesses is not None and harnesses.harnesses:
         if (chosen := harnesses.harnesses.get(harness)) is None:
-            return 409, {"error": f"{harness} is not a configured harness"}
+            raise refusal(409, {"error": f"{harness} is not a configured harness"})
         if not chosen.sessions:
-            return 409, {"error": chosen.reason or f"{harness} cannot start a session"}
+            raise refusal(409, {"error": chosen.reason or f"{harness} cannot start a session"})
     if (agent := held_task(feed, task)) is None:
-        return not_held(feed, task)
+        raise not_held(feed, task)
     if reason := _start_refusal(feed, task, agent, live):
-        return 409, {"error": reason}
+        raise refusal(409, {"error": reason})
     at = clock()
-    if profile != agent["model"] and not (written := assign(task, profile, **named)).ok:
-        return 409, {"error": written.output, "skill": written.skill}
+    if profile != agent["model"]:
+        taken(assign(task, profile, **named))
     reopen = {"verb": "Resume"} if agent["state"] == feed.roles.review else {}
     try:
         try:
@@ -300,7 +289,7 @@ def start_task(
         except TypeError:
             session = start_session(task)  # a one-arg starter from before harness/mode
     except StartFailedError as exc:
-        return 502, {"error": str(exc)}
+        raise refusal(502, {"error": str(exc)}) from exc
     now = held_task(feed, task) or {}  # read again: the start took a while
     holder = str(now.get("assignee") or "")
     # A running holder keeps its task: the start reused its session and typed nothing, so a dispatch would only arm the
@@ -314,5 +303,5 @@ def start_task(
             or now.get("state") == feed.roles.waiting
         )
     ):
-        return 502, {"error": f"{task} is running at {session} but was not pinned: start again"}
-    return 200, {"task": task, "url": session, "at": at}
+        raise refusal(502, {"error": f"{task} is running at {session} but was not pinned: start again"})
+    return Started(task=task, url=session, at=at)

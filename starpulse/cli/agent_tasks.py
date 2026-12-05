@@ -28,6 +28,7 @@ from starpulse.board.model.view import (
     done_ids,
     lanes_read_in,
     listed_view,
+    read_lane,
     roles_of,
     task_view,
 )
@@ -42,7 +43,7 @@ from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.board.model.markdown import render as render_markdown
 
 #: What a task route's 404 says when the board has no such task, as opposed to a board that cannot read or write tasks.
-_TASK_MISSING = ("is not on the board", "has no record to read")
+TASK_MISSING = ("is not on the board", "has no record to read")
 
 #: Each `task edit` flag's destination and the record field it sets, in the order `changed` reports them.
 _TASK_EDIT_FIELDS = {
@@ -243,8 +244,10 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
     if getattr(args, "text", False):
         document = _read_document(args, environ)
         record = document["record"]
-        done = lane_id(record["status"]) == document["done"]
-        if document.get("archived") and not done:
+        archived = bool(document.get("archived"))
+        lane = read_lane(lane_id(record["status"]), archived=archived, done=document["done"])
+        done = lane == document["done"]
+        if lane == ARCHIVED:
             # The archived file keeps the status and holder it had when archived; the lane is archived and none holds it.
             record = {**record, "status": "Archived", "assignee": ""}
         return {"task": args.task, "text": render_text(record, done=done)}
@@ -328,10 +331,9 @@ def _show_cold(
     if document is None:
         raise agent_wire.CliError("not_found", f"{task_id} is not on the board")
     record = document["record"]
-    lane = lane_id(record["status"])
-    done = roles_of(snapshot).done
     # settled rows read archived whatever their file says: a Done file is Done, only another status is truly archived
-    state = lane if lane == done or not document.get("archived") else ARCHIVED
+    archived = bool(document.get("archived"))
+    state = read_lane(lane_id(record["status"]), archived=archived, done=roles_of(snapshot).done)
     agent = cold_agent(record["id"], record, state, document.get("entered"))
     view = _unblocked(base, task_view(agent, snapshot), document)
     described = _described(_keyed(view, document), agent["description"], base, prefix)
@@ -439,7 +441,7 @@ def _lifecycle(
             "reason": message,
             "skill": reply.get("skill", ""),
         }
-    if status == 404 and any(text in message for text in _TASK_MISSING):
+    if status == 404 and any(text in message for text in TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
     if status in (400, 403, 422):
         raise agent_wire.CliError("refused", message)
@@ -473,7 +475,7 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
             "skill": reply.get("skill", ""),
             "not_live": reply.get("not_live", ""),
         }
-    if status == 404 and any(text in message for text in _TASK_MISSING):
+    if status == 404 and any(text in message for text in TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
     if status in (400, 403, 422, 501):
         raise agent_wire.CliError("refused", message)
@@ -495,7 +497,7 @@ def task_start(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str
         return {"ok": True, "task": args.task, "url": reply.get("url", ""), "reason": "", "skill": ""}
     if status == 409:
         return {"ok": False, "task": args.task, "url": "", "reason": message, "skill": reply.get("skill", "")}
-    if status == 404 and any(text in message for text in _TASK_MISSING):
+    if status == 404 and any(text in message for text in TASK_MISSING):
         raise agent_wire.CliError("not_found", message)
     if status in (400, 403, 404, 422, 501):
         raise agent_wire.CliError("refused", message)
@@ -762,7 +764,7 @@ def _task_edit_call(
     body = {"base": base_record, "changes": changes, "comment": comment, **writer(args, environ)}
     path = f"/api/tasks/{args.task}"
     status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.patch)
-    return record_call(base, path, status, reply, missing=_TASK_MISSING)["changed"]
+    return record_call(base, path, status, reply, missing=TASK_MISSING)["changed"]
 
 
 def _read_document(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -869,7 +871,7 @@ def task_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
     if len(args.task) == 1:
         path = f"/api/tasks/{args.task[0]}"
         status, reply = agent_wire.delete(base, path, body)
-        answer = record_call(base, path, status, reply, missing=_TASK_MISSING)
+        answer = record_call(base, path, status, reply, missing=TASK_MISSING)
         key = args.task[0]
         return {"archived": [] if answer["requested"] else [key], "requested": [key] if answer["requested"] else []}
     archived, requested, refused = [], [], {}
@@ -877,7 +879,7 @@ def task_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
         path = f"/api/tasks/{task}"
         status, reply = agent_wire.delete(base, path, body)
         try:
-            answer = record_call(base, path, status, reply, missing=_TASK_MISSING)
+            answer = record_call(base, path, status, reply, missing=TASK_MISSING)
             (requested if answer["requested"] else archived).append(task)
         except agent_wire.CliError as error:
             refused[task] = str(error)
@@ -890,7 +892,7 @@ def task_archive(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
 def task_restore(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
     status, reply = agent_wire.patch(base, path, {"changes": {"archived": False}, **writer(args, environ)})
-    return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
+    return {"task": record_call(base, path, status, reply, missing=TASK_MISSING)["task"]}
 
 
 def task_reopen(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -898,13 +900,13 @@ def task_reopen(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[st
     working = agent_wire.graphql(base, "{ board { roles { working } } }", {})["board"]["roles"]["working"]
     body = {"changes": {"status": working}, "reason": args.reason, **writer(args, environ)}
     status, reply = agent_wire.patch(base, path, body)
-    return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
+    return {"task": record_call(base, path, status, reply, missing=TASK_MISSING)["task"]}
 
 
 def task_retire(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
     status, reply = agent_wire.patch(base, path, {"changes": {"retired": True}})
-    return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
+    return {"task": record_call(base, path, status, reply, missing=TASK_MISSING)["task"]}
 
 
 _RETIRED_TEXT = "record"
@@ -938,7 +940,7 @@ def task_cold_done(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
 def task_complete(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base, path = agent_wire.server_url(args.server, environ), f"/api/tasks/{args.task}"
     status, reply = agent_wire.patch(base, path, {"changes": {"completed": True}})
-    return {"task": record_call(base, path, status, reply, missing=_TASK_MISSING)["task"]}
+    return {"task": record_call(base, path, status, reply, missing=TASK_MISSING)["task"]}
 
 
 def task_checkpoint_ac(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

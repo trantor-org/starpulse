@@ -49,7 +49,7 @@ def doc_record(board: Board, doc: str) -> DocRecord:
 def create_doc(request: DocCreateRequest, board: Board) -> Accepted:
     """File the doc `request` names through the board's `create_doc`. Only the title is required. A `request_key` an
     earlier send carried answers that send's answer and files nothing."""
-    return _REPLAYS.run(request.request_key, lambda: (201, _filed(request, board)))[1]
+    return _REPLAYS.run(request.request_key, lambda: _filed(request, board))
 
 
 def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:

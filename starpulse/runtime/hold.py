@@ -17,6 +17,10 @@ from starpulse.event_log.wake import StopEvent
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"
 
+#: Set to `{"database_url", "archive_dir"}` as JSON by `starpulse rehearse`: every process it starts then loads the config
+#: as `config.rehearsal` reshapes it.
+REHEARSE_ENV = "STARPULSE_REHEARSE"
+
 #: Freed pages stay resident on the free-threaded build until mimalloc's purge delay lapses; `0` returns them at once.
 PURGE_DELAY_ENV = "MIMALLOC_PURGE_DELAY"
 

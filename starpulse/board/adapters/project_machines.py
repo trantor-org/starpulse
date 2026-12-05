@@ -6,17 +6,20 @@ stem. A file may also declare how the page draws it (`tiers`,
 the workflows among them are drawn beside those.
 """
 
-from collections.abc import Collection, Iterable, Mapping
+import sys
+import threading
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.machine_definition import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
+lazy from starpulse.event_log.watch import open_directory_watch
 lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_shared
 lazy from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
 
-__all__ = ["DIRECTORY", "documents", "draw", "load"]
+__all__ = ["DIRECTORY", "Watched", "documents", "draw", "load"]
 
 DIRECTORY = Path(".starpulse") / "machines"
 
@@ -31,6 +34,55 @@ def documents(base: Path, board_file: Path | None) -> dict[str, Mapping[str, Any
     the cached parses every reader shares, so the caller never changes one."""
     board = {"board": read_shared(board_file)} if board_file else {}
     return board | {path.stem: read_shared(path) for path in _files(base, board_file)}
+
+
+class Watched[T]:
+    """`load`, which reads the machine files under `base`, called again only once one may have changed; else what it
+    last returned. Inotify names a change; without it (kqueue misses a file rewritten in place) every call loads.
+
+    Looking at every file per read released the GIL some 60 times, and each release waits out the other threads'
+    turns: beside 4 busy threads that look took 40 ms at the median, and draining the watch 0.02 ms.
+    """
+
+    def __init__(self, load: Callable[[], T], base: Path, board_file: Path | None) -> None:
+        self._load, self._directory, self._board_file = load, base / DIRECTORY, board_file
+        self._lock = threading.Lock()  # a drained change is gone, so no other reader may answer before the load ends
+        self._held: tuple[T] | None = None
+        self._watch = None
+        self._seen: dict[Path, object] = {}
+
+    def __call__(self) -> T:
+        with self._lock:
+            if self._held is None or self._changed():
+                self._held = None
+                self._open()  # before the load, so a write during it is seen by the next call
+                self._held = (self._load(),)
+            return self._held[0]
+
+    def _changed(self) -> bool:
+        if self._watch is None or self._watch.drain() != set():
+            return True
+        return any(_identity(path) != seen for path, seen in self._seen.items())
+
+    def _open(self) -> None:
+        if self._watch is not None:
+            self._watch.close()
+        files = [*self._directory.glob("*.yaml"), *([self._board_file] if self._board_file else [])]
+        links = [file for file in files if file.is_symlink()]
+        directories = {self._directory, *([self._board_file.parent] if self._board_file else [])}
+        directories |= {file.resolve().parent for file in links}
+        # a swapped link or a renamed directory, anywhere on the way to a file, raises no event on a watched directory
+        self._seen = {path: _identity(path) for path in (*directories, *links)}
+        linux = sys.platform.startswith("linux")
+        self._watch = open_directory_watch({directory.resolve() for directory in directories}) if linux else None
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_dev, stat.st_ino
 
 
 def _files(base: Path, board_file: Path | None) -> list[Path]:

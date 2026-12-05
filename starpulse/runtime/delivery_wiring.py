@@ -73,15 +73,15 @@ def _reader(engine: Engine | None, token: str | None) -> GitHubReader:
     return KeptReader(connect(token, caller="delivery_wiring"), reads)
 
 
-def _main_green(config: Config, pins: GitHub, engine: Engine | None, token: str | None) -> MainGreen | None:
+def _main_green(config: Config, pins: GitHub, engine: Engine | None) -> MainGreen | None:
     if not (config.owner_source and config.board_repo):
         return None
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     return MainGreen(config.board_repo, pins.head, _reader(engine, token))
 
 
-def _stranded_checks(
-    pulls: PullStore, engine: Engine | None, token: str | None
-) -> Callable[[dict[str, Any]], None] | None:
+def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[str, Any]], None] | None:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         return None
     reader = _reader(engine, token)
@@ -158,7 +158,6 @@ def start_delivery(
         if config.board_type != "native":
             raise ValueError("[board.actor] needs a board that edits tasks")
         edit, judge = archiving(board)
-        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")  # none: no GitHub read is made
         harness = config.session_harness()
         actor = TaskActor(
             feed,
@@ -202,17 +201,25 @@ def start_delivery(
             alive=board.alive,
             faulted=board.faulted,
             live=live,
-            main_green=_main_green(config, pins, log.engine if log is not None else None, token),
+            main_green=_main_green(config, pins, log.engine if log is not None else None),
             owner_source=config.owner_source,
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
-            head=GitHubReader(connect(token, _MERGEABLE_TIMEOUT, caller="task_actor_head")).head
-            if token
-            else lambda _repo, _number: None,  # unread, so unconfirmed
-            live_pull=(
-                GitHubReader(connect(token, _MERGEABLE_TIMEOUT, caller="task_actor_merge")).pull if token else None
-            ),
+            head=GitHubReader(
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_head",
+                )
+            ).head,
+            live_pull=GitHubReader(
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_merge",
+                )
+            ).pull,
             closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
-            checks=_stranded_checks(pulls, log.engine if log is not None else None, token),
+            checks=_stranded_checks(pulls, log.engine if log is not None else None),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log
             ),

@@ -27,8 +27,11 @@ from starpulse.event_log.readmodel.tables import criteria, tasks
 from starpulse.event_log.tables import task_links
 from starpulse.machine_engine.model.board_lanes import done_lanes
 
+#: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
+ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
+
 SUMMARY = (
-    tasks.c.id,
+    ID,
     tasks.c.seq,
     tasks.c.version,
     tasks.c.title,
@@ -49,7 +52,7 @@ SUMMARY = (
     tasks.c.created_at,
     tasks.c.entered_at,
     tasks.c.updated_at,
-    tasks.c.uuid,
+    UUID,
     tasks.c.aliases,
     tasks.c.actor_memory,
     tasks.c.profile,
@@ -209,6 +212,12 @@ def since(seq: int, limit: int) -> Select[Any]:
     return select(*SUMMARY).where(tasks.c.seq > seq).order_by(tasks.c.seq).limit(limit)
 
 
+def archived_unkinded_decide_uuids() -> Select[Any]:
+    """The UUIDs of the archived Tasks labelled `kind-decide` that hold no kind."""
+    labelled = func.instr(tasks.c.labels, '"kind-decide"') > 0
+    return select(tasks.c.uuid).where(tasks.c.archived == true(), tasks.c.kind.is_(None), labelled)
+
+
 def archived_count(milestone: str | None = None, label: str | None = None) -> Select[Any]:
     """How many Tasks are archived, of `milestone` and carrying `label` when given: one range of the archive index, which
     holds the labels, so a `label` alone reads no row of the table."""
@@ -237,7 +246,7 @@ def archived_since(since: float) -> Select[Any]:
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
     archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
-    entry = (tasks.c.id, tasks.c.state, tasks.c.updated_at, tasks.c.title, tasks.c.milestone, tasks.c.labels)
+    entry = (ID, tasks.c.state, tasks.c.updated_at, tasks.c.title, tasks.c.milestone, tasks.c.labels)
     return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.profile)
 
 
@@ -272,13 +281,13 @@ def spend_splits(task_id: str) -> Select[Any, Any, Any]:
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
     """Each Task's id, title, milestone, labels, kind, size and profile, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
-    query = select(tasks.c.id, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.profile)
+    query = select(ID, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.profile)
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 
 _LABEL = "(SELECT substr(j.value, 6) FROM json_each(t.labels) AS j WHERE j.value LIKE '{}-%' LIMIT 1)"
 _IN_CELL = (
-    f"SELECT t.id FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.id = a.value"  # one parameter, however many tasks
+    f"SELECT t.key FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.key = a.value"  # one parameter, however many tasks
     " WHERE (t.kind = :kind OR (t.kind IS NULL AND t.labels LIKE :kind_label))"
     " AND (t.size = :size OR (t.size IS NULL AND t.labels LIKE :size_label))"
     " AND t.labels NOT LIKE '%\"batch-umbrella\"%'"
@@ -301,4 +310,4 @@ def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str
 
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
     """The id and dependencies of each Task `ids` names, archived ones included, each one a primary-key seek."""
-    return select(tasks.c.id, tasks.c.dependencies).where(tasks.c.id.in_(ids))
+    return select(ID, tasks.c.dependencies).where(tasks.c.id.in_(ids))

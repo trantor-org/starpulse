@@ -155,6 +155,8 @@ _SETTINGS = {
 }
 #: How many retired rows a scan reads at a time, so no more than a page of their text is in memory at once.
 _RETIRED_PAGE = 200
+#: A retired task's key, labelled: the table stores it as `key`, which a result row read by name would show.
+_RETIRED_KEY = retired_tasks.c.task.label("task")
 #: The stamps' format, read as UTC.
 _STAMP = "%Y-%m-%d %H:%M"
 _NOTES_END = re.compile(r"\s*<!-- SECTION:NOTES:END -->")
@@ -204,11 +206,8 @@ def _github_mergeable(repo: str, number: int) -> str | None:
 
 
 def _github_files(repo: str, number: int) -> list[str] | None:
-    """The paths pull request `number` changes, None when GitHub is unreadable, its listing is cut at its cap or no
-    token is set."""
+    """The paths pull request `number` changes, None when GitHub is unreadable or its listing is cut at its cap."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if not token:
-        return None
     transport = connect(token, HOOK_TIMEOUT, caller="native")
     paths: list[str] = []
     try:
@@ -1203,7 +1202,7 @@ class _Retired:
         after = ""
         while self.engine is not None:
             query = (
-                select(retired_tasks.c.task, retired_tasks.c.name, retired_tasks.c.text)
+                select(_RETIRED_KEY, retired_tasks.c.name, retired_tasks.c.text)
                 .where(retired_tasks.c.task > after)
                 .order_by(retired_tasks.c.task)
                 .limit(_RETIRED_PAGE)
@@ -1247,7 +1246,7 @@ class _Retired:
         after = ""
         while self.engine is not None:
             query = (
-                select(retired_tasks.c.task, retired_tasks.c.text)
+                select(_RETIRED_KEY, retired_tasks.c.text)
                 .where(retired_tasks.c.task > after)
                 .order_by(retired_tasks.c.task)
                 .limit(_RETIRED_PAGE)
@@ -1298,7 +1297,7 @@ class _Retired:
         """The `(task, text)` of each row retired after `after`, an indexed range read."""
         if self.engine is None:
             return []
-        query = select(retired_tasks.c.task, retired_tasks.c.text).where(retired_tasks.c.retired_at > after)
+        query = select(_RETIRED_KEY, retired_tasks.c.text).where(retired_tasks.c.retired_at > after)
         with self.engine.connect() as db:
             return [(row.task, row.text) for row in db.execute(query)]
 

@@ -1,0 +1,202 @@
+"""What a route declares of itself: the models it takes and answers with, its parameters and its tag."""
+
+import re
+import types
+import typing
+from collections.abc import Iterable
+from typing import Any, NamedTuple
+
+from pydantic import BaseModel
+from pydantic.json_schema import models_json_schema
+
+from starpulse.contracts.api.dto.admin import Admin
+from starpulse.contracts.api.dto.dag import DagBody, Jobs
+from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit, WindowTooLong
+from starpulse.contracts.api.dto.graphql import GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.harnesses import Harnesses
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
+from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
+from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
+from starpulse.contracts.api.dto.results import (
+    Accepted,
+    Archived,
+    Completed,
+    Created,
+    Dispatched,
+    DocsBatched,
+    Edited,
+    FreezeRequested,
+    MachineAccepted,
+    MachineRetired,
+    MachinesBatched,
+    MilestonesBatched,
+    Parked,
+    Reopened,
+    Restored,
+    Retired,
+    Started,
+    TasksBatched,
+)
+from starpulse.contracts.api.dto.trajectories import Trajectories
+from starpulse.contracts.api.dto.transitions import Spend
+from starpulse.contracts.api.schema import _Generator
+
+#: Where a document keeps the schema of the model named.
+REF = "#/components/schemas/{model}"
+
+#: Every body a route may send, by route: what `encode` validates a body against.
+BODIES: dict[str, Any] = {
+    "error": ApiError,
+    "machines": MachinePage | ApiError,
+    "daily_reports": DailyReports | ApiError,
+    "machine": MachineRecord | ApiError,
+    "machine_create": MachineAccepted | ApiError,
+    "machine_put": MachineAccepted | ApiError,
+    "machine_retire": MachineRetired | ApiError,
+    "machine_batch": MachinesBatched | ApiError,
+    "spend": Spend | ApiError | WindowTooLong,
+    "trajectories": Trajectories | ApiError | WindowTooLong,
+    "harnesses": Harnesses | ApiError,
+    "admin": Admin | ApiError,
+    "doctor": ContractReport,
+    "ready": ReadyReport,
+    "jobs": Jobs | ApiError,
+    "job": DagBody | ApiError,
+    "start": Started | ApiError,
+    "create": Created | ApiError,
+    "task_batch": TasksBatched | ApiError,
+    "task_patch": Edited
+    | StaleEdit
+    | Restored
+    | Retired
+    | Reopened
+    | Completed
+    | Parked
+    | FreezeRequested
+    | Dispatched
+    | ApiError,
+    "task_delete": Archived | ApiError,
+    "milestones": Milestones | ApiError,
+    "milestone": MilestoneRecord | ApiError,
+    "milestone_create": Accepted | ApiError,
+    "milestone_patch": Accepted | ApiError,
+    "milestone_archive": Accepted | ApiError,
+    "milestone_batch": MilestonesBatched | ApiError,
+    "docs": Docs | ApiError,
+    "doc": DocRecord | ApiError,
+    "doc_create": Accepted | ApiError,
+    "doc_patch": Accepted | ApiError,
+    "doc_archive": Accepted | ApiError,
+    "doc_batch": DocsBatched | ApiError,
+    "graphql": GraphqlResponse | ApiError,
+    "view": ViewShown | ApiError,
+    "ingest": Accepted | ApiError,
+}
+
+
+class Op(NamedTuple):
+    """One method of one route: what it does, the model of the request body (a media type for a body no model
+    describes), the models of its answer and its query names; `headers` the request
+    headers the route requires, `required` the query names it requires, `status` the codes the handler answers
+    success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
+    `description` what the route's document shows beyond its summary."""
+
+    summary: str
+    body: Any = None
+    request: Any = None
+    query: tuple[str, ...] = ()
+    headers: tuple[str, ...] = ()
+    required: tuple[str, ...] = ()
+    status: tuple[str, ...] = ("200",)
+    extra: tuple[tuple[Any, ...], ...] = ()
+    description: str = ""
+
+
+#: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.
+_BOUNDS = {"gt": "exclusiveMinimum", "ge": "minimum", "lt": "exclusiveMaximum", "le": "maximum"}
+
+
+def bounded(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {_BOUNDS.get(key, key): bounded(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [bounded(item) for item in node]
+    return node
+
+
+def models_of(annotation: Any) -> list[type[BaseModel]]:
+    """The models an annotation names, through unions."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    if isinstance(annotation, types.UnionType) or typing.get_origin(annotation) is typing.Union:
+        return [model for arg in typing.get_args(annotation) for model in models_of(arg)]
+    return []
+
+
+#: The tag of each route by the first segment of its path after `/api`, and what the tag groups.
+TAGS = {
+    "tasks": "One task and every write that moves or edits tasks",
+    "board": "The board snapshot, its flows, machines, harnesses and history",
+    "milestones": "Milestones",
+    "docs": "Docs",
+    "jobs": "Workflows, their runs, and Admin's settings (the scheduler, display and theme)",
+    "ingest": "Events and webhooks that feed the board",
+    "ops": "Health and the diagnostics of the server",
+    "graphql": "Task reads by a GraphQL query, and the queries views store",
+}
+_SEGMENT_TAG = {
+    **dict.fromkeys(
+        "task task-diff task-cost-to-go tasks move start edit archive verdict rating "
+        "miss restore dispatch review complete reopen incidents".split(),
+        "tasks",
+    ),
+    **dict.fromkeys("machines harnesses history daily-reports".split(), "board"),
+    **dict.fromkeys("jobs admin".split(), "jobs"),
+    "intake": "ingest",
+    **dict.fromkeys("doctor health steps".split(), "ops"),
+    "milestones": "milestones",
+    "docs": "docs",
+    **dict.fromkeys("graphql views".split(), "graphql"),
+}
+
+
+def tag(path: str) -> str:
+    return _SEGMENT_TAG[path.split("/")[2 if path.startswith("/api/") else 1]]
+
+
+_TASK_PARAM = "The task's key, an alias it carries or its UUID."
+
+
+def path_parameter(name: str, path: str) -> dict[str, Any]:
+    parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
+    if path.startswith("/api/tasks/"):
+        parameter["description"] = _TASK_PARAM
+    return parameter
+
+
+def parameters(path: str, op: Op) -> list[dict[str, Any]]:
+    """`path`'s parameters as the document lists them: those the path names, then `op`'s query names and headers."""
+    return (
+        [path_parameter(name, path) for name in re.findall(r"\{(\w+)\}", path)]
+        + [{"name": n, "in": "query", "required": n in op.required, "schema": {"type": "string"}} for n in op.query]
+        + [{"name": n, "in": "header", "required": True, "schema": {"type": "string"}} for n in op.headers]
+    )
+
+
+def components(operations: Iterable[tuple[str, Op]]) -> dict[str, Any]:
+    """The component schemas a document of `operations`, each a method and what it declares, refers to: a model a
+    request takes as validation reads it, one only answered as it serializes."""
+    requests: set[type[BaseModel]] = set()
+    answered: set[type[BaseModel]] = set()
+    refusals = [model for models in REFUSED.values() for model in models]
+    for method, op in operations:
+        requests.update(() if isinstance(op.request, str) else models_of(op.request))
+        answered.update(models_of(op.body), refusals if method != "GET" else (), (m for e in op.extra for m in e[3:]))
+    _, defs = models_json_schema(
+        [(m, "validation") for m in requests] + [(m, "serialization") for m in answered - requests],
+        by_alias=True,
+        ref_template=REF,
+        schema_generator=_Generator,
+    )
+    return bounded(dict(sorted(defs.get("$defs", {}).items())))

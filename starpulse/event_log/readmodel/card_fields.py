@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import Connection, bindparam, select, update
 
+from starpulse.event_log.readmodel.queries import ID, UUID
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -15,28 +16,40 @@ from starpulse.machine_engine.model.board_lanes import lane_id
 STORED = ("phase", "substate", "skill", "prs")
 
 
-def restate_phase(db: Connection, touched: Collection[str], drawn: Mapping[str, dict] | None, roles: StateRoles | None) -> None:
+def restate_phase(
+    db: Connection, touched: Collection[str], drawn: Mapping[str, dict] | None, roles: StateRoles | None
+) -> None:
     """Set each of `touched`'s phase, substate and skill flow from the machine rows it holds; null off the working lane.
     Nothing for a projector built with no machines to read them from."""
     if not touched or drawn is None or roles is None:
         return
     touched = list(touched)
-    found = db.execute(select(tasks.c.id, tasks.c.uuid, tasks.c.state).where(tasks.c.id.in_(touched))).all()
+    found = db.execute(
+        select(ID, UUID, tasks.c.state).where(tasks.c.id.in_(touched))
+    ).all()
     if not found:
         return
     held = {row.id: row.state for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
-    placed = select(machine_tasks.c.machine, machine_tasks.c.agent).where(machine_tasks.c.task_uuid.in_([row.uuid for row in found]))
+    placed = select(machine_tasks.c.machine, machine_tasks.c.agent).where(
+        machine_tasks.c.task_uuid.in_([row.uuid for row in found])
+    )
     for machine, agent in db.execute(placed):
         if machine in agents:
             agents[machine].append(agent)
-    snapshot = {"flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]}
+    snapshot = {
+        "flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]
+    }
     values = []
     for task, state in held.items():
-        phase, substate, flow = phase_of({"id": task}, snapshot) if lane_id(state) == roles.working else (None, None, None)
+        phase, substate, flow = (
+            phase_of({"id": task}, snapshot) if lane_id(state) == roles.working else (None, None, None)
+        )
         values.append({"task": task, "b_phase": phase, "b_substate": substate, "b_skill": flow and flow["name"]})
     db.execute(
-        update(tasks).where(tasks.c.id == bindparam("task")).values(phase=bindparam("b_phase"), substate=bindparam("b_substate"), skill=bindparam("b_skill")),
+        update(tasks)
+        .where(tasks.c.id == bindparam("task"))
+        .values(phase=bindparam("b_phase"), substate=bindparam("b_substate"), skill=bindparam("b_skill")),
         values,
     )
 

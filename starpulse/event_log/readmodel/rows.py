@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, delete, func, insert, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import fixed_sql
@@ -18,10 +18,10 @@ from starpulse.event_log.store.event_store import UUID
 
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table.
-_TASK = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "id" = :id OR "uuid" = :id'
+_TASK = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
-_TASKS = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "id" {_LISTED}'
+_TASKS = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "key" {_LISTED}'
 #: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads the primary key, so the read
 #: never scans the table. One Task's read compares its UUID, which sorts nothing that a bound list would.
 _CRITERIA = f'SELECT {fixed_sql.columns(criteria)} FROM "{criteria.name}" WHERE "task_uuid" {{}} ORDER BY "kind", "n"'
@@ -121,7 +121,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     upsert = sqlite.insert(tasks)
     db.execute(
         upsert.on_conflict_do_update(
-            index_elements=["uuid"], set_={key: upsert.excluded[key] for key in values[0] if key != "uuid"}
+            index_elements=[tasks.c.uuid], set_={key: upsert.excluded[key] for key in values[0] if key != "uuid"}
         ),
         [value | {"comments": []} for value in values],
     )
@@ -135,15 +135,25 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
             delete(comments).where(comments.c.task_uuid == bindparam("task")), [{"task": uuid} for uuid in replacing]
         )
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
-    named = {name for row, _, uuid in items for name in (row["id"], uuid)}
-    db.execute(delete(board_keys).where(board_keys.c.task_id == bindparam("task")), [{"task": name} for name in named])
-    names = [
-        {"token": token, "task_id": row["id"], "kind": kind}
-        for row, _, _ in items
-        for kind, tokens in (("uuid", [row["uuid"]]), ("alias", row["aliases"]))
-        for token in tokens
-        if token
-    ]
+    _name(db, items)
+    task_uuid.move(db, moved)
+
+
+def _name(db: Connection, items: list[tuple[Row, int, str]]) -> None:
+    """Keep in `board_keys` the names each Task answers to besides its key; a name it still has keeps its row's id."""
+    names, dropped = [], []
+    for row, _, uuid in items:
+        held = [("uuid", row["uuid"]), *(("alias", alias) for alias in row["aliases"])]
+        names += [{"token": token, "task_id": uuid, "kind": kind} for kind, token in held if token]
+        dropped.append({"task": uuid, "key": row["id"], "keep": json.dumps([token for _, token in held])})
+    kept = func.json_each(bindparam("keep")).table_valued("value")
+    db.execute(  # a row folded under the key before its Task gave a UUID named the Task by that key
+        delete(board_keys).where(
+            or_(board_keys.c.task_id == bindparam("task"), board_keys.c.task_id == bindparam("key")),
+            board_keys.c.token.not_in(select(kept.c.value)),
+        ),
+        dropped,
+    )
     if names:
         keys = sqlite.insert(board_keys)
         db.execute(
@@ -152,7 +162,6 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
             ),
             names,
         )
-    task_uuid.move(db, moved)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:

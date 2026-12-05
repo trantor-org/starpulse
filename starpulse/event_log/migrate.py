@@ -58,7 +58,8 @@ _RUNNING = threading.Lock()
 _REVISION_ID = re.compile(r"\d+|[0-9a-f]{12}")
 #: A revision script's two assignments, read as text so the check of a store never imports Alembic.
 _REVISION_LINE = re.compile(r"^revision\b[^=\n]*=\s*[\"'](\w+)[\"']", re.MULTILINE)
-_DOWN_LINE = re.compile(r"^down_revision\b[^=\n]*=(.*)$", re.MULTILINE)
+#: A parenthesized value runs to its closing mark, over as many lines as a formatter wraps it.
+_DOWN_VALUE = re.compile(r"^down_revision\b[^=\n]*=[ \t]*(\([^)]*\)|.*)", re.MULTILINE)
 _MARK_LINE = re.compile(r"^renames_or_drops\b[^=\n]*=\s*True\b", re.MULTILINE)
 
 
@@ -84,7 +85,7 @@ def _graph(migrations: Path) -> dict[str, list[str]]:
     for script in sorted((migrations / "versions").glob("*.py")):
         source = script.read_text()
         if found := _REVISION_LINE.search(source):
-            down = _DOWN_LINE.search(source)
+            down = _DOWN_VALUE.search(source)
             graph[found.group(1)] = re.findall(r"[\"'](\w+)[\"']", down.group(1)) if down else []
     return graph
 

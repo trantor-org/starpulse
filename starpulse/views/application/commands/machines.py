@@ -24,6 +24,7 @@ from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired,
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks, active_versions
+from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.machine_shape import Documents, document, parents_of, record
@@ -33,7 +34,10 @@ def _known(documents: Callable[[], Documents] | None, store: MachineStore | None
     """The declared documents by file stem, each overlaid by the store's version of the name its file declares."""
     files = documents() if documents else {}
     stem = {doc.get("name", key): key for key, doc in files.items()}
-    return {**files, **{stem.get(name, name): doc for name, doc in (store.active_definitions() if store else {}).items()}}
+    return {
+        **files,
+        **{stem.get(name, name): doc for name, doc in (store.active_definitions() if store else {}).items()},
+    }
 
 
 def _stored(name: str, known: Documents) -> str:
@@ -78,7 +82,7 @@ def record_inputs(documents: Callable[[], Documents] | None, store: MachineStore
     of the store's. The `policies` rows follow from it: the stored policy's version, else the declared documents."""
     # bytes, not the dicts: a record answers in declared order, which dict equality ignores
     files = pickle.dumps(documents() if documents else {})
-    return files, (store.read(lambda db: (active_versions(db), policy_store.version(db))) if store else None)
+    return files, (store.read(lambda db: (active_versions(db), keyed_ids(db), policy_store.version(db))) if store else None)
 
 
 def machine_record(
@@ -98,7 +102,8 @@ def machine_record(
     rows = policies() if policies and stored == TASK_MACHINE else {}
     digest = store.active_hash(stored) if store else None
     if store and digest:
-        known = {**known, name: store.definition(digest)}  # the version the hash names, not one a write since replaced
+        # the version the hash names, not one a write since replaced
+        known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, stored)))}
     return MachineRecord.model_validate(record(name, known, rows) | {"hash": _revision(digest, policy)})
 
 

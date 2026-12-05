@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 
 from starlette.requests import Request
-from starlette.responses import Response
 
+from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.milestones import MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.requests import MilestoneBatchRequest, MilestoneCreateRequest, MilestonePatchRequest
-from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
+from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import create_body, model_body, returned
 from starpulse.views.application.commands.milestones import (
@@ -26,21 +27,20 @@ from starpulse.views.application.commands.milestones import (
     milestones_list,
     patch_milestone,
 )
-from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
-@reading
-def listed(request: Request) -> Response:
+@answers("milestones")
+def listed(request: Request) -> Milestones:
     asked = parse_qs(request.url.query, keep_blank_values=True)  # a blank or valueless parameter is still refused
-    return answer(request, encode("milestones", milestones_list(asked, seams(request).board)), 200)
+    return milestones_list(asked, seams(request).board)
 
 
-@reading
-def record(request: Request) -> Response:
-    return answer(request, encode("milestone", milestone_record(seams(request).board, request.path_params["id"])), 200)
+@answers("milestone")
+def record(request: Request) -> MilestoneRecord:
+    return milestone_record(seams(request).board, request.path_params["id"])
 
 
 def _a_list(sent: object) -> bool:
@@ -65,10 +65,39 @@ def routes(api: Api) -> list[ApiRoute]:
         return batch_milestones(model_body(request, MilestoneBatchRequest), board)
 
     return [
-        ReadRoute("/milestones", listed, frozenset({"ids", "offset", "limit"})),
-        ReadRoute("/milestones/{id:path}", record),
-        WriteRoute("/milestones", ("POST",), returned("milestone_create", created, 201)),
-        WriteRoute("/milestones/batch", ("POST",), returned("milestone_batch", batched)),
-        WriteRoute("/milestones/{id:path}", ("PATCH",), returned("milestone_patch", patched)),
-        WriteRoute("/milestones/{id:path}", ("DELETE",), returned("milestone_archive", archived)),
+        ReadRoute(
+            "/milestones",
+            listed,
+            frozenset({"ids", "offset", "limit"}),
+            op=Op("A page of the open milestones, or of those named", BODIES["milestones"]),
+        ),
+        ReadRoute("/milestones/{id:path}", record, op=Op("One milestone, archived or open", BODIES["milestone"])),
+        WriteRoute(
+            "/milestones",
+            ("POST",),
+            returned("milestone_create", created, 201),
+            op=Op("Create a milestone", BODIES["milestone_create"], MilestoneCreateRequest, status=("201",)),
+        ),
+        WriteRoute(
+            "/milestones/batch",
+            ("POST",),
+            returned("milestone_batch", batched),
+            op=Op("Apply many milestone writes in order", BODIES["milestone_batch"], MilestoneBatchRequest),
+        ),
+        WriteRoute(
+            "/milestones/{id:path}",
+            ("PATCH",),
+            returned("milestone_patch", patched),
+            op=Op(
+                "Write or restore the fields of a milestone over their base",
+                BODIES["milestone_patch"],
+                MilestonePatchRequest,
+            ),
+        ),
+        WriteRoute(
+            "/milestones/{id:path}",
+            ("DELETE",),
+            returned("milestone_archive", archived),
+            op=Op("Archive a milestone", BODIES["milestone_archive"]),
+        ),
     ]

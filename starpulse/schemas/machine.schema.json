@@ -147,6 +147,11 @@
         "role": {
           "description": "What this state is for, so StarPulse code reads the role and never the state's name: resting (a task rests here), waiting_on_fact (it leaves when a fact holds) or waiting_on_person (it leaves when a person acts). A state flagged initial or final has that role already.",
           "enum": ["resting", "waiting_on_fact", "waiting_on_person"]
+        },
+        "uuid": {
+          "description": "The stored state's id. Carry it to keep the id when the state is re-keyed; a state without one keeps the id its key held.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
         }
       }
     },

@@ -15,7 +15,7 @@ from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, task
 
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
-_STUB = "SELECT id, uuid, archived, state, updated_at FROM starpulse_tasks WHERE id = ? OR uuid = ?"
+_STUB = "SELECT key AS id, id AS uuid, archived, state, updated_at FROM starpulse_tasks WHERE key = ? OR id = ?"
 
 
 class ReadModel:
@@ -233,6 +233,10 @@ class ReadModel:
     def unarchived_uuids(self) -> list[str]:
         """The UUIDs of the unarchived Tasks, Done ones of any age included: the streams a migration step runs over."""
         return self._ids(queries.unarchived_uuids())
+
+    def archived_unkinded_decide_uuids(self) -> list[str]:
+        """The UUIDs of the archived Tasks labelled `kind-decide` that hold no kind."""
+        return self._ids(queries.archived_unkinded_decide_uuids())
 
     def held_done(self, done: str) -> list[str]:
         """The ids of unarchived Done Tasks of any age, in id order."""

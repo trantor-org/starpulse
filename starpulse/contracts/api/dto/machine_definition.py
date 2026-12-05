@@ -11,6 +11,7 @@ from starpulse.contracts.api._base import _Request
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _EVENT = r"^[A-Za-z][A-Za-z0-9_]*$"
 _IDENTIFIER = r"^[a-z][a-z0-9_]*$"
+_UUID = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 _RESERVED = ("event", "event_data", "machine", "model", "source", "state", "target", "transition")
 
 def _unreserved(name: str) -> str:
@@ -71,6 +72,7 @@ class MachineState(_Request):
     aliases: list[Text] | None = None
     priority: Annotated[StrictInt, Field(ge=0)] | None = None
     role: Literal["resting", "waiting_on_fact", "waiting_on_person"] | None = None
+    uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 
 class MachineWriter(_Request):

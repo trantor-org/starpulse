@@ -133,12 +133,10 @@ def pull_mergeable(repo: str, number: int, timeout: float) -> str | None:
 
 
 def pull_comments(repo: str, number: int, timeout: float) -> list[str] | None:
-    """The bodies of the first hundred comments on the pull request, oldest first; None when GitHub is unreachable or
-    no token is set. A pull request closed as superseded names its successor in one (`Superseded by <url>`), which no
-    webhook the store keeps carries."""
+    """The bodies of the first hundred comments on the pull request, oldest first; None when GitHub is unreachable. A
+    pull request closed as superseded names its successor in one (`Superseded by <url>`), which no webhook the
+    store keeps carries."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if not token:
-        return None
     transport = connect(token, timeout, caller="pull_comments")
     try:
         items = get(transport, f"/repos/{repo}/issues/{number}/comments?per_page=100").get("items", [])
