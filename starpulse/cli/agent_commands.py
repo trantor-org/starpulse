@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import string
 import subprocess
 import tempfile
@@ -195,11 +196,13 @@ def _shown(
     }
 
 
-def show(directory: Path, name: str) -> dict[str, Any]:
-    """What `run` needs for `name`: the `args` its argv holds and, when it takes a `{body}`, the project's PR template."""
+def show(directory: Path, name: str, cwd: str | None = None) -> dict[str, Any]:
+    """What `run` needs for `name`: the `args` its argv holds and, when it takes a `{body}`, the project's PR template.
+
+    `cwd` is the directory the caller chose, which the worded `command_run` names again."""
 
     def invoked(takes_task: bool, needed: list[str]) -> str:
-        call: dict[str, Any] = {"name": name}
+        call: dict[str, Any] = {"name": name, **({"cwd": cwd} if cwd else {})}
         if takes_task:
             call["task"] = "<TASK>"
         if needed:
@@ -215,7 +218,8 @@ def show_verb(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str,
     def invoked(takes_task: bool, needed: list[str]) -> str:
         task = " --task <TASK>" if takes_task else ""
         flags = "".join(f" --arg {field}=<{field}>" for field in needed)
-        return f"starpulse command run {args.name}{task}{flags}"
+        config = f" --config {shlex.quote(str(args.config))}" if args.config else ""
+        return f"starpulse command run {args.name}{config}{task}{flags}"
 
     root = args.config.parent if args.config else Path.cwd()
     return _shown(root, args.name, _verb_project(args).commands[args.name], invoked)

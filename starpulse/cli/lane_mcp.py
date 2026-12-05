@@ -83,9 +83,7 @@ class LaneTools:
         """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
         if self._task is None:
             return "This session holds no task: it is served the board's reads and writes, and no lane's exit tools."
-        lane = self._lane_of()
-        self._scope(lane)
-        return self._entered(lane)
+        return self._entered(self._scope())
 
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
         """The name, description and input schema of each tool the held lane serves."""
@@ -95,12 +93,13 @@ class LaneTools:
             *((name, t.description, t.schema) for name, t in self._local.items()),
         ]
 
-    def _scope(self, lane: str | None) -> None:
-        """Scope the harness's tools to `lane`; a lane that cannot be read leaves the scope as it was."""
-        if lane:
-            tools = self._lanes().get(lane, {}).get("tools", [])
-            with self._scoping:
-                self._scoped(tools)
+    def _scope(self) -> str | None:
+        """Scope the harness's tools to the task's lane and return it; a lane that cannot be read leaves the scope as it was."""
+        # read inside the lock, so a call that read an earlier lane never writes its tools after a later one's
+        with self._scoping:
+            if lane := self._lane_of():
+                self._scoped(self._lanes().get(lane, {}).get("tools", []))
+        return lane
 
     def _entered(self, lane: str | None) -> str:
         """What the session is told on holding `lane`: where its task is and the lane's bound skill."""
@@ -140,7 +139,7 @@ class LaneTools:
         text = body if isinstance(body, str) else json.dumps(body)
         if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
             return text, status >= 400, False
-        self._scope(moved)
+        self._scope()
         return text, False, True
 
     def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
@@ -181,9 +180,7 @@ class LaneTools:
         if status != 200:
             reason = reply.get("error") or f"the server answered {status}"
             return json.dumps({"ok": False, "reason": reason, "skill": reply.get("skill", "")}), True, False
-        lane = self._lane_of()
-        self._scope(lane)
-        return self._entered(lane), False, True
+        return self._entered(self._scope()), False, True
 
 
 class _LaneTool(Tool):
@@ -284,7 +281,9 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
         )
 
     def show(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-        return answered(arguments, lambda directory: agent_commands.show(directory, arguments["name"]))
+        return answered(
+            arguments, lambda directory: agent_commands.show(directory, arguments["name"], arguments.get("cwd"))
+        )
 
     text = {"type": "string"}
     step = {
