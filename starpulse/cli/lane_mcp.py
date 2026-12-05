@@ -4,14 +4,19 @@ A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools ar
 exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
 lands the task in a lane answers with that lane's bound skill. A session on no task is served every board tool and no
 exit. FastMCP owns the protocol; `LaneTools` owns the lane.
+
+An exit, and a write whose tool takes a `request_key`, is sent under one. While no answer comes the key is kept, so the same call
+made again carries it and the server applies the write once; after an answer the same call is a new write.
 """
 
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import threading
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, cast
@@ -72,6 +77,7 @@ class LaneTools:
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
+        self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
 
     def start(self) -> str:
         """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
@@ -123,12 +129,34 @@ class LaneTools:
         refusal = _refused(tool.schema, arguments)
         if refusal:
             return f"{name}: {refusal}", True, False
-        status, body = self._send(tool, dict(cast(Mapping[str, Any], arguments)))
+        sent = dict(cast(Mapping[str, Any], arguments))
+        try:
+            status, body = self._api_send(tool, sent)
+        except (OSError, http.client.HTTPException) as exc:
+            landed = "" if tool.method.lower() == "get" else ", so the write may have landed"
+            if "request_key" in sent:
+                landed += "; send the same call again, it applies once"
+            return f"{name}: no answer ({exc}){landed}", True, False
         text = body if isinstance(body, str) else json.dumps(body)
         if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
             return text, status >= 400, False
         self._scope(moved)
         return text, False, True
+
+    def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
+        """`send`, keyed when `tool` takes a `request_key` and the caller named none."""
+        if "request_key" not in tool.schema.get("properties", {}) or sent.get("request_key"):
+            return self._send(tool, sent)
+        return self._keyed(tool.name, sent, lambda: self._send(tool, sent))
+
+    def _keyed(self, name: str, sent: dict[str, Any], send: Callable[[], tuple[int, Any]]) -> tuple[int, Any]:
+        """`send` after giving `sent` a `request_key`: the key of the same call still unanswered, else a new one."""
+        call = json.dumps([name, sent], sort_keys=True)
+        sent["request_key"] = self._unanswered.setdefault(call, uuid.uuid4().hex)
+        status, body = send()
+        if status < 500:  # a 5xx, a busy 503 among them, says nothing of what an earlier send of the key did
+            self._unanswered.pop(call, None)
+        return status, body
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
@@ -147,7 +175,7 @@ class LaneTools:
         # exit tools are listed only for a held task, and their schema admits an object alone
         try:
             body = exit_body(tool, cast(str, self._task), self._lane_of(), cast(Mapping[str, Any], arguments))
-            status, reply = self._write(body)
+            status, reply = self._keyed(name, body, lambda: self._write(body))
         except agent_wire.CliError as exc:
             return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
         if status != 200:
