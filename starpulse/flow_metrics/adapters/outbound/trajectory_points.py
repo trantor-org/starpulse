@@ -5,12 +5,14 @@ event, state and machine version in `trajectory_codes`. A task may hold two code
 move to a UUID that already has one, so a read takes the points of every code naming the task.
 """
 
+import json
+
 from sqlalchemy import Column, ColumnElement, Connection, Row, bindparam, func, insert, select
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import trajectory_codes, trajectory_points, trajectory_tasks
 
-__all__ = ["add", "of_task"]
+__all__ = ["add", "of_task", "path_of"]
 
 #: The next place among a task's points of one time, which keeps them in the order they were recorded.
 _SEQ = (
@@ -54,3 +56,20 @@ def of_task(db: Connection, task: str, machine: str | None = None) -> list[Row]:
     if machine is not None:
         query = query.where(texts["machine"].c.text == machine)
     return list(db.execute(query).all())
+
+
+def path_of(db: Connection, task: str, machine: str) -> list[tuple[float, str, str | None]]:
+    """`task`'s points on `machine`, oldest first, as `(at, event, state)`, read as one row so a busy server is waited
+    on once rather than at every point."""
+    texts = {name: trajectory_codes.alias(name) for name in ("machine", "event", "state")}
+    p, t = trajectory_points.c, trajectory_tasks.c
+    joined = trajectory_points
+    for name, codes in texts.items():
+        joined = joined.outerjoin(codes, codes.c.code == p[name])
+    point = func.json_array(func.printf("%!.17g", p.at), texts["event"].c.text, texts["state"].c.text)  # the time whole
+    query = (
+        select(func.json_group_array(point).aggregate_order_by(p.at, p.task, p.seq))
+        .select_from(joined)
+        .where(p.task.in_(select(t.code).where(t.task_uuid == task_uuid.of(task))), texts["machine"].c.text == machine)
+    )
+    return [(float(at), event, state) for at, event, state in json.loads(db.execute(query).scalar_one())]

@@ -287,7 +287,7 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
 
 _LABEL = "(SELECT substr(j.value, 6) FROM json_each(t.labels) AS j WHERE j.value LIKE '{}-%' LIMIT 1)"
 _IN_CELL = (
-    f"SELECT t.key FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.key = a.value"  # one parameter, however many tasks
+    f"SELECT json_group_array(t.key) FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.key = a.value"  # one parameter, however many tasks
     " WHERE (t.kind = :kind OR (t.kind IS NULL AND t.labels LIKE :kind_label))"
     " AND (t.size = :size OR (t.size IS NULL AND t.labels LIKE :size_label))"
     " AND t.labels NOT LIKE '%\"batch-umbrella\"%'"
@@ -298,7 +298,7 @@ _IN_CELL = (
 
 
 def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str, Any]]:
-    """The driver SQL and parameters for the id of each Task of `among` in the (kind, size) cell, a batch umbrella in none: a Task's
+    """The driver SQL and parameters for one JSON array of the id of each Task of `among` in the (kind, size) cell, a batch umbrella in none: a Task's
     `kind` and `size` fields, else its `kind-` and `size-` labels (`flow_metrics.model.cells.cell_of`, the first such
     label). A plain `LIKE` over the labels prunes the Tasks; one with a single label of each prefix is then in the cell
     by that match, and only one with two (or more) is tested with `json_each`. It goes to the driver as it is: the

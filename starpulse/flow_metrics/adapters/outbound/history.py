@@ -537,7 +537,7 @@ class HistoryStore:
         count: a task's from its Trajectory points, a run's from its machine-event rows."""
         c = _machine_events.c
         with self.engine.connect() as db:
-            rows = [(point.at, point.event, point.state) for point in trajectory_points.of_task(db, task, flow)]
+            rows = trajectory_points.path_of(db, task, flow)
             if not rows:
                 query = select(c.occurred_at, c.event, c.state).where(c.run == task, c.machine == flow)
                 rows = [tuple(row) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]

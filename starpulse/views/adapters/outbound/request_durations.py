@@ -32,7 +32,7 @@ ROW_BUCKETS = (0, 1, 10, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000)
 BYTE_BUCKETS = tuple(1024 * 4**power for power in range(8))  # 1 KiB to 16 MiB
 
 #: The first-party clients that name themselves in `X-StarPulse-Client`; any other value reads `other`.
-CALLERS = frozenset({"web", "cli", "pull-request", "export", "delivery", "agent-commands", "probe"})
+CALLERS = frozenset({"web", "cli", "pull-request", "export", "delivery", "agent-commands", "herdr", "probe"})
 _rows = Histogram(
     "starpulse_graphql_response_rows",
     "List entries a /graphql query returned, by operation and caller",

@@ -4,6 +4,7 @@ request builds and compiles no statement.
 The tests run each beside the SQLAlchemy statement it replaced, on a seeded store: the same rows, the same indexes.
 """
 
+from collections import namedtuple
 from collections.abc import Callable, Collection
 from functools import lru_cache
 from typing import Any
@@ -213,33 +214,43 @@ _OBJECTS: dict[str, Callable[[Shape], str]] = {
 CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 
 
+#: A row of `cards`: the card alone, or with `parts` the card and its row parts.
+CardText = namedtuple("CardText", "card")
+CardRow = namedtuple(
+    "CardRow", "card id lane waiting assignee kind size profile awaited resume_held slot_wanted skill substate"
+)
+
+
 @lru_cache(maxsize=32)  # a string per selection; a client picks the selection, so the memo is bounded
 def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
-    """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`), in id order, each as its card's JSON
-    text `card`, an object of `shape`'s fields (`CARD_JSON`) under their response keys; with `parts`, beside the parts of
-    its row the fields SQL leaves to the feed are drawn from: `id`, `lane`, `assignee`, `kind`, `size`, its `profile` and
-    `awaited`, `resume_held`, `slot_wanted`, `skill`, `substate`, and the description of a Task in the bound
-    `attention` lane as `waiting`. With `only`, just those whose id the bound JSON array `only` holds."""
+    """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`) as one row, since the driver drops
+    Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text holds only
+    escaped, and a JSON array of one array per Task, both in one unspecified order. A card is an object of `shape`'s
+    fields (`CARD_JSON`) under their response keys. A Task's array holds its `id`, and with `parts` the row parts the
+    feed draws the rest of its fields from, as `CardRow` names them; `waiting` is the description of a Task in the bound
+    `attention` lane. With `only`, just those whose id the bound JSON array `only` holds."""
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
-    card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ") AS card"
-    columns = [card]
+    card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ")"
+    columns = [_column("id")]
     if parts:
         columns += [
-            _named("id"),
-            f"{_LANE.format(_column('state'))} AS lane",
-            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END AS waiting",
+            _LANE.format(_column("state")),
+            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END",
             _column("assignee"),
             _column("kind"),
             _column("size"),
             _column("profile"),
-            f"{_at(_column('actor_memory'), '$.awaited')} AS awaited",
-            f"{_at(_column('actor_memory'), '$.resume_held')} AS resume_held",
-            f"{_at(_column('actor_memory'), '$.slot_wanted')} AS slot_wanted",
+            # `|| ''` keeps a JSON value the text it is: json_array would else embed it
+            *(
+                f"({_at(_column('actor_memory'), f'$.{name}')}) || ''"
+                for name in ("awaited", "resume_held", "slot_wanted")
+            ),
             _column("skill"),
             _column("substate"),
         ]
     where = f"{_LIVE} AND {_column('id')} IN (SELECT value FROM json_each(:only))" if only else _LIVE
-    return f"SELECT {', '.join(columns)} FROM {_T} WHERE {where} ORDER BY {_column('id')}"
+    row = f"json_array({', '.join(columns)})"
+    return f"SELECT group_concat({card}, char(30)), json_group_array({row}) FROM {_T} WHERE {where}"
 
 
 #: A criterion whole, as `listed` reads it.

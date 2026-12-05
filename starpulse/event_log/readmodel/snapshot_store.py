@@ -3,15 +3,20 @@ missed."""
 
 from collections.abc import Sequence
 
+from pydantic_core import from_json
 from sqlalchemy import Engine, delete, func, insert, select
 
-from starpulse.event_log import fixed_sql
 from starpulse.event_log.event_log import unpooled_engine
 from starpulse.event_log.readmodel.tables import SNAPSHOT_TABLES, snapshot_deltas
 from starpulse.event_log.table_registry import empty_unless_stamped, stamped
 
 _HEAD = f'SELECT max("seq") FROM "{snapshot_deltas.name}"'
-_SINCE = f'SELECT "seq", "kind", "data" FROM "{snapshot_deltas.name}" WHERE "seq" > :seq ORDER BY "seq"'
+# One row however many deltas are replayed: the driver releases the GIL around every row it steps. Stored JSON holds no
+# raw U+001E, so it separates the deltas' texts.
+_SINCE = (
+    'SELECT json_group_array(json_array("seq", "kind") ORDER BY "seq"), group_concat("data", char(30) ORDER BY "seq") '
+    f'FROM "{snapshot_deltas.name}" WHERE "seq" > :seq'
+)
 
 #: The deltas kept behind the newest, so a page that read the board a moment ago still replays what followed; a cursor
 #: older than that reads a fresh board.
@@ -56,4 +61,6 @@ class SnapshotStore:
     def since(self, seq: int) -> list[tuple[int, str, dict]]:
         """The retained deltas after `seq`, oldest first, as (seq, kind, data)."""
         with self._engine.connect() as db:
-            return [(at, kind, fixed_sql.loads(data)) for at, kind, data in db.exec_driver_sql(_SINCE, {"seq": seq})]
+            held, texts = db.exec_driver_sql(_SINCE, {"seq": seq}).one()
+        stored = texts.split("\x1e") if texts else []
+        return [(at, kind, from_json(data)) for (at, kind), data in zip(from_json(held), stored, strict=True)]
