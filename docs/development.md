@@ -23,6 +23,8 @@ pipeline sets `PYTEST_WORKERS` to 8. A selection of a known test count (`PYTEST_
 selects no test, which skips the `pytest` step with that reason, and `python=true` with the targets otherwise (the nightly
 and a manual run select the whole suite). The `static-checks` pipeline runs `lint-imports`, `ruff check` with the pyflakes
 rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
+Its `alembic-check` builds a scratch SQLite store at the event-store chain's head and runs `alembic check`, so a model
+change without its migration fails; autogenerate it ([cli.md](cli.md)).
 The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
 Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
 grew (a format finding by one line a file); the tree predates these checks, so it ratchets rather than requiring zero.
