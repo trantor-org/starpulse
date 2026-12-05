@@ -205,10 +205,12 @@ def hold(stop: StopEvent, reload: Callable[[], None]) -> None:
     try:
         watch_supervisor()
         while True:
-            os.read(woken, 4096)
+            # one byte per signal handled in Python, its number: SIGUSR2's memory snapshot wakes this too
+            received = os.read(woken, 4096)
             if stop.is_set():
                 return
-            reload()
+            if signal.SIGHUP in received:
+                reload()
     finally:
         signal.set_wakeup_fd(-1)
         os.close(woken)

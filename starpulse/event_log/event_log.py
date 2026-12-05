@@ -44,7 +44,9 @@ from typing import Any, NamedTuple, cast
 from sqlalchemy import (
     ColumnElement,
     Engine,
+    Select,
     String,
+    bindparam,
     create_engine,
     delete,
     event,
@@ -143,6 +145,18 @@ RETAINED_STREAMS = ("machine:events",)
 # at ~45 live sessions (every commit wakes every tail).
 # SQLite answers a lone min or max from the primary key.
 _HEAD = select(func.max(events.c.id))
+# A Tail's two polls, built once: every follower polls on each commit, and building per call cost more than the read.
+_POLL = (
+    select(events)
+    .where(
+        events.c.stream.in_(bindparam("streams", expanding=True)),
+        events.c.id > bindparam("after"),
+        events.c.id <= bindparam("head"),
+    )
+    .order_by(events.c.id)
+    .limit(bindparam("batch"))
+)
+_POLL_JSON = _POLL.with_only_columns(events.c.id, type_coerce(events.c.fields, String).label("fields"))
 _WORKER_VERSION = f'SELECT "version" FROM "{worker_state.name}" WHERE "name" = :name'
 _WORKER_STATE = f'SELECT "version", "state" FROM "{worker_state.name}" WHERE "name" = :name'
 
@@ -943,13 +957,13 @@ class Tail:
         The read runs on a connection that is returned before this call does, so no transaction outlasts a poll.
         Raises when the database is unreachable; `run` retries.
         """
-        return [Entry(r.id, r.stream, r.event_id, r.fields, r.at) for r in self._rows(events)]
+        return [Entry(r.id, r.stream, r.event_id, r.fields, r.at) for r in self._rows(_POLL)]
 
     def poll_json(self) -> list[tuple[int, str]]:
         """`poll`, as each row's `id` and its fields still the JSON text the log stores, for a reader that parses it itself."""
-        return [(r.id, r.fields) for r in self._rows(events.c.id, type_coerce(events.c.fields, String).label("fields"))]
+        return [(r.id, r.fields) for r in self._rows(_POLL_JSON)]
 
-    def _rows(self, *columns: Any) -> Sequence[Any]:
+    def _rows(self, statement: Select) -> Sequence[Any]:
         engine = self.log.engine
         head = self.log.known_head()
         with engine.connect() as db:
@@ -959,12 +973,8 @@ class Tail:
             cursor = self.cursor
             if head == (cursor or 0):  # idle: no query ran
                 return []
-            rows = db.execute(
-                select(*columns)
-                .where(events.c.stream.in_(self.streams), events.c.id > (cursor or 0), events.c.id <= head)
-                .order_by(events.c.id)
-                .limit(self.batch)
-            ).all()
+            bound = {"streams": self.streams, "after": cursor or 0, "head": head, "batch": self.batch}
+            rows = db.execute(statement, bound).all()
         self.cursor = rows[-1].id if len(rows) == self.batch else head
         return rows
 

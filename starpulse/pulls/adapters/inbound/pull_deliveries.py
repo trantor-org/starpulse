@@ -9,6 +9,8 @@ writes nothing. An action with no row (`labeled`,
 events make one. A `push` of GitHub's own merge commit to a base branch marks the pull request it names merged,
 since GitHub can first send the `closed` delivery minutes after it. The other events (`pull_facts`) write the checks,
 threads and CI trail.
+
+Every `pull_request` action also writes its payload's state and draft where they differ from the record (`_current`).
 """
 
 import json
@@ -227,6 +229,18 @@ def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, A
     return wrote
 
 
+def _current(record: Record, pull: Mapping[str, Any], at: float) -> Record:
+    """The state and draft `pull` names where `record` differs, whatever the action: a close or draft change retried behind
+    this delivery writes nothing. A snapshot older than the record's close does not reopen it."""
+    said = _state(record, pull, at).get("state", record["state"])
+    if said != record["state"] and not _outdated(record, pull):
+        for delta in (_state, _merge, _stamped):
+            record = record | delta(record, pull, at)
+    if "draft" in pull and bool(pull["draft"]) != record["isDraft"]:
+        record = record | _draft(record, pull, at)
+    return record
+
+
 def apply(
     store: PullStore,
     delivery: Delivery,
@@ -234,7 +248,8 @@ def apply(
     amended: Callable[[], None] | None = None,
     kept: Kept = unkept,
 ) -> bool:
-    """Write the fields `delivery`'s event and action name to the records they concern, and say whether it wrote. `amended` is
+    """Write the fields `delivery`'s event and action name, and a pull request's changed state and draft, to the records they
+    concern, and say whether it wrote. `amended` is
     called once the record is written; `kept` names a base's required checks for a result the record does not list yet.
     The reads that refresh it are `consume_reads`'s."""
     if delivery.event == "repository_ruleset":
@@ -274,6 +289,7 @@ def apply(
         record = found or opened(delivery.repository, pull["number"], pull["body"] or "", now)
         for delta in deltas if found else (*_OPENED, *deltas):
             record = record | delta(record, pull, now)
+        record = _current(record, pull, now)
         if stamp:
             record = record | {"detail": _detail(record, now) | {"deliveredAt": stamp}}
         return record

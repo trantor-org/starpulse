@@ -7,7 +7,9 @@ because the log keeps no earlier history. The moves into each lane named in `ent
 lane change from the first to the second is counted as a review move (a first sight is none), and the tasks in the
 `working` lane now are a gauge, and so are those among them stalled: a stall is `STALL_S` with no lane change and no
 event of a work machine (`work`: the machines `liveness.work_machines` names) or of the harness's `TOOL_USED` for the task in the working lane,
-and a task counts only while its stall is open at the scrape: a work event or tool call closes it. Every other machine is judged on the `machine:events` stream (`events`):
+and a task counts only while its stall is open at the scrape: a work event or tool call closes it. The idle seconds of a
+task run from when its last activity was emitted to where the log has reached: the scrape less the append-minus-emit lag
+of the latest activity entry of each queued intake, the ingest and the harness telemetry, whichever is later behind. Every other machine is judged on the `machine:events` stream (`events`):
 an event is a violation when no state the task or run may be in declares it (`replay.EventJudge`). A guard that reads
 a task's facts is not judged. The counts cover the entries the log retains and everything appended since.
 
@@ -56,7 +58,7 @@ STALLED_HELP = "Tasks in the working lane now whose stall, 5 minutes with no lan
 REMAINING_METRIC = "starpulse_conformance_replay_remaining_entries"
 REMAINING_HELP = "Entry ids of the board and machine streams past the monitor's cursors up to the heads it found at start, 0 once it has read them."
 IDLE_METRIC = "starpulse_board_in_progress_idle_seconds"
-IDLE_HELP = "Seconds since the last lane move, work event or tool call of a working task whose holder no running shell keeps busy and whose harness is not active or silent for the stall bound, per task."
+IDLE_HELP = "Seconds since the last lane move, work event or tool call of a working task whose holder no running shell keeps busy and whose harness is not active or silent for the stall bound, per task; time a late log has not reached is not counted."
 #: Seconds with no lane change and no task event after which a working task is stalled.
 STALL_S = 300.0
 _HARNESS, _COMMAND = "harness", "TOOL_USED"
@@ -179,6 +181,10 @@ class Conformance:
         #: The last work event of each task outside the working lane as far as the lane stream has read, which its entry
         #: into the lane takes when later, whichever stream is read first.
         self._seen: dict[str, float] = {}
+        #: When the last activity of each task was emitted, which a queued intake appends later.
+        self._emitted: dict[str, float] = {}
+        #: Seconds the latest activity entry of each queued intake was appended after it was emitted.
+        self._behind: dict[str, float] = {}
         judged = {**sessions, **machines}
         self._basis = _basis(judged, entered, (working, review, done, *sorted(self._types)), self._work)
         #: The id of the last entry of each stream handled, which the counts cover.
@@ -263,7 +269,7 @@ class Conformance:
             self._cursors[events.STREAM] = entry.id
             self._moved.set()
             if key:
-                self._touch(key, machine, event, entry.at)
+                self._touch(key, entry)
             if machine not in self._judges or not event or not key:
                 return
             self._judged[machine] += 1
@@ -321,10 +327,17 @@ class Conformance:
 
     def _enter(self, task: str, entered: float) -> None:
         self._active[task] = max(entered, self._seen.get(task, entered))
+        self._emitted[task] = max(entered, self._emitted.get(task, entered))
 
-    def _touch(self, task: str, machine: str | None, event: str | None, at: float) -> None:
+    def _touch(self, task: str, entry: Entry) -> None:
+        machine, event, at = entry.fields.get("machine"), entry.fields.get("event"), entry.at
         if not (self._working and (machine in self._work or (machine == _HARNESS and event == _COMMAND))):
             return
+        emitted = min(float(entry.fields.get("time", at)), at)
+        # only the ingest, whose entries name their source, and the harness telemetry queue; the rest append at once
+        if "source" in entry.fields or machine == _HARNESS:
+            self._behind["ingest" if "source" in entry.fields else _HARNESS] = at - emitted
+        self._emitted[task] = max(emitted, self._emitted.get(task, emitted))
         last = self._active.get(task)
         if last is None:
             self._seen[task] = max(at, self._seen.get(task, at))
@@ -349,7 +362,9 @@ class Conformance:
             return {}
         working = self._working_now()
         live = {task: last for task, last in self._active.items() if task in working}
-        quiet = {task: last for task, last in live.items() if not self._busy(task)}
+        # shifted by the lag, so the scrape clock ages an idle task only up to where the log has reached
+        behind = max(self._behind.values(), default=0.0)
+        quiet = {task: self._emitted[task] + behind for task in live if not self._busy(task)}
         # an attended task's operator drives its session, so a settled holder between their messages is no idle one
         resting = {task for task in quiet if self._attended(task) and not self._harness_active(task)}
         idle = {task: last for task, last in quiet.items() if task not in resting and not self._harness_active(task)}
@@ -443,6 +458,8 @@ class Conformance:
                 "job_hist": {name: hist.held() for name, hist in self._job_hist.items()},
                 "active": dict(self._active),
                 "seen": dict(self._seen),
+                "emitted": dict(self._emitted),
+                "behind": dict(self._behind),
                 "occurrences": [[name, event, count] for (name, event), count in self._occurrences.items()],
                 "where": {name: judge.held() for name, judge in self._judges.items()},
             }
@@ -482,6 +499,9 @@ class Conformance:
                 hist.restore(held["job_hist"][name])
             self._active = dict(held["active"])
             self._seen = dict(held["seen"])
+            # absent from a checkpoint saved before them: the append times stand, with no lag, until the next entry
+            self._emitted = dict(held.get("emitted", held["active"]))
+            self._behind = dict(held.get("behind", {}))
             for name, event, count in held["occurrences"]:
                 self._occurrences[name, event] = count
             for name, judge in self._judges.items():
