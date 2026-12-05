@@ -685,6 +685,11 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
 
 
 def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
+    """`_patched` once per `request_key`: an edit sent again under it answers the first send's body."""
+    return _REPLAYS.run(request.request_key, lambda: _patched(request, task, onto))
+
+
+def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
@@ -708,10 +713,7 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     ((field, value), *others) = list(changes.items()) or [("", None)]
     if not others and field in _WAITS and field not in request.base:
         return park_task(task, _WAITS[field], value, comment, who, feed, board.read, board.edit)
-    return _REPLAYS.run(
-        request.request_key,
-        lambda: _edited(request, task, feed, board.read, board.edit, started=onto.started, entrypoint=onto.entrypoint),
-    )
+    return _edited(request, task, feed, board.read, board.edit, started=onto.started, entrypoint=onto.entrypoint)
 
 
 @with_request(
