@@ -161,6 +161,16 @@ describe("placeBranches", () => {
     expect(over).toEqual([]);
   });
 
+  // the still sky, whose dots bunch their steps closer than any spot a line away from the station clears
+  it.each([[460, 1080, 150], [390, 844, 150], [460, 800, 125], [1366, 768, 150]])("prints no name over another or over a hub ring on a still %ix%i sky at text size %i", (W, H, scale) => {
+    const scene = mock(scale, W, H, live(), "?mock=1&extra=8"), K = fitLevel(scene, W, H).k;
+    const names = printedBy(scene, null, null, K, scale).map((l) => [l[0], boxOf(l, K, scale)] as const);
+    const over = names.flatMap(([a, box], i) => names.slice(i + 1).filter(([, other]) => hits(box, other)).map(([b]) => `${a} ~ ${b}`));
+    const across = names.flatMap(([a, box]) => Object.values(scene.galaxies).filter((g) => hits(box, { x: g.x, y: g.y, r: g.edge })).map((g) => `${a} @ ${g.id}`));
+    expect(names.length).toBeGreaterThan(0);
+    expect([...over, ...across]).toEqual([]);
+  });
+
   it("labels each phase branch, a side branch too, with the skill its submachine link declares, as the kanban card does", () => {
     const snap = live();
     for (const f of snap.flows) for (const l of f.machine.submachines ?? []) l.skill = "skill-" + l.machine;

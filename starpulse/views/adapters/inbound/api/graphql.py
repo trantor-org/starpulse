@@ -364,6 +364,8 @@ async def _tasks(
     # read before the cards: a change after it is replayed, none is missed. Only when selected: it is SQL on the loop.
     position = info.context["api"].snapshots.position() if "position" in asked else 0
     narrowing = _named(filter)
+    if not narrowing and asked.isdisjoint({"items", "total"}):
+        return {"position": position}  # nothing asked of the tasks, so none is listed; a filter is still checked
     spliced = info.context.get("spliced")
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:

@@ -1129,6 +1129,8 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
    page's own navigator as a sheet. The bar, its scrim and the sheet's close button are not drawn above 900px; every rule that changes
    how a view draws sits inside the query, so the page above it is as it was. */
 #pnav, #pn-scrim, #nav .pn-x, #kb .lanes { display: none; }
+/* the mock sky's badge (render/mockSky.ts) */
+#mock-banner { position: fixed; right: 262px; top: 10px; z-index: 99; }
 /* A registered length, so the renderer reads the bar's height in pixels before React has mounted the bar and lays the Board out once. */
 @property --pnav { syntax: "<length>"; inherits: true; initial-value: 0px; }
 @media (max-width: 900px) {
@@ -1138,6 +1140,9 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
   :is(#kb, #nav, #dg) .menu { min-width: min(240px, calc(100vw - 2 * var(--pm))); max-width: calc(100vw - 2 * var(--pm)); }
   /* the Star Map's detail panel takes the side margins, starts below the breadcrumb and ends above the bar */
   #panel { --pt: calc(24px + 16px * var(--fs)); top: var(--pt); left: var(--pm); right: var(--pm); width: auto; max-height: calc(100% - var(--pt) - var(--pnav) - var(--pm)); }
+
+  /* at phone width the top row is the page heading, so the mock badge sits above the view bar */
+  #mock-banner { top: auto; right: var(--pm); bottom: calc(var(--pnav) + var(--pm)); }
 
   /* The navigator: the real one, opened as a sheet over the view. The scrim under it closes it, as do its ✕, Escape and choosing a view or a search hit. */
   #nav.sheet { display: flex; z-index: 40; --nav: min(86vw, 320px); background: var(--bg0); box-shadow: 12px 0 40px color-mix(in srgb, var(--shadow) 60%, transparent); }

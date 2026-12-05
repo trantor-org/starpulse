@@ -41,7 +41,9 @@ def metrics_subject(board: str) -> str:
 
 
 async def _request(url: str, to: str, body: bytes, connect_s: float, reply_s: float, **options: Any) -> bytes:
-    client = await nats.connect(url, connect_timeout=connect_s, allow_reconnect=False, **options)
+    # `allow_reconnect=False` still retries a refused first connect for two minutes, so the wait for it is bounded here.
+    async with asyncio.timeout(connect_s):
+        client = await nats.connect(url, connect_timeout=connect_s, allow_reconnect=False, **options)
     try:
         return (await client.request(to, body, timeout=reply_s)).data
     finally:
@@ -53,7 +55,7 @@ def metrics_of(url: str, board: str) -> Callable[[], str]:
 
     def read() -> str:
         try:
-            # the client retries a refused first connect for minutes, so the whole exchange is bounded
+            # connect and reply share one scrape's time
             exchange = _request(
                 url, metrics_subject(board), b"", _SCRAPE_TIMEOUT_S, _SCRAPE_TIMEOUT_S, error_cb=log_nats_error
             )

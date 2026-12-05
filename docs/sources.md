@@ -289,7 +289,8 @@ starpulse event emit --source ci-bot --type BUILT --subject PROJ-1 --machine del
 `starpulse event emit` builds `starpulse.contracts.CloudEvent`, the model the ingest reads, and publishes it to the JetStream ingest of the `[bridge]` in `--config` (default `starpulse.toml`) with the token
 in `STARPULSE_PRODUCER_<SOURCE>_TOKEN`. It exits 0 once the stream holds the event and 1 when the server is unreachable.
 The `bridge` context applies the event with the ingest's checks (token, machines, actors), so one it refuses is logged
-there, not answered to the emitter.
+there, not answered to the emitter. It applies one event at a time in the order the stream took them: an event the log does
+not take is redelivered and holds the ones behind it until the log takes it.
 
 A producer that reports a run system's Step events may set `adapter` to that system's run Adapter type
 (`adapter = "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it
