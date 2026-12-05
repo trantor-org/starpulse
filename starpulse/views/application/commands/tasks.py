@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.search import EmbeddingError
-from starpulse.board.model import criteria
+from starpulse.board.model import criteria, write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import (
@@ -333,7 +333,9 @@ def _edited(
         comment = "\n".join(filter(None, (closing, comment.strip())))
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
+    write_steps.step("check")
     with EDIT_LOCK:
+        write_steps.step("edit_lock")
         if (current := read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
         if (brief := changes.get("brief")) is not None:
@@ -355,6 +357,7 @@ def _edited(
         comment = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if not todo and not comment.strip():
             return Edited(task=task, changed=[])
+        write_steps.step("load")
         written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
     return _edit_reply(task, todo, written)
 
@@ -542,7 +545,10 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
     if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
         raise refused
     details = _create_details(spec)
-    if searched := _searched(spec, who, details, into.duplicates):
+    write_steps.step("check")
+    searched = _searched(spec, who, details, into.duplicates)
+    write_steps.step("search")
+    if searched:
         details["duplicateSearch"] = searched
     if "dependencies" in details:
         dependencies = [
@@ -558,6 +564,7 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
             raise refusal(409, {"error": why})
         if refused := blocks_refusal(feed, spec.blocks, details.get("dependencies", [])):
             raise refused
+    write_steps.step("dependencies")
     # the id is the writer's to choose, so the lane is recorded under the id the write returns
     extra = {"cohort": True} if cohort else {}
     try:
@@ -578,13 +585,16 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
         )
     left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
     blocks = spec.blocks if feed is not None and board is not None else None
-    if blocks and (unblocked := block_tasks(feed, written.output, blocks, who, board.read, board.edit)):
-        left["unblocked"] = unblocked
+    if blocks:
+        if unblocked := block_tasks(feed, written.output, blocks, who, board.read, board.edit):
+            left["unblocked"] = unblocked
+        write_steps.step("blocks")
     if spec.claim and feed is not None:
         try:
             dispatch_task(written.output, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live)
         except Refusal as refused:
             left["unheld"] = refused.model.error
+        write_steps.step("dispatch")
     return Created(task=written.output, **left)
 
 

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
+from starpulse.board.model import write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import (
     AGENT,
@@ -191,6 +192,7 @@ def with_request[R: BaseModel, **P, T](
                 request = model.model_validate_json(raw, strict=True, context=read)
             except ValidationError as error:
                 raise _invalid(error, model) from error
+            write_steps.step("parse")
             return handler(request, *args, **kwargs)
 
         return parsed

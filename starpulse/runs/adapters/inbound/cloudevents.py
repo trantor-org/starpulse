@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.adapters import CloudEvent, VerdictEvent
 from starpulse.event_log import link_events, verdict_events
@@ -118,12 +119,14 @@ class CloudEventsIngest:
             entries = [self._entry(self._producers[name], event, max_data) for event in sent]
         except _Refused as refused:
             return refused.status, {"error": str(refused)}
+        write_steps.step("check")
         for stream, event_id, fields in entries:
             then = self._placing(fields) if stream == STREAM else None
             if self._log.publish(stream, fields, event_id=event_id, then=then) is None:
                 return 503, {"error": "the event log did not take the event; send it again"}
         if any(stream == run_events.STREAM for stream, _, _ in entries):
             self._log.publish(run_events.RESYNC, {"instance": name})
+        write_steps.step("publish")
         return 201, {"accepted": True}
 
     def _placing(self, fields: dict[str, Any]) -> Callable[[Connection, int], None] | None:

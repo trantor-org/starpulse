@@ -1,6 +1,6 @@
 """`starpulse worker contexts`: the background contexts as threads of one process over one replica.
 
-Each context (Board, Delivery, Scheduler, Runs, Flow Metrics, Search and the run Adapters) keeps the `start` its own
+Each context (Board, Delivery, Scheduler, Runs, Search and the run Adapters) keeps the `start` its own
 `starpulse worker <context>` process runs; here each runs on a thread named `ctx-<name>` over one event log, one board
 and one read-model fold, where `serve` today supervises a process for each.
 
@@ -43,8 +43,8 @@ BACKOFF_S = (1.0, 30.0)
 _JOIN_S = 5.0
 
 #: How long a thread keeps the interpreter before another may take it, in seconds. The default 5 ms made a thread that
-#: calls SQLite many times per event (the history recorder) wait that long for each call behind a CPU-bound context:
-#: 305 events/s alone fell to 4 with two such threads, and the machine-event copy fell minutes behind.
+#: calls SQLite many times per event wait that long for each call behind a CPU-bound context: 305 events/s alone
+#: fell to 4 with two such threads.
 SWITCH_INTERVAL_S = 0.0005
 
 
@@ -57,7 +57,6 @@ SECOND = "scheduler"  # starts Ready work, so it starts right after the leader, 
 BACKGROUND_CONTEXTS = (
     "scheduler",
     "runs",
-    "flow-metrics",
     "signal-folds",
     "lane-metrics",
     "search",
@@ -65,7 +64,7 @@ BACKGROUND_CONTEXTS = (
 )
 
 #: The contexts a rehearsal runs: the rest poll a service, start a session or a run, run a declared command or listen on a port.
-REHEARSED_CONTEXTS = ("flow-metrics", "signal-folds", "board")
+REHEARSED_CONTEXTS = ("signal-folds", "board")
 
 
 def contexts_of(config: Config) -> list[str]:
@@ -177,7 +176,6 @@ def default_starters(
     context or a `[[runs]]` instance whose adapter the config cannot load."""
     from starpulse.runtime.assembly import (
         assemble,
-        declared,
         own_pull_merged,
         worker_board,
     )
@@ -238,14 +236,6 @@ def default_starters(
             )  # fmt: skip
 
         return start
-
-    def flow_metrics(own: threading.Event) -> Callable[[], None]:
-        from starpulse.flow_metrics.bin import flow_metrics_worker
-
-        # its own cheap `declared`, never `shared`: the recorder needs only the machines, and the shared board waits for the Board context's fold, minutes after a restart
-        return flow_metrics_worker.start(
-            config, path, base, log, own, load=load, declared=declared, history_store=history_store,
-        )  # fmt: skip
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
         # the api worker reads the fold rows; counting their cost and summing each task's spend here keeps both off its GIL
@@ -427,7 +417,7 @@ def default_starters(
         )
 
     known: dict[str, Starter] = {
-        "board": board, "scheduler": scheduler, "runs": runs, "flow-metrics": flow_metrics,
+        "board": board, "scheduler": scheduler, "runs": runs,
         "signal-folds": signal_folds, "lane-metrics": lane_metrics, "conformance": conformance, "search": search, "bridge": bridge, "claude-code": claude_code,
         "github": github, "github-events": github_events, **{name: adapter(name) for name in ADAPTER_CONTEXTS},
     }  # fmt: skip

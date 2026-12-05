@@ -88,7 +88,9 @@ def refused(request: Request) -> Response | None:
 
 def body(request: Request, size: int) -> bytes:
     """The next `size` bytes of the request's body, read from a worker thread."""
-    return request.scope[_BODY](size)
+    read = request.scope[_BODY](size)
+    write_steps.step("body")
+    return read
 
 
 def whole(request: Request) -> bytes:
@@ -122,6 +124,7 @@ def returned(
 
     def handle(request: Request) -> Response | None:
         made = work(request)
+        write_steps.step("work")
         return None if made is None else answer(request, encode(kind, made), status)
 
     return writing(handle)

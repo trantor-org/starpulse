@@ -14,7 +14,8 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.policy import Policy, profile_matrix
 from starpulse.board.model.seam import TASK_ACTOR, Board
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log import events as machine_events
+from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -22,7 +23,7 @@ from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUME
 from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
-from starpulse.runtime.config import Config, ConfigError, runs_adapter
+from starpulse.runtime.config import Config, ConfigError, discover, load, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
@@ -207,6 +208,19 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
         database_url(config.database_url, base),
         {**machines, "pr-checks": GITHUB_MACHINES["pr-checks"]},
     )
+
+
+def write_history_with_events(configured: Path | None) -> None:
+    """Have this process write each machine event's history rows in the transaction that appends it.
+
+    `configured` is the `--config` it was started with. The config and the store are read at its first such append."""
+
+    def build():
+        config = load(discover(configured))
+        base = configured.parent if configured else Path.cwd()
+        return history_store(config, base, declared(config, base)[1]).write_machine
+
+    write_in_append(machine_events.STREAM, build)
 
 
 _RESTORED = "event_log_archive_restored"

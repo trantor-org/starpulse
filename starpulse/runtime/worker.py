@@ -3,15 +3,15 @@
 `api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Delivery context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
-`starpulse.runs.bin.adapter_worker`; `flow-metrics` is the Flow Metrics context, run by
-`starpulse.flow_metrics.bin.flow_metrics_worker`; `search` is the Search context's embedding catch-up, run by
+`starpulse.runs.bin.adapter_worker`; `search` is the Search context's embedding catch-up, run by
 `starpulse.board.bin.search_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
 `github` is the webhook listener alone, run by `run_contexts` as `conformance` is;
 `contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
 
 `pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
 collaborators a worker needs (`runtime.assembly`, `runtime.hold`, `runtime.wiring`) and hands them to its `main`, as no
-context imports `runtime`.
+context imports `runtime`. Every worker writes a machine event's history in the transaction that appends it
+(`assembly.write_history_with_events`).
 """
 
 import argparse
@@ -41,7 +41,6 @@ CONTEXTS = (
     "pulls",
     "scheduler",
     "runs",
-    "flow-metrics",
     "search",
     "board",
     *OPT_IN,
@@ -88,10 +87,19 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"a rehearsal does not start the {args.context} worker: unset {REHEARSE_ENV} to run it")
     use_pool_role(args.context)
     watch(args.context)
+    from starpulse.runtime.assembly import (
+        history_store,
+        own_pull_merged,
+        scheduler_board,
+        worker_board,
+        write_history_with_events,
+    )
+
+    write_history_with_events(args.config)
     if args.context == "api":
         from starpulse.cli import doctor
         from starpulse.runtime import listen, sched, wiring
-        from starpulse.runtime.assembly import assemble, documents, github_metrics, history_store
+        from starpulse.runtime.assembly import assemble, documents, github_metrics
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
 
@@ -115,7 +123,6 @@ def main(argv: list[str] | None = None) -> None:
             listen_fd_env=LISTEN_FD_ENV,
         )
         return api_worker.main(argv, parser, host=host)
-    from starpulse.runtime.assembly import history_store, own_pull_merged, scheduler_board, worker_board
     from starpulse.runtime.config import discover, load
     from starpulse.runtime.hold import BOOT_ENV, hold
 
@@ -175,18 +182,6 @@ def main(argv: list[str] | None = None) -> None:
 
         return adapter_worker.main(
             argv, parser, args.context, **loader, run_adapters=run_adapters, worker_board=worker_board, hold=hold
-        )
-    if args.context == "flow-metrics":
-        from starpulse.flow_metrics.bin import flow_metrics_worker
-        from starpulse.runtime.assembly import declared
-
-        return flow_metrics_worker.main(
-            argv,
-            parser,
-            **loader,
-            declared=declared,
-            history_store=history_store,
-            hold=hold,
         )
     if args.context == "search":
         from starpulse.board.bin import search_worker

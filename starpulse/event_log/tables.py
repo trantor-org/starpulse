@@ -265,7 +265,8 @@ task_links = Table(
 
 #: The native board's doc index: one row per doc file, `path` relative to the board's root (`docs/specs/doc-1 - x.md`, or
 #: `archive/docs/...` once archived), found by `id`, which an archived doc may share. The file holds the content, of any
-#: type; a Markdown file keeps its title and type in its front matter too. Event-log pruning never touches it.
+#: type; a Markdown file keeps its title and type in its front matter too. `names` holds a Markdown doc's UUID and former ids,
+#: space-separated, so neither is looked for in the files; NULL until a start reads them. Event-log pruning never touches it.
 doc_index = Table(
     "starpulse_doc_index",
     metadata,
@@ -273,6 +274,7 @@ doc_index = Table(
     Column("id", String, nullable=False),
     Column("title", String, nullable=False),
     Column("type", String, nullable=False),
+    Column("names", String, nullable=True),
     Index("ix_starpulse_doc_index_id", "id"),
 )
 
@@ -337,7 +339,7 @@ traces = Table(
 
 #: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it), and in
 #: `spend`, per model and effort, the Model step count, the four token classes and the WTE of the steps in it (`[]` for
-#: none; null when unknown, for a state entered before this table). The recorder opens and closes it
+#: none; null when unknown, for a state entered before this table). The history write opens and closes it
 #: (`flow_metrics.adapters.outbound.stays`), and the session ledger adds the steps.
 stays = Table(
     "starpulse_stays",

@@ -4,6 +4,7 @@ import posixpath
 from collections.abc import Mapping
 from typing import Any
 
+from starpulse.board.model import write_steps
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs
@@ -60,10 +61,12 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
     """
     fields, base = request.fields.model_dump(exclude_none=True), request.base.model_dump()
     with PATCH_LOCK:
+        write_steps.step("lock")
         current = _filed_as(board, doc)
         ident = current["id"]
         held = {**current, "folder": posixpath.dirname(current["path"])}
         current_base(ident, base, held, fields)
+        write_steps.step("load")
         if current["archived"]:
             if "archived" not in fields:
                 raise refusal(409, {"error": f"{ident} is archived: PATCH it with archived false to restore it"})
@@ -82,15 +85,19 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
                 stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
                 raise refusal(409, {"error": f"{written.output}; {stays}", "skill": written.skill})
             taken(written)
+        write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
 
 def delete_doc(doc: str, board: Board) -> Accepted:
     """Archive the open doc `doc` through the board's `archive_doc`."""
     with PATCH_LOCK:
+        write_steps.step("lock")
         if (current := board.read_doc(doc)) is None or current["archived"]:
             raise refusal(404, {"error": f"{doc} is not an open doc"})
+        write_steps.step("load")
         taken(board.archive_doc(current["id"]))
+        write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
 
@@ -119,6 +126,7 @@ def _filed(request: DocCreateRequest, board: Board) -> Accepted:
     if not request.title.strip():
         raise refusal(400, {"error": 'an add needs {"title": "<text>"}'})
     written = board.create_doc(request.title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
+    write_steps.step("land")
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         raise refusal(400, {"error": written.output, "skill": written.skill})
     return Accepted.model_validate(accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""}))

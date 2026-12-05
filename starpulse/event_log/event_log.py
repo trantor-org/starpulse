@@ -23,6 +23,7 @@ a missing wake stalls the follower, never the commit. `EventLog.wakes` counts ea
 the events head; `keep_wakes` keeps them for the Page API's `/metrics`.
 """
 
+import functools
 import gzip
 import json
 import logging
@@ -63,7 +64,8 @@ from sqlalchemy.pool import NullPool
 
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.checkpoints import Checkpoints
-from starpulse.event_log.follower_wakes import STATE as WAKES_STATE, samples as wake_samples
+from starpulse.event_log.follower_wakes import STATE as WAKES_STATE
+from starpulse.event_log.follower_wakes import samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
@@ -391,7 +393,7 @@ class SignalWake:
     """One statement's moves in a log: `version` before a read, then `wait` for a move past it, so a commit between the
     two is not lost."""
 
-    def __init__(self, log: "EventLog", sql: str) -> None:
+    def __init__(self, log: EventLog, sql: str) -> None:
         self._log = log
         self._sql = sql
 
@@ -401,6 +403,32 @@ class SignalWake:
     def wait(self, seen: int, stop: StopEvent, timeout: float | None = None) -> None:
         """Return when the value moved past `seen`, `stop` is set or `timeout` seconds pass (none: no timer)."""
         self._log._signal_watch().wait(self._sql, seen, stop, timeout)
+
+
+#: What an entry also writes in the transaction that appends it, given `(db, event_id, fields)`.
+Writer = Callable[[Connection, str, Mapping[str, Any]], None]
+
+#: Each such stream's writer, built once; process-wide, so every `EventLog` of the process writes it.
+IN_APPEND: dict[str, Callable[[], Writer]] = {}
+
+
+def write_in_append(stream: str, build: Callable[[], Writer]) -> None:
+    """Have every entry this process appends to `stream` also run the writer `build` returns, in the append's
+    transaction. `build` runs at the first such append, before its transaction, and again after it raised."""
+    IN_APPEND[stream] = functools.cache(build)
+
+
+def _savepoint(db: Connection, key: str, write: Callable[..., None], *args: Any) -> None:
+    """Run `write(*args)` in `db`'s transaction; when it raises, roll back its writes alone and log, unless SQLite rolled
+    back the whole transaction, which raises."""
+    try:
+        with db.begin_nested():
+            write(*args)
+    except Exception:
+        dbapi = cast("sqlite3.Connection", db.connection.dbapi_connection)
+        if not dbapi.in_transaction:  # the append went too
+            raise
+        logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
 
 
 class EventLog:
@@ -642,27 +670,29 @@ class EventLog:
 
         `event_id` is the caller's, else the fields', else minted; a row with that `event_id` already in the log
         is not appended again and its cursor is returned. Encoding sits inside the `try`: fields JSON refuses must
-        fail open like an outage. `then` writes what follows from the event in the append's own transaction, so the two
-        take the write lock once; when it raises, its writes alone are rolled back and the event is still appended, unless
-        SQLite rolled back the whole transaction, which fails the append.
+        fail open like an outage. The stream's `write_in_append` writer, then `then`, write what follows from the event in
+        the append's own transaction, so all of it takes the write lock once; when one raises, its writes alone are
+        rolled back and the event is still appended, unless SQLite rolled back the whole transaction, which fails the
+        append.
         """
         try:
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
+            write = None
+            if build := IN_APPEND.get(stream):
+                try:
+                    write = build()  # before the transaction: building it may read other stores
+                except Exception:
+                    logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
             while True:
                 try:
                     with self.engine.begin() as db:
                         cursor = insert_event(db, stream, fields, key)
+                        if write is not None and cursor is not None:
+                            _savepoint(db, key, write, db, key, fields)
                         if then is not None and cursor is not None:
-                            try:
-                                with db.begin_nested():
-                                    then(db, cursor)
-                            except Exception:
-                                dbapi = cast("sqlite3.Connection", db.connection.dbapi_connection)
-                                if not dbapi.in_transaction:  # the append went too
-                                    raise
-                                logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
+                            _savepoint(db, key, then, db, cursor)
                     break
-                except (OperationalError, sqlite3.OperationalError) as exc:  # the second from opening the store
+                except (OperationalError, sqlite3.OperationalError) as exc:
                     reason = getattr(exc, "orig", exc)  # without the statement and its parameters
                     if "database is locked" not in str(reason):
                         raise
@@ -766,7 +796,7 @@ class EventLog:
             if not stop.is_set() and self.wakes.count(follower, self._head != head):
                 self._publish_wakes()
 
-    def signal_wake(self, sql: str) -> "SignalWake | None":
+    def signal_wake(self, sql: str) -> SignalWake | None:
         """A wait on the value of `sql` for a follower that runs its own loop, or `None` for a log with no file. It
         shares the commit watch, so it costs the follower no read of its own and no wake for a commit that left `sql`'s
         value alone."""
@@ -921,8 +951,8 @@ MAX_POLL_BACKOFF = 60.0
 class Tail:
     """One reader's cursor over one stream of the log.
 
-    The start is named: `Tail(...)` resumes after `after`, the `id` of the last row the reader already handled (the
-    history recorder's persisted cursor); `Tail.replay` reads everything the log still retains, which is not a gap
+    The start is named: `Tail(...)` resumes after `after`, the `id` of the last row the reader already handled (its
+    persisted cursor); `Tail.replay` reads everything the log still retains, which is not a gap
     however much was pruned before; `Tail.live` reads only what is appended after it was taken. Rows of other
     streams share the ids, so the cursor advances past them. A reader of several streams (`streams`, which default
     to `stream` alone) reads them in log order under one cursor, and `stream` then names the reader.
@@ -1024,7 +1054,6 @@ class Tail:
         stop: StopEvent,
         transient: tuple[type[BaseException], ...] = (),
         after_batch: Callable[[], None] | None = None,
-        together: Callable[[Sequence[Entry]], None] | None = None,
     ) -> None:
         """Read until `stop` is set, passing each entry to `handle`, then calling `after_batch` once per batch that held
         an entry. Between reads an idle tail waits for the events head to move (`EventLog.wait_for_head`), which no timer ends.
@@ -1036,9 +1065,6 @@ class Tail:
         each exception type logs a traceback; the repeats are counted in a summary line after each batch. A handler that raises one of
         `transient` (its sink is down, the entry is not bad) is not skipped: the cursor goes back before that entry
         and the read after `RETRY_DELAY` reads it again.
-
-        `together`, for a handler that writes all or nothing, is passed each batch read instead; when it raises, its
-        `transient` retries the whole batch, and anything else passes the batch to `handle` one entry at a time.
         """
         delay = 0.0  # the wait after the last failed poll; 0 while polls succeed
         while not stop.is_set():
@@ -1055,18 +1081,7 @@ class Tail:
                 logger.info("Tail %s: poll succeeded again", self.stream)
                 delay = 0.0
             retry = False
-            unhandled = entries
-            if together and entries:
-                try:
-                    together(entries)
-                    unhandled = []
-                except transient as exc:
-                    logger.warning("Tail %s: sink down at entry %s, retrying: %s", self.stream, entries[0].id, exc)
-                    self.cursor = entries[0].id - 1
-                    retry, unhandled = True, []
-                except Exception as exc:  # `handle` finds the bad entry and keeps the rest
-                    logger.warning("Tail %s: batch failed, handling it one entry at a time: %s", self.stream, exc)
-            for entry in unhandled:
+            for entry in entries:
                 try:
                     handle(entry)
                 except transient as exc:

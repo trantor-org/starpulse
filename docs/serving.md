@@ -92,7 +92,7 @@ requests it took and closes.
 
 ### Worker processes
 
-`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `flow-metrics`, `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `lane-metrics` (the unattributed-lane count, the conformance monitor and the lane sweep, whose metrics text the Page API relays), `search` (with an `[search] embeddings_url`) and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
+`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `lane-metrics` (the unattributed-lane count, the conformance monitor and the lane sweep, whose metrics text the Page API relays), `search` (with an `[search] embeddings_url`) and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
 
 The `api` child serves the page and the HTTP API. `serve` binds `--host` and `--port` once (or adopts the socket the service manager passes in), keeps that listening socket for the life of the process and starts `starpulse worker api` with it on the descriptor named by `STARPULSE_LISTEN_FD`. `serve` first builds the page's machines and board from the config and exits 1 with the reason when it cannot, so a bad `starpulse.toml` or `board.yaml` stops `serve` rather than a child that exits at every start; the child serves the page build of the release it runs from (`STARPULSE_STATIC` names another directory, as a test's stub page), so a reload after a merge that rebuilds the page serves the new build. The child reads the Board from the read model the `contexts` child folds and starts no adapter watcher. A reload of the child starts the new one on the same socket, waits until it reports (`STARPULSE_READY_FD`) it is about to serve, or 30 s (`warm`) at most, then stops the old: the old one stops accepting, finishes its in-flight requests (up to 8 s) and exits, so a connection made meanwhile queues in the backlog and none is refused. The child serves the snapshot the Board writer stored and builds none, so a connection that queued across a restart or a reload is answered from the store, never by a build in its request (a 503 with `Retry-After: 1` before the writer has stored one); an agent client (`starpulse` verbs) sends a GET once more when the server answered it with an empty reply.
 
@@ -510,7 +510,9 @@ row in that transaction, in lane `archived` when the row is archived and not Don
 
 - `starpulse_tasks` (migration 0029) has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
-  reader folding from a stale checkpoint adds no Criterion twice. `starpulse_task_criteria` holds one row per Criterion.
+  reader folding from a stale checkpoint adds no Criterion twice. A row already at every event of a batch, as a write that
+  saves its row beside its events leaves it, is not rewritten or restated: the fold moves only its checkpoint, so it holds the
+  write lock briefly. `starpulse_task_criteria` holds one row per Criterion.
   `starpulse_task_comments` (migration 0092) holds one row per comment, keyed by task UUID and position, so a new comment
   writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
   `starpulse_tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
@@ -1443,14 +1445,14 @@ banner does not wait on it: until it finishes, a scrape shows the counts so far.
 first scrape, at 0 until a move arrives. The first lane seen for a task is placed unjudged, because the log keeps no
 earlier history; the stored-history replay judges it from the initial state. Guards are not judged.
 
-## History recorder lag
+## History writes
 
-The `contexts` child's flow-metrics recorders copy each stream's entries from the event log into the history store.
-`GET /metrics` reports how far behind each copy is: `starpulse_history_recorder_lag_seconds{stream}` for `machine:events`
-and the verdict stream, the age of the oldest entry past the stream's saved checkpoint, 0 when
-the copy is caught up. A value that keeps growing means the recorder has stopped, and `starpulse task trace` shows a
-shorter path than the live machine holds. The scrape omits the series when the log cannot be read. A read that must be
-current reads the live machine (`starpulse machine show`), not the history copy.
+The process that appends a `machine:events` entry writes its history rows in the same transaction, so the history never
+trails the log. The history write has its own savepoint: one that fails is logged
+(`EventLog: what follows machine:events was not written`) and rolled back, and the event stays in the log. Nothing
+writes that row later.
+
+## Reload
 
 `starpulse reload` that re-executes `serve` replies first and re-executes after. A caller that has timed out and left
 does not cancel the re-execution: the supervisor has halted and ended its non-socket children by then, so skipping the

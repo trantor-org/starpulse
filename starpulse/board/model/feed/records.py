@@ -117,6 +117,7 @@ class RecordsMixin:
             write_steps.step("feed")
             with self.recording_moves(who):
                 written = write()
+            write_steps.step("announce")
             if written.ok and written.lane:
                 self.record_written(task or written.output, written.lane, written.at or time.time(), who)
                 write_steps.step("record")

@@ -201,7 +201,7 @@ each component that is not ready.
 `serve` on it on a free loopback port below the ephemeral range, polls `/api/health` and stops the server. It exits 0 when the server was
 ready within `--budget` seconds (default 120) and 1 otherwise, printing the unready components and the end of the
 server's log. The server runs with `STARPULSE_REHEARSE` set: the config drops its TLS, telemetry, session start,
-tokens, producers and `[bridge]` (no `nats` child) and polls no pull requests, only the `board`, `flow-metrics` and `signal-folds` contexts run
+tokens, producers and `[bridge]` (no `nats` child) and polls no pull requests, only the `board` and `signal-folds` contexts run
 (none polls a service, starts a run or session, or listens on a port), pruned rows go to a scratch directory, and no
 control endpoint is published beside the config. A Board that does not assemble against the copy (a lane mismatch)
 fails the rehearsal.
@@ -536,8 +536,9 @@ imports nothing and verifies again. `--dry-run` imports into a scratch store and
 
 ## Indexing a board's docs
 
-A doc is found by its id through the store's `starpulse_doc_index` table (id, title, type and path of every file under
-`docs/` and `archive/docs/`), never by walking the tree. `serve` gives every doc file with no row its row at start;
+A doc is found by its id, UUID or former id through the store's `starpulse_doc_index` table (id, title, type, path and
+`names`, the UUID and former ids, of every file under `docs/` and `archive/docs/`), never by walking the tree. `serve`
+gives every doc file with no row its row, and every row whose file's `names` changed the new ones, at start;
 the doc writers (create, edit, archive, restore, move) keep the rows current. A doc of another file type (`.csv`,
 `.png`) is indexed by its `doc-N - slug.<ext>` name, with type `other`.
 
@@ -545,5 +546,6 @@ the doc writers (create, edit, archive, restore, move) keep the rows current. A 
 the files and the index disagree. It is not an agent verb. It prints one JSON line: `indexed` (rows added now),
 `unindexed` (files with no row) and `missing` (rows with no file), as paths under the board. The exit code is 0 when
 they agree, 1 when they do not, and 2 for a config that cannot be read or a board that does not assemble. `--check`
-writes nothing. A file added by hand while `serve` runs shows in `unindexed` until the next start or a `doc-index` run.
+writes nothing. A file added by hand while `serve` runs shows in `unindexed`, and an alias edited into a file by hand does not
+resolve, until the next start or a `doc-index` run.
 

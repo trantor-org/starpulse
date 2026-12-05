@@ -43,7 +43,6 @@ from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
-from starpulse.event_log.recorder_lag import metrics_of as history_lag_metrics_of
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.machine_engine.model.replay import initial
@@ -266,7 +265,6 @@ def serve_page(
         bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
         if config.bridge.enabled
         else None,
-        history_lag_metrics=history_lag_metrics_of(log),
         machine_metrics=lambda: latest_only_exposition(log.engine),
         follower_lag_metrics=follower_lag_metrics_of(log, CHECKPOINT, STREAMS),
         skill_cost_metrics=skill_cost.metrics_of(log),
