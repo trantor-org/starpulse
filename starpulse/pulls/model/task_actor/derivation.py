@@ -29,6 +29,7 @@ from starpulse.board.model.markdown import (
     attention_reason,
     needs_attention_reason,
     needs_attention_text,
+    operator_answered,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE
@@ -48,8 +49,10 @@ DONE_HELD = "Held from Done:"
 DISPATCHED_NOTE = "Dispatched:"
 #: The opening of the comment that answers an archive request whose pull request merged.
 ARCHIVE_DROPPED = "Archive request dropped:"
+#: The opening of the comment the actor makes as it moves an answered task on.
+ANSWERED_NOTE = "Answered:"
 #: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
-ACTOR_NOTES = (DONE_HELD,)
+ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
@@ -848,6 +851,19 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent) if pr_ready(facts, agent) else None
 
 
+def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
+    """The `## Needs attention` section once it carries an `Operator answer` line, which a follow-up ask replaces. An
+    answer the task already left the lane with moves nothing again. Held back while the comments are unread, so an answer
+    choosing to archive or wait is read first."""
+    section = needs_attention_text(agent["description"])
+    if not operator_answered(agent["description"]) or facts.memory(agent["id"]).get("spent_answer") == section:
+        return None
+    if facts.comments(agent) is None:
+        facts.unsettled()
+        return None
+    return section, f"{ANSWERED_NOTE} the question carries an answer."
+
+
 def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
     """`deps_done` for a Needs attention task with dependencies and no question pending, once one reached Done after the
     task entered the lane: one already Done then, as on an operator's move there, never held it."""
@@ -1023,6 +1039,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "deps_done_with_pr": deps_done_with_pr,
     "deps_done_started": by_start(deps_done, started=True),
     "deps_done_unasked": deps_done_unasked,
+    "answer_recorded": answer_recorded,
     "deps_unresolved": deps_unresolved,
     "criteria_met": by_start(criteria_met, started=False),
     "criteria_met_started": by_start(criteria_met, started=True),
