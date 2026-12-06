@@ -8,7 +8,7 @@ already recorded for a raise is not run again.
 import re
 import subprocess
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ from starpulse.pulls.model.hooks import (
     task_hooks,
     transition,
 )
+from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
 __all__ = ["PolicyRunner"]
 
@@ -63,7 +64,11 @@ class PolicyRunner:
         pulls: PullStore | None = None,
         cwd: Path | None = None,
         forge: Forge | None = None,
+        sessions: SessionHost | None = None,
+        dispatch: Callable[[str, str, str, bool], bool] | None = None,
     ) -> None:
+        self._sessions = sessions
+        self._dispatch = dispatch
         self._log = log
         self._feed = feed
         self._editor = edit
@@ -222,6 +227,8 @@ class PolicyRunner:
                 return self._post(action["machine"], action["event"], task, event_id)
             case "post_pull_request_status" | "close_pull_requests" | "enqueue_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull))
+            case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
+                return self._session(action, task)
         return f"no {action['kind']} action yet"
 
     def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]]) -> str | None:
@@ -246,6 +253,37 @@ class PolicyRunner:
             except OSError as exc:
                 failed.append(f"{repo}#{number}: {exc}")
         return "; ".join(failed)[:_REASON_CAP] or None
+
+    def _session(self, action: Mapping[str, Any], task: Mapping[str, Any]) -> str | None:
+        """Ask the session host what `action` names; why it refused, or None. A start reuses a live holder by messaging
+        it and otherwise starts a session and reassigns the task from the dead one."""
+        host, name = self._sessions, task["id"]
+        if host is None:
+            return "no session host is configured"
+        holder = str(task.get("assignee") or "")
+        try:
+            match action["kind"]:
+                case "send_message":
+                    if not holder:
+                        return "the task has no session to message"
+                    host.message(holder, action["text"])
+                case "pause_session":
+                    host.pause(name)
+                case "resume_session":
+                    host.resume(name)
+                case "stop_session":
+                    host.stop(name)
+                case _:
+                    verb = action.get("prompt") or "Start"
+                    if holder and host.running(holder):
+                        host.message(holder, f"{verb} {name}")
+                    else:
+                        session = host.start(name, verb)
+                        if self._dispatch is None or not self._dispatch(name, session, holder, False):
+                            return f"{name} is running at {session} but was not pinned"
+        except SessionRefused as exc:
+            return str(exc)[:_REASON_CAP]
+        return None
 
     def _command(self, command: Sequence[str], task: str) -> str | None:
         argv = [part.replace("{id}", task) for part in command]

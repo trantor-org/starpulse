@@ -528,6 +528,8 @@ def load(path: Path | None) -> Config:
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),
+            tuple(file.bridge.pause),
+            tuple(file.bridge.unpause),
         ),
         github_token_env=file.github_token_env,
         webhook_producer=file.webhook_producer,

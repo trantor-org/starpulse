@@ -887,6 +887,8 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
 - `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
+- `pause` (list of text): The command a policy's `pause_session` runs to freeze a task's session without ending it; `{task}` in an element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed and the session is left running.
+- `unpause` (list of text): The command a policy's `resume_session` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.
 
 #### [ci]
 
