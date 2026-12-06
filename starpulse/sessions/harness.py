@@ -9,7 +9,10 @@ from starpulse.sessions.ports.harness import SessionHarness
 DEFAULT = "claude"
 
 #: The adapters that ship, each a `module:class` taking the environment and the transcripts directory.
-ADAPTERS = {"claude": "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions"}
+ADAPTERS = {
+    "claude": "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions",
+    "cursor": "starpulse.sessions.adapters.outbound.cursor_agent:CursorAgentSessions",
+}
 
 
 ADAPTER_MODULES = tuple(target.partition(":")[0] for target in ADAPTERS.values())

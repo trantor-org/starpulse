@@ -321,7 +321,8 @@ def _skills_install(args: argparse.Namespace, environ: Mapping[str, str]) -> dic
 
     harnesses = [harness for harness in skill_install.HARNESS_DIRS if getattr(args, harness)]
     if not harnesses:
-        raise agent_wire.CliError("usage", "choose the harness to install for: --claude")
+        flags = ", ".join(f"--{harness}" for harness in skill_install.HARNESS_DIRS)
+        raise agent_wire.CliError("usage", f"choose the harness to install for: {flags}")
     scope, root = _skills_root(args, environ)
     try:
         return {"scope": scope, "installed": skill_install.install(root, harnesses, args.force)}
@@ -1290,7 +1291,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     for sub in (listing, install):
         sub.add_argument("--user", action="store_true", help="the home directory's skills, not this project's")
-    install.add_argument("--claude", action="store_true", help="install for Claude Code, into .claude/skills")
+    for harness, skills_dir in skill_install.HARNESS_DIRS.items():
+        install.add_argument(f"--{harness}", action="store_true", help=f"install for {harness}, into {skills_dir}")
     install.add_argument("--force", action="store_true", help="replace a copy modified since install")
     manifest = leaf(
         verbs,

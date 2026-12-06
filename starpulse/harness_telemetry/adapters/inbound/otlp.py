@@ -67,8 +67,7 @@ MAX_BODY = 8 * 1024 * 1024
 class LogEvent:
     """One kept log record. `skill` is set for a skill activation; the tool fields for a tool result; `prompt` for a settle, the turn it ended.
 
-    `time` is the record's `event.timestamp` in epoch seconds, and `branch` the export resource's
-    `vcs.ref.head.name`; each is None when absent.
+    `time` is the record's `event.timestamp` in epoch seconds, None when absent.
     """
 
     session: str
@@ -81,7 +80,6 @@ class LogEvent:
     skill: str = ""
     prompt: str = ""
     time: float | None = None
-    branch: str | None = None
 
 
 def _value(wrapped: Any) -> Any:
@@ -145,7 +143,7 @@ def _kind(record: dict[str, Any], attributes: dict[str, Any]) -> str | None:
 def parse(payload: dict[str, Any]) -> list[LogEvent]:
     """The prompts, tool results, skill activations and replies in an OTLP logs payload, in the order it carries them."""
     events = []
-    for branch, _purpose, _entrypoint, record in _records(payload):
+    for _branch, _purpose, _entrypoint, record in _records(payload):
         attributes = _attributes(record)
         kind = _kind(record, attributes)
         session = attributes.get("session.id")
@@ -164,7 +162,6 @@ def parse(payload: dict[str, Any]) -> list[LogEvent]:
                 skill=str(attributes.get("skill.name") or ""),
                 prompt=str(attributes.get("prompt.id") or ""),
                 time=_epoch(attributes.get("event.timestamp")),
-                branch=branch,
             )
         )
     return events

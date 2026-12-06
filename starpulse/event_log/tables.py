@@ -428,6 +428,7 @@ session_tasks = Table(
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
     Column("task", String, nullable=False),
+    Column("at", Float),  # the dispatch event's time; NULL for a binding written before it was kept
     PrimaryKeyConstraint("harness", "session"),
 )
 

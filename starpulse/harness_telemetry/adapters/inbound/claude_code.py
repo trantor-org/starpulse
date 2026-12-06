@@ -7,32 +7,31 @@ moves the session through the port's `events` map:
     OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_LOG_TOOL_DETAILS=1 \\
     OTEL_RESOURCE_ATTRIBUTES="vcs.ref.head.name=$(git branch --show-current)" claude
 
-    python -m starpulse.runtime.claude_code [--host ADDR] [--port 4318] [--config FILE] [--key RE --branch RE --key-format FMT]
+    python -m starpulse.runtime.claude_code [--host ADDR] [--port 4318] [--config FILE]
 
 With `--redactor MODULE:FUNCTION`, each shell command's text is also kept on its tool signal, passed through that
 function with every heredoc body replaced by its length and SHA-256; without one only a hash of the command is kept.
 
 What a session's events say about its own work is read against the `[analytics]` table of that config: a prompt's
-opening labels it `human` or `injected` (the text is read once and never stored), and a shell command or a `Skill`
-call's arguments that match a `claims` pattern attributes the steps after it to that task.
+opening labels it `human` or `injected` (the text is read once and never stored).
 
 Events are appended to the event log in the database `--config` names (default `starpulse.toml` in the working
 directory), the store `starpulse serve` reads.
 
 The export marks no turn end, and a reply is exported as each text answer lands, mid-turn included,
 so every reply stops the session and its next tool call starts it again. A `Skill` tool result moves
-nothing: the `skill_activated` record for the same call already did. The export names no working
-directory or branch, so an event is keyed by the task the `vcs.ref.head.name` resource attribute's
-branch names under the adapter's `TaskKeys`, else by the task the session last claimed, else by the session as a run.
-A session resumed after the adapter restarted claims nothing anew, so its last claim is read once from the stored signals.
+nothing: the `skill_activated` record for the same call already did. An event is keyed by the task the board bound its
+session to when it dispatched it (`event_log.session_tasks`), else by the session as a run: no branch or command text
+names a task.
 
 The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.md` or its branch names.
 """
 
 import argparse
+import logging
 import socket
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -40,19 +39,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.adapters import TaskKeys
+from sqlalchemy.exc import SQLAlchemyError
+
 from starpulse.contracts.signals import CLAUDE_CODE, Signal
-from starpulse.contracts.task_keys import native_keys
-from starpulse.event_log import claude_sessions, events as machine_events
+from starpulse.event_log import claude_sessions, session_tasks
+from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import open_event_log
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
-from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
-from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
-from starpulse.harness_telemetry.model.harness import HARNESS, ended_id
 from starpulse.harness_telemetry.adapters.inbound.otlp import SETTLED, TOOL_RESULT, LogEvent, receiver
-from starpulse.harness_telemetry.adapters.inbound.telemetry import ClaimUnreadable, redactor, signals, telemetry_log
+from starpulse.harness_telemetry.adapters.inbound.telemetry import redactor, signals, telemetry_log
+from starpulse.harness_telemetry.adapters.outbound import step_seconds
+from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
+from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
+from starpulse.harness_telemetry.model.harness import HARNESS, ended_id
+
+logger = logging.getLogger(__name__)
 
 ACTOR = "claude-code"
 CLAUDE = ClaudeHarness()
@@ -61,35 +63,16 @@ DEFAULT_PORT = 4318
 
 @dataclass(frozen=True)
 class ClaudeCodeAdapter:
-    """Maps Claude Code's log events onto `MachineEvent` dicts for `keys`' task scheme."""
+    """Maps Claude Code's log events onto `MachineEvent` dicts, each under the task its session is bound to."""
 
-    keys: TaskKeys
+    #: The task the board bound a session to, or None while it has bound it to none.
+    task_of: Callable[[str], str | None] = lambda _session: None
     clock: Callable[[], float] = lambda: datetime.now().timestamp()
     #: The turn each session last settled on: every `Stop` hook of one settle completes, and only the first counts.
     #: Any other event of the session that moves the harness clears it, so a turn a blocking `Stop` hook resumed settles again on its next stop.
     settled: dict[str, str] = field(default_factory=dict, compare=False)
-    #: The task each session last claimed: a session whose export names no branch works it all the same.
-    claimed: dict[str, str | None] = field(default_factory=dict, compare=False)
-    #: The task a session claimed before this adapter started and when, read once per session that is readable:
-    #: raises `ClaimUnreadable` when the store cannot be read, so the next lookup asks again.
-    recall: Callable[[str], tuple[str, float] | None] = lambda _session: None
-    #: When each session's noted claim was made: a batch that arrives late never replaces a newer claim.
-    claimed_at: dict[str, float] = field(default_factory=dict, compare=False)
-    #: Held while `claimed` and `claimed_at` change: the receiver serves each request on its own thread.
-    lock: threading.Lock = field(default_factory=threading.Lock, compare=False)
     #: A session's terminal halt, its time and text, when its last turn is one: a settle that follows it ends the session.
     halted: Callable[[str], tuple[float, str] | None] = lambda _session: None
-
-    def claim(self, found: Iterable[Signal]) -> None:
-        """Note the task each `claim` signal in `found` names for its session, after the one it stored."""
-        found = [signal for signal in found if signal.kind == "claim" and signal.name]
-        for session in {signal.session for signal in found}:
-            self._claimed(session)
-        with self.lock:
-            for signal in found:
-                if signal.time >= self.claimed_at.get(signal.session, signal.time):
-                    self.claimed[signal.session] = signal.name
-                    self.claimed_at[signal.session] = signal.time
 
     def events(self, logs: list[LogEvent]) -> list[dict]:
         """The events `logs` move the harness machine by, in order."""
@@ -110,19 +93,6 @@ class ClaudeCodeAdapter:
         self.settled[log.session] = log.prompt
         return first
 
-    def _claimed(self, session: str) -> str | None:
-        if session not in self.claimed:
-            try:
-                recalled = self.recall(session)
-            except ClaimUnreadable:
-                return None
-            with self.lock:
-                if recalled and recalled[1] > self.claimed_at.get(session, float("-inf")):
-                    self.claimed[session], self.claimed_at[session] = recalled
-                else:
-                    self.claimed.setdefault(session, None)
-        return self.claimed[session]
-
     def _ended(self, log: LogEvent, at: float) -> dict:
         return {
             **self._event(log, "SESSION_ENDED"),
@@ -131,7 +101,7 @@ class ClaudeCodeAdapter:
         }
 
     def _event(self, log: LogEvent, name: str | None = None) -> dict:
-        task = self.keys.for_branch(log.branch) or self._claimed(log.session)
+        task = self.task_of(log.session)
         return {
             "machine": HARNESS.name,
             "event": name or CLAUDE.events[log.kind],
@@ -180,24 +150,28 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
     return publish
 
 
+def _bound_task(log: EventLog, session: str) -> str | None:
+    """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again."""
+    try:
+        with log.engine.connect() as db:
+            return session_tasks.bound(db, CLAUDE_CODE, session)[0]
+    except SQLAlchemyError:
+        logger.warning("session map unreadable; event keyed by its session", exc_info=True)
+        return None
+
+
 def bind(
-    settings: ClaudeCode,
-    config: Any,
-    log: EventLog,
-    listening: socket.socket | None = None,
-    board: TaskKeys | None = None,
+    settings: ClaudeCode, config: Any, log: EventLog, listening: socket.socket | None = None
 ) -> ThreadingHTTPServer:
     """The receiver listening on `listening`, the socket `serve` keeps open across a worker replacement, else on
-    `settings`' address, appending to `log`, naming tasks as `settings` says and else as the `board` does. Raises
+    `settings`' address, appending to `log`. Raises
     `ValueError` for a redactor that cannot be loaded and `OSError` for an address that cannot be bound."""
-    keys = settings.keys(board or native_keys())
     redact = redactor(settings.redactor) if settings.redactor else None
-    telemetry = telemetry_log(log, keys, config.analytics)
+    telemetry = telemetry_log(log)
 
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
     adapter = ClaudeCodeAdapter(
-        keys,
-        recall=lambda session: telemetry.last_claim(CLAUDE_CODE, session),
+        partial(_bound_task, log),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
 
@@ -209,14 +183,13 @@ def bind(
             telemetry.close(CLAUDE_CODE, event["session"])
 
     def publish_signals(found: list[Signal]) -> None:
-        adapter.claim(found)
         step_seconds.observe(found)
         telemetry.publish(found)
 
     receiver = handler(
         adapter,
         publish_event,
-        lambda payload: publish_signals(signals(payload, redact, analytics=config.analytics, keys=keys)),
+        lambda payload: publish_signals(signals(payload, redact, analytics=config.analytics)),
         (step_seconds.CONTENT_TYPE, step_seconds.exposition),
     )
     if listening is None:
@@ -227,9 +200,7 @@ def bind(
     return server
 
 
-def start(
-    config: Any, log: EventLog, stop: StopEvent, listening: socket.socket | None = None, board: TaskKeys | None = None
-) -> Callable[[], None]:
+def start(config: Any, log: EventLog, stop: StopEvent, listening: socket.socket | None = None) -> Callable[[], None]:
     """The `claude-code` context: serve `[claude_code]` on threads, on `listening` when `serve` holds the socket, until
     `stop` is set, which closes the listener.
 
@@ -238,7 +209,7 @@ def start(
     re-read: the table is a restart block."""
     if config.claude_code is None:
         raise ValueError("the claude-code context needs a [claude_code] table")
-    server = bind(config.claude_code, config, log, listening, board)
+    server = bind(config.claude_code, config, log, listening)
 
     def close() -> None:
         stop.wait()
@@ -255,24 +226,19 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], Any],
-    board_keys: Callable[[Any, Path], TaskKeys],
 ) -> None:
-    """Serve the receiver; `discover` and `load` read the root config, and `board_keys` the task keys of the board it
-    names, which the runtime owns and passes in."""
+    """Serve the receiver; `discover` and `load` read the root config, which the runtime owns and passes in."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--config", type=Path, help="the TOML config whose database holds the event log")
-    parser.add_argument("--key", help="a whole task key; the board's when unset")
-    parser.add_argument("--branch", help="group 1 names the key; the board's when unset")
-    parser.add_argument("--key-format", help="wraps the branch's group 1 into the key; the board's when unset")
     parser.add_argument(
         "--redactor",
         metavar="MODULE:FUNCTION",
         help="the filter a shell command's text passes through before it is stored; without one only its hash is stored",
     )
     args = parser.parse_args(argv)
-    settings = ClaudeCode(args.host, args.port, args.key, args.branch, args.key_format, args.redactor)
+    settings = ClaudeCode(args.host, args.port, redactor=args.redactor)
 
     try:
         path = discover(args.config)
@@ -282,7 +248,7 @@ def main(
         parser.error(f"{args.config or 'starpulse.toml'}: {exc}")
 
     try:
-        server = bind(settings, config, log, board=board_keys(config.board, path.parent if path else Path.cwd()))
+        server = bind(settings, config, log)
     except ValueError as exc:
         parser.error(str(exc))
 

@@ -72,11 +72,14 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[[str, 
             **({"replaces": replaces} if replaces else {}),
             **({"rebind": True} if rebind else {}),
         }
-        published = events.publish(HARNESS_MACHINE, DISPATCHED, actor="starpulse", task=task, data=data, log=log)
+        at = time.time()
+        published = events.publish(
+            HARNESS_MACHINE, DISPATCHED, actor="starpulse", task=task, now=at, data=data, log=log
+        )
         if published is None:
             return False
         try:
-            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task)
+            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.
             logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)

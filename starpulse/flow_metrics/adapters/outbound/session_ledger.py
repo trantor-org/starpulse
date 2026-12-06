@@ -37,8 +37,6 @@ from sqlalchemy import Connection, Select, bindparam, delete, insert, select, te
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
 from starpulse.event_log.event_log import EventLog
@@ -142,12 +140,10 @@ class _Fold(NamedTuple):
 
 
 class SessionLedger:
-    """Advances the folds of the sessions an export names, under one `keys` and `analytics`."""
+    """Advances the folds of the sessions an export names."""
 
-    def __init__(self, events: EventLog, keys: TaskKeys | None, analytics: Analytics | None) -> None:
+    def __init__(self, events: EventLog) -> None:
         self._engine = events.engine
-        self._keys = keys
-        self._analytics = analytics
 
     def apply(self, found: Iterable[Signal]) -> list[dict[str, Any]]:
         """Fold `found` into the folds of each session it names, adding each Model step new to them to its task's
@@ -166,17 +162,6 @@ class SessionLedger:
                 log.exception("fold of %s session %s failed", harness, session)
         return untaken
 
-    def last_claim(self, harness: str, session: str) -> tuple[str, float] | None:
-        """The task the session last claimed and when, from its stored ledger, or None when it claimed none. Raises
-        when the database does."""
-        with self._engine.connect() as db:
-            state = db.execute(
-                select(signal_folds.c.result).where(
-                    signal_folds.c.view == LEDGER, signal_folds.c.harness == harness, signal_folds.c.session == session
-                )
-            ).scalar()
-        return ledger.last_claim(state)
-
     def close(self, harness: str, session: str) -> None:
         """Settle the whole tail of the session that ended and store the case it left open as an unfinished Trace. Raises
         when the database does."""
@@ -192,10 +177,10 @@ class SessionLedger:
             if ended and not held:
                 return []
             parts = _parts(db, harness, session)
-            bound = session_tasks.bound(db, harness, session)
+            bound, bound_at = session_tasks.bound(db, harness, session)
             db.rollback()
             # The fold is the costly part, so every other writer of the store goes on while it runs.
-            fold = self._fold(held and held.result, parts, bound, harness, session, batch, ended)
+            fold = self._fold(held and held.result, parts, bound, bound_at, harness, session, batch, ended)
             db.exec_driver_sql("BEGIN IMMEDIATE")
             traces.write(db, harness, session, fold.finished, unfinished=False)
             if fold.cut_short:
@@ -244,6 +229,7 @@ class SessionLedger:
         stored: dict[str, Any] | None,
         parts: dict[str, dict[int, list[dict[str, Any]]]],
         bound: str | None,
+        bound_at: float | None,
         harness: str,
         session: str,
         batch: list[Signal],
@@ -254,7 +240,7 @@ class SessionLedger:
             "rows": [*chain(*parts[LEDGER].values()), *stored.get("rows", ())],
             "tail": [*chain(*parts[TAIL].values()), *stored.get("tail", ())],
         }
-        folded = ledger.apply(state, batch, self._keys, self._analytics, ended, bound=bound)
+        folded = ledger.apply(state, batch, ended, bound=bound, bound_at=bound_at)
         finished = cases_of(folded.rows)
         current = finished.pop() if finished else None
         taken, untaken, given, pending = ledger.given(state, folded)

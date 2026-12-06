@@ -5,8 +5,9 @@ it maps to the event log; without it no adapter runs. Every key is optional.
 
 - `host`: the address to bind (default `127.0.0.1`; a container that exports to the host needs a wider one).
 - `port`: the port to bind (default 4318, the OTLP/HTTP port).
-- `key`, `branch`, `key_format`: how a session's branch names its task (default the board's own: `<prefix>-<n>` from a
-  `<prefix>-<n>` branch, `prefix` being its `task_prefix`).
+- `key`, `branch`, `key_format`: how a transcript read finds a task a session names (default the board's own:
+  `<prefix>-<n>` from a `<prefix>-<n>` branch, `prefix` being its `task_prefix`); the receiver takes a session's task
+  from the session map instead.
 - `redactor`: `MODULE:FUNCTION`, the filter a shell command's text passes through before it is stored; without one only
   the command's hash is kept.
 """
