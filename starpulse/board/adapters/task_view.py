@@ -6,15 +6,17 @@ import re
 import threading
 from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
 from starpulse.board.adapters.task_history import KIND
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row, apply
-from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, StoredEvent
+
+if TYPE_CHECKING:
+    from starpulse.event_log.readmodel.read_model import ReadModel
 
 #: How many replayed rows are kept, the least recently read dropped first.
 _KEPT = 2048
@@ -39,6 +41,9 @@ class TaskView:
         self._block = threading.local()
 
     def attach(self, engine: Engine) -> None:
+        # Imported here: `ReadModel` loads the adapter models, which a board that never attaches must not pay for.
+        from starpulse.event_log.readmodel.read_model import ReadModel
+
         self._engine, self._store, self._model = engine, EventStore(engine), ReadModel(engine)
         self._highest = {}
         self.listed()
