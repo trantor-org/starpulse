@@ -105,6 +105,10 @@ export interface Admin {
    */
   cpuLimit?: number | null;
   /**
+   * On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.
+   */
+  fullAccounts?: boolean;
+  /**
    * The harness the scheduler starts sessions on.
    */
   harness?: string;
@@ -1268,6 +1272,7 @@ export interface SchedulerChange {
   capacityLimits?: SchedulerCapacityLimits | null;
   dimensions: SchedulerDimension[];
   enabled: boolean;
+  fullAccounts?: boolean;
   gateHistory?: SchedulerGateRow[] | null;
   harness: string;
   inFlight?: SchedulerSession[] | null;

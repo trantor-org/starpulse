@@ -843,6 +843,7 @@ type SchedulerChange {
   quietHours: SchedulerQuietHours
   sessionCap: SchedulerSessionCap
   capacityLimits: SchedulerCapacityLimits
+  fullAccounts: Boolean!
 
   """Seconds since the epoch of the last sample, null before the first."""
   sampledAt: Float

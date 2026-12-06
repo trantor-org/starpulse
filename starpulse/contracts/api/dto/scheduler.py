@@ -130,6 +130,9 @@ class SchedulerStatus(_Api):
     sessionCap: SchedulerSessionCap | None = Field(
         default=None, description="Absent before the scheduler worker has reported one."
     )
+    fullAccounts: bool = Field(
+        default=False, description="On, Claude sessions start on an account at its usage cap when none is under it."
+    )
     capacityLimits: SchedulerCapacityLimits | None = Field(
         default=None, description="Absent before the scheduler worker has reported them."
     )

@@ -105,6 +105,22 @@ describe("the Admin view's Autopilot card", () => {
     expect(q(".ap.off")).toBeNull();
   });
 
+  it("shows the Full accounts switch off by default and PUTs the flip", async () => {
+    await draw();
+    const full = q('[role="switch"][aria-label="Full accounts"]');
+    expect(full?.getAttribute("aria-checked")).toBe("false");
+
+    await act(async () => full?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await settle();
+
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ fullAccounts: true }) });
+  });
+
+  it("draws the Full accounts switch on when the status says so", async () => {
+    await draw({ fullAccounts: true });
+    expect(q('[role="switch"][aria-label="Full accounts"]')?.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("offers harness Segments beside On/Paused and selects another with a PUT", async () => {
     await draw();
 

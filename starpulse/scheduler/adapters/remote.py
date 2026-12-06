@@ -25,6 +25,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import served
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.session_caps import SessionCapSetting
@@ -137,6 +138,7 @@ class Remote:
         self._harness = HarnessSetting(log)
         self._session_caps = SessionCapSetting(log)
         self._capacity_limits = CapacityLimitSetting(log)
+        self._full_accounts = FullAccountsSetting(log)
 
     def set_enabled(self, value: bool) -> None:
         self._toggle.set(value)
@@ -157,6 +159,11 @@ class Remote:
         self._session_caps.set(self._harness.get(), raw)
         self._wake()
 
+    def set_full_accounts(self, value: bool) -> None:
+        """Keep whether Claude sessions may start on an account at its cap."""
+        self._full_accounts.set(value)
+        self._wake()
+
     def set_limits(self, changes: Mapping[str, object]) -> None:
         """Keep the cpu and memory limits `changes` names (None clears one); a value `CapacityLimitSetting` refuses raises ValueError."""
         self._capacity_limits.set(changes)
@@ -165,7 +172,12 @@ class Remote:
     def settings(self) -> dict[str, Any]:
         with self._log.holding(SETTINGS):
             return admin_settings(
-                self._toggle, self._harness, self._quiet_hours, self._session_caps, self._capacity_limits
+                self._toggle,
+                self._harness,
+                self._quiet_hours,
+                self._session_caps,
+                self._capacity_limits,
+                self._full_accounts,
             )
 
     def served_status(self) -> dict[str, Any]:
@@ -183,6 +195,7 @@ class Remote:
             **kept,
             "enabled": self._toggle.get(),
             "harness": harness,
+            "fullAccounts": self._full_accounts.get(),
             "quietHours": self._quiet_hours.state(),
             **self._session_cap_over(kept, harness),
         }

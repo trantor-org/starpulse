@@ -162,7 +162,7 @@ export function SchedulerCard({ store, quiet, clock }: { store: SchedulerStore; 
       </section>
     );
   }
-  const { on, dimensions, inFlight, next, harness, pauses } = current;
+  const { on, dimensions, inFlight, next, harness, pauses, fullAccounts } = current;
   const running = dimensions.find((d) => d.name === "sessions")?.used ?? inFlight?.length ?? 0;
   const selectedPause = pauses.find((p) => p.harness === harness);
   const selectedLabel = labelOf(harness, harnesses);
@@ -198,6 +198,17 @@ export function SchedulerCard({ store, quiet, clock }: { store: SchedulerStore; 
               <div className="k">the server refused the change</div><div className="via">{phase.reason}<button type="button" className="dismiss" aria-label="Dismiss" onClick={() => store.dismiss()}>✕</button></div>
             </div>
           )}
+        </div>
+      </div>
+      <div className="row">
+        <div>
+          <div className="lb">Full accounts</div>
+          <div className="hint">On lets Claude sessions start on an account at its usage cap, preferring one with room. Off refuses when every account is full.</div>
+        </div>
+        <div className="hours">
+          <button type="button" className="sw" role="switch" aria-checked={fullAccounts} aria-label="Full accounts" disabled={phase.kind === "saving"}
+            onClick={() => void store.setFullAccounts(!fullAccounts)} />
+          <span className="state">{fullAccounts ? "On" : "Off"}</span>
         </div>
       </div>
       <div className="row">

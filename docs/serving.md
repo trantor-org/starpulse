@@ -966,6 +966,7 @@ plus the settings the Autopilot card writes:
 {
   "autopilot": false,
   "harness": "claude",
+  "fullAccounts": false,
   "quietHours": {"start": "22:00", "end": "07:00", "timezone": "America/Phoenix"},
   "sessionCap": null,
   "cpuLimit": 95.0,
@@ -976,7 +977,9 @@ plus the settings the Autopilot card writes:
 }
 ```
 
-`autopilot` is the switch. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
+`autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
+Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
+account full, and session-start reads it from this `GET` on each start. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
 `starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PUT`
 naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the `admin.display` row of the
 history store's settings, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
@@ -1056,7 +1059,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 
 `PUT /api/admin` with `{"autopilot": true}` or `{"autopilot": false}` sets the switch, and with
 `{"quietHours": {"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}}` or `{"quietHours": null}` sets or clears
-the quiet hours; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
+the quiet hours; `{"fullAccounts": true}` or `{"fullAccounts": false}` sets that choice; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
 harness's session cap; `{"cpuLimit": <percent above 0, up to 100>}` or `{"memoryLimit": <percent>}` sets, and `null` clears, that
 admission limit; a body may carry several. It answers the same body as the `GET`, and a body with anything wrong is a 400
 that changes nothing. It answers only the `writers` networks, with 403 elsewhere, and like every write it needs

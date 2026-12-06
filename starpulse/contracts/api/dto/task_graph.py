@@ -571,6 +571,7 @@ class SchedulerChange(_Api):
     quietHours: QuietHours | None = None
     sessionCap: SchedulerSessionCap | None = None
     capacityLimits: SchedulerCapacityLimits | None = None
+    fullAccounts: bool = False
     sampledAt: float | None = Field(
         None, description="Seconds since the epoch of the last sample, null before the first."
     )
