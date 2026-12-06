@@ -201,7 +201,8 @@ comments = Table(
 snapshot_deltas = Table(
     "snapshot_deltas",
     metadata,
-    Column("seq", Integer, primary_key=True, autoincrement=False),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("seq", Integer, nullable=False, unique=True),
     Column("kind", String, nullable=False),
     Column("data", JSON, nullable=False),
 )
