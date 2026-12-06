@@ -53,6 +53,7 @@ from graphql import (
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
 from graphql.pyutils import Undefined
+from opentelemetry import trace
 from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
@@ -192,7 +193,17 @@ _PAGE_LIMIT = 100
 
 
 async def _worker(info: strawberry.Info, call: Any, *args: Any) -> Any:
-    return await to_thread.run_sync(call, *args, limiter=info.context["workers"])
+    sent = time.perf_counter()
+    phases: list[tuple[float, float]] = info.context.setdefault("phases", [])
+
+    def run() -> Any:
+        began = time.perf_counter()
+        try:
+            return call(*args)
+        finally:  # a list append is atomic across the threads; the request's span sums the hops' waits and runs
+            phases.append((began - sent, time.perf_counter() - began))
+
+    return await to_thread.run_sync(run, limiter=info.context["workers"])
 
 
 def _together(info: strawberry.Info, call: Any, *args: Any) -> asyncio.Future[Any]:
@@ -630,7 +641,11 @@ async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info
 
 @task_list("machineTasks")
 async def _machine_tasks(  # noqa: V103 -- `task_list` registers it
-    info: strawberry.Info, only: str | None = None, trail: int | None = None, part: int | None = None, parts: int | None = None
+    info: strawberry.Info,
+    only: str | None = None,
+    trail: int | None = None,
+    part: int | None = None,
+    parts: int | None = None,
 ) -> list[dict]:
     share = None
     if part is not None or parts is not None:
@@ -654,25 +669,30 @@ async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.In
     return [{"machine": name, **row} for name, row in placed]
 
 
-_HISTORY_ONLY = frozenset(
+#: The fields the task's id alone answers: its spend reads the fold rows by that id, its split-out members the read
+#: model's members records, its creation, lane path, machine path, stays, traces, events, sessions and plan revisions
+#: the History, its machine tasks the machines' agents, its moves the board's rules over its stub row, its pull requests the stored row's.
+_ID_ONLY = frozenset(
     {
         "id",
-        "lanePath",
+        "spend",
+        "spendSplits",
         "creation",
+        "lanePath",
         "machinePath",
-        "machineStates",
         "machineTasks",
         "planRevisions",
         "events",
         "stays",
         "traces",
         "sessions",
+        "moves",
+        "prs",
         "__typename",
     }
 )
-#: The fields the task's id alone answers: its spend reads the fold rows by that id, its split-out members the read
-#: model's members records, its creation the History's event.
-_ID_ONLY = frozenset({"id", "spend", "spendSplits", "creation", "__typename"})
+#: The fields a lean card answers: the id-only ones and the machine states, which draw the card's state and entry.
+_HISTORY_ONLY = _ID_ONLY | {"machineStates"}
 #: The fields the task's stored file answers alone, an archived task's too.
 _FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "finishedDependencies", "__typename"})
 
@@ -1114,7 +1134,7 @@ async def _spend_splits(agent: strawberry.Parent[dict], info: strawberry.Info) -
 def _prs(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     """The pull requests the task's row holds, the scalar fields a card draws: the list read's own, else one read of
     every card's row, no pull store read."""
-    if (stored := agent["stored"]["prs"]) is not None:
+    if (stored := agent.get("stored", {}).get("prs")) is not None:
         return stored
     feed = info.context["feed"]
     return _listed(agent, info, "prs", lambda cards: feed.stored_prs([card["id"] for card in cards]))
@@ -1688,6 +1708,10 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
     spans: dict[str, tuple[float, float]] = {}
     held = {**context, "spliced": spliced, "spans": spans}
     succeeded, result = await _execute(payload, document, errors, held)
+    phases = cast(list[tuple[float, float]], held.get("phases", []))
+    trace.get_current_span().set_attributes(
+        {"starpulse.queue_s": sum(queue for queue, _ in phases), "starpulse.compute_s": sum(run for _, run in phases)}
+    )
     body = encode("graphql", result)
     rows = _row_count(result.get("data"), spliced)
     # graphql-core's executor is in a reference cycle that holds the context until a full collection: drop its cards now

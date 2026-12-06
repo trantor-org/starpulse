@@ -159,7 +159,7 @@ contract (`BridgeMessage`): `event_id`, `stream`, `at` and the entry's `fields` 
 The same thread keeps one durable consumer per session on the stream (`starpulse/bridge/consumers.py`), named for the
 session (`--session`, else `STARPULSE_SESSION`, as a token) and starting from the newest message of each subject. Its filter
 subjects are the session's subscription, and the origins of each subject ride in the consumer's metadata, so StarPulse
-keeps no table of them. Three things add subjects:
+keeps no table of them. Four things add subjects:
 
 - A move of a task: the session holding it (the task's assignee) gets the `claim` subjects of the `[bridge.subscriptions.<kind>]`
   table named for the task's `kind-*` label, with `{task}` the task id, and the `pr_opened` subjects of each pull
@@ -170,6 +170,11 @@ keeps no table of them. Three things add subjects:
   deleted. A session whose process ended keeps its consumer while it holds a task, since the `resume` hook wakes it from it.
 - A `PR_OPENED` machine event naming a task and a pull request: the holder gets the kind's `pr_opened` subjects, with
   `{task}` and `{pr}`.
+- A session registering its inbox (`starpulse register`, run by the `session_register` hook at session start, each prompt
+  and stop): the bridge adds `incident.>` under the `default` origin, so a session started before an incident opens
+  receives it (an incident is published once, and a consumer made afterwards never sees it). The bridge drops it on the
+  session's `SESSION_ENDED` machine event, and at its start and each `reconcile` for a session not running, so an ended
+  session is never resumed for an incident. A bridge that is off or not answering skips it; the next registration adds it.
 - `starpulse subscribe <subject>...`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `starpulse unsubscribe
   <subject>`; a task change leaves it alone. A subject written `incident.<type>.<key>` (or `incident.<type>.>`) is taken whole, not relative to the board.
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that

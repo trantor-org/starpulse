@@ -9,7 +9,7 @@ from typing import Any
 
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.bridge.requests import ask
+from starpulse.bridge.requests import ask, ask_default
 from starpulse.bridge.subjects import stream_subjects, task_subject, token, wake_subject
 from starpulse.bridge.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
@@ -54,7 +54,7 @@ def routed(session: str, config: Path | None = None) -> bool:
         settings = load(found)
         registry = _registry(found, settings.bridge.sessions_dir if found else None)
         local = settings.session_harness().local_id(session)
-    except (ConfigError, OSError, ValueError):
+    except ConfigError, OSError, ValueError:
         return False
     return any(registry.get(token(name)) for name in filter(None, {session, local}))
 
@@ -74,8 +74,19 @@ def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
     _registry(config, configured).put(token(session), Registration(session, socket, secret, str(Path.cwd())))
+    _subscribe_to_incidents(args, token(session))
     _wake_delivery(args)
     return True
+
+
+def _subscribe_to_incidents(args: argparse.Namespace, session: str) -> None:
+    """Subscribe the session to incident topics before any opens, since an incident is published once and a consumer made
+    later never receives it; a bridge that is off or not answering leaves the next registration to do it."""
+    try:
+        settings = bridge(args)
+        ask_default(f"nats://127.0.0.1:{settings.port}", settings.board, session)
+    except CliError, Unavailable, ValueError:
+        pass
 
 
 def _wake_delivery(args: argparse.Namespace) -> None:
@@ -83,10 +94,12 @@ def _wake_delivery(args: argparse.Namespace) -> None:
     bridge that is off or not answering is started later with its first pass, which finds them."""
     try:
         settings = bridge(args)
-        link = Publisher(f"nats://127.0.0.1:{settings.port}", f"starpulse-{settings.board}", stream_subjects(settings.board))
+        link = Publisher(
+            f"nats://127.0.0.1:{settings.port}", f"starpulse-{settings.board}", stream_subjects(settings.board)
+        )
         with closing(link):
             link.signal(wake_subject(settings.board))
-    except (CliError, Unavailable, OSError):
+    except CliError, Unavailable, OSError:
         pass
 
 
@@ -133,7 +146,7 @@ def subscribed(session: str, task: str, event: str, uuid: str, config: Path | No
             consumers = Consumers(link, stream)
             names = filter(None, {session, agent_wire.session_harness(config).local_id(session)})
             filters = [held for name in names for held in consumers.get(token(name)).filters]
-    except (CliError, Unavailable, OSError):
+    except CliError, Unavailable, OSError:
         return False
     subject = task_subject(settings.board, uuid or task, event)
     return bool(subject) and any(covers(held, subject) for held in filters)

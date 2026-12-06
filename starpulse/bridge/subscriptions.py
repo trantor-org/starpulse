@@ -10,6 +10,7 @@ from typing import Any
 from starpulse.bridge.subjects import INCIDENT, token
 
 EXPLICIT = "explicit"
+DEFAULT = "default"
 
 #: The values a rule may name, by the event that fires it.
 CLAIM_VALUES = frozenset({"task"})
