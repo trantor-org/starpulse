@@ -61,10 +61,13 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.markdown import (
+    AGENT_ANSWER,
     ANSWER_COMMENT,
     ASK_REQUEST,
     FREEZE_REQUEST,
+    HOLDER_ANSWER,
     UNFREEZE_REQUEST,
+    answer_session,
     attention_reason,
     needs_attention_text,
     operator_answered,
@@ -275,9 +278,10 @@ _ASKS = (
     "pr_merged_unfinished",
 )
 
-#: The facts a comment alone raises, which the view does not show.
+#: The facts a comment or a description write alone raises, which the view does not show.
 _COMMENTED = frozenset(
     (
+        "answer_recorded",
         "operator_pushback",
         "pr_closed_unmerged_complete",
         "wait_requested",
@@ -295,8 +299,6 @@ _FREEZES = ("freeze_requested", "unfreeze_requested")
 _OWN_ENTRIES = frozenset(
     {"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive", "pr_unfinished_restart"}
 )
-#: The line `backlog-task answer --text` records for an agent's answer, which wakes the holder as an operator's does.
-_AGENT_ANSWER = "Operator answer (agent:message#answer)"
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
@@ -1419,6 +1421,10 @@ class TaskActor:
                     if before and before[0] == self._feed.roles.attention:
                         kept["own_send_back"] = None  # the actor's own ask ended with no answer
                 roles = self._feed.roles
+                if before and before[0] == roles.attention and operator_answered(agent["description"]):
+                    kept["spent_answer"] = needs_attention_text(agent["description"])
+                elif now[0] == roles.attention and not operator_answered(agent["description"]):
+                    kept["spent_answer"] = None  # a new ask may be answered in the words of the last
                 sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (
                     True
@@ -2223,6 +2229,7 @@ class TaskActor:
                 start=start,
                 revive=fact == "pr_unfinished_restart",
                 event=event,
+                answer=evidence if fact == "answer_recorded" else "",
             ):
                 if feedback and not self._wake_holder(
                     name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
@@ -2638,8 +2645,9 @@ class TaskActor:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             texts = self._comments(agent) if agent else None
-        # the resume's own move comments `Dispatched:` after the answer it followed
-        newest = next((text for text in reversed(texts or ()) if not text.startswith(derivation.DISPATCHED_NOTE)), "")
+        # the move out of Needs attention comments after the answer it followed
+        moves = (derivation.DISPATCHED_NOTE, derivation.ANSWERED_NOTE)
+        newest = next((text for text in reversed(texts or ()) if not text.startswith(moves)), "")
         if ANSWER_COMMENT.match(newest):
             return
         self.holder_settled(name)
@@ -2866,7 +2874,7 @@ class TaskActor:
             if parked and not rebound:
                 description = (self._feed.task(name) or {}).get("description", "")
                 text = needs_attention_text(description)
-                answered = _AGENT_ANSWER in text
+                answered = AGENT_ANSWER in text
                 if not answered and _unstarted_why(session) in text:
                     logger.info(
                         "task actor: a dispatch of %s to %s was not acted on: the replay of the dispatch it is parked for"
@@ -2906,13 +2914,34 @@ class TaskActor:
             return
         self._hold(name, session)
         self._park_on_covering(name)
+        if answered:
+            self._wake_answered(name)
+
+    def _wake_answered(self, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
-        if answered and not self._wake_holder(
+        if not self._wake_holder(
             name,
             HOLDER_RESUME,
             f"Operator answer recorded at {at}: read it with `starpulse task show {name} --text` and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
+
+    def _follow_answer(self, name: str, section: str) -> None:
+        """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
+        read, is woken, and a task whose holder ended gets a session through start unless an open incident covers it, the
+        answer being progress no earlier resume answered. A holder's own answer, or one citing its session, tells
+        nobody."""
+        parked = self._park_on_covering(name)
+        if HOLDER_ANSWER in section or same_session(self._holder(name), answer_session(section)):
+            return
+        if self._idle is None or self._port.alive(name) is not False:
+            self._wake_answered(name)
+            return
+        if parked:
+            return
+        with self._lock:  # a `revive` waits for room across the record change telling of the move
+            self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
+        self.holder_ended(name, unreachable=True)
 
     def _holder(self, name: str) -> str:
         holder = str((self._read(name) or {}).get("assignee") or "")
@@ -3706,6 +3735,7 @@ class TaskActor:
         start: bool = False,
         revive: bool = False,
         event: str = "",
+        answer: str = "",
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
@@ -3762,6 +3792,8 @@ class TaskActor:
             elif revive and self._log is not None:  # no session to tell: its start needs room
                 self._memory.keep(name, revive=True, resume_held=True, unreachable=True)
                 self._queue(name, lambda: self.holder_ended(name, unreachable=True))
+            elif answer:
+                self._queue(name, lambda: self._follow_answer(name, answer))
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,

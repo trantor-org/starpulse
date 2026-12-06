@@ -111,13 +111,23 @@ REDELIVER_ANSWER = re.compile(_CHOICE + r"redeliver\b", re.IGNORECASE | re.DOTAL
 #: An answer comment choosing to wait.
 WAIT_ANSWER = re.compile(_CHOICE + r"wait\b", re.IGNORECASE | re.DOTALL)
 
-_OPERATOR_ANSWER = re.compile(r"(?m)^Operator answer \(\w+:[\w-]+#[\w-]+\): ")
+#: The prefix of an agent's answer, whose holder the task actor wakes, and of the holder's own, which wakes nobody.
+AGENT_ANSWER = "Operator answer (agent:message#answer)"
+HOLDER_ANSWER = "Operator answer (agent:holder#answer)"  # lint_docs.answer_recorded takes it as no approval
+
+_OPERATOR_ANSWER = re.compile(r"(?m)^Operator answer \(\w+:([\w-]+)#[\w-]+\): ")
 
 
 def operator_answered(text: str) -> bool:
     """Whether `text`'s `## Needs attention` section carries an `Operator answer` line."""
     found = _NEEDS_ATTENTION.search(text)
     return bool(found and _OPERATOR_ANSWER.search(found.group(1)))
+
+
+def answer_session(section: str) -> str:
+    """The session the last `Operator answer` line of a `## Needs attention` section cites, else empty."""
+    cited = _OPERATOR_ANSWER.findall(section)
+    return cited[-1] if cited else ""
 
 
 _BLOCKER = re.compile(r"Blocker:\s*\w")
