@@ -19,7 +19,7 @@ FAILED = "starts.failed"
 VERBS = ("resume", "revive", "restart", "launch")
 
 _TRANSIENT = re.compile(
-    r"did not answer|timed out|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
+    r"did not answer|timed out|no Claude account has room|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
     r"|has no \S.* yet|is not a session its harness confirms live",
     re.IGNORECASE,
 )

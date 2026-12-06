@@ -8,6 +8,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import slot_holders
 from starpulse.scheduler.model.session_caps import SessionCapSetting
@@ -17,11 +18,15 @@ from starpulse.sessions.adapters.outbound.probe import LocalProbe
 from starpulse.sessions.capacity import Capacity
 
 
-def session_capacity(config: Scheduler, log: EventLog, feed: BoardFeed) -> Capacity:
-    """The selected harness's capacity under `config`, with the Admin overrides and the harness read at each ask."""
+def session_capacity(
+    config: Scheduler, log: EventLog, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
+) -> Capacity:
+    """The selected harness's capacity under `config`, with the Admin overrides and the harness read at each ask.
+    `accounts` is whether a Claude account has room: it binds a Claude start unless Admin's `fullAccounts` is on."""
     policy = config.with_overrides(SessionCapSetting(log).get, CapacityLimitSetting(log).get)
     harness = HarnessSetting(log)
     state = SchedulerState(log)
+    full_accounts = FullAccountsSetting(log)
 
     def limits() -> dict[str, float]:
         return {**policy.effective_limits(), "sessions": policy.session_limit(harness.get())}
@@ -29,7 +34,10 @@ def session_capacity(config: Scheduler, log: EventLog, feed: BoardFeed) -> Capac
     def holders() -> set[str]:
         return slot_holders(feed.scheduled_tasks(), feed.roles.working, state.inflight(), harness.get())
 
-    return Capacity(log, limits, LocalProbe(), holders)
+    def room() -> bool:
+        return harness.get() != "claude" or full_accounts.get() or accounts()
+
+    return Capacity(log, limits, LocalProbe(), holders, room)
 
 
 def follow_room(changed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:

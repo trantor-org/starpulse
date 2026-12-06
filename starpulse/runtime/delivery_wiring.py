@@ -13,6 +13,7 @@ from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.board.model.seam import (
     Board,
 )
+from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.event_log import events as machine_events
@@ -129,6 +130,16 @@ def archiving(board: Board) -> tuple[Callable[..., Any], Callable[..., Any]]:
     return edit, judge
 
 
+def _room_freed(actor: Callable[[], TaskActor | None]) -> Callable[[], None]:
+    """The wake for an account's room: the actor is built after the capacity that holds it, so it is read at the wake."""
+
+    def freed() -> None:
+        if (held := actor()) is not None:
+            held.capacity_changed()
+
+    return freed
+
+
 def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
     start = scheduler_starter(config.session_start_url, base, harness)
@@ -241,7 +252,12 @@ def start_delivery(
             create=owner_creator(board, ACTOR),
             remember=board.remember,
             incidents=config.bridge.incidents,
-            capacity=session_capacity(config.scheduler, log, feed),
+            capacity=session_capacity(
+                config.scheduler,
+                log,
+                feed,
+                account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
+            ),
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed

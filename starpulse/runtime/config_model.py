@@ -614,7 +614,8 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The name of the alert that fires while no account has room to start a session. The scheduler starts "
-            "nothing while that alert's latest event is `firing` and wakes on `resolved`; unset, it never waits for room."
+            "nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or "
+            "restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room."
         ),
     )
     claude_code: dict[str, Any] | None = Field(

@@ -157,20 +157,26 @@ def _archived(
     the Done ones past their hot day when `finished`, only the others when it is False."""
     offset = 0
     waiting = {} if paged else {"timeout": _UNPAGED_TIMEOUT_S}
-    while True:
-        data = agent_wire.graphql(
-            base,
-            _ARCHIVE % f"id state {fields}",
-            {"filter": {"archived": True, **filters}, "limit": _page_size(fields) if paged else None, "offset": offset},
-            whole=True,
-            **waiting,
-        )
-        items = data["tasks"]["items"]
-        done = data["board"]["roles"]["done"]
-        yield from (task for task in items if finished is None or (task["state"] == done) == finished)
-        offset += len(items)
-        if not items or offset >= data["tasks"]["total"]:
-            return
+    with agent_wire.Link(base) as link:  # one TLS handshake for the walk, not one a page
+        while True:
+            data = agent_wire.graphql(
+                base,
+                _ARCHIVE % f"id state {fields}",
+                {
+                    "filter": {"archived": True, **filters},
+                    "limit": _page_size(fields) if paged else None,
+                    "offset": offset,
+                },
+                whole=True,
+                link=link,
+                **waiting,
+            )
+            items = data["tasks"]["items"]
+            done = data["board"]["roles"]["done"]
+            yield from (task for task in items if finished is None or (task["state"] == done) == finished)
+            offset += len(items)
+            if not items or offset >= data["tasks"]["total"]:
+                return
 
 
 _COLD_CARD = "title model milestone { key } labels type follows entered created"

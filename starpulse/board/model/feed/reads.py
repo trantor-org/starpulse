@@ -147,9 +147,11 @@ class ReadMethods:
         return len(changed)
 
     def held(self, task_id: str, *, lean: bool = False) -> dict | None:
-        """The open Board task as `task` has it, `lean` as there, or a settled Done one, which a reopen reaches."""
+        """The open Board task as `task` has it, `lean` as there, or a settled Done one, which a reopen reaches. A held
+        working task carries its holder's `session_activity`, as a list of cards does."""
         key, row = self._found(task_id)
-        return None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
+        agent = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
+        return agent if agent is None or lean else self._active(agent)
 
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
         key, row = self._found(task_id, self._read_model.stub)
@@ -243,9 +245,7 @@ class ReadMethods:
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (agent := self.held(task_id)) is not None and agent["state"] != self._roles.done:
-            self._publish(
-                "task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None}
-            )
+            self._publish("task", {"id": agent["id"], "agent": agent, "settled": None, "archived_today": None})
         self._open_index.touch(task_id)
         for listener in self._relink_listeners:
             listener(task_id)

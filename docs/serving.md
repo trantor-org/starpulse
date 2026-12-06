@@ -854,7 +854,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `project` (table): The project's own command line for each step a shipped skill names.
 - `sequences` (table of list of text): The phases a task goes through, in order, keyed by task type (`story`, `bug`), with `default` for a type it does not name. A lifecycle machine link that lists `routes` sends a task to the route its sequence names next.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
-- `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; unset, it never waits for room.
+- `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `claude_code` (table): Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).
 - `github` (table): Runs the GitHub intake listener in the `contexts` child: it saves each signed webhook delivery to the `github_inbox` table before it answers (see docs/sources.md).
 - `bridge` (`[bridge]` table): The NATS bridge's server that `serve` supervises unless `enabled = false` (see The NATS server).
@@ -1389,8 +1389,8 @@ without the task's id, so the same fault on any task meets one owner.
 A write the board refuses is logged and counted, and is not retried until the task's facts change; checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
 for an unchecked item is tried again. A refused move to Done is also commented on the task as
-`Held from Done: <reason>` and publishes `DONE_REFUSED` once (`task.<id>.done_refused`, reason in its data),
-so the holder is woken on the refusal instead of the task sitting in its lane unread. A release to Ready
+`Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
+`Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A release to Ready
 that a declared guard or the `validate` hook refuses is a defect in the task record: the task stays in its lane with a
 comment naming the refusal, no operator question is minted, and the actor retries once the task's description, profile,
 labels or dependencies change. A step that raises (a fact read, a comment read), a move with no route or into a closed
