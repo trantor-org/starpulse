@@ -35,7 +35,7 @@ UNREACHABLE_EXIT = 3  # the `[board] idle` resume found no session subscribed to
 #: The most closed-lane tasks one catch-up pass settles: each settle's end hook returns at once, so a day with many
 #: tasks closed or archived would otherwise start that many session ends together.
 CATCH_UP_ENDS = 25
-GRACE_EXIT = 4  # the `[board] idle` confirm is to be asked again: a `deliver` launched a moment ago, or no answer
+GRACE_EXIT = 4  # the `[board] idle` confirm is to be asked again: busy only for now, or no answer
 
 
 class HolderUnreachable(ValueError):
@@ -43,8 +43,8 @@ class HolderUnreachable(ValueError):
 
 
 class HolderInGrace(ValueError):
-    """The idle hook's confirm found the holder busy only inside the grace after it launched a `deliver`, or got no
-    answer to a read it needs: no event ends either, so it is asked again on a clock."""
+    """The idle hook's confirm found the holder busy in a way that may pass unannounced (a `deliver` launched a moment
+    ago, say), or got no answer to a read it needs: it is asked again on a clock."""
 
 
 def _task_of(entry: Entry, event: str) -> str | None:
