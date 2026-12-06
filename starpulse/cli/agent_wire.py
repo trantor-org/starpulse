@@ -1,6 +1,7 @@
 """How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
 
 import argparse
+import http.client
 import json
 import time
 import urllib.error
@@ -186,12 +187,20 @@ def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict
 
 
 def graphql(
-    base: str, query: str, variables: dict[str, Any], *, whole: bool = False, timeout: float | None = None
+    base: str,
+    query: str,
+    variables: dict[str, Any],
+    *,
+    whole: bool = False,
+    timeout: float | None = None,
+    link: Link | None = None,
 ) -> dict[str, Any]:
     """The `data` of `query` run at `/graphql`; a refusal, a GraphQL error that leaves no `data` (any error when
     `whole`) or a 503 still busy after `BUSY_SENDS` sends is a `CliError`, which names a server older than this CLI when
-    it does not know a field the query asks for. `timeout` is the seconds it waits for each answer."""
-    waiting = {} if timeout is None else {"timeout": timeout}  # else `post`'s own
+    it does not know a field the query asks for. `timeout` is the seconds it waits for each answer; `link` carries each send, else each opens its own connection."""
+    waiting: dict[str, Any] = {} if timeout is None else {"timeout": timeout}  # else `post`'s own
+    if link is not None:
+        waiting["link"] = link
     for send in range(1, BUSY_SENDS + 1):
         try:
             status, reply = post(base, "/graphql", {"query": query, "variables": variables}, **waiting)
@@ -214,8 +223,12 @@ def graphql(
     return reply["data"]
 
 
-def post(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
-    return _send("POST", base, path, body, timeout)
+def post(
+    base: str, path: str, body: dict[str, Any], timeout: float = 10.0, *, link: Link | None = None
+) -> tuple[int, dict[str, Any]]:
+    if link is None:
+        return _send("POST", base, path, body, timeout)
+    return _send("POST", base, path, body, timeout, link=link)
 
 
 def put(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -230,21 +243,63 @@ def delete(base: str, path: str, body: dict[str, Any] | None = None) -> tuple[in
     return _send("DELETE", base, path, body)
 
 
+class Link:
+    """One connection to a server, kept open across the requests sent over it inside its `with`: a walk of pages pays the
+    TLS handshake once, not per page, which is a fifth of a cold archive page's time."""
+
+    def __init__(self, base: str) -> None:
+        self._base = urllib.parse.urlsplit(base)
+        self._connection: http.client.HTTPConnection | None = None
+
+    def __enter__(self) -> Link:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        if self._connection is not None:
+            self._connection.close()
+
+    def exchange(
+        self, method: str, path: str, data: bytes | None, headers: Mapping[str, str], timeout: float
+    ) -> tuple[int, http.client.HTTPMessage, dict[str, Any]]:
+        """The status, headers and JSON object of the answer; a connection the server closed since the last request is
+        opened again once, which resends the request: carry reads only."""
+        for fresh in (self._connection is None, True):
+            if self._connection is None:
+                kind = http.client.HTTPSConnection if self._base.scheme == "https" else http.client.HTTPConnection
+                self._connection = kind(self._base.netloc, timeout=timeout)
+            self._connection.timeout = timeout
+            if self._connection.sock is not None:
+                self._connection.sock.settimeout(timeout)
+            try:
+                self._connection.request(method, f"{self._base.path}{path}", data, dict(headers))
+                answer = self._connection.getresponse()
+                return answer.status, answer.msg, _json_or_empty(answer)
+            except http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError:
+                self._connection.close()
+                self._connection = None
+                if fresh:
+                    raise
+        raise AssertionError("unreachable")
+
+
 def _send(
-    method: str, base: str, path: str, body: dict[str, Any] | None, timeout: float = 10.0
+    method: str, base: str, path: str, body: dict[str, Any] | None, timeout: float = 10.0, *, link: Link | None = None
 ) -> tuple[int, dict[str, Any]]:
     """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
+    A `link` carries the request, else it opens its own connection.
 
     A 503 that carries `Retry-After` is the server asking the caller to send the write again, and raises `CliError`
     `unavailable` whose document names `retry_after`, the seconds to wait.
     """
-    request = urllib.request.Request(
-        f"{base}{path}",
-        data=None if body is None else json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", **auth(base)},
-        method=method,
-    )
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Content-Type": "application/json", **auth(base)}
     try:
+        if link is not None:
+            code, answered, reply = link.exchange(method, path, data, headers, timeout)
+            if code >= 400 and (refusal := _refusal(base, code, reply, answered)):
+                raise refusal
+            return code, reply
+        request = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
         with urllib.request.urlopen(
             request,
             timeout=timeout,  # seconds the board writer or the runs adapter may take to answer
@@ -252,17 +307,21 @@ def _send(
             return resp.status, _json_or_empty(resp)
     except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
         reply = _json_or_empty(exc)
-        if isinstance(base, Server) and (refusal := base.refusal(exc.code, reply)):
+        if refusal := _refusal(base, exc.code, reply, exc.headers):
             raise refusal from exc
-        wait = exc.headers.get("Retry-After", "")
-        if exc.code == 503 and wait.isdigit():
-            raise CliError(
-                "unavailable", str(reply.get("error") or f"{base} answered 503"), retry_after=int(wait)
-            ) from exc
         return exc.code, reply
     except (OSError, ValueError) as exc:
         named = _migrating(base) if isinstance(exc, TimeoutError) and method != "GET" else ""
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}{named}") from exc
+
+
+def _refusal(base: str, code: int, reply: dict[str, Any], headers: Any) -> CliError | None:
+    if isinstance(base, Server) and (refusal := base.refusal(code, reply)):
+        return refusal
+    wait = headers.get("Retry-After", "")
+    if code == 503 and wait.isdigit():
+        return CliError("unavailable", str(reply.get("error") or f"{base} answered 503"), retry_after=int(wait))
+    return None
 
 
 def _migrating(base: str) -> str:

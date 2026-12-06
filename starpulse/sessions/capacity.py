@@ -16,7 +16,8 @@ HEADROOM = ("cpu", "memory")
 
 class Capacity:
     """`limits` holds the session cap as `sessions` beside the `cpu` and `memory` percent limits, `probe` the host's use
-    of the latter two, and `holders` the tasks that hold a session slot."""
+    of the latter two, `holders` the tasks that hold a session slot, and `accounts` whether a Claude account has room
+    (its change is the caller's to wake on)."""
 
     def __init__(
         self,
@@ -24,11 +25,13 @@ class Capacity:
         limits: Callable[[], Mapping[str, float]],
         probe: Callable[[], Mapping[str, float]],
         holders: Callable[[], Collection[str]],
+        accounts: Callable[[], bool] = lambda: True,
     ) -> None:
         self._log = log
         self._limits = limits
         self._probe = probe
         self._holders = holders
+        self._accounts = accounts
 
     def admit(self, task: str, verb: str, slot: bool = True, keep: bool = False) -> bool:
         """Whether `task`'s `verb` start may be sent now; a refused one is kept waiting, in the place it first had.
@@ -66,6 +69,8 @@ class Capacity:
 
         A waiting task holds no slot, and a slot that frees goes to the start refused first.
         """
+        if not self._accounts():
+            return "accounts", "no account headroom: every Claude account is at its usage cap"
         if slot and (full := self._cap_full(task)):
             return "sessions", full
         limits, use = self._limits(), self._probe()

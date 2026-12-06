@@ -3912,10 +3912,14 @@ class TaskActor:
         return target != lane
 
     def _hold_done(self, name: str, refusal: str) -> None:
-        """Record a refused Done move on the task and wake its holder with the refusal: the move is not tried again
-        until the task's facts change, so without the note and the wake a merged task sits in its lane."""
+        """Record a refused Done move on the task and wake its holder with the refusal, once per refusal: the move is
+        tried again when the task or its pull request changes, so without the note and the wake a merged task sits in
+        its lane, and without the memo of the note each retry would wake the holder with the same line again."""
         reason = refusal.rstrip(".")
-        written = self._apply(name, {}, f"{DONE_HELD} {reason}.")
+        note = f"{DONE_HELD} {reason}."
+        if note in self._comment_texts(name):
+            return
+        written = self._apply(name, {}, note)
         if not written.ok:
             logger.warning("task actor: the Done refusal of %s was not commented: %s", name, written.output)
         self._wake_holder(name, "DONE_REFUSED", reason)

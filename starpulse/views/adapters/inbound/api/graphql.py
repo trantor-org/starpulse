@@ -308,6 +308,12 @@ def _keeps(
     )
 
 
+def _archived_page(
+    feed: Any, milestone: str | None, limit: int, offset: int, label: str | None
+) -> tuple[list[dict], int]:
+    return feed.archived_cards(None, None, milestone, limit, offset, label), feed.archived_count(milestone, label)
+
+
 def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
     """The cards `narrowing` picks from before it narrows them: the archived ones, the board's, or both when it names
     tasks by id or finish, the board's first. Ids it names are the only cards read."""
@@ -440,8 +446,8 @@ async def _tasks(
         # a page of the archive walks one index range until it is full, never loading every archived card; that index holds
         # the labels, so with no milestone a labelled page or count reads no row of a Task without the label
         milestone, label = narrowing.get("milestone"), narrowing.get("label")
-        items = await _worker(info, feed.archived_cards, None, None, milestone, limit, offset, label)
-        total = await _worker(info, feed.archived_count, milestone, label)
+        # one hop for both: each hop waits for the loop and the interpreter again, a wait that is most of this read's own
+        items, total = await _worker(info, _archived_page, feed, milestone, limit, offset, label)
         listed = {agent["id"]: agent for agent in items}
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
         return {"position": position, "items": items, "total": total}
