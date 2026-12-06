@@ -25,6 +25,11 @@ and a manual run select the whole suite). The `static-checks` pipeline runs `lin
 rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
 Its `alembic-check` builds a scratch SQLite store at the event-store chain's head and runs `alembic check`, so a model
 change without its migration fails; autogenerate it ([cli.md](cli.md)).
+A revision that rebuilds a table holds the live store's write lock far longer than it takes on a copy. Before shipping
+one, time it on a throwaway `VACUUM INTO` copy of the live store (`starpulse backup`, [cli.md](cli.md)) with `uv run python ci/migrate_lock_time.py <copy>`. It
+migrates the copy in place, prints the copy time and the predicted live hold (seven times the copy time: revision
+`9431fca65254` took 13.1 s on a copy and at least 90 s live), and exits 1 over 60 s: stop and ask. Exit 2 means nothing
+was measured: no revision pending, or a store in use.
 The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
 Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
 grew (a format finding by one line a file); the tree predates these checks, so it ratchets rather than requiring zero.

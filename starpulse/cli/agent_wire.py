@@ -256,10 +256,22 @@ def _send(
             raise refusal from exc
         wait = exc.headers.get("Retry-After", "")
         if exc.code == 503 and wait.isdigit():
-            raise CliError("unavailable", str(reply.get("error") or f"{base} answered 503"), retry_after=int(wait)) from exc
+            raise CliError(
+                "unavailable", str(reply.get("error") or f"{base} answered 503"), retry_after=int(wait)
+            ) from exc
         return exc.code, reply
     except (OSError, ValueError) as exc:
-        raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
+        named = _migrating(base) if isinstance(exc, TimeoutError) and method != "GET" else ""
+        raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}{named}") from exc
+
+
+def _migrating(base: str) -> str:
+    try:
+        _, health = _send("GET", base, "/api/health", None, timeout=2.0)
+    except CliError:
+        return ""
+    named = health.get("migration")
+    return f" ({named})" if named else ""
 
 
 def put_keyed(
@@ -291,7 +303,9 @@ def put_keyed(
             if send == KEYED_SENDS:
                 if landed_maybe:
                     unavailable.extra["outcome"] = "unknown"
-                    unavailable.args = (f"{unavailable}; the write may have landed, so read what it wrote before sending it again",)
+                    unavailable.args = (
+                        f"{unavailable}; the write may have landed, so read what it wrote before sending it again",
+                    )
                 raise
             pause = min(unavailable.extra.get("retry_after", KEYED_PAUSE_S), BUSY_PAUSE_MAX_S)
         # adr-exempt: retry

@@ -7955,13 +7955,24 @@
       "type": "object"
     },
     "ReadyReport": {
-      "description": "Whether the server can serve the board; `components` names `store`, `board`, `writer` and `contexts`, and the route\nanswers 503 with this body when any is not ready.",
+      "description": "Whether the server can serve the board; `components` names `store`, `board`, `writer` and `contexts`, and the route\nanswers 503 with this body when any is not ready. `migration` names a `starpulse migrate` holding the store's write\nlock.",
       "properties": {
         "components": {
           "additionalProperties": {
             "$ref": "#/$defs/ReadyComponent"
           },
           "type": "object"
+        },
+        "migration": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "ready": {
           "type": "boolean"

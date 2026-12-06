@@ -160,6 +160,9 @@ _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
 #: idle holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1
+#: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
+#: refused one.
+_REVIEW_RESUME = "review"
 RESTART_CHECKPOINT = (
     "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
 )
@@ -2345,6 +2348,11 @@ class TaskActor:
                 agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.working, roles.attention)
             ]
 
+    def reviewing(self) -> list[str]:
+        """The open tasks in the review lane, whose holders `follow_holder_idle` checks for an end while down."""
+        with self._lock:
+            return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == self._review]
+
     def parked(self) -> list[str]:
         """The tasks the feed holds in the attention or done lane, and the Done tasks archived in the last day (the board
         archives a task as it completes, so none sits open in Done), which `follow_holder_idle` reads as parked when a
@@ -2624,11 +2632,19 @@ class TaskActor:
             return
         self.holder_settled(name)
 
+    def rebooted(self, name: str, boot: float) -> None:
+        """`name` lost its session to the host boot at `boot`, no fault of the task's: its one resume is whole again, once
+        for each boot."""
+        with self._lock:
+            if float(self._memory.of(name).get("rebooted") or 0) < boot:
+                self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
+
     def holder_ended(
         self, name: str, wait_ended: bool = False, unreachable: bool = False, entered: bool = False
     ) -> None:
-        """A task has no live session. A task in Needs attention, whose session the operator's answer waits on, is resumed
-        once whatever work is left, and stays there, a failed resume included. A holder whose task still has work (an open
+        """A task has no live session. A task in Needs attention, whose session the operator's answer waits on, or in
+        Review, whose session review-fix keeps, is resumed once whatever work is left, and stays there, a failed resume
+        included. A holder whose task still has work (an open
         criterion, or a pull request of its own not yet ended) is resumed once by the `idle` hook's `resume` verdict,
         the session-start service's one start (a transcript to reopen is resumed, none starts fresh), which moves the
         claim to the session; the task stays In Progress. The next loss with no progress (a criterion checked, a phase or
@@ -2652,7 +2668,8 @@ class TaskActor:
             self._memory.keep(name, resume_held=None, unreachable=None, entered=None)
             roles = self._feed.roles
             parked = agent is not None and agent["state"] == roles.attention
-            if agent is None or agent["state"] not in (roles.working, roles.attention):
+            operators = parked or (agent is not None and agent["state"] == roles.review)  # a lane the operator works
+            if agent is None or not (operators or agent["state"] == roles.working):
                 self._end_closed(name)
                 self._memory.keep(name, release_due=None, revive=None)
                 self._stop_waiting(name)
@@ -2663,14 +2680,16 @@ class TaskActor:
             if wait_ended and name in self._awake:
                 return
             reentered = parked and entered
+            if not operators and self._memory.of(name).get("resumed") == _REVIEW_RESUME:
+                self._memory.keep(name, resumed=None)  # Review's try, not the working lane's
             if self._memory.has(name, "resumed") and not reentered:
-                if unreachable and not parked:
+                if unreachable and not operators:
                     logger.warning("task actor: %s holder unreachable after its one resume", name)
                     self._park_on_fault(name, "its holder is unreachable after its one resume", "has no holder route")
                 return
             items = agent.get("criteria", ())
             opened = open_criteria(items)
-            if not parked:
+            if not operators:
                 if not self._memory.has(name, "release_due"):  # a release owes its session whatever work is left
                     if not agent["prs"] and not opened and not unreachable:
                         return
@@ -2681,17 +2700,17 @@ class TaskActor:
                     unreached = True if unreachable else None
                     self._memory.keep(name, awaited=awaited, resume_held=True, unreachable=unreached)
                     return
-            held = ("parked", self._progress(agent))  # the one resume a task gets in Needs attention, counted apart
+            lane = "parked" if parked else "review"  # each of the operator's lanes counts its one resume apart
             key = (
-                held
-                if parked
+                (lane, self._progress(agent))
+                if operators
                 else (tuple(resolved(item) for item in items), self._progress(agent))
                 if opened
                 else self._progress(agent)
             )
             _, count = self._memory.resumes(name, key)
             if count >= _ONE_TRY and not reentered:
-                if parked:
+                if operators:
                     return
                 if checkpoint := self._restart_checkpoint(name, agent):  # the restart's own start answers it, and the
                     # session has its one resume anew; the checkpoint excuses this one stop only
@@ -2703,7 +2722,7 @@ class TaskActor:
                 )
                 return
         verb = "revive" if self._memory.has(name, "revive") else "resume"
-        if not self._room(name, verb, slot=not parked):  # an answered or just-parked task takes no slot
+        if not self._room(name, verb, slot=not operators):  # no task in the operator's lanes takes a slot
             logger.info("task actor: %s has no live session and its resume waits for room", name)
             with (
                 self._lock
@@ -2716,7 +2735,8 @@ class TaskActor:
                 )
             return
         with self._lock:
-            self._memory.keep(name, resumed=True)  # before the start, so a start heard during the hook's wait clears it
+            flag = _REVIEW_RESUME if operators and not parked else True
+            self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
         if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable, entered=entered)):
             with self._lock:
                 self._memory.count(name, key, count + 1)

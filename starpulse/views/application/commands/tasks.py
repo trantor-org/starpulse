@@ -583,7 +583,8 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
     except OperationalError as error:
         if "database is locked" not in str(error):
             raise
-        raise refusal(503, {"error": "the database is locked; send the create again"}) from error
+        migration = "".join(f" ({detail})" for detail in error.detail)  # `lock_holders` names a migrate holding it
+        raise refusal(503, {"error": f"the database is locked{migration}; send the create again"}) from error
     if not written.ok:
         raise refusal(
             409,

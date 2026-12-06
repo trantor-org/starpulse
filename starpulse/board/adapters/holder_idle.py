@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+import psutil
 from sqlalchemy import Engine, bindparam, func, select
 
 from starpulse.contracts.signals import CLAUDE_CODE
@@ -97,6 +98,9 @@ def started(engine: Engine, task: str) -> bool:
 
 
 _BATCH = 500
+#: Seconds before the log's last entry ahead of a boot within which a session's end is the host going down: past
+#: systemd's 90 s stop timeout.
+_SHUTDOWN_S = 120
 _HARNESS = latest_events.c.machine == HARNESS_MACHINE
 _TRAIL = (
     select(latest_events.c.event, log_events.c.fields)
@@ -182,6 +186,9 @@ def follow_holder_idle(
     gone: Callable[[str], str] = lambda _task: "",
     turn_ended: Callable[[str], bool] = lambda _task: False,
     queue: Callable[[str, Callable[[], None]], None] = lambda _task, run: run(),
+    reviewing: Callable[[], list[str]] = list,
+    rebooted: Callable[[str, float], None] = lambda _task, _boot: None,
+    booted: Callable[[], float] = psutil.boot_time,
 ) -> threading.Thread:
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
@@ -209,6 +216,10 @@ def follow_holder_idle(
     `working` whose newest such event is a session's own (no end or dispatch, and not none), and whose holder `gone` names (its process died
     while the actor was down, so no exit watch saw it end), gets a `SESSION_ENDED` for that holder, logged, in place of
     any settle: the live tail then ends its lease and its task as for any end. Nothing is called before `ready`, and the live tail's rows wait for it.
+
+    A task of `working` or `reviewing` that lost its session to the host boot `booted` names is told to `rebooted` first, with
+    that time: its newest event is older than the boot and its holder is gone, or it is an end heard within
+    `_SHUTDOWN_S` of the log's last entry before the boot, as the host went down.
 
     Each call that settles, enters, dispatches or ends a holder goes through `queue` under its task, in the order above for
     that task: a holder hook takes seconds, so one run on this thread holds every other task's behind it, and
@@ -273,7 +284,8 @@ def follow_holder_idle(
             tasks, shut, ready_tasks, attention = working(), closed(), unstarted(), parked()
             for task in attention:
                 lanes.setdefault(task, "needs_attention")
-            every = [*tasks, *shut, *ready_tasks]
+            delivered = reviewing()  # no settle is judged in Review: only a holder that ended or is gone
+            every = [*tasks, *shut, *ready_tasks, *delivered]
             found = _newest_many(log.engine, every, started)
             newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
             for task, (event, _data, at) in newest.items():
@@ -295,11 +307,19 @@ def follow_holder_idle(
                     dispatch(task, data)
             holders = {
                 task: holder
-                for task in tasks
+                for task in [*tasks, *delivered]
                 if newest[task][0] not in ("", ENDED, DISPATCHED)
                 and (holder := gone(task))
                 and holder != replaced.get(task)  # its dispatch ends that lease; an end here would revive the task
             }
+            boot = booted()
+            with log.engine.connect() as db:
+                last = db.execute(select(func.max(log_events.c.at)).where(log_events.c.at < boot)).scalar()
+            for task in [*tasks, *delivered]:  # before any end below, so the resume it starts is counted anew
+                event, _data, at = newest[task]
+                down = event == ENDED and last is not None and at >= last - _SHUTDOWN_S
+                if at < boot and (task in holders or down):
+                    queue(task, partial(rebooted, task, boot))
             # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
             lost = {
                 task
@@ -340,8 +360,8 @@ def follow_holder_idle(
                 queue(
                     task, partial(settled, task)
                 )  # the reaper ends only an idle session, so a turn running now is left alone
-            for task in [task for task in [*tasks, *shut] if newest[task][0] == ENDED]:
-                end(task, str(newest[task][1].get("session") or ""), revive=task in tasks)
+            for task in [task for task in [*tasks, *delivered, *shut] if newest[task][0] == ENDED]:
+                end(task, str(newest[task][1].get("session") or ""), revive=task not in shut)
             for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
                 once = f"gone-at-start:{task}:{holder}:{started}"
                 data = {"session": holder}

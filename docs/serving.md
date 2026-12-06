@@ -172,6 +172,8 @@ keeps no table of them. Three things add subjects:
   `{task}` and `{pr}`.
 - `starpulse subscribe <subject>...`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `starpulse unsubscribe
   <subject>`; a task change leaves it alone. A subject written `incident.<type>.<key>` (or `incident.<type>.>`) is taken whole, not relative to the board.
+  A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
+  names the event; delivery acks one covered only by a wildcard such as `task.<id>.>` with no line.
 
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
 or a rule with no subject, it subscribes to nothing. A session left with no subject has no consumer.

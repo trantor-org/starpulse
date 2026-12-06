@@ -16,6 +16,9 @@ An event the session already received is acked with no line: the server redelive
 resume wake heard again would start a turn with nothing to do. What each session heard is kept in the event log, so a
 restarted process holds it too: a resumed session's new consumer replays the last event of each subject.
 
+A task's session event reaches a session only through a subscription naming that event: one a wildcard such as
+`task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next.
+
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
 task's red check rather than waiting on the task actor's Review move, which only passing checks fire. One that `owned`
 says an open task already owns is acked with no line: the board's `owned` hook parked the task on that owner, and its
@@ -48,7 +51,7 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
-from starpulse.harness_telemetry.model.harness import ended_id
+from starpulse.harness_telemetry.model.harness import SESSION_EVENTS, ended_id
 from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
@@ -185,6 +188,11 @@ def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: 
     return lane_of(parts[-2]) not in (working(), "unknown")
 
 
+def _unasked(event: Event) -> bool:
+    parts = event.subject.split(".")
+    return not event.named and parts[2:3] == ["task"] and parts[-1].upper() in SESSION_EVENTS
+
+
 def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
     parts = event.subject.split(".")
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
@@ -281,7 +289,9 @@ def route(
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. `owned` is whether an open task owns a task's red required check, having parked the
     task on it: its failing-checks event is acked with no line. A failing-checks event reporting the head, check and
-    failure time the session last heard on that subject is acked with no line too."""
+    failure time the session last heard on that subject is acked with no line too. So is a task's session event
+    (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
+    act on, and only a subscription naming the event asks for it."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     failed: dict[str, dict[str, tuple[str, str, str]]] = {}
     for session, heard in ((log.state(_HEARD_STATE)[1] if log else None) or {}).items():
@@ -330,6 +340,7 @@ def route(
                 if _seen_key(event) not in received
                 and not _stale(event)
                 and not _unaddressed(event, name)
+                and not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)
                 and not _parked(event, lane_of, working)

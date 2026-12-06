@@ -42,6 +42,11 @@ async def all_consumers(js, stream: str) -> list:  # noqa: ANN001
                 logger.exception("skipped consumer %s: unreadable timestamp", raw.get("name"))
 
 
+def subscription_of(info: ConsumerInfo | None) -> Subscription:
+    """The subscription a consumer carries in its metadata, empty for no consumer."""
+    return Subscription.loads((info.config.metadata or {}).get(_KEY, "") if info else "")
+
+
 class Consumers:
     def __init__(self, link: Publisher, stream: str) -> None:
         self._link, self._stream = link, stream
@@ -53,8 +58,7 @@ class Consumers:
             except NotFoundError:
                 return None
 
-        info = self._link.run(read)
-        return Subscription.loads((info.config.metadata or {}).get(_KEY, "") if info else "")
+        return subscription_of(self._link.run(read))
 
     def put(self, session: str, subscription: Subscription) -> None:
         """Make the consumer's filter the subscription's subjects; the consumer is gone when there are none."""
@@ -84,7 +88,7 @@ class Consumers:
         async def read(js):  # noqa: ANN001, ANN202
             return await all_consumers(js, self._stream)
 
-        return {info.name: Subscription.loads((info.config.metadata or {}).get(_KEY, "")) for info in self._link.run(read)}
+        return {info.name: subscription_of(info) for info in self._link.run(read)}
 
     def holding(self, origin: str) -> list[str]:
         """The sessions whose subscription holds subjects from `origin`."""
