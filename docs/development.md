@@ -112,19 +112,21 @@ The page's `web/src` is organized by feature: `api/` (types, `apiFetch`, the eve
 pure model and colocated tests), `render/` (the canvas), and `shared/`. oxlint's `no-restricted-imports` (`.oxlintrc.json`) holds a feature
 to `api/`, `render/`, `shared/` and its own folder, so a feature never reaches into another's.
 Every `/api` body is a pydantic model under `starpulse/contracts/api/dto/`, and the server builds each response through it (`starpulse/views/model/encoding.py`).
-The page's types are generated from those models: after changing one, run `uv run python -m starpulse.contracts.api`
-(writes `starpulse/schemas/api.schema.json` and `starpulse/schemas/openapi.json`), `uv run python -m starpulse.views.adapters.inbound.fastapi_document`
-(writes `starpulse/schemas/openapi.fastapi.json`, the document FastAPI generates from the routes it serves) and `pnpm --dir starpulse/web run gen:types`
-(writes `starpulse/web/src/api/types.gen.ts`), and commit all four. CI's `static-checks` job regenerates them, fails on any
-difference, and runs `redocly lint` on the OpenAPI document (rules in `starpulse/web/redocly.yaml`).
-A route is declared once in `ROUTES` in `starpulse/contracts/api/registry.py`, with its summary, query names and DTOs; the OpenAPI
-document is built from that table, and `tests/unit/contracts/test_openapi.py` fails when the document, the registry and the
-routes the app mounts disagree. A served route that is no JSON API route goes in `EXCLUDED` beside the table, which keeps it out
-of both documents. Each router also declares what FastAPI documents for its JSON route (`op=Op(...)`,
-`starpulse/contracts/api/declared.py`), and the same test fails when an operation's parameters, request schema, statuses
-or response schemas differ between `openapi.json` and `openapi.fastapi.json`, so a change to a route edits both
-declarations. Each route takes one tag from the first segment of its path (`TAGS` and `tag` in
-`starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so add the segment there.
+The OpenAPI document is the one FastAPI generates from the routes the app mounts, and the page's types are generated from
+it: after changing a model or a route, run `uv run python -m starpulse.views.adapters.inbound.fastapi_document` (writes
+`starpulse/schemas/openapi.json`) and `pnpm --dir starpulse/web run gen:types` (writes `starpulse/web/src/api/types.gen.ts`),
+and commit both. CI's `static-checks` job regenerates them, fails on any difference, and runs `redocly lint` on the document
+(rules in `starpulse/web/redocly.yaml`).
+The generator, openapi-typescript, is installed by `starpulse/web/codegen`, a package of its own: it needs TypeScript 5's
+compiler API, which the page's TypeScript 7 does not ship. Where no pnpm workspace lists that package, install it first
+with `pnpm --dir starpulse/web/codegen install`.
+Each router declares what its JSON route documents (`op=Op(...)`, `starpulse/contracts/api/declared.py`), and a stream's
+body that no route answers is listed there to be a component. `tests/unit/contracts/test_openapi.py` fails when the app
+mounts a JSON route the document omits; a served route that is no JSON API route goes in `EXCLUDED` in
+`starpulse/views/adapters/inbound/asgi_app.py`. A handler returns its model, never a
+`Response`, a `JSONResponse` or a `(status, body)` tuple. Each route takes one tag from the first segment of
+its path (`TAGS` and `tag` in `starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so
+add the segment there.
 [`bench/`](benchmarks.md) holds the instance event-log benchmark, the page-latency harness that times every
 request and page surface against the 50 ms budget, and a Locust load test that holds that budget under many viewers.
 

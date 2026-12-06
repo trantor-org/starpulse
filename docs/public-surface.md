@@ -29,7 +29,7 @@ internal and can change in any release.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
 - `starpulse search QUERY`, read through the `similarTo` filter of the task query in `POST /graphql`: the board's tasks ranked by meaning through an instance-local index of embedded task text ([each verb](cli.md)); the index and its module are internal.
-- The board machine's `mainLine` and `tiers` in the `Machine` record of `api.schema.json`: `tiers` is a list of
+- The board machine's `mainLine` and `tiers` in the `Machine` record of `schemas/openapi.json`: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
   keeps its side when a neighbouring tier or state is added or removed. A state no tier names is drawn with the tier at
@@ -50,7 +50,7 @@ internal and can change in any release.
   `initial` or `final` has that role already. `Compiled.roles` maps every state id to its role (`None` when it declares none) and
   `role_of(compiled, state)` answers it, raising `KeyError` for a state the machine lacks. StarPulse code reads roles,
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
-  `api.schema.json` (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
+  `schemas/openapi.json` (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
   names ends the lifecycle though an event leaves it, so it is served as `final`.
 - A machine state's optional `waits` key: a map from a fact kind (`pr_terminal`, `pr_merged`, `pr_closed_unmerged`, `pr_closed_unmerged_complete`, `pr_merged_unfinished`, `pr_ready`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
   `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
@@ -260,7 +260,7 @@ A task, doc and milestone answer with `id` (its UUID, never changed by a rename)
 `/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
 `GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
 
-The OpenAPI document lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so neither tracked document names them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor` and `GET /api/health` answer the models the document declares for them.
+The OpenAPI document lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor` and `GET /api/health` answer the models the document declares for them.
 
 A task's pull request link is keyed by the task's UUID (`task_links`, events `link-written` and `link-removed` on the
 `task-link` stream), so a renamed task keeps its links. No HTTP route writes or removes one. A session publishes a

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "gen:types": "json2ts -i ../schemas/api.schema.json -o src/api/types.gen.ts --bannerComment \"/* Generated from starpulse/schemas/api.schema.json by pnpm run gen:types; edit starpulse/contracts/api/, not this file. */\"",
+    "gen:types": "pnpm --dir codegen run gen:types",
     "typecheck": "tsc --noEmit -p .",
     "lint": "oxlint . --deny-warnings --report-unused-disable-directives",
     "test": "scripts/in-tests-slice.sh vitest run",
@@ -28,7 +28,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^31.0.0",
-    "json-schema-to-typescript": "^16.0.0",
     "oxlint": "^1.87.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
