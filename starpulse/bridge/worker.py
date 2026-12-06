@@ -150,7 +150,7 @@ def start(
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
     publisher = Publisher(url, stream, stream_subjects(board))
-    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, reach)
+    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, reach, running)
     delivery: Delivery | None = None
     if route:
         link = Publisher(url, stream, stream_subjects(board))

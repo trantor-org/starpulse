@@ -67,14 +67,11 @@ def metrics_of(url: str, board: str) -> Callable[[], str]:
     return read
 
 
-def ask(url: str, board: str, session: str, subjects: list[str], add: bool) -> dict[str, Any]:
-    """The bridge's answer to adding `subjects` to `session`'s consumer, or removing them: `changed` and `subjects`.
-
-    `Unavailable` when the server or the bridge does not answer, `ValueError` when the bridge refuses the change.
-    """
-    body = json.dumps({"session": session, "subjects": subjects, "add": add}).encode()
+def _call(url: str, board: str, request: dict[str, Any]) -> dict[str, Any]:
     try:
-        answer = json.loads(asyncio.run(_request(url, subject(board), body, _TIMEOUT_S, _TIMEOUT_S * 3)))
+        answer = json.loads(
+            asyncio.run(_request(url, subject(board), json.dumps(request).encode(), _TIMEOUT_S, _TIMEOUT_S * 3))
+        )
     except (NatsError, OSError, TimeoutError) as exc:
         raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
     if "unavailable" in answer:
@@ -84,10 +81,27 @@ def ask(url: str, board: str, session: str, subjects: list[str], add: bool) -> d
     return answer
 
 
+def ask(url: str, board: str, session: str, subjects: list[str], add: bool) -> dict[str, Any]:
+    """The bridge's answer to adding `subjects` to `session`'s consumer, or removing them: `changed` and `subjects`.
+
+    `Unavailable` when the server or the bridge does not answer, `ValueError` when the bridge refuses the change.
+    """
+    return _call(url, board, {"session": session, "subjects": subjects, "add": add})
+
+
+def ask_default(url: str, board: str, session: str) -> dict[str, Any]:
+    """The bridge's answer to subscribing `session` to every incident, as every session is: `changed`; raises as `ask`."""
+    return _call(url, board, {"session": session, "default": True})
+
+
 def answer(board: str, subscriber: Subscriber, data: bytes) -> bytes:
     """Apply one request to the subscriber and say what happened; a malformed or refused one changes nothing."""
     try:
         request = json.loads(data)
+        if request.get("default") is True:
+            if not isinstance(request["session"], str):
+                raise ValueError("session must be a string")
+            return json.dumps({"changed": subscriber.register(request["session"])}).encode()
         session, items, add = request["session"], request["subjects"], request["add"]
         if not (isinstance(session, str) and isinstance(add, bool) and isinstance(items, list)):
             raise ValueError("session must be a string, subjects a list and add a boolean")

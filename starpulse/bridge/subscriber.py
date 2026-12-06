@@ -20,8 +20,8 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
 
 from starpulse.bridge.reach import Reach
-from starpulse.bridge.subjects import CLAIMS, INCIDENT, LANES, MACHINE, pull_number, pull_of, token
-from starpulse.bridge.subscriptions import EXPLICIT, Rules, Subscription, expand
+from starpulse.bridge.subjects import CLAIMS, INCIDENT, INCIDENTS, LANES, MACHINE, pull_number, pull_of, token
+from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, expand
 from starpulse.event_log.event_log import Entry
 from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED, lane_id
 
@@ -30,6 +30,8 @@ FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 OPENED = "PR_OPENED"
 
 DISPATCHED = "SESSION_DISPATCHED"
+
+ENDED = "SESSION_ENDED"
 
 
 class Store(Protocol):
@@ -51,14 +53,18 @@ class Subscriber:
         feed: Callable[[], Any],
         settle: Callable[[Collection[str]], None] | None = None,
         reach: Mapping[str, Reach] | None = None,
+        running: Callable[[str], bool] | None = None,
     ) -> None:
         self._board, self._rules, self._store, self._feed = board, rules, store, feed
+        self._running = running
         self._reach = reach or {}
         self._settle = settle
         self._lock = threading.Lock()
 
     def handle(self, entry: Entry) -> None:
         with self._lock:
+            if entry.stream == MACHINE and entry.fields.get("event") == ENDED:
+                self._unregister(token((entry.fields.get("data") or {}).get("session") or ""))  # it may name no task
             task = str(entry.fields.get("task") or "")
             if not task:
                 return
@@ -94,6 +100,23 @@ class Subscriber:
                 self._store.put(session, subscription)
             return changed, subscription.filters
 
+    def register(self, session: str) -> bool:
+        """Subscribe `session` to every incident (`incident.>`) whatever task it holds, so one started before an incident
+        opens receives it; whether that changed. It lasts until the session ends or a reconcile finds it not running."""
+        with self._lock:
+            subscription = self._store.get(session := token(session))
+            changed = bool(session) and subscription.add(DEFAULT, [INCIDENTS])
+            if changed:
+                self._store.put(session, subscription)
+            return changed
+
+    def _unregister(self, session: str) -> None:
+        """Drop the incident subscription `register` gave `session`, so an ended session's consumer, which a notifier
+        would resume for the next incident, goes with it unless a task keeps it."""
+        subscription = self._store.get(session)
+        if subscription.drop(DEFAULT):
+            self._store.put(session, subscription)
+
     def _by_uuid(self, subject: str) -> str:
         head, found, rest = subject.partition(f"starpulse.{self._board}.task.")
         key, dot, tail = rest.partition(".")
@@ -126,7 +149,9 @@ class Subscriber:
                 changed = by_uuid != explicit
                 if changed:
                     subscription.origins[EXPLICIT] = by_uuid
-                for origin in [origin for origin in subscription.origins if origin != EXPLICIT]:
+                if DEFAULT in subscription.origins and self._running and not self._running(session):
+                    changed |= subscription.drop(DEFAULT)
+                for origin in [origin for origin in subscription.origins if origin not in (EXPLICIT, DEFAULT)]:
                     if (row := self._feed().task(origin, lean=True)) is None:
                         continue
                     holder, rules, incidents = self._holder(row)
