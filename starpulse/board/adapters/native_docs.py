@@ -132,7 +132,7 @@ def _read(root: Path, entry: Entry) -> _Doc | None:
     except OSError:
         return None  # moved or removed while looking
     when = _stamp_of(stat.st_mtime)
-    front = {"id": entry.id, "title": entry.title, "type": entry.type, "created_date": when, "updated_date": when}
+    front = {"id": entry.key, "title": entry.title, "type": entry.type, "created_date": when, "updated_date": when}
     return _Doc(path, "", front, text, entry)
 
 
@@ -337,7 +337,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
             if kind != was["type"]:
                 head = _set(head, "type", f"type: {kind}\n")
             head = _set(head, "updated_date", f"updated_date: '{_stamp()}'\n")
-        target = path.with_name(f"{entry.id} - {_slug(title)}{path.suffix}")
+        target = path.with_name(f"{entry.key} - {_slug(title)}{path.suffix}")
         renamed = target != path
         try:
             original = None if renamed else path.read_bytes()
@@ -348,7 +348,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
             elif renamed:
                 os.link(path, target)  # a title alone leaves the bytes as they are, a file that is not text included
             try:
-                index.put([Entry(_rel(root, target), entry.id, title, kind, entry.names)], replacing=entry.path)
+                index.put([Entry(_rel(root, target), entry.key, title, kind, entry.names)], replacing=entry.path)
             except _UNSTORED:
                 if original is None:
                     target.unlink(missing_ok=True)
@@ -390,7 +390,7 @@ def _relink(root: Path, index: DocIndex, found: _Doc, target: Path) -> Written |
             raise
         found.path.unlink()
     except FileExistsError:
-        return Written(False, f"{found.entry.id}: {target} already exists")
+        return Written(False, f"{found.entry.key}: {target} already exists")
     except _UNSTORED as error:
         return Written(False, f"{found.path}: {error}")
     return None

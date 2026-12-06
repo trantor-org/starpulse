@@ -5,14 +5,16 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 """
 
 import sys
+import uuid
 from collections import Counter
-from functools import cache
 from collections.abc import Iterable, Iterator
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
 from sqlalchemy import Engine, bindparam, case, delete, func, insert, or_, select, update
 
+from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import doc_index
 
 ARCHIVE = "archive/docs/"
@@ -20,7 +22,8 @@ ARCHIVE = "archive/docs/"
 
 class Entry(NamedTuple):
     path: str
-    id: str
+    #: The doc's id as its front matter and its paths name it, `doc-N`; the row's own `id` is a UUID.
+    key: str
     title: str
     type: str
     #: The doc's UUID and former ids, space-separated; None for a row whose file no start has read for them.
@@ -48,7 +51,7 @@ class DocIndex:
     def filed(self, doc: str) -> list[Entry]:
         """The rows `doc` names by path (the record's `path`) or id, open and archived."""
         paths = ("docs/" + doc, ARCHIVE + doc)
-        return self._rows(or_(doc_index.c.path.in_(paths), doc_index.c.id == doc))  # one query, both indexes
+        return self._rows(or_(doc_index.c.path.in_(paths), doc_index.c.key == doc))  # one query, both indexes
 
     def holding(self, doc: str) -> Iterator[Entry]:
         """The docs `doc` names, best first: by path (the record's `path`) or id, an open one before an archived one and a
@@ -77,7 +80,7 @@ class DocIndex:
 
     def highest(self) -> int:
         """The number of the highest id the index holds, archived docs included."""
-        numbers = (entry.id.removeprefix("doc-") for entry in self._rows())
+        numbers = (entry.key.removeprefix("doc-") for entry in self._rows())
         return max((int(number) for number in numbers if number.isdigit()), default=0)
 
     def set_names(self, entries: Iterable[Entry]) -> None:
@@ -96,9 +99,16 @@ class DocIndex:
         rows = [entry._asdict() for entry in entries]
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with self.engine.begin() as db:
+            held = dict(db.execute(select(doc_index.c.path, doc_index.c.id).where(doc_index.c.path.in_(gone))).all())
             db.execute(delete(doc_index).where(doc_index.c.path.in_(gone)))
             if rows:
-                db.execute(insert(doc_index), rows)
+                db.execute(insert(doc_index), [row | {"id": _id(row, held, replacing)} for row in rows])
+
+
+def _id(row: dict[str, str | None], held: dict[str, str], replacing: str | None) -> str:
+    """The row's UUID: the one its `names` hold, else that of the row it replaces, else a new one."""
+    named = next((token for token in (row["names"] or "").split() if UUID.fullmatch(token)), None)
+    return named or held.get(row["path"]) or held.get(replacing or "") or str(uuid.uuid7())
 
 
 @cache

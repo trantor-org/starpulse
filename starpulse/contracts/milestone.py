@@ -27,7 +27,7 @@ class Milestone(BaseModel):
 
 
 #: Per surface, each name it gives a field other than its canonical one: a response serves the UUID as `id`, the key as `key`.
-ALIASES: dict[str, dict[str, str]] = {"response": {"id": "uuid", "key": "id"}}
+ALIASES: dict[str, dict[str, str]] = {"response": {"id": "uuid", "key": "id"}, "column": {"id": "uuid", "key": "id"}}
 
 #: Per surface, the fields it holds that are not milestone data: a response's keys a file's rename left (a row is never
 #: renamed), a row's last write.

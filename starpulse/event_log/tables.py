@@ -116,8 +116,8 @@ scheduler_runs = Table(
 
 #: The native board's retired tasks: a finished task's file taken off the board, so its reads and numbering scan fewer
 #: files, kept whole by its front matter `id` (`task`) under its file `name`, to be restored as that file. `retired_at`
-#: is the epoch second it was retired or imported and `milestone` the front matter's, null for a task with none. Event-log
-#: pruning never touches it.
+#: is the epoch second it was retired or imported and `milestone_id` the `id` of the front matter's milestone, null for a task
+#: with none. Event-log pruning never touches it.
 retired_tasks = Table(
     "retired_tasks",
     metadata,
@@ -127,10 +127,10 @@ retired_tasks = Table(
     Column("name", String, nullable=False),
     Column("text", Text, nullable=False),
     Column("retired_at", Float, nullable=False),
-    Column("milestone", String),
+    Column("milestone_id", String),
     Index("ux_retired_tasks_task", "task", unique=True),
     Index("ix_retired_tasks_retired_at", "retired_at"),  # the change poll's count and max read this alone
-    Index("ix_retired_tasks_milestone", "milestone", "task"),  # a milestone's tasks, by id
+    Index("ix_retired_tasks_milestone", "milestone_id", "task"),  # a milestone's tasks, by id
 )
 
 #: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
@@ -231,14 +231,15 @@ daily_report = Table(
     UniqueConstraint("machine", "day", "from_state", "to_state"),
 )
 
-#: Each milestone as the API last wrote it, keyed by its id (`m-N`): a row is written in the transaction that appends
-#: its `milestone-*` event to the `milestone` stream of that id, so the row is the stream's fold. `at` and `event_id`
-#: are the last write's; `uuid` is minted at the create. Read by `stored_milestones`, the only milestone source.
+#: Each milestone as the API last wrote it, keyed by its UUID `id`, minted at the create, with its `key` (`m-N`) unique
+#: beside it: a row is written in the transaction that appends its `milestone-*` event to the `milestone` stream of that
+#: key, so the row is the stream's fold. `at` and `event_id` are the last write's. Read by `stored_milestones`, the only
+#: milestone source.
 milestones = Table(
     "milestones",
     metadata,
     Column("id", String, primary_key=True),
-    Column("uuid", String, nullable=False),
+    Column("key", String, nullable=False, unique=True),
     Column("title", String, nullable=False),
     Column("outcome", Text, nullable=False, server_default=""),
     Column("description", Text, nullable=False, server_default=""),
@@ -268,18 +269,20 @@ task_links = Table(
 )
 
 #: The native board's doc index: one row per doc file, `path` relative to the board's root (`docs/specs/doc-1 - x.md`, or
-#: `archive/docs/...` once archived), found by `id`, which an archived doc may share. The file holds the content, of any
-#: type; a Markdown file keeps its title and type in its front matter too. `names` holds a Markdown doc's UUID and former ids,
-#: space-separated, so neither is looked for in the files; NULL until a start reads them. Event-log pruning never touches it.
+#: `archive/docs/...` once archived), found by `key` (`doc-N`), which an archived doc may share. `id` is the doc's front
+#: matter UUID, else one minted when it is indexed. The file holds the content, of any type; a Markdown file keeps its title
+#: and type in its front matter too. `names` holds a Markdown doc's UUID and former ids, space-separated, so neither is
+#: looked for in the files; NULL until a start reads them. Event-log pruning never touches it.
 doc_index = Table(
     "doc_index",
     metadata,
-    Column("path", String, primary_key=True),
-    Column("id", String, nullable=False),
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("path", String, nullable=False, unique=True),
+    Column("key", String, nullable=False),
     Column("title", String, nullable=False),
     Column("type", String, nullable=False),
     Column("names", String, nullable=True),
-    Index("ix_doc_index_id", "id"),
+    Index("ix_doc_index_key", "key"),
 )
 
 #: One view's fold of one harness session, as plain JSON: the persisted result the analytics views combine, and no

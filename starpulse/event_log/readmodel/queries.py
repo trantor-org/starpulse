@@ -24,11 +24,15 @@ from sqlalchemy import (
 )
 
 from starpulse.event_log.readmodel.tables import criteria, tasks
-from starpulse.event_log.tables import task_links
+from starpulse.event_log.tables import milestones, task_links
 from starpulse.machine_engine.model.board_lanes import done_lanes
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
+#: The key of the milestone a Task names, as the Task model holds it: empty when it names none.
+MILESTONE = func.coalesce(
+    select(milestones.c.key).where(milestones.c.id == tasks.c.milestone_id).scalar_subquery(), ""
+).label("milestone")
 
 SUMMARY = (
     ID,
@@ -38,7 +42,7 @@ SUMMARY = (
     tasks.c.type,
     tasks.c.state,
     tasks.c.priority,
-    tasks.c.milestone,
+    MILESTONE,
     tasks.c.assignee,
     tasks.c.previous,
     tasks.c.released,
@@ -155,23 +159,21 @@ def citing(ref: str, any_case: bool = False) -> Select[Any]:
 def _cold(done: str, since: float) -> ColumnElement[bool]:
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))
     return and_(
-        tasks.c.archived == false(), lane.in_(done_lanes(done)), tasks.c.updated_at < since, tasks.c.milestone != ""
+        tasks.c.archived == false(),
+        lane.in_(done_lanes(done)),
+        tasks.c.updated_at < since,
+        tasks.c.milestone_id.is_not(None),
     )
 
 
 def milestone_done(done: str, since: float) -> Select[Any]:
     """How many Done Tasks each milestone holds that `live` leaves out: unarchived and last changed before `since`."""
-    return (
-        select(tasks.c.milestone, func.count())
-        .where(_cold(done, since))
-        .group_by(tasks.c.milestone)
-        .order_by(tasks.c.milestone)
-    )
+    return select(MILESTONE, func.count()).where(_cold(done, since)).group_by(tasks.c.milestone_id).order_by(MILESTONE)
 
 
 def cold_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Tasks `milestone_done` counts, each with its milestone; `only` limits them to one."""
-    query = select(tasks.c.id, tasks.c.milestone).where(_cold(done, since)).order_by(tasks.c.id)
+    query = select(tasks.c.id, MILESTONE).where(_cold(done, since)).order_by(tasks.c.id)
     return query if only is None else query.where(tasks.c.id == only)
 
 
@@ -235,7 +237,8 @@ def archived_count(milestone: str | None = None, label: str | None = None) -> Se
         query = query.where(or_(quoted > 0, escape > 0))
         each = func.json_each(tasks.c.labels).table_valued("value")
         query = query.where(select(each.c.value).where(each.c.value == label).exists())
-    return query if milestone is None else query.where(tasks.c.milestone == milestone)
+    named = select(milestones.c.id).where(milestones.c.key == milestone).scalar_subquery()
+    return query if milestone is None else query.where(tasks.c.milestone_id == named)
 
 
 def archived_ids(since: float | None = None) -> Select[Any]:
@@ -252,7 +255,7 @@ def archived_since(since: float) -> Select[Any]:
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
     archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
-    entry = (ID, tasks.c.state, tasks.c.updated_at, tasks.c.title, tasks.c.milestone, tasks.c.labels)
+    entry = (ID, tasks.c.state, tasks.c.updated_at, tasks.c.title, MILESTONE, tasks.c.labels)
     return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.profile)
 
 
@@ -287,7 +290,17 @@ def spend_splits(task_id: str) -> Select[Any, Any, Any]:
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
     """Each Task's id, title, milestone, labels, kind, size and profile, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
-    query = select(ID, tasks.c.title, tasks.c.milestone, tasks.c.labels, tasks.c.kind, tasks.c.size, tasks.c.aliases, tasks.c.members, tasks.c.profile)
+    query = select(
+        ID,
+        tasks.c.title,
+        MILESTONE,
+        tasks.c.labels,
+        tasks.c.kind,
+        tasks.c.size,
+        tasks.c.aliases,
+        tasks.c.members,
+        tasks.c.profile,
+    )
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 

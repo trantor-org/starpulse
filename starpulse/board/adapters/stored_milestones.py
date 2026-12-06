@@ -36,7 +36,7 @@ KIND = "milestone"
 WRITER = "board-api"
 _TEXTS = ("outcome", "retro")
 _LISTS = ("specs", "adrs")
-_FIELDS = ("id", "uuid", "title", "outcome", "description", "retro", "specs", "adrs")
+_FIELDS = ("title", "outcome", "description", "retro", "specs", "adrs")
 _SECTIONS = (("Outcome", "outcome"), ("Spec", "specs"), ("ADRs", "adrs"), ("Retro", "retro"))
 
 Engines = Callable[[], Engine | None]
@@ -52,13 +52,15 @@ def _description(record: Mapping[str, Any]) -> str:
 
 def _record(row: Any) -> dict[str, Any]:
     """The row's fields, a spec or ADR link stored as a doc's file path before links were ids read as its id."""
-    fields = {field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS}
+    fields = {"id": row.key, "uuid": row.id} | {
+        field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS
+    }
     # a row is never renamed: it carries no keys a rename left
     return {**fields, "aliases": [], "description": _description(fields), "archived": bool(row.archived)}
 
 
 def _row(db: Connection, milestone: str) -> Any:
-    return db.execute(select(milestones).where(or_(milestones.c.id == milestone, milestones.c.uuid == milestone))).first()
+    return db.execute(select(milestones).where(or_(milestones.c.key == milestone, milestones.c.id == milestone))).first()
 
 
 def _number(milestone: str) -> int:
@@ -124,14 +126,24 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock, bound.begin() as db:
-            stored = max((_number(ident) for ident in db.execute(select(milestones.c.id)).scalars()), default=-1)
+            stored = max((_number(ident) for ident in db.execute(select(milestones.c.key)).scalars()), default=-1)
             milestone = f"m-{stored + 1}"
             fields = {
                 "id": milestone, "uuid": item_uuid.mint(), "title": title.strip(), "outcome": "", "description": "",
                 "retro": RETRO_MARKER, "specs": [], "adrs": [], **given,
             }
             written = _append(db, milestone, "milestone-created", fields)
-            db.execute(insert(milestones).values(**fields, archived=False, at=written.at, event_id=written.event_id))
+            stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
+            db.execute(
+                insert(milestones).values(
+                    id=fields["uuid"],
+                    key=milestone,
+                    **stored_fields,
+                    archived=False,
+                    at=written.at,
+                    event_id=written.event_id,
+                )
+            )
         return Written(True, milestone)
 
     return create
@@ -144,7 +156,7 @@ def editor(engine: Engines, root: Path) -> MilestoneEditor:
         if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
         bound, row = found
-        milestone = row.id
+        milestone = row.key
         try:
             if unknown := sorted(changes.keys() - {"title", *_TEXTS, *_LISTS}):
                 raise ValueError(f"{unknown[0]} is not an editable field")
@@ -170,7 +182,7 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
         if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
         bound, row = found
-        milestone = row.id
+        milestone = row.key
         if (open_tasks := holding({milestone, row.title})) is None:
             return Written(False, f"{milestone}: the board reads no task history yet, so it cannot tell its tasks are done")
         if open_tasks:
@@ -193,7 +205,7 @@ def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
         if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
         bound, row = found
-        milestone = row.id
+        milestone = row.key
         if not row.archived:
             return Written(False, f"{milestone} is already open")
         _write(bound, milestone, "milestone-restored", {}, {"archived": False})
@@ -215,10 +227,10 @@ def reopener(engine: Engines, restore_doc: DocRestorer) -> Callable[[str], None]
             return
         with bound.connect() as db:
             rows = list(db.execute(select(milestones)))
-        named = [row for row in rows if wanted in {row.id.casefold(), row.title.casefold()}]
+        named = [row for row in rows if wanted in {row.key.casefold(), row.title.casefold()}]
         if all(row.archived for row in named):
             for row in named:
-                restore(row.id)
+                restore(row.key)
 
     return reopen
 
@@ -228,8 +240,8 @@ def _missing(milestone: str) -> Written:
 
 
 def _stored(engine: Engines, milestone: str) -> tuple[Engine, Any] | None:
-    """The attached engine and the row `milestone` names by id or UUID, else None: a write keys its event and its row
-    update on the row's id."""
+    """The attached engine and the row `milestone` names by key or UUID, else None: a write keys its event and its row
+    update on the row's key."""
     if (bound := engine()) is None:
         return None
     with bound.connect() as db:
@@ -241,6 +253,6 @@ def _write(bound: Engine, milestone: str, kind: str, payload: Mapping[str, Any],
         written = _append(db, milestone, kind, payload)
         db.execute(
             update(milestones)
-            .where(milestones.c.id == milestone)
+            .where(milestones.c.key == milestone)
             .values(**values, at=written.at, event_id=written.event_id)
         )

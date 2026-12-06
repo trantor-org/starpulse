@@ -42,7 +42,8 @@ tasks = Table(
     Column("type", String, nullable=False),
     Column("state", String, nullable=False),
     Column("priority", String, nullable=False),
-    Column("milestone", String, nullable=False),
+    #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
+    Column("milestone_id", String, nullable=True),
     Column("assignee", String, nullable=False),
     Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
@@ -100,7 +101,7 @@ tasks = Table(
     Index("ix_tasks_lower_id", text("lower(key)")),
     Index("ix_tasks_live_id", "id", sqlite_where=text("archived = 0")),
     Index("ix_tasks_live_state", "state", "id", sqlite_where=text("archived = 0")),
-    Index("ix_tasks_live_milestone", "milestone", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived = 0")),
     Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived = 0")),
     Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
     Index("ix_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
@@ -122,7 +123,7 @@ Index(
 #: The same order within each milestone, for one milestone's pages and count.
 Index(
     "ix_tasks_archived_milestone",
-    tasks.c.milestone,
+    tasks.c.milestone_id,
     tasks.c.updated_at.desc(),
     tasks.c.id,
     sqlite_where=text("archived = 1"),
