@@ -19,7 +19,9 @@ FAILED = "starts.failed"
 VERBS = ("resume", "revive", "restart", "launch")
 
 _TRANSIENT = re.compile(
-    r"did not answer|timed out|is still starting|claim was not recorded|no \w+ headroom|task sessions are live", re.IGNORECASE
+    r"did not answer|timed out|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
+    r"|has no \S.* yet|is not a session its harness confirms live",
+    re.IGNORECASE,
 )
 
 
@@ -80,8 +82,11 @@ def forgive(log: EventLog, task: str) -> None:
 
 def transient(text: str) -> bool:
     """Whether `text` names the board or the session-start service not answering or timing out, no room for the
-    process, the task's first start still under way, or a started session whose claim a locked store dropped: the next
-    start may pass, so neither the scheduler nor the task actor parks the task on it."""
+    process, the task's first start still under way, a started session whose claim a locked store dropped, or a
+    pane whose harness has not yet confirmed its id live (a fresh Cursor pane's conversation id, or any session the
+    board's own live check has not caught up to): the next start may pass, so neither the scheduler nor the task
+    actor parks the task on it, and the scheduler keeps retrying the one task rather than moving to the next Ready
+    one each round."""
     return _TRANSIENT.search(text) is not None
 
 
