@@ -820,7 +820,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 #### Top level
 
 - `database_url` (text): The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
-- `event_log_retention_days` (whole number, 1 or more, default `7`): How long `serve` keeps the event log's rows: `starpulse event-log prune` (a daily job) prunes older ones, so the table, a SQLite file and every reader's replay at boot stay bounded. A reader that was down longer than this resumes at the oldest kept row. The `machine:events` stream is exempt: the prune never deletes it, because a read-model rebuild refolds every machine's tasks from it. Its first run also puts the archived rows of that stream back at their archived `id`, once. A whole number of days.
+- `event_log_retention_days` (whole number, 1 or more, default `7`): How long `serve` keeps the event log's rows and untasked machine events: `starpulse event-log prune` (a daily job) prunes older ones, so the tables, a SQLite file and every reader's replay at boot stay bounded. A Done Task's machine events go at any age, and an open Task keeps all of its own. A reader that was down longer than this resumes at the oldest kept row and logs a gap. A whole number of days.
 - `event_log_archive_dir` (text, default `"starpulse-archive"`): Where `starpulse event-log prune` writes each row it prunes, before it deletes the row (see Event log archive): a directory, relative to this file unless absolute.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
@@ -1491,9 +1491,17 @@ file per UTC day of the row's `at`, named `YYYY-MM-DD.jsonl.gz`. A later pass th
 day's file, which is then several gzip members in a row; `gzip` and DuckDB read them as one stream. A pass writes and
 fsyncs a batch of rows, 1000 at most, before it deletes that batch, so a write that fails (disk full, directory not
 writable) deletes nothing and logs the failure, and the next run retries. A crash between the write and the
-delete archives those rows again, so a reader of the archive keys a row on `id`.
+delete archives those rows again, so a reader of the archive keys a line on `(stream, event_id)`: one machine event can leave both a
+`machine:events` line and a `machine_events` line.
 
-Each line is one JSON object with every column of `events`:
+The same pass archives machine events from `machine_events` into the same day files, by the UTC day each
+occurred: a Done Task's, whatever their age, and untasked ones older than `event_log_retention_days`. An open Task keeps
+all of its events. A Task's Trajectory, Stays and daily report are stored as each event is recorded, so they read whole
+afterward, and no page reads the archive. Such a line has `"stream":"machine_events"`, the row's other columns in
+`fields`, and the time it occurred in `at`. A reader of the event log whose cursor is older than the oldest retained row
+logs a warning naming the gap.
+
+Each event-log line is one JSON object with every column of `events`:
 
 ```json
 {"id":1,"stream":"machine:events","event_id":"evt-1","fields":{"machine":"m","event":"A"},"at":1788307200.5}

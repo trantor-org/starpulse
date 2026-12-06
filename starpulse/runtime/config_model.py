@@ -30,9 +30,7 @@ EnvName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
 WORKER_MEMORY_MB = {"api": (4096, 8192), "contexts": (1536, 3072), "pulls": (1024, 2048)}
 
 #: The per-context `[worker_memory]` keys `serve` once took, one for each child it supervised.
-_RETIRED_MEMORY = frozenset(
-    {"scheduler", "runs", "flow-metrics", "search", "board", *ADAPTER_CONTEXTS, "temporal"}
-)
+_RETIRED_MEMORY = frozenset({"scheduler", "runs", "flow-metrics", "search", "board", *ADAPTER_CONTEXTS, "temporal"})
 
 #: A phase id in a `[sequences]` table: lowercase words joined by `_` or `-`.
 PhaseId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9]*([_-][a-z0-9]+)*$")]
@@ -136,7 +134,11 @@ class ViewFile(_Table):
 
     model_config = ConfigDict(title="[[views]]")
 
-    name: str = Field(min_length=1, pattern=r"^[^/]+$", description="The view's name, which `GET /api/views/<name>` reads its document by; unique.")
+    name: str = Field(
+        min_length=1,
+        pattern=r"^[^/]+$",
+        description="The view's name, which `GET /api/views/<name>` reads its document by; unique.",
+    )
     query: str = Field(
         description=(
             "The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a "
@@ -410,12 +412,10 @@ class ConfigFile(_Table):
         default=7,
         ge=1,
         description=(
-            "How long `serve` keeps the event log's rows: `starpulse event-log prune` (a daily job) prunes older ones, so the "
-            "table, a SQLite file and every reader's replay at boot stay bounded. A reader that was down longer than this "
-            "resumes at the oldest kept row. The `machine:events` "
-            "stream is exempt: the prune never deletes it, because a read-model rebuild refolds every machine's tasks "
-            "from it. Its first run also puts the archived rows of that stream back at their archived "
-            "`id`, once. A whole number of days."
+            "How long `serve` keeps the event log's rows and untasked machine events: `starpulse event-log prune` (a daily "
+            "job) prunes older ones, so the tables, a SQLite file and every reader's replay at boot stay bounded. A Done "
+            "Task's machine events go at any age, and an open Task keeps all of its own. A reader that was down longer than "
+            "this resumes at the oldest kept row and logs a gap. A whole number of days."
         ),
     )
     event_log_archive_dir: str = Field(
@@ -458,13 +458,19 @@ class ConfigFile(_Table):
         ),
     )
     port: int = Field(
-        default=8766, ge=1, le=65535, description=(
+        default=8766,
+        ge=1,
+        le=65535,
+        description=(
             "The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled "
             "`[bridge]` listener on the same host and port is refused at load."
         ),
     )
     reload_port: int = Field(
-        default=8768, ge=1, le=65535, description=(
+        default=8768,
+        ge=1,
+        le=65535,
+        description=(
             "The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same "
             "config. Give each config on one machine its own; a port another listener holds stops `serve` at start."
         ),
@@ -583,7 +589,8 @@ class ConfigFile(_Table):
         description="What harness telemetry is read against (see docs/sources.md).",
     )
     search: dict[str, Any] | None = Field(
-        default=None, description="Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md)."
+        default=None,
+        description="Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md).",
     )
     project: dict[str, Any] | None = Field(
         default=None, description="The project's own command line for each step a shipped skill names."

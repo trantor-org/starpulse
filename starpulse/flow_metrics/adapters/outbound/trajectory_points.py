@@ -7,12 +7,12 @@ move to a UUID that already has one, so a read takes the points of every code na
 
 import json
 
-from sqlalchemy import Column, ColumnElement, Connection, Row, bindparam, func, insert, select
+from sqlalchemy import Column, ColumnElement, Connection, Row, Select, bindparam, func, insert, select
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import trajectory_codes, trajectory_points, trajectory_tasks
 
-__all__ = ["add", "of_task", "path_of"]
+__all__ = ["add", "events", "of_task", "path_of"]
 
 #: The next place among a task's points of one time, which keeps them in the order they were recorded.
 _SEQ = (
@@ -36,6 +36,21 @@ def add(db: Connection, task: str, machine: str, event: str, state: str | None, 
     values = {name: _code(db, trajectory_codes.c.text, value) for name, value in codes.items()}
     point = insert(trajectory_points).values(task=bindparam("point_task"), at=bindparam("point_at"), seq=_SEQ, **values)
     db.execute(point, {"point_task": _code(db, trajectory_tasks.c.task_uuid, task_uuid.of(task)), "point_at": at})
+
+
+def events(since: float | None) -> Select:
+    """Every Task's points at or after epoch `since` (None: all) as `(machine, key, at, event)`, oldest first."""
+    p, t = trajectory_points.c, trajectory_tasks.c
+    machine, event = trajectory_codes.alias("machine"), trajectory_codes.alias("event")
+    query = (
+        select(machine.c.text, task_uuid.key_of(t.task_uuid), p.at, event.c.text)
+        .select_from(trajectory_points)
+        .join(trajectory_tasks, t.code == p.task)
+        .join(machine, machine.c.code == p.machine)
+        .join(event, event.c.code == p.event)
+        .order_by(p.at, p.task, p.seq)
+    )
+    return query if since is None else query.where(p.at >= since)
 
 
 def of_task(db: Connection, task: str, machine: str | None = None) -> list[Row]:

@@ -1,5 +1,6 @@
-"""`starpulse event-log prune`: one pass of the event-log prune, which archives each row older than
-`event_log_retention_days` under `event_log_archive_dir` before it deletes it, and prints `event-log prune: N rows`."""
+"""`starpulse event-log prune`: one pass of the retention prune, which archives each event-log row and untasked machine
+event older than `event_log_retention_days`, and each Done Task's machine event, under `event_log_archive_dir` before it
+deletes it, and prints `event-log prune: N rows`."""
 
 import argparse
 import sys
