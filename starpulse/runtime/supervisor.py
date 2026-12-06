@@ -149,7 +149,7 @@ class _Beside:
 
     name: str
     child: _Child
-    old: Any
+    old: Any  # None for a child `hold` ended: nothing to end once the replacement serves
     before: tuple[float, float, int]
     ready: int
     go: int | None
@@ -398,7 +398,8 @@ class Supervisor:
         dropped.
 
         Each child that can run beside its old one (the Page API, and a standby one) is started beside it, all before
-        any is waited on; each old one ends once its replacement is serving. A replacement that exits `EX_TEMPFAIL` (a
+        any is waited on; each old one ends once its replacement is serving, and after `hold` (no old one) the same
+        wait gates the report. A replacement that exits `EX_TEMPFAIL` (a
         store its old child still wrote) starts again up to `_BUSY_RETRIES` times. Raises `ReloadError` when a
         replacement exited before serving otherwise, its old child kept; `serve` keeps supervising on any raise."""
         started = time.monotonic()
@@ -424,7 +425,7 @@ class Supervisor:
         try:
             for name, child in self._children.items():
                 child.failures = 0
-                if child.proc is not None and child.proc.poll() is None and self._beside(name):
+                if self._beside(name) and (child.proc is None or child.proc.poll() is None):  # None: held
                     beside.append(self._start_beside(name, child, child.proc))
             for name, child in self._children.items():
                 if not any(pending.child is child for pending in beside):
@@ -545,6 +546,9 @@ class Supervisor:
                 return
             logger.error("worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code)
             failures.append(f"{p.name}: the replacement exited with {code} before it was serving")
+            return
+        if p.old is None:
+            self._close(p)
             return
         p.old.terminate()
         ended.append((p, time.monotonic() + self._grace))

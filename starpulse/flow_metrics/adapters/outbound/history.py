@@ -333,10 +333,12 @@ class HistoryStore:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
             mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            rows = [(point.at, point.event, point.state) for point in points] or db.execute(
-                select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)
-            ).all()
-            path, _ = machine_steps(machine, [tuple(r) for r in rows])
+            points = points or (trajectory_points.of_task(db, task, row["machine"]) if task else [])
+            stored = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            archived = [(point.at, point.event, point.state) for point in points]
+            seen = {(at, event) for at, event, _ in archived}
+            rows = archived + [tuple(r) for r in stored if (r[0], r[1]) not in seen]
+            path, _ = machine_steps(machine, rows)
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
         else:
             before, last = newest[1], (newest[0], newest[1])
