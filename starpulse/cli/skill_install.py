@@ -13,7 +13,7 @@ import json
 import shutil
 from pathlib import Path
 
-import yaml
+lazy import yaml
 
 from starpulse.sessions.harness import ADAPTERS, configured
 
