@@ -22,7 +22,7 @@ if [ "$mode" = changed ]; then
     case $file in
       starpulse/web/src/*) tests=related; related="$related ${file#starpulse/web/}" ;;
       starpulse/web/*) tests=all; break ;;
-      starpulse/schemas/api.schema.json) tests=all; break ;;
+      starpulse/schemas/openapi.json) tests=all; break ;;
       design/elements/index.html) tests=related; related="$related src/shared/styleTokens.test.ts" ;;
     esac
   done

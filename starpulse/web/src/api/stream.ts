@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { Cue, Dag, Delta, Domain, Jobs, LedgerRow, Machine, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { Cue, Dag, Delta, Domain, GraphMachine, Jobs, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
@@ -96,7 +96,7 @@ interface GqlChange {
 type GqlRow = GqlMachineTask & { machine: string };
 interface Read {
   tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks?: GqlRow[] };
-  board: { taskPrefix: string; roles: Roles; machines: Machine[] & { name: string }[] };
+  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[] };
 }
 
 const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
@@ -138,7 +138,7 @@ interface Held {
   done: Record<string, number>;
   archived: number;
   roles: Roles;
-  machines: Machine[];
+  machines: GraphMachine[];
   dags: Dag[];
   domains: Domain[];
   cues: Cue[];
@@ -237,9 +237,9 @@ function foldMarks(held: Held, marks: LedgerMarks): boolean {
 /** The snapshot the page draws from what is held, at `now`. */
 function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   const flows = held.machines.map((machine) => ({
-    name: machine.name as string,
+    name: machine.name,
     machine,
-    agents: [...(machine.name === "board" ? held.cards : (held.others.get(machine.name as string) ?? new Map<string, RawTask>())).values()],
+    agents: [...(machine.name === "board" ? held.cards : (held.others.get(machine.name) ?? new Map<string, RawTask>())).values()],
     names: [] as string[],
   }));
   const ties = deriveTies(flows, now);

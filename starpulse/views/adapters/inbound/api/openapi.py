@@ -1,9 +1,10 @@
 """`GET /api/openapi`: the OpenAPI document of every route; `GET /swagger` draws it as a Swagger page."""
 
+import json
+
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
-from starpulse.contracts.api.openapi import render
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 
@@ -29,7 +30,7 @@ PAGE = f"""<!doctype html>
 
 @reading
 def openapi(request: Request) -> Response:
-    return answer(request, render().encode())
+    return answer(request, (json.dumps(request.app.openapi(), indent=2) + "\n").encode())
 
 
 async def swagger(request: Request) -> Response:

@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel
-from pydantic.json_schema import models_json_schema
+from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
@@ -39,9 +39,9 @@ from starpulse.contracts.api.dto.results import (
     Started,
     TasksBatched,
 )
+from starpulse.contracts.api.dto.snapshot import Snapshot
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
-from starpulse.contracts.api.schema import _Generator
 
 #: Where a document keeps the schema of the model named.
 REF = "#/components/schemas/{model}"
@@ -139,37 +139,29 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
     return []
 
 
-#: The tag of each route by the first segment of its path after `/api`, and what the tag groups.
+#: The REST resources, each its own tag: a route's first path segment after `/api`, and what the tag groups.
 TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
-    "board": "The board snapshot, its flows, machines, harnesses and history",
+    "incidents": "Incident tasks, opened through the task actor",
+    "machines": "The declared lifecycle machines",
+    "harnesses": "The harnesses and their windows",
+    "daily-reports": "A machine's daily counts and durations",
+    "policies": "Policies, each a named, versioned list of bindings",
     "milestones": "Milestones",
     "docs": "Docs",
-    "policies": "Policies, each a named, versioned list of bindings",
-    "jobs": "Workflows, their runs, and Admin's settings (the scheduler, display and theme)",
-    "ingest": "Events and webhooks that feed the board",
-    "ops": "Health and the diagnostics of the server",
-    "graphql": "Task reads by a GraphQL query, and the queries views store",
-}
-_SEGMENT_TAG = {
-    **dict.fromkeys(
-        "task task-diff task-cost-to-go tasks move start edit archive verdict rating "
-        "miss restore dispatch review complete reopen incidents".split(),
-        "tasks",
-    ),
-    **dict.fromkeys("machines harnesses history daily-reports".split(), "board"),
-    **dict.fromkeys("jobs admin".split(), "jobs"),
-    "intake": "ingest",
-    **dict.fromkeys("doctor health steps".split(), "ops"),
-    "milestones": "milestones",
-    "docs": "docs",
-    "policies": "policies",
-    **dict.fromkeys("graphql views".split(), "graphql"),
+    "jobs": "Workflows and their runs",
+    "admin": "Admin's settings (the scheduler, display and theme)",
+    "views": "The queries views store",
+    "graphql": "Task reads by a GraphQL query",
+    "intake": "Events and webhooks that feed the board",
+    "doctor": "The diagnostics of the server",
+    "health": "Whether the server is ready",
+    "steps": "The seconds each step of an agent command took",
 }
 
 
 def tag(path: str) -> str:
-    return _SEGMENT_TAG[path.split("/")[2 if path.startswith("/api/") else 1]]
+    return path.removeprefix("/api").split("/")[1]
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."
@@ -191,11 +183,22 @@ def parameters(path: str, op: Op) -> list[dict[str, Any]]:
     )
 
 
+class _Generator(GenerateJsonSchema):
+    """Titles only models: a field's title only repeats its name."""
+
+    def field_title_should_be_set(self, schema: Any) -> bool:
+        return False
+
+
+#: The bodies only a stream sends, which no operation's schema names: the document holds them for the page's types.
+_STREAMED = (Snapshot,)
+
+
 def components(operations: Iterable[tuple[str, Op]]) -> dict[str, Any]:
-    """The component schemas a document of `operations`, each a method and what it declares, refers to: a model a
-    request takes as validation reads it, one only answered as it serializes."""
+    """The component schemas of a document of `operations`, each a method and what it declares, and of the stream
+    bodies: a model a request takes as validation reads it, one only answered as it serializes."""
     requests: set[type[BaseModel]] = set()
-    answered: set[type[BaseModel]] = set()
+    answered: set[type[BaseModel]] = set(_STREAMED)
     refusals = [model for models in REFUSED.values() for model in models]
     for method, op in operations:
         requests.update(() if isinstance(op.request, str) else models_of(op.request))

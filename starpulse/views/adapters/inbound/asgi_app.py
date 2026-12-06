@@ -35,8 +35,8 @@ from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.board.model.seam import Board
+from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
-from starpulse.contracts.api.registry import EXCLUDED
 from starpulse.event_log.caught_up import CaughtUp
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
@@ -78,6 +78,9 @@ STREAM_LIMIT = 256
 
 #: The Vite build names every file under it by its content's digest, so a new build never reuses a name.
 _ASSETS = "/assets/"
+
+#: The routes the app serves that are no JSON API route, so its OpenAPI document names none of them.
+EXCLUDED = frozenset({("GET", "/api/openapi"), ("GET", "/metrics"), ("GET", "/swagger")})
 
 
 _KEPT = "public, max-age=31536000, immutable"
@@ -410,6 +413,9 @@ class PageApp:
             lifespan=self._scrape_rendered,
             title="StarPulse API",
             version="1",
+            description="Every route `starpulse serve` answers.",
+            servers=[{"url": "/"}],
+            openapi_tags=[{"name": name, "description": text} for name, text in TAGS.items()],
             openapi_url=None,
             docs_url=None,
             redoc_url=None,

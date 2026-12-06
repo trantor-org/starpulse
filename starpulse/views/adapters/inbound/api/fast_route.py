@@ -3,6 +3,7 @@ a HEAD answered as the GET it follows."""
 
 import functools
 import operator
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -67,6 +68,8 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         )
         extra["requestBody"] = {"required": method != "DELETE", "content": {media: {"schema": schema}}}
     return {
+        # the lane's board tools are keyed by these names (`cli/lane_api.py`)
+        "operation_id": f"{method.lower()}_{re.sub(r'\W+', '_', path).strip('_')}",
         "summary": op.summary,
         "description": op.description or None,
         "tags": [tag(path)],

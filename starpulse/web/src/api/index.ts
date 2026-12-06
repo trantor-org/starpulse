@@ -16,8 +16,8 @@ export interface TrailStep {
   id?: string | null;
 }
 
-/** `T` with its `K` field typed `V`: `Omit` would turn every field into `unknown`, since the generated types keep an index signature. */
-type With<T, K extends string, V> = { [P in keyof T as string extends P ? never : P]: P extends K ? V : T[P] };
+/** `T` with its `K` field typed `V`. */
+type With<T, K extends keyof T, V> = { [P in keyof T]: P extends K ? V : T[P] };
 
 /** A task as the page holds it: the wire's with its trail decoded, plus `today`, set only on a dot the page draws for a day's arrival. */
 export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean };

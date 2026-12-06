@@ -1,5 +1,5 @@
-"""The OpenAPI document FastAPI generates from the routes the page app serves, written beside the registry's
-`openapi.json`: `python -m starpulse.views.adapters.inbound.fastapi_document`."""
+"""The OpenAPI document FastAPI generates from the routes the page app serves, tracked as `schemas/openapi.json`:
+`python -m starpulse.views.adapters.inbound.fastapi_document`."""
 
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.routing import api_routes
 from starpulse.views.adapters.inbound.asgi_app import PageApp
 
-FASTAPI_OPENAPI = Path(__file__).parents[3] / "schemas" / "openapi.fastapi.json"
+OPENAPI = Path(__file__).parents[3] / "schemas" / "openapi.json"
 
 
 def render() -> str:
@@ -19,4 +19,4 @@ def render() -> str:
 
 
 if __name__ == "__main__":
-    FASTAPI_OPENAPI.write_text(render())
+    OPENAPI.write_text(render())
