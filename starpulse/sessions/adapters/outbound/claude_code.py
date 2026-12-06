@@ -28,24 +28,27 @@ class ClaudeCodeSessions:
         self._entrypoint = claude_sessions.entrypoint_of(self._sessions)
         self._process = claude_sessions.live_process(self._sessions)
         self._socket = claude_sessions.live_socket(self._sessions)
+        self._identity = ClaudeCodeIdentity(self.transcripts, self._sessions)
 
     def identity(self) -> ClaudeCodeIdentity:
-        return ClaudeCodeIdentity(self.transcripts, self._sessions)
+        return self._identity
 
     def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
         return self._launch(task, verb, profile)
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
-        return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)
+        return claude_sessions.session_activity_of(
+            self.transcripts, self._sessions, self._identity.resolve(assignee), now=now
+        )
 
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
     def entrypoint(self, session: str) -> str:
-        return self._entrypoint(session)
+        return self._entrypoint(self._identity.resolve(session))
 
     def local_id(self, session: str) -> str:
-        return claude_sessions.local_id(self._sessions, session)
+        return claude_sessions.local_id(self._sessions, self._identity.resolve(session))
 
     def consumer_id(self, name: str) -> str:
         bridge = _URL_HOLDER.fullmatch(name)
@@ -53,13 +56,15 @@ class ClaudeCodeSessions:
 
     def consumer_ids(self, names: Collection[str]) -> set[str]:
         bridges = [bridge[1] for name in names if (bridge := _URL_HOLDER.fullmatch(name))]
-        return claude_sessions.local_ids(self._sessions, bridges)
+        found = claude_sessions.local_ids(self._sessions, bridges)
+        resumed = {bridge: self._identity.resolve(f"https://claude.ai/code/{bridge}") for bridge in bridges}
+        return found | {session for session in resumed.values() if not session.startswith("https:")}
 
     def process(self, session: str) -> tuple[str, int] | None:
-        return self._process(session)
+        return self._process(self._identity.resolve(session))
 
     def socket(self, session: str) -> str | None:
-        return self._socket(session)
+        return self._socket(self._identity.resolve(session))
 
     def notifier(
         self, resume: Sequence[str], delivered: Callable[[str, Sequence[Line]], None]

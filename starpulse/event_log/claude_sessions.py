@@ -32,6 +32,7 @@ __all__ = [
     "live_session",
     "live_socket",
     "local_id",
+    "running_session_ids",
     "session_activity",
     "sessions_dir",
     "terminal_halt",
@@ -269,6 +270,11 @@ def _records(sessions: Path) -> list[dict[str, Any]]:
 def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) -> Iterator[dict[str, Any]]:
     """The records `match` accepts whose process runs: liveness costs a process lookup, so it is read only for a match."""
     return (record for record in _records(sessions) if match(record) and _running(record))
+
+
+def running_session_ids(sessions: Path) -> list[str]:
+    """The transcript id of each running session."""
+    return [str(record.get("sessionId", "")) for record in _running_records(sessions, lambda record: True)]
 
 
 def record_of(sessions: Path, session: str) -> dict[str, Any] | None:

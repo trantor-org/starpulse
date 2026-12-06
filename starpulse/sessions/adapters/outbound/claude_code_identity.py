@@ -12,7 +12,9 @@ from starpulse.event_log.claude_sessions import (
     TAIL_BYTES,
     live_session,
     record_of,
+    running_session_ids,
     tail,
+    transcript_path,
 )
 
 _BRIDGE_FIELD = re.compile(r'"bridgeSessionId"\s*:\s*"([^"]+)"')
@@ -53,7 +55,22 @@ class ClaudeCodeIdentity:
 
     def live(self, session: str) -> bool:
         """Whether a running Claude Code process is registered for `session`, by any id it declares."""
-        return live_session(self._sessions, session)
+        return live_session(self._sessions, self.resolve(session))
+
+    def resolve(self, session: str) -> str:
+        """`session`, or for a bridge URL or id no running record carries, the id of the running session whose
+        transcript declares it: a restart may give the same session a new bridge id."""
+        bridge = BRIDGE_ID.fullmatch(session)
+        if not bridge or record_of(self._sessions, session) is not None:
+            return session
+        running = running_session_ids(self._sessions)
+        return next((sid for sid in running if bridge[1] in self._bridges(sid)), session)
+
+    def _bridges(self, session: str) -> set[str]:
+        # `transcript_path` remembers where each is: a glob per running session would walk every project each time.
+        path = transcript_path(self._transcripts, session)
+        found = _BRIDGE_FIELD.findall(_ends(path)) if path else []
+        return {match[1] for match in map(BRIDGE_ID.fullmatch, found) if match}
 
     def _from_record(self, session: str) -> frozenset[str]:
         if (record := record_of(self._sessions, session)) is None:
