@@ -21,9 +21,8 @@ import re
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
-from starpulse.contracts.signals import CLAUDE_CODE, Signal, claim_key, claimed, main_thread_source
+from starpulse.contracts.signals import CLAUDE_CODE, Signal, main_thread_source
 from starpulse.harness_telemetry.adapters.inbound.otlp import BRANCH, _attributes, _epoch, _records
 from starpulse.harness_telemetry.model.activity import SHELLS, activities, elide_heredocs, paths
 from starpulse.harness_telemetry.model.intent_classification import intent_label
@@ -38,13 +37,6 @@ lazy from starpulse.harness_telemetry.adapters.outbound import step_seconds
 __all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]
 
 log = logging.getLogger(__name__)
-
-
-class ClaimUnreadable(Exception):
-    """The stored claims could not be read, which is not the same as a session having claimed nothing."""
-
-#: `git switch` or `git checkout`, its flags, then the ref it names (never a `--` pathspec).
-_SWITCH = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:switch|checkout)\s+((?:-(?!-\s)[\w-]+\s+)*)([^\s;&|<>-][^\s;&|<>]*)")
 
 
 def _number(value: Any) -> int:
@@ -205,15 +197,8 @@ def redactor(setting: str) -> Callable[[str], str]:
     return found
 
 
-def _named_text(attributes: dict[str, Any]) -> str:
-    """The text of a Claude Code tool result that may name a task or deliver one: a shell command, or the arguments
-    of a `Skill` call. Read for a match and dropped; only the task key a claim matched is ever kept."""
-    tool = str(attributes.get("tool_name") or "")
-    tool_input = _input(attributes)[0]
-    if tool in SHELLS:
-        return _command(tool_input)
-    args = tool_input.get("args") if tool == "Skill" else None
-    return args if isinstance(args, str) else ""
+#: `git switch` or `git checkout`, its flags, then the ref it names (never a `--` pathspec).
+_SWITCH = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:switch|checkout)\s+((?:-(?!-\s)[\w-]+\s+)*)([^\s;&|<>-][^\s;&|<>]*)")
 
 
 def _stored_command(attributes: dict[str, Any], redact: Callable[[str], str] | None) -> str:
@@ -237,7 +222,6 @@ def signals(
     redact: Callable[[str], str] | None = None,
     *,
     analytics: Analytics | None = None,
-    keys: TaskKeys | None = None,
 ) -> list[Signal]:
     """The signals in an OTLP logs payload, in the order it carries them; records of events not read are skipped.
 
@@ -299,36 +283,25 @@ def signals(
                     entrypoint=entrypoint,
                 )
             )
-        if name == "tool_result" and (text := _named_text(a)):
-            if (task := claimed(text, reading.claims, keys)) is not None:
-                found.append(
-                    Signal(
-                        CLAUDE_CODE,
-                        session,
-                        "claim",
-                        at,
-                        claim_key(key),
-                        branch,
-                        name=task,
-                        turn=turn,
-                        eval=purpose,
-                        entrypoint=entrypoint,
-                    )
+        if (
+            reading.completion_call
+            and name == "tool_result"
+            and str(a.get("tool_name")) in SHELLS
+            and reading.completion_call.search(_command(_input(a)[0]))
+        ):
+            found.append(
+                Signal(
+                    CLAUDE_CODE,
+                    session,
+                    "deliver",
+                    at,
+                    f"{key}:deliver",
+                    branch,
+                    turn=turn,
+                    eval=purpose,
+                    entrypoint=entrypoint,
                 )
-            if reading.completion_call and str(a.get("tool_name")) in SHELLS and reading.completion_call.search(text):
-                found.append(
-                    Signal(
-                        CLAUDE_CODE,
-                        session,
-                        "deliver",
-                        at,
-                        f"{key}:deliver",
-                        branch,
-                        turn=turn,
-                        eval=purpose,
-                        entrypoint=entrypoint,
-                    )
-                )
+            )
     return found
 
 
@@ -337,13 +310,11 @@ class TelemetryLog:
     (`SessionLedger`), and no signal is kept past it.
 
     `publish` fails open like the log: a store that cannot be written drops the export's signals, never the export. A
-    replayed export changes no fold. `keys` and `analytics` are the ones the folds are made under.
+    replayed export changes no fold.
     """
 
-    def __init__(self, log: EventLog, keys: TaskKeys | None = None, analytics: Analytics | None = None) -> None:
+    def __init__(self, log: EventLog) -> None:
         self._events = log
-        self._keys = keys
-        self._analytics = analytics
 
     def publish(self, found: Iterable[Signal]) -> None:
 
@@ -359,22 +330,11 @@ class TelemetryLog:
         except SQLAlchemyError:
             log.warning("session ledger unwritable; its open case is not stored", exc_info=True)
 
-    def last_claim(self, harness: str, session: str) -> tuple[str, float] | None:
-        """The task `session` last claimed in an export and when, or None when it claimed none.
-
-        Raises `ClaimUnreadable` when the folds cannot be read, so a failed read is not taken for no claim."""
-
-        try:
-            return self._ledger().last_claim(harness, session)
-        except SQLAlchemyError:
-            log.warning("session folds unreadable; no claim recalled", exc_info=True)
-            raise ClaimUnreadable(session) from None
-
     def _ledger(self):
 
-        return SessionLedger(self._events, self._keys, self._analytics)
+        return SessionLedger(self._events)
 
 
-def telemetry_log(log: EventLog, keys: TaskKeys | None = None, analytics: Analytics | None = None) -> TelemetryLog:
-    """The `TelemetryLog` of the event log `log`, folding under `keys` and `analytics`."""
-    return TelemetryLog(log, keys, analytics)
+def telemetry_log(log: EventLog) -> TelemetryLog:
+    """The `TelemetryLog` of the event log `log`."""
+    return TelemetryLog(log)

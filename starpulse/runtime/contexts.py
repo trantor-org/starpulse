@@ -373,10 +373,9 @@ def default_starters(
         return search_worker.start(config, path, base, log, own, load=load)
 
     def claude_code(own: threading.Event) -> Callable[[], None]:
-        from starpulse.board.adapters.native import task_keys
         from starpulse.harness_telemetry.adapters.inbound import claude_code as receiver
 
-        return receiver.start(config, log, own, receiving, task_keys(config.board, base))
+        return receiver.start(config, log, own, receiving)
 
     # once each: a second socket object on a descriptor would close it when the first is collected
     listening = receiving = None

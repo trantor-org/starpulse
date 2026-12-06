@@ -33,7 +33,8 @@ view leaves those sessions out.
 
 Pass the variables through `--settings`, not the shell: an `env` block in your user-level `settings.json` overrides
 `OTEL_*` variables set in the shell, so a shell export can leave a session exporting somewhere else. The session
-moves the task its branch names (`TASK-<n>` in the branch), so start Claude Code on that branch.
+moves the task the board bound it to when it dispatched it; a session the board never dispatched is keyed by its
+session id, and no branch or command names its task.
 
 The receiver decodes each export but publishes only which session moved, on which event and when; prompt,
 reply and tool text is never stored.
@@ -43,10 +44,9 @@ reply and tool text is never stored.
 The same receiver also reads each Claude Code export for what a session did, and the server folds each batch into
 per-session rows as it arrives (the `skill_cost` follower counts them into the session series on `/metrics`; no route serves them).
 
-A session is one harness session id; it has one row per task it worked, found from the branch the export names
-(`vcs.ref.head.name`), or a command or `Skill` call that matches an `[analytics]` `claims` pattern claims
-one. Every step after a claim belongs to the claimed task, until the next claim or switch, and the steps before a
-session's first claim or task-naming switch, when its launch branch names no task, belong to that first task.
+A session is one harness session id. All its steps belong to the task the board dispatched it on (its first
+dispatch), including those folded before the dispatch landed that later exports bill again; a session the board never
+dispatched has none.
 
 What the server keeps of a session is three folds, advanced as each batch of its signals arrives and stored in
 `signal_folds` beside the session's `ledger` row (the settled tail and the state the folds resume from):
@@ -55,8 +55,8 @@ What the server keeps of a session is three folds, advanced as each batch of its
   main request that held any.
 - `cost`: one row per task and skill of its model requests: the requests, a subagent's, the wasted ones, the seconds and
   the peak context.
-- `spend`: the captured, non-auxiliary steps that belong to a task, with whether each edits, each task's first claim
-  time and its compactions; the task detail's `spend` field combines them.
+- `spend`: the captured, non-auxiliary steps that belong to a task, with whether each edits, each task's claim time
+  (when the session was dispatched) and its compactions; the task detail's `spend` field combines them.
 
 A turn is the signals that share a Claude Code `prompt.id`. A prompt is labelled `injected` when its opening
 matches an `injected_openings` prefix and `human` otherwise; with an `[analytics.labeller]` configured, a `human`
@@ -94,11 +94,11 @@ folded history or the instance receives no telemetry. Its columns:
 - `phase`: `claim`, `implement`, `qa`, `deliver` or `review_fix`. The skills `qa`, `deliver`, `review-fix` and
   `cr-triage` set their phase, with two exceptions. A step under `deliver` that edits a file is `implement`. A main-thread step
   under `qa` that edits a file is `implement`, as are the session's later main-thread `qa` steps until it launches a
-  subagent (an `Agent` call, as a lens round does) or loads another skill; subagent `qa` steps stay `qa`. A step before its session's first naming signal (claim or task branch) bills to no
-  task. Every other step is `claim` until the step that carries the task's claim, or the first
-  step of the task that edits a file (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `StrReplace`) when no claim is in
-  the window, across all its sessions in the window, and `implement` after it; a task with no edit and no claim in the
-  window is all `implement`, so a window that starts mid-task does not bill its work to `claim`.
+  subagent (an `Agent` call, as a lens round does) or loads another skill; subagent `qa` steps stay `qa`. A step of a
+  session the board never dispatched bills to no task. Every other step is `claim` until the task's claim time (its
+  earliest dispatch in the window), or the first step of the task that edits a file (`Edit`, `Write`, `MultiEdit`,
+  `NotebookEdit`, `StrReplace`) when no claim is in the window, across all its sessions in the window, and
+  `implement` after it; a task with no edit and no claim in the window is all `implement`, so a window that starts mid-task does not bill its work to `claim`.
 - `steps`, `side_steps`: model requests and the subagents' share of them.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.
@@ -113,8 +113,8 @@ folded history or the instance receives no telemetry. Its columns:
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
   peers' qa. `above_norm`: `task_wte` is over 3 times `norm_wte`.
 
-Blind spot: `starting-task` stays in force through the build, so the skill alone cannot split `claim` from `implement`;
-the first edit does, and a task worked by hand with no skill loaded is still placed by it. A task with no labels has
+Blind spot: the board dispatches a session before its first request, so a dispatched session's steps are mostly
+`implement` rather than `claim`. A task with no labels has
 no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's
 2.72 M). Its own norm is per phase the sum of its members' kind × size phase norms, read from the kind and size its
@@ -131,7 +131,7 @@ its binary name or `shell_other`. An export that carries no command (`OTEL_LOG_T
 as its tool name. Claude Code caps each `tool_input` string over 512 characters, so a shell call reads its command from
 `tool_parameters.full_command`, which is whole, and falls back to `tool_input`. `uv run` is unwrapped through its flags,
 including the directory after `--project` or `--directory`. The path a file tool read or wrote is kept raw and cut at read time to an *area*, its first two
-components below an `[analytics]` root. A session no branch or claim ever ties to a task has steps with no task.
+components below an `[analytics]` root. A session the board never dispatched has steps with no task.
 
 Nothing in the server groups those activities now: the offload and correction reports read the stored Traces in
 process and group them themselves.

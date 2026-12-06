@@ -26,13 +26,10 @@ from collections.abc import Iterable
 from dataclasses import asdict
 from typing import Any, NamedTuple
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import Signal, signal_of
-from starpulse.flow_metrics.model.session_health import session_signals
 from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of
 
-__all__ = ["Folded", "apply", "cost_of", "given", "last_claim", "spend_of", "steps_of"]
+__all__ = ["Folded", "apply", "cost_of", "given", "spend_of", "steps_of"]
 
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "StrReplace"}
 _CALLS = {"tool", "skill", "decision"}
@@ -71,16 +68,14 @@ def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str
 def _fold(
     signals: list[Signal],
     carry: dict[str, Any] | None,
-    keys: TaskKeys | None,
-    analytics: Analytics | None,
     bound: str | None,
+    bound_at: float | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows of `signals`, a stretch of one session, and the carry at its end, `carry` being the one its earlier
     stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session was
     dispatched on, or to none when it is None."""
     held = carry or _carry()
-    found = session_signals(signals, keys, analytics)
-    owned = owned_of([(bound, s) for s in found], held["skill"])
+    owned = owned_of([(bound, s) for s in signals], held["skill"])
     kept = [o for o in owned if o.step["captured"] and o.step["origin"] != "auxiliary"]
     repeated, before = _repeats((c for o in kept for c in o.calls), held["before"])
     rows = [
@@ -94,11 +89,11 @@ def _fold(
         for o in owned
     ]
     claims = dict(held["claims"])
+    if bound and bound_at is not None:
+        claims[bound] = bound_at
     compactions = {task: list(times) for task, times in held["compactions"].items()}
-    for s in found if bound else ():
-        if s.kind == "claim" and s.name == bound:
-            claims.setdefault(bound, s.time)
-        elif s.kind == "compaction":
+    for s in signals if bound else ():
+        if s.kind == "compaction":
             compactions.setdefault(bound, []).append(s.time)
     return rows, {
         "skill": owned[-1].step["skill"] if owned else held["skill"],
@@ -143,22 +138,19 @@ def _settle_point(raw: list[Signal], settled: bool) -> int:
 def apply(
     state: dict[str, Any] | None,
     incoming: Iterable[Signal],
-    keys: TaskKeys | None,
-    analytics: Analytics | None = None,
     ended: bool = False,
     *,
     bound: str | None,
+    bound_at: float | None = None,
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
-    dispatched it); see the module docstring."""
-    held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "last_claim": None}
+    dispatched it) at `bound_at`, the task's claim time; see the module docstring."""
+    held = state or {"rows": [], "tail": [], "cut": None, "carry": None}
     cut, tail = held["cut"], held["tail"]
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
-    fresh, latest = [], held["last_claim"]
+    fresh = []
     for s in incoming:
-        if s.kind == "claim" and s.name and (latest is None or s.time > latest[1]):
-            latest = [s.name, s.time]
         if (cut is None or s.time > cut) and s.key not in known:
             known[s.key] = None
             fresh.append(s)
@@ -166,9 +158,9 @@ def apply(
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw, bool(settled))
     if p:
-        added, carry = _fold(raw[:p], carry, keys, analytics, bound)
+        added, carry = _fold(raw[:p], carry, bound, bound_at)
         settled, cut = [*settled, *added], raw[p - 1].time
-    open_rows, end = _fold(raw[p:], carry, keys, analytics, bound)
+    open_rows, end = _fold(raw[p:], carry, bound, bound_at)
     late = []
     if bound:  # a binding that landed after rows settled bills them too
         late = [row["step"]["key"] for row in settled if not row["named"]]
@@ -178,15 +170,8 @@ def apply(
         "tail": [known[s.key] or asdict(s) for s in raw[p:]],
         "cut": cut,
         "carry": carry,
-        "last_claim": latest,
     }
     return Folded(stored, [*settled, *open_rows], end, frozenset(late))
-
-
-def last_claim(state: dict[str, Any] | None) -> tuple[str, float] | None:
-    """The task a session's stored `state` last claimed and when, or None when it claimed none."""
-    claim = state and state["last_claim"]
-    return (claim[0], claim[1]) if claim else None
 
 
 def steps_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

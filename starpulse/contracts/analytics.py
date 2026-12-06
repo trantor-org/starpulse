@@ -21,9 +21,10 @@ tasks or skills:
   is unreachable, slow or answers nothing usable leaves the label empty. With none, no prompt is labelled.
 - `operator_tools`: tools whose result is an operator's answer, such as `AskUserQuestion` and `ExitPlanMode`. The
   answer arrives as a tool result, not a prompt, so the silence before it is the operator's wait, not the agent's.
-- `claims`: regular expressions run over each shell command and each `Skill` call's arguments. Group 1 is a task
-  key; a match under the board's key scheme says the session now works that task, and every step after it is the
-  task's until another claim. A key that differs from the board's only by case names the board's spelling.
+- `claims`: regular expressions a transcript read runs over each shell command and each `Skill` call's arguments
+  (live telemetry takes a session's task from the session map). Group 1 is a task key; a match under the board's
+  key scheme says the session now works that task, and every step after it is the task's until another claim. A key
+  that differs from the board's only by case names the board's spelling.
 - `completion_skill` and `completion_call`: a task is complete in a session that loaded the skill and ran a shell
   command matching the call.
 
