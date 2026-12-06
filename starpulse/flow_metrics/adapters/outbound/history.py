@@ -21,7 +21,6 @@ from sqlalchemy import (
     Table,
     bindparam,
     create_engine,
-    func,
     or_,
     select,
     union_all,
@@ -310,13 +309,19 @@ class HistoryStore:
         params = {"key": key, "machine": row["machine"]}
         newest = db.execute(_NEWEST, params).first()
         newest = (newest[0], newest[2]) if newest else None
+        # A Task whose rows were archived stands where its Trajectory's last point left it.
+        points = trajectory_points.of_task(db, task, row["machine"]) if task and newest is None else []
+        if points:
+            newest = (points[-1].at, points[-1].state)
         if machine is None:
             return None, (newest[0], newest[1] or "") if newest else None
         if newest is None:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
             mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            rows = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            rows = [(point.at, point.event, point.state) for point in points] or db.execute(
+                select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)
+            ).all()
             path, _ = machine_steps(machine, [tuple(r) for r in rows])
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
         else:
@@ -462,14 +467,14 @@ class HistoryStore:
 
     def machine_event_rows(self, since: float | None = None) -> list[tuple[str, str, float, str]]:
         """`(machine, key, at, event)` for every machine event at or after epoch `since` (None: all), oldest first; the key is
-        the task, or the run when the event moved one."""
+        the task, or the run when the event moved one. A Task's come from its Trajectory points, which outlast its rows,
+        and a run's from its rows."""
         c = _machine_events.c
-        query = select(c.machine, func.coalesce(task_uuid.key_of(c.task_uuid), c.run), c.occurred_at, c.event).order_by(
-            *_STEP_ORDER
-        )
+        runs = select(c.machine, c.run, c.occurred_at, c.event).where(c.task_uuid.is_(None)).order_by(*_STEP_ORDER)
         if since is not None:
-            query = query.where(c.occurred_at >= since)
-        return self._read(query)
+            runs = runs.where(c.occurred_at >= since)
+        moves = self._read(trajectory_points.events(since)) + self._read(runs)
+        return sorted(moves, key=lambda move: move[2])
 
     def lane_changes(self) -> list[tuple[str, str, str, float]]:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""

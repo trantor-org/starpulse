@@ -19,7 +19,8 @@ from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT, SESSION_MACHINES
+from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT
+from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import read_model_follow
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
+lazy from starpulse.flow_metrics.adapters.outbound import machine_archive
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.github.adapters.outbound.queue import backlogs
 lazy from starpulse.github.adapters.outbound.verdicts import Backlogs
@@ -39,7 +41,9 @@ logger = logging.getLogger(__name__)
 
 
 def _holder_activity(config: Config) -> Callable[[str], dict[str, Any]]:
-    harness = functools.cache(config.session_harness)  # built at the first card that asks, so a worker that draws none never imports it
+    harness = functools.cache(
+        config.session_harness
+    )  # built at the first card that asks, so a worker that draws none never imports it
     return lambda assignee: harness().activity(assignee, time.time())
 
 
@@ -223,22 +227,17 @@ def write_history_with_events(configured: Path | None) -> None:
     write_in_append(machine_events.STREAM, build)
 
 
-_RESTORED = "event_log_archive_restored"
-
-
 def prune_event_log(log: EventLog, config: Config, base: Path) -> int:
-    """One pass of the event-log prune, which archives each row it deletes under `event_log_archive_dir` and first,
-    once, puts the retained streams' archived rows back; the rows it pruned."""
+    """One pass of the retention prune, which archives each row it deletes under `event_log_archive_dir`: the event
+    log's rows and untasked machine events past `event_log_retention_days`, and a Done Task's machine events at any age;
+    the rows it pruned."""
     archive = base / config.event_log_archive_dir
     days = config.event_log_retention_days
-    if log.setting(_RESTORED) is None:
-        restored = log.restore(archive)
-        log.set_setting(_RESTORED, True)
-        if restored:
-            logger.info("EventLog: restored %d archived rows of the retained streams", restored)
-    pruned = log.prune(days * 86400, archive_dir=archive)
-    logger.info("EventLog: pruned %d rows older than %d days", pruned, days)
-    return pruned
+    done = declared(config, base)[0].roles.done
+    logged = log.prune(days * 86400, archive_dir=archive)
+    machine = machine_archive.prune(log.engine, days * 86400, archive_dir=archive, done=done)
+    logger.info("EventLog: pruned %d rows older than %d days and %d machine events", logged, days, machine)
+    return logged + machine
 
 
 def github_metrics(config: Any, base: Path) -> Callable[[], str]:

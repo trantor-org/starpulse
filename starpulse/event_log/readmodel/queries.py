@@ -109,6 +109,12 @@ def held_done(done: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.archived == false(), lane.in_(done_lanes(done))).order_by(tasks.c.id)
 
 
+def done_uuids(done: str) -> Select[Any]:
+    """The UUIDs of the Tasks in a done lane, archived or not."""
+    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
+    return select(tasks.c.uuid).where(lane.in_(done_lanes(done)))
+
+
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
     lane = func.lower(func.replace(tasks.c.state, " ", "_"))

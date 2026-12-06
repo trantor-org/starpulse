@@ -3,7 +3,7 @@
 Every producer on the host appends one row (`EventLog.publish`), which never raises, so reporting an event never
 fails the work that caused it; it waits out a locked store, so contention delays an event and never drops it. Every reader keeps its own cursor, the `id` of the last row it passed, and
 reads `id > cursor` (`Tail`); there are no consumer groups. A tail without a cursor replays the retained log, one
-given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which `starpulse event-log prune` (`runtime.assembly.prune_event_log`) runs, after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread, and the reader resumes at the oldest retained row.
+given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which `starpulse event-log prune` (`runtime.assembly.prune_event_log`) runs, after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread: the reader logs a warning naming the gap and resumes at the oldest retained row.
 
 The database is the history store's: SQLite by default (in WAL mode, so processes on the host append while the
 server reads) or the file a `database_url` names. Delivery is at-least-once within retention, so a handler
@@ -38,7 +38,6 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from itertools import batched
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -73,7 +72,7 @@ from starpulse.event_log.tables import events, settings, worker_state
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
 
-__all__ = ["Entry", "EventLog", "Tail", "WAL_SIZE_LIMIT", "bound_wal", "store_engine"]
+__all__ = ["Entry", "EventLog", "Tail", "WAL_SIZE_LIMIT", "archive_rows", "bound_wal", "store_engine"]
 
 logger = logging.getLogger(__name__)
 
@@ -140,9 +139,6 @@ def use_pool_role(role: str) -> None:
 #: How many rows a prune archives and deletes at a time, so a long backlog is never held in memory at once.
 _PRUNE_BATCH = 1000
 
-#: The streams the prune keeps whatever their age: `machine:events` is refolded into every machine's task placement on a
-#: read-model rebuild.
-RETAINED_STREAMS = ("machine:events",)
 # Built once: a statement made per poll recompiles its lazy attributes every time, which dominated the server's CPU
 # at ~45 live sessions (every commit wakes every tail).
 # SQLite answers a lone min or max from the primary key.
@@ -873,10 +869,9 @@ class EventLog:
         """Archive and then delete the rows older than `retention` seconds and return how many; raises when the
         database or the archive does.
 
-        Rows go to `archive_dir` first, in id order, one gzip JSONL file per UTC day of `at` (`YYYY-MM-DD.jsonl.gz`),
-        appended to when a later pass prunes more of that day. A batch is deleted only after its lines were written
-        and fsynced, so a failed write deletes nothing and a crash between write and delete archives those rows again
-        on the next pass: a reader of the archive treats `id` as its key.
+        Rows go to `archive_dir` first (`archive_rows`), in id order. A batch is deleted only after its lines were
+        written and fsynced, so a failed write deletes nothing and a crash between write and delete archives those rows
+        again on the next pass: a reader of the archive treats `(stream, event_id)` as its key.
         """
         cutoff = (time.time() if now is None else now) - retention
         engine = self.engine
@@ -885,37 +880,17 @@ class EventLog:
             with engine.connect() as db:
                 batch = db.execute(
                     select(events)
-                    .where(events.c.at < cutoff, events.c.id > last, events.c.stream.not_in(RETAINED_STREAMS))
+                    .where(events.c.at < cutoff, events.c.id > last)
                     .order_by(events.c.id)
                     .limit(_PRUNE_BATCH)
                 ).all()
             if not batch:
                 return pruned
-            _archive(archive_dir, batch)
+            archive_rows(archive_dir, batch)
             with engine.begin() as db:
-                db.execute(
-                    delete(events).where(
-                        events.c.id > last,
-                        events.c.id <= batch[-1].id,
-                        events.c.at < cutoff,
-                        events.c.stream.not_in(RETAINED_STREAMS),
-                    )
-                )
+                db.execute(delete(events).where(events.c.id > last, events.c.id <= batch[-1].id, events.c.at < cutoff))
             pruned += len(batch)
             last = batch[-1].id
-
-    def restore(self, archive_dir: Path) -> int:
-        """Put the archived rows of `RETAINED_STREAMS` back in the log at their archived `id` and return how many were
-        inserted; a row whose `id` or `event_id` the log holds is left as it is, so a second call inserts nothing.
-        Raises when the database or the archive does."""
-        restored = 0
-        for path in sorted(archive_dir.glob("*.jsonl.gz")):
-            with gzip.open(path, "rt") as day:
-                wanted = (row for row in map(json.loads, day) if row["stream"] in RETAINED_STREAMS)
-                for batch in batched(wanted, _PRUNE_BATCH):
-                    with self.engine.begin() as db:
-                        restored += db.execute(sqlite.insert(events).on_conflict_do_nothing(), list(batch)).rowcount
-        return restored
 
     def last(self, stream: str) -> int | None:
         """The cursor of `stream`'s newest row, or None when it has none; raises when the database does."""
@@ -972,6 +947,7 @@ class Tail:
         self.streams = tuple(streams or (stream,))
         self.cursor = after
         self.batch = batch
+        self._gap_checked = False
         self._traced: set[type[Exception]] = set()  # exception types whose traceback `run` has logged
         self._suppressed: Counter[type[Exception]] = Counter()  # repeats since the last summary
 
@@ -1017,8 +993,22 @@ class Tail:
                 return []
             bound = {"streams": self.streams, "after": cursor or 0, "head": head, "batch": self.batch}
             rows = db.execute(statement, bound).all()
+        if not self._gap_checked:
+            self._gap_checked = True
+            self._record_gap(cursor)
         self.cursor = rows[-1].id if len(rows) == self.batch else head
         return rows
+
+    def _record_gap(self, cursor: int | None) -> None:
+        """Log the gap when the prune passed the cursor this Tail was given; none (a replay, a reader that read nothing
+        yet) is no gap."""
+        if cursor and (oldest := self.log.oldest()) is not None and cursor < oldest - 1:
+            logger.warning(
+                "Tail %s: gap: cursor %d is older than the oldest retained row %d; rows between were pruned unread",
+                self.stream,
+                cursor,
+                oldest,
+            )
 
     def catch_up(self, handle: Callable[[Entry], None]) -> None:
         """Pass `handle` every entry past the cursor now retained, then return: the boundary before `run` follows live.
@@ -1101,8 +1091,9 @@ class Tail:
                 self.log.wait_for_head(self.cursor, stop)
 
 
-def _archive(directory: Path, rows: Sequence[Any]) -> None:
-    """Append `rows` to their UTC days' files in `directory` and fsync each file and the directory before returning.
+def archive_rows(directory: Path, rows: Sequence[Any]) -> None:
+    """Append `rows` (each with `id`, `stream`, `event_id`, `fields` and `at`) to one gzip JSONL file per UTC day of `at`
+    (`YYYY-MM-DD.jsonl.gz`) in `directory`, and fsync each file and the directory before returning.
 
     A write that fails is cut back to the file's earlier size, so no torn gzip member stays in a day's file.
     """
