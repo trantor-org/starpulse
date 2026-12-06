@@ -53,7 +53,7 @@ from graphql import (
 from graphql.execution import get_argument_values, get_variable_values
 from graphql.execution.incremental.incremental_executor import IncrementalExecutor
 from graphql.pyutils import Undefined
-from pydantic_core import from_json, to_json
+from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
 from strawberry.printer import print_schema
@@ -61,7 +61,7 @@ from strawberry.schema.config import StrawberryConfig
 from strawberry.schema.schema_converter import GraphQLCoreConverter
 
 from starpulse.board.adapters.search import EmbeddingError
-from starpulse.board.model.feed.views import CARD_FIELDS, with_model
+from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
 from starpulse.contracts.adapters import Move
@@ -622,25 +622,19 @@ async def _archived_today(parent: strawberry.Parent[dict], info: strawberry.Info
     return (await _done(parent, info))["archived_today"]
 
 
-@lru_cache(maxsize=1 << 15)  # the live board's 2,666 machine rows, for each of the few selections asked of them
-def _machine_row(shape: Shape, machine: str, stored: str) -> bytes:
-    # A machine row's JSON as the executor answers `shape`. Its stored text names all of it, so it is written once:
-    # writing every row on each read alone outlasts the read's 50 ms budget.
-    row = {**with_model(from_json(stored)), "machine": machine}
-    return to_json(_project(SCHEMA.type_map["MachineTask"], row, shape))
-
-
-def _machine_array(feed: Any, shape: Shape, only: str | None) -> tuple[str, int]:
-    rows = [_machine_row(shape, name, agent) for name, agent in feed.machine_agents(only, stored=True)]
-    return f"[{b','.join(rows).decode()}]", len(rows)
-
-
 @task_list("machineTasks")
-async def _machine_tasks(info: strawberry.Info, only: str | None = None, trail: int | None = None) -> list[dict]:  # noqa: V103 -- `task_list` registers it
-    if trail is None and (shape := _list_selection(info)) is not None:
+async def _machine_tasks(  # noqa: V103 -- `task_list` registers it
+    info: strawberry.Info, only: str | None = None, trail: int | None = None, part: int | None = None, parts: int | None = None
+) -> list[dict]:
+    share = None
+    if part is not None or parts is not None:
+        if part is None or parts is None or not 0 <= part < parts:
+            raise GraphQLError("machineTasks takes `part` from 0 to `parts` - 1, with `parts`")
+        share = (part, parts)
+    if (shape := _list_selection(info)) is not None:
         with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
-            return _splice(info, *await _worker(info, _machine_array, info.context["feed"], shape, only))
-    placed = await _worker(info, info.context["feed"].machine_agents, only)
+            return _splice(info, *await _worker(info, info.context["feed"].machine_array, shape, only, trail, share))
+    placed = await _worker(info, info.context["feed"].machine_agents, only, None, share)
     if trail is not None:
         placed = [
             (name, {**agent, "trail": agent["trail"][max(len(agent["trail"]) - trail, 0) :]}) for name, agent in placed

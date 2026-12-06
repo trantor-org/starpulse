@@ -6,16 +6,30 @@ from contextlib import contextmanager
 from typing import Any
 
 from pydantic_core import from_json, to_json
-from sqlalchemy import Connection, Engine, Select, Text, func, or_, select, type_coerce, union_all
+from sqlalchemy import CompoundSelect, Connection, Engine, Select, func, literal_column, or_, select, union_all
 
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
+from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
-
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = "SELECT key AS id, id AS uuid, archived, state, updated_at FROM tasks WHERE key = ? OR id = ?"
+
+
+_mt = machine_tasks.c
+#: A machine row's columns as read: its machine and its task's key first, which order the rows.
+_MACHINE_COLUMNS = (
+    _mt.machine,
+    task_uuid.key_of(_mt.task_id).label("task"),
+    _mt.state,
+    _mt.steps,
+    _mt.active_at,
+    _mt.trail,
+    _mt.step_data,
+    _mt.seq,
+)
 
 
 class ReadModel:
@@ -324,9 +338,7 @@ class ReadModel:
 
     def machine_task(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for `task`, or None when it places none."""
-        statement = select(machine_tasks.c.agent).where(machine_tasks.c.machine == machine, machine_tasks.c.task_id == task_uuid.of(task))
-        with self._reading() as db:
-            return db.execute(statement).scalar()
+        return next((agent for _, agent, _ in self._machine_rows(machine, None, only_task=task)), None)
 
     def machine_lanes(
         self,
@@ -335,34 +347,81 @@ class ReadModel:
         live_since: float | None = None,
         machine: str | None = None,
         only_task: str | None = None,
-        stored: bool = False,
-    ) -> dict[str, list[Any]]:
-        """Every machine's agents (`machine`: that one's alone; `only_task`: that Task's alone) placed at or after `since`, keyed by
+        part: tuple[int, int] | None = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every machine's agents (`machine`: that one's alone; `only_task`: that Task's alone; `part`: `(n, of)`, one share of their tasks) placed at or after `since`, keyed by
         machine; a machine with none is absent.
 
         `keep_open` is the Board's done lane: an agent placed earlier stays while its Task is live (`queries.live`):
-        unarchived and not done, or done at or after `live_since`. With `stored`, each agent is its stored JSON text, undecoded.
+        unarchived and not done, or done at or after `live_since`.
         """
-        lanes: dict[str, list[Any]] = {}
-        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task, stored):
+        lanes: dict[str, list[dict[str, Any]]] = {}
+        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task, part):
             lanes.setdefault(name, []).append(agent)
         return lanes
 
+    def machine_arrays(
+        self,
+        shape: hot_sql.Shape,
+        newest: int | None = None,
+        since: float | None = None,
+        keep_open: str | None = None,
+        live_since: float | None = None,
+        machine: str | None = None,
+        part: tuple[int, int] | None = None,
+    ) -> dict[str, tuple[str, int]]:
+        """`machine_lanes` as the JSON a list of `shape` sends, each trail cut to its `newest` steps: every machine's rows
+        joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget."""
+        placed = self._placed(machine, since, keep_open, live_since, part=part).subquery()
+        statement = select(placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest)), func.count())
+        with self._reading() as db:
+            found = db.execute(statement.group_by(placed.c.machine)).all()
+        return {name: (written, count) for name, written, count in found}
+
     def machine_changes(self, seq: int, limit: int = 1000) -> list[tuple[str, dict[str, Any], int]]:
         """Each machine row folded after stream position `seq`, oldest first, as (machine, agent, seq)."""
-        statement = (
-            select(machine_tasks.c.machine, machine_tasks.c.agent, machine_tasks.c.seq)
-            .where(machine_tasks.c.seq > seq)
-            .order_by(machine_tasks.c.seq)
-            .limit(limit)
-        )
+        mt = machine_tasks.c
+        statement = select(*_MACHINE_COLUMNS).where(mt.seq > seq).order_by(mt.seq).limit(limit)
         with self._reading() as db:
-            return [tuple(row) for row in db.execute(statement).all()]
+            found = db.execute(statement).all()
+        return [(row.machine, agent_of(row.machine, row.task, row), row.seq) for row in found]
 
     def machine_position(self) -> int:
         """The stream position of the newest machine row; 0 when none has one."""
         with self._reading() as db:
             return db.execute(select(func.max(machine_tasks.c.seq))).scalar() or 0
+
+    def _placed(
+        self,
+        machine: str | None,
+        since: float | None,
+        keep_open: str | None = None,
+        live_since: float | None = None,
+        only_task: str | None = None,
+        part: tuple[int, int] | None = None,
+    ) -> Select | CompoundSelect:
+        mt = machine_tasks.c
+        statement = select(*_MACHINE_COLUMNS)
+        if machine is not None:
+            statement = statement.where(mt.machine == machine)
+        if only_task is not None:
+            statement = statement.where(mt.task_id == task_uuid.of(only_task))
+        if part is not None:
+            # a UUID ends in random digits, so a task keeps its part and the parts hold about as many rows each
+            at, parts = part
+            tail = func.coalesce(func.unicode(func.substr(mt.task_id, -2, 1)), 0) * 31 + func.unicode(func.substr(mt.task_id, -1))
+            statement = statement.where(tail % parts == at)
+        if since is None:
+            return statement
+        if keep_open is None:
+            return statement.where(mt.active_at >= since)
+        if live_since is None:
+            raise ValueError("keep_open needs live_since, the start of the live window")
+        live = queries.live_uuids(keep_open, live_since)
+        return union_all(
+            statement.where(mt.task_id.in_(live)),
+            statement.where(mt.active_at >= since, or_(mt.task_id.is_(None), mt.task_id.not_in(live))),
+        )
 
     def _machine_rows(
         self,
@@ -371,34 +430,17 @@ class ReadModel:
         keep_open: str | None = None,
         live_since: float | None = None,
         only_task: str | None = None,
-        stored: bool = False,
-    ) -> list[tuple[str, Any, int]]:
-        mt = machine_tasks.c
-        task = task_uuid.key_of(mt.task_id).label("task")
-        agent = type_coerce(mt.agent, Text).label("agent") if stored else mt.agent
-        statement = select(mt.machine, task, agent, mt.seq)
-        if machine is not None:
-            statement = statement.where(mt.machine == machine)
-        if only_task is not None:
-            statement = statement.where(mt.task_id == task_uuid.of(only_task))
+        part: tuple[int, int] | None = None,
+    ) -> list[tuple[str, dict[str, Any], int]]:
+        statement = self._placed(machine, since, keep_open, live_since, only_task, part)
         if since is None:
-            statement = statement.order_by(mt.machine, task)
-        elif keep_open is None:
-            statement = statement.where(mt.active_at >= since)
-        elif live_since is None:
-            raise ValueError("keep_open needs live_since, the start of the live window")
-        else:
-            live = queries.live_uuids(keep_open, live_since)
-            statement = union_all(
-                statement.where(mt.task_id.in_(live)),
-                statement.where(mt.active_at >= since, or_(mt.task_id.is_(None), mt.task_id.not_in(live))),
-            )
+            statement = statement.order_by(machine_tasks.c.machine, _MACHINE_COLUMNS[1])
         with self._reading() as db:
-            found = [tuple(row) for row in db.execute(statement).all()]
+            found = db.execute(statement).all()
         if since is not None:
             # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
-            found.sort(key=lambda row: row[:2])
-        return [(machine, agent, seq) for machine, _, agent, seq in found]
+            found = sorted(found, key=lambda row: row[:2])
+        return [(row.machine, agent_of(row.machine, row.task, row), row.seq) for row in found]
 
     def _summaries(self, statement: Select[Any]) -> list[dict[str, Any]]:
         with self._reading() as db:

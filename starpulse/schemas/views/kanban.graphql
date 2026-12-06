@@ -1,6 +1,7 @@
 # The Kanban view: the fields its card draws, the first load and the changes after it. A card's status line and the
 # Recent rail's session and CI moves come from the harness and ci rows alone, each with its newest trail steps, which
-# KanbanRows reads once the cards are drawn. The drawer reads the rest (description, criteria, readable, moves, spend,
+# KanbanRows and then KanbanRows2 read once the cards are drawn: one query holding both is slower than the 50 ms
+# budget, as the server reads them at once. The drawer reads the rest (description, criteria, readable, moves, spend,
 # every machine row) for one task when it opens.
 
 fragment KanbanCard on Task {
@@ -35,6 +36,11 @@ fragment StatusRow on MachineTask { machine id title model task state steps acti
 query KanbanRows {
   tasks {
     harness: machineTasks(only: "harness", trail: 5) { ...StatusRow }
+  }
+}
+
+query KanbanRows2 {
+  tasks {
     ci: machineTasks(only: "ci", trail: 5) { ...StatusRow }
   }
 }

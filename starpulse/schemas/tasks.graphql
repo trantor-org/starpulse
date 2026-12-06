@@ -1569,7 +1569,7 @@ type TaskMachineState {
 }
 
 """
-A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's.
+A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's, and `part` of `parts` one share of the tasks.
 """
 type TaskPage {
   position: Int!
@@ -1593,8 +1593,10 @@ type TaskPage {
   """The tasks archived since local midnight."""
   archivedToday: Int!
 
-  """The tasks of every machine but the board; `only` keeps that machine's."""
-  machineTasks(only: String = null, trail: Int = null): [MachineTask!]!
+  """
+  The tasks of every machine but the board; `only` keeps that machine's, and `part` (from 0) of `parts` keeps that share of the tasks, so the parts together hold each row once.
+  """
+  machineTasks(only: String = null, trail: Int = null, part: Int = null, parts: Int = null): [MachineTask!]!
 }
 
 """One scheduler run a task's id names, linked to the run's own page."""

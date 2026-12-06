@@ -3,8 +3,11 @@ and the trail keeps the task's latest steps. Only the Board child's projector ca
 
 from collections.abc import Mapping
 from functools import cached_property
+from itertools import zip_longest
+from typing import Any
 
 from pydantic import ValidationError
+from pydantic_core import from_json, to_json
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
 from starpulse.contracts.signals import QUIETED, trails
@@ -15,6 +18,49 @@ from starpulse.machine_engine.model.transitions import Table, tables
 TRAIL = 12
 #: A machine a third party moves (`source`) keeps more: its history is the data the task view totals, not a recent-steps strip.
 TRAIL_SOURCED = 120
+#: A step's fields a list sends, in the order a stored trail names them.
+STEP_FIELDS = ("state", "event", "at", "id")
+
+
+def title_of(machine: str, task: str) -> str:
+    """What names a machine's row: its task, or the machine for a session id, which never names one."""
+    return machine if UUID.fullmatch(task) else task
+
+
+def columns_of(agent: Mapping[str, Any]) -> dict[str, Any]:
+    """The `machine_tasks` columns that hold an agent; the task's own details are not stored."""
+    trail = agent["trail"]
+    return {
+        "state": agent["state"],
+        "steps": agent["steps"],
+        "active_at": agent["active"],
+        "trail": to_json([{field: step.get(field) for field in STEP_FIELDS} for step in trail]).decode(),
+        "step_data": [step.get("data") for step in trail] if any("data" in step for step in trail) else None,
+    }
+
+
+def agent_of(machine: str, task: str, row: Any) -> dict[str, Any]:
+    """The agent a machine's stored row places `task` as: a step with no `id` or data names neither."""
+    trail = from_json(row.trail)
+    for step, data in zip_longest(trail, row.step_data or []):
+        if step["id"] is None:
+            del step["id"]
+        if data:
+            step["data"] = data
+    return _agent(machine, task, row.state, row.steps, trail, row.active_at)
+
+
+def _agent(machine: str, task: str, state: str, steps: int, trail: list[Any], active: float) -> dict[str, Any]:
+    return {
+        "id": task,
+        "title": title_of(machine, task),
+        "model": "",
+        "task": task,
+        "state": state,
+        "steps": steps,
+        "trail": trail,
+        "active": active,
+    }
 
 
 def event_of(fields: str) -> MachineEvent | None:
@@ -61,16 +107,8 @@ class Placer:
             return None
         step = {"state": state, "event": event.event, "at": event.time} | ({"data": event.data} if event.data else {})
         if self._sourced[flow]:
-            step["id"] = event.event_id  # a third party's step names its subject (a CI step, the pull request) for readers
+            # a third party's step names its subject (a CI step, the pull request) for readers
+            step["id"] = event.event_id
         trail = [*(before["trail"] if before else []), step]
-        agent = {
-            "id": task,
-            "title": flow if run and UUID.fullmatch(run) else task,  # a session id never names its row
-            "model": "",
-            "task": task,
-            "state": state,
-            "steps": (before["steps"] if before else 0) + 1,
-            "trail": trail[-self._trail[flow] :],
-            "active": event.time,
-        }
-        return flow, task, agent
+        steps = (before["steps"] if before else 0) + 1
+        return flow, task, _agent(flow, task, state, steps, trail[-self._trail[flow] :], event.time)

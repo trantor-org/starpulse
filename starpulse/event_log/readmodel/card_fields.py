@@ -8,9 +8,9 @@ from sqlalchemy import Connection, bindparam, select, update
 
 from starpulse.event_log.readmodel.queries import ID, UUID
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 #: The `tasks` columns a fold neither reads nor writes: derived.
 STORED = ("phase", "substate", "skill", "prs")
@@ -31,12 +31,11 @@ def restate_phase(
         return
     held = {row.id: row.state for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
-    placed = select(machine_tasks.c.machine, machine_tasks.c.agent).where(
-        machine_tasks.c.task_id.in_([row.uuid for row in found])
-    )
-    for machine, agent in db.execute(placed):
-        if machine in agents:
-            agents[machine].append(agent)
+    mt = machine_tasks.c
+    keys = {row.uuid: row.id for row in found}
+    for row in db.execute(select(mt.machine, mt.task_id, mt.state, mt.active_at).where(mt.task_id.in_(keys))):
+        if row.machine in agents:
+            agents[row.machine].append({"task": keys[row.task_id], "state": row.state, "active": row.active_at})
     snapshot = {
         "flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]
     }

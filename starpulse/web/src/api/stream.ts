@@ -39,17 +39,17 @@ export interface StreamHandlers {
 /** The stored view a page reads (`GET /api/views/<name>`): the Kanban's cards alone off the Star Map, and every machine's tasks besides on it. */
 export type BoardView = "kanban" | "star-map";
 
-/** A view's document: its fragments, the query its first read runs, a second query read once the first is drawn (`rows`, the Kanban's harness and ci rows) and the subscription that follows them, each by name. */
+/** A view's document: its fragments, the query its first read runs, the queries read in turn once the first is drawn (`rows`: the harness and ci rows, the Star Map's in parts) and the subscription that follows them, each by name. */
 interface ViewDocument {
   document: string;
   query: string;
-  rows?: string;
+  rows: string[];
   subscription: string;
 }
 
 const documentOf = (document: string): ViewDocument => {
   const named = (kind: string) => [...document.matchAll(new RegExp(`^\\s*${kind}\\s+(\\w+)`, "gm"))].map((m) => m[1]);
-  const [query = "", rows] = named("query");
+  const [query = "", ...rows] = named("query");
   return { document, query, rows, subscription: named("subscription")[0] ?? "" };
 };
 
@@ -262,7 +262,7 @@ function takeEarlyRead(): { view: Promise<{ query: string }>; read: Promise<Resp
 }
 
 /**
- * One read of the board (`view`'s stored document, then its query over POST /graphql and its rows query when it has one), the jobs over GET /api/jobs for the Star Map's view or once `wantJobs` asked,
+ * One read of the board (`view`'s stored document, then its query over POST /graphql and its rows queries when it has any), the jobs over GET /api/jobs for the Star Map's view or once `wantJobs` asked,
  * then the subscriptions that follow them (the document's `tasks` subscription and `jobs` from the positions the reads answered, the merge Ledger's marks for the Star Map's view) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
@@ -431,18 +431,21 @@ export function openStream(
     if (over) return;
     if (asked.jobs && !jobs) return end();
     held = hold(read, jobs);
-    if (doc.rows) {
+    if (doc.rows.length) {
       // a page with nothing drawn paints its cards ahead of the rows; one holding a Board keeps it until they are in
       if (!shown) {
         fresh = true;
         hand();
       }
-      try {
-        holdRows(held, Object.values((await dataOf<{ tasks: Record<string, GqlRow[]> }>(query(doc.rows))).tasks).flat());
-      } catch {
-        return end();
+      // one at a time: reads the server runs at once answer no sooner, and each is slower for it
+      for (const rows of doc.rows) {
+        try {
+          holdRows(held, Object.values((await dataOf<{ tasks: Record<string, GqlRow[]> }>(query(rows))).tasks).flat());
+        } catch {
+          return end();
+        }
+        if (over) return;
       }
-      if (over) return;
     }
     [fresh, attempts] = [true, 0];
     const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));
