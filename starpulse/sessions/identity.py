@@ -4,17 +4,35 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from starpulse.sessions.harness import DEFAULT, configured
+from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.identity import SessionIdentity
 
 _identity: SessionIdentity | None = None
 
 
+class _EveryHarness:
+    """A session judged by every adapter this install ships: live while any one of them confirms it, so a Cursor id
+    is confirmed by its own transcript and a Claude id by its own registry, with no env to say in advance which
+    harness a given session runs under (the fleet mixes both against one server)."""
+
+    def __init__(self, identities: tuple[SessionIdentity, ...]) -> None:
+        self._identities = identities
+
+    def aliases(self, session: str) -> frozenset[str]:
+        found: frozenset[str] = frozenset()
+        for identity in self._identities:
+            found |= identity.aliases(session)
+        return found
+
+    def live(self, session: str) -> bool:
+        return any(identity.live(session) for identity in self._identities)
+
+
 def current() -> SessionIdentity:
-    """The default harness's identity, until `using` names another."""
+    """Every shipped harness's identity, combined, until `using` names one to answer alone."""
     global _identity
     if _identity is None:
-        _identity = configured(DEFAULT, os.environ).identity()
+        _identity = _EveryHarness(tuple(configured(name, os.environ).identity() for name in ADAPTERS))
     return _identity
 
 
