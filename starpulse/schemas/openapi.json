@@ -5309,6 +5309,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "fullAccounts": {
+            "default": null,
+            "description": "On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.",
+            "type": "boolean"
+          },
           "quietHours": {
             "anyOf": [
               {
@@ -11944,6 +11949,10 @@
               }
             ],
             "default": null
+          },
+          "fullAccounts": {
+            "default": false,
+            "type": "boolean"
           },
           "sampledAt": {
             "anyOf": [

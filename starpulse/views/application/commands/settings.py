@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 _ADMIN_USAGE = (
-    'admin takes any of {"autopilot": true|false, "harness": "<name>", "quietHours": {"start", "end", "timezone"}|null, '
+    'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '
+    '"quietHours": {"start", "end", "timezone"}|null, '
     '"sessionCap": <whole number above zero>|null, "cpuLimit": <percent above 0, at most 100>|null, '
     '"memoryLimit": <percent above 0, at most 100>|null, "theme": {"pack", "background", "imported"}, '
     '"prefs": {"scale", "motion", "opensOn", "density", "clock"}, '
@@ -31,7 +32,7 @@ _ADMIN_USAGE = (
 )
 _LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
 #: The fields a write may name but never null: each holds a value, and none clears it.
-_VALUED = ("autopilot", "harness", "theme", "prefs", "board")
+_VALUED = ("autopilot", "harness", "fullAccounts", "theme", "prefs", "board")
 
 
 def _taken[M: BaseModel](model: type[M], what: str, source: str, raw: bytes) -> M:
@@ -48,6 +49,8 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
             runtime.set_quiet_hours(None if quiet is None else quiet.model_dump())
         if "harness" in named:
             runtime.set_harness(request.harness)
+        if "fullAccounts" in named:
+            runtime.set_full_accounts(request.fullAccounts is True)
         if "sessionCap" in named:
             runtime.set_session_cap(request.sessionCap)
         if limits := {name: getattr(request, field) for field, name in _LIMIT_FIELDS.items() if field in named}:

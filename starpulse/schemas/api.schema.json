@@ -246,6 +246,11 @@
           "default": null,
           "description": "The cpu limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds."
         },
+        "fullAccounts": {
+          "default": null,
+          "description": "On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.",
+          "type": "boolean"
+        },
         "harness": {
           "default": null,
           "description": "The harness the scheduler starts sessions on.",
@@ -8725,6 +8730,10 @@
           "type": "array"
         },
         "enabled": {
+          "type": "boolean"
+        },
+        "fullAccounts": {
+          "default": false,
           "type": "boolean"
         },
         "gateHistory": {

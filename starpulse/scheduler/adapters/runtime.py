@@ -18,6 +18,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import review_points, sessions_held
 from starpulse.scheduler.model.ledger import Ledger
@@ -41,6 +42,7 @@ class Runtime:
     policy: Scheduler
     session_caps: SessionCapSetting
     capacity_limits: CapacityLimitSetting
+    full_accounts: FullAccountsSetting
     loop: Loop | None = None
     _push_status: Callable[[], None] | None = None
     _served: dict[str, Any] | None = None
@@ -73,6 +75,13 @@ class Runtime:
         """Keep the selected harness's session cap (None clears it, back to `starpulse.toml`); a value that is not a whole
         number above zero raises ValueError. The loop wakes, since a higher cap may let a task in."""
         self.session_caps.set(self.harness.get(), raw)
+        if self.loop is not None:
+            self.loop.wake()
+        self.push_status()
+
+    def set_full_accounts(self, value: bool) -> None:
+        """Keep whether Claude sessions may start on an account at its cap. The loop wakes, since the gate that held it may lift."""
+        self.full_accounts.set(value)
         if self.loop is not None:
             self.loop.wake()
         self.push_status()
@@ -115,6 +124,7 @@ class Runtime:
         body: dict[str, Any] = {
             "enabled": self.toggle.get(),
             "harness": selected,
+            "fullAccounts": self.full_accounts.get(),
             "quietHours": self.quiet_hours.state(),
             "sessionCap": self.policy.session_cap(selected),
             "capacityLimits": {name: self.policy.capacity_limit(name) for name in NAMES},
@@ -132,7 +142,9 @@ class Runtime:
         return body
 
     def settings(self) -> dict[str, Any]:
-        return admin_settings(self.toggle, self.harness, self.quiet_hours, self.session_caps, self.capacity_limits)
+        return admin_settings(
+            self.toggle, self.harness, self.quiet_hours, self.session_caps, self.capacity_limits, self.full_accounts
+        )
 
     def served_status(self) -> dict[str, Any]:
         """The status the last push computed, which every change to what it shows pushes again: a `GET` reads it
@@ -237,6 +249,7 @@ def build(
     toggle = Toggle(log)
     quiet_hours = QuietHoursSetting(log)
     harness = HarnessSetting(log)
+    full_accounts = FullAccountsSetting(log)
     if start is not None:
         loop = Loop(
             feed=feed,
@@ -254,8 +267,17 @@ def build(
             harness=harness,
             transcript=transcript,
             end=end,
-            room=room,
+            room=lambda: full_accounts.get() or room(),
         )
     return Runtime(
-        toggle, sampler, quiet_hours, harness, policy, session_caps, capacity_limits, loop, reading=feed.one_read
+        toggle,
+        sampler,
+        quiet_hours,
+        harness,
+        policy,
+        session_caps,
+        capacity_limits,
+        full_accounts,
+        loop,
+        reading=feed.one_read,
     )

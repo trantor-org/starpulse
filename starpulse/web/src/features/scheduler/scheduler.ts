@@ -77,6 +77,8 @@ export interface SchedulerState {
   on: boolean;
   /** The harness the loop starts sessions on; defaults to claude. */
   harness: string;
+  /** True when Claude sessions may start on an account at its usage cap; false by default. */
+  fullAccounts: boolean;
   sampledAt: number | null;
   dimensions: Dimension[];
   /** The sessions scheduler started, null while the server does not list them (the Sessions meter's count still reads). */
@@ -211,7 +213,7 @@ function harnessOptions(body: unknown): HarnessOption[] {
 
 /** The card's state from an answer, or null when the answer is not a scheduler status. `inFlight`, `next`, `pauses`, `sessionsByHarness`, `sessionCap` and `capacityLimits` are additive: absent is fine, present must hold. */
 function parse(body: unknown): SchedulerState | null {
-  const status = body as { enabled?: unknown; harness?: unknown; sampledAt?: number | null; dimensions?: unknown; inFlight?: unknown; next?: unknown; blockedBy?: unknown; pauses?: unknown; sessionsByHarness?: unknown; sessionCap?: unknown; capacityLimits?: unknown };
+  const status = body as { enabled?: unknown; harness?: unknown; fullAccounts?: unknown; sampledAt?: number | null; dimensions?: unknown; inFlight?: unknown; next?: unknown; blockedBy?: unknown; pauses?: unknown; sessionsByHarness?: unknown; sessionCap?: unknown; capacityLimits?: unknown };
   if (!isRecord(body) || typeof status.enabled !== "boolean" || !Array.isArray(status.dimensions)) return null;
   const dimensions = status.dimensions.map(dimension);
   if (dimensions.some((d) => d === null)) return null;
@@ -251,6 +253,7 @@ function parse(body: unknown): SchedulerState | null {
   return {
     on: status.enabled,
     harness,
+    fullAccounts: status.fullAccounts === true,
     sampledAt: status.sampledAt ?? null,
     dimensions: dimensions as Dimension[],
     inFlight,
@@ -263,7 +266,7 @@ function parse(body: unknown): SchedulerState | null {
   };
 }
 
-const FIELDS = `enabled harness sampledAt
+const FIELDS = `enabled harness fullAccounts sampledAt
   dimensions { name use limit }
   inFlight { task title model started url }
   next { task title verdict reason }
@@ -376,6 +379,11 @@ export class SchedulerStore {
   /** Ask the server to start sessions on another harness; a refusal leaves the pick as it was and names why. */
   setHarness(harness: string): Promise<void> {
     return this.put({ harness });
+  }
+
+  /** Let Claude sessions start on an account at its usage cap, or stop; a refusal keeps the setting and names why. */
+  setFullAccounts(fullAccounts: boolean): Promise<void> {
+    return this.put({ fullAccounts });
   }
 
   /** Override the selected harness's session cap, or clear the override with null so `starpulse.toml` sets it; a refusal keeps the cap and names why. */

@@ -101,6 +101,11 @@ class Admin(_Request):
     harness: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = Field(
         default=None, json_schema_extra=_never_null, description="The harness the scheduler starts sessions on."
     )
+    fullAccounts: bool | None = Field(
+        default=None,
+        json_schema_extra=_never_null,
+        description="On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.",
+    )
     quietHours: QuietHours | None = Field(default=None, description="When the scheduler admits nothing; null when no window holds.")
     sessionCap: StrictInt | None = Field(
         default=None,
