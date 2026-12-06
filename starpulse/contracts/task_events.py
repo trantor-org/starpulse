@@ -217,7 +217,7 @@ class PlanRevised(TypedDict):
 
 
 Transitioned = with_config(_STRICT)(
-    TypedDict("Transitioned", {"from": str, "to": str, "imported": NotRequired[StrictBool]})
+    TypedDict("Transitioned", {"from": str, "to": str, "imported": NotRequired[StrictBool], "event": NotRequired[str]})
 )
 
 

@@ -16,7 +16,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
-from starpulse.board.model.seam import OPERATOR, Written
+from starpulse.board.model.seam import OPERATOR, Written, moving_event
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel import rows
@@ -53,6 +53,8 @@ _OWN = {
 #: The creation answers a task's History holds as fields.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
 _OWN |= IDENTITY
+#: A task row's field by the name a writer writes it under.
+FIELD_NAMES = {name: key for key, name in _OWN.items()}
 _LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "startCriteria", "dependencyNeeds", "aliases")
 _MAPS = ("actorMemory", "members")
 #: The record's criteria lists, by the kind the fold keeps them under.
@@ -197,7 +199,8 @@ def _events(before: Record, after: Record | None, note: str) -> list[Event]:
         events.append(("FieldsEdited", {"changes": changes}))
     events += _freeze_events(before, after)
     if before.get("status") != after.get("status"):
-        events.append(("Transitioned", {"from": before.get("status"), "to": after.get("status")}))
+        moved = {"from": before.get("status"), "to": after.get("status")}
+        events.append(("Transitioned", moved | ({"event": event} if (event := moving_event()) else {})))
     events += _criteria_events(before, after)
     events += _comment_events(before, after)
     if (before.get("assignee") or "") != (after.get("assignee") or ""):

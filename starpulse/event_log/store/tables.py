@@ -106,5 +106,25 @@ policy_states = Table(
     UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
 )
 
+#: One row per action a binding ran, kept: the policy and version that governed, the task and the raised hook point.
+#: `source` names the raise, so a replayed one runs nothing twice.
+action_runs = Table(
+    "action_runs",
+    metadata,
+    uuid_id(),
+    Column("source", String, nullable=False),
+    Column("policy", String, nullable=False),
+    Column("policy_version", String, nullable=False),
+    Column("binding", String, nullable=False),
+    Column("task", String, nullable=False),
+    Column("hook", JSON, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("result", String, nullable=False),
+    Column("reason", String),
+    Column("at", Float, nullable=False),
+    UniqueConstraint("source", "policy", "binding", name="uq_action_runs_raise"),
+    Index("ix_action_runs_task", "task", "at"),
+)
+
 #: The newest Task Event id, as a statement for `EventLog.run_on_wake`'s `signal`.
 NEWEST_EVENT = f"SELECT max(id) FROM {stream_events.name}"

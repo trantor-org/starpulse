@@ -56,11 +56,7 @@ class TaskLinks:
         try:
             return self._put(task, role, ref, requested_by)
         except IntegrityError:
-            with self._engine.connect() as db:
-                other = db.execute(
-                    select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == role)
-                ).scalar()
-            if role == "delivers" and other not in (None, task):
+            if role == "delivers" and (other := self.delivering(ref)) not in (None, task):
                 raise DeliveredElsewhere(other) from None
             raise
 
@@ -98,6 +94,12 @@ class TaskLinks:
                 .order_by(task_links.c.at)
             )
         return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at, r.event_id) for r in rows]
+
+    def delivering(self, ref: str) -> str | None:
+        """The UUID of the one task that delivers `ref`, or None."""
+        query = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == "delivers")
+        with self._engine.connect() as db:
+            return db.execute(query).scalar()
 
     def remove(self, task: str, role: str, ref: str, requested_by: str) -> StoredLink | None:
         """Remove the link and answer it as it was, or None when the task has no such link."""

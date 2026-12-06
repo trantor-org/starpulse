@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.policy import Policy, profile_matrix
-from starpulse.board.model.seam import TASK_ACTOR, Board
+from starpulse.board.model.seam import POLICY_RUNNER, TASK_ACTOR, Board
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
@@ -114,7 +114,9 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
         *(name for names in domains.values() for name in names),
         *(f"{name}/*" for name in live_instances(config)),
     ]
-    drawn = board.machines(qualify, [*listed, SCHEDULER_ACTOR, *([TASK_ACTOR] if config.task_actor else [])])
+    drawn = board.machines(
+        qualify, [*listed, SCHEDULER_ACTOR, POLICY_RUNNER, *([TASK_ACTOR] if config.task_actor else [])]
+    )
     # Every harness adapter writes this one machine, so the page draws it unless the board declares a machine of that name.
     machines = {**drawn, **{name: m for name, m in SESSION_MACHINES.items() if name not in drawn}}
     if config.ci:
@@ -204,13 +206,13 @@ def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Board,
 def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> HistoryStore:
     """StarPulse's store at `database_url` or beside the config: the one history `serve` records into and the page reads.
 
-    Opening it puts every StarPulse table, the event log's included, on that database. It reads the `pr-checks`
-    machine beside the board's, so a task's check rollup is in its events.
+    Opening it puts every StarPulse table, the event log's included, on that database. It reads the pull request and
+    `pr-checks` machines beside the board's, so a task's check rollup is in its events and a pull request's moves are known.
     """
 
     return HistoryStore(
         database_url(config.database_url, base),
-        {**machines, "pr-checks": GITHUB_MACHINES["pr-checks"]},
+        {**machines, **{name: GITHUB_MACHINES[name] for name in ("github-pull-request", "pr-checks")}},
     )
 
 
