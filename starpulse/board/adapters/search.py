@@ -1,8 +1,8 @@
 """Search of the board's tasks by meaning, kept in the instance's own database.
 
 The index holds each placed task's id, title, description, acceptance criteria, notes and comments in a plain table
-beside the event log. A row is keyed by a rowid derived from the task id, so replacing a task and reading its stored
-digest are point lookups, and a task placed again unchanged, as every task is on a restart, writes nothing.
+beside the event log. A row has a UUID `id` and names its task by a unique `task_id`, so replacing a task and reading its
+stored digest are point lookups, and a task placed again unchanged, as every task is on a restart, writes nothing.
 
 Each task's text is cut into pieces of about `_PIECE_CHARS` (its title alone when it has no other text), and the
 embeddings service (`[search] embeddings_url`) makes a vector of each piece prefixed by the title, so words found only
@@ -21,8 +21,10 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
+import uuid
 from collections import OrderedDict
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import chain
@@ -43,15 +45,18 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 logger = logging.getLogger(__name__)
 
 _TABLE = "task_search"
-#: `title_key` is the title casefolded with its spaces collapsed, which a create's duplicate search looks a title up by.
+#: A row per task: `task_id` is the task's UUID, `key` its key (`PROJ-45`) a result names it by, and `title_key` the title
+#: casefolded with its spaces collapsed, which a create's duplicate search looks a title up by.
 _CREATE = (
-    f"CREATE TABLE IF NOT EXISTS {_TABLE} (task_row INTEGER PRIMARY KEY, task TEXT NOT NULL, title TEXT NOT NULL, "
-    "description TEXT NOT NULL, criteria TEXT NOT NULL, notes TEXT NOT NULL, comments TEXT NOT NULL, "
-    "lane TEXT NOT NULL, digest TEXT NOT NULL, title_key TEXT NOT NULL)"
+    f"CREATE TABLE IF NOT EXISTS {_TABLE} (id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, key TEXT NOT NULL, "
+    "title TEXT NOT NULL, description TEXT NOT NULL, criteria TEXT NOT NULL, notes TEXT NOT NULL, "
+    "comments TEXT NOT NULL, lane TEXT NOT NULL, digest TEXT NOT NULL, title_key TEXT NOT NULL)"
 )
 _CREATE_TITLES = f"CREATE INDEX IF NOT EXISTS {_TABLE}_titles ON {_TABLE} (title_key)"
-#: The text fields in the order `matches` names them.
+_CREATE_KEYS = f"CREATE INDEX IF NOT EXISTS {_TABLE}_keys ON {_TABLE} (key)"
+#: The text fields in the order `matches` names them; a result's `task` is the row's `key`.
 _FIELDS = ("task", "title", "description", "criteria", "notes", "comments")
+_COLUMNS = ", ".join(f"{_TABLE}.key AS task" if field == "task" else field for field in _FIELDS)
 #: The fields cut into pieces, each prefixed by the title when embedded.
 _BODY = ("description", "criteria", "notes", "comments")
 _SNIPPET_CHARS = 160
@@ -65,89 +70,103 @@ def _one_row(select: str, *columns: str) -> str:
     return f"SELECT json_group_array(json_object({members})) FROM ({select})"
 
 
-_HELD = text(f"SELECT digest, lane FROM {_TABLE} WHERE task_row = :row")
-_RELANE = text(f"UPDATE {_TABLE} SET lane = :lane WHERE task_row = :row")
+def _upsert(table: str, key: str, *columns: str) -> str:
+    """An insert of `columns` that, on a row already held for `key`, replaces the others and keeps its `id`."""
+    names = ", ".join(("id", key, *columns))
+    values = ", ".join(f":{name}" for name in ("id", key, *columns))
+    replaced = ", ".join(f"{column} = excluded.{column}" for column in columns)
+    return f"INSERT INTO {table} ({names}) VALUES ({values}) ON CONFLICT ({key}) DO UPDATE SET {replaced}"
+
+
+_HELD = text(f"SELECT digest, lane FROM {_TABLE} WHERE task_id = :task_id")
+_RELANE = text(f"UPDATE {_TABLE} SET lane = :lane WHERE task_id = :task_id")
 _UPSERT = text(
-    f"INSERT OR REPLACE INTO {_TABLE} (task_row, task, title, description, criteria, notes, comments, lane, digest, "
-    "title_key) VALUES (:row, :task, :title, :description, :criteria, :notes, :comments, :lane, :digest, :title_key)"
+    _upsert(
+        _TABLE, "task_id", "key", "title", "description", "criteria", "notes", "comments", "lane", "digest", "title_key"
+    )
 )
-_DELETE = text(f"DELETE FROM {_TABLE} WHERE task_row = :row")
+_DELETE = text(f"DELETE FROM {_TABLE} WHERE task_id = :task_id")
 _TITLED = _one_row(
-    f"SELECT task, title, lane FROM {_TABLE} WHERE title_key = :key ORDER BY task", "task", "title", "lane"
+    f"SELECT key AS task, title, lane FROM {_TABLE} WHERE title_key = :title_key ORDER BY key", "task", "title", "lane"
 )
 _MATCHED = _one_row(
-    f"SELECT {', '.join(_FIELDS)} FROM {_TABLE} WHERE task_row IN (SELECT value FROM json_each(:rows))", *_FIELDS
+    f"SELECT {_COLUMNS} FROM {_TABLE} WHERE {_TABLE}.key IN (SELECT value FROM json_each(:keys))", *_FIELDS
 )
 #: A row per piece: its task, which field and character span of it the piece is, the hash of the text embedded (so an
-#: unchanged piece keeps its vector when its task changes) and its vector's sign bits. `id` only grows (AUTOINCREMENT), so a piece stored again never takes an old row's id: a search tells what
-#: changed from the newest id alone. The full vector, as float16, is the row of `_VALUES` under the same id.
+#: unchanged piece keeps its vector when its task changes) and its vector's sign bits. `seq` only grows, so a piece
+#: stored again never takes an old piece's `seq`, even after the newest was dropped (`_STORE_PIECE` takes the later of the
+#: clock and one past the newest): a search tells what changed from the newest `seq` alone. The full vector, as
+#: float16, is the row of `_VALUES` for the piece, which its removal takes with it.
 _VECTORS = "task_vectors"
 _CREATE_VECTORS = (
-    f"CREATE TABLE IF NOT EXISTS {_VECTORS} (id INTEGER PRIMARY KEY AUTOINCREMENT, task_row INTEGER NOT NULL, "
+    f"CREATE TABLE IF NOT EXISTS {_VECTORS} (id TEXT PRIMARY KEY, seq INTEGER NOT NULL UNIQUE, task_id TEXT NOT NULL, "
     "model TEXT NOT NULL, piece INTEGER NOT NULL, field TEXT NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, "
-    "hash TEXT NOT NULL, bits BLOB NOT NULL, UNIQUE (task_row, model, piece))"
+    "hash TEXT NOT NULL, bits BLOB NOT NULL, UNIQUE (task_id, model, piece))"
 )
 #: Each embedded task's first piece, which counts the embedded tasks without walking their pieces.
-_CREATE_FIRSTS = f"CREATE INDEX IF NOT EXISTS {_VECTORS}_firsts ON {_VECTORS} (model, task_row) WHERE piece = 0"
+_CREATE_FIRSTS = f"CREATE INDEX IF NOT EXISTS {_VECTORS}_firsts ON {_VECTORS} (model, task_id) WHERE piece = 0"
 _VALUES = "task_vector_values"
-_CREATE_VALUES = f"CREATE TABLE IF NOT EXISTS {_VALUES} (id INTEGER PRIMARY KEY, vector BLOB NOT NULL)"
-_DROP_VALUES = text(f"DELETE FROM {_VALUES} WHERE id IN (SELECT id FROM {_VECTORS} WHERE task_row = :row)")
-_DROP_VECTORS = text(f"DELETE FROM {_VECTORS} WHERE task_row = :row")
-_DROP_OTHER_VALUES = text(f"DELETE FROM {_VALUES} WHERE id IN (SELECT id FROM {_VECTORS} WHERE model != :model)")
+_CREATE_VALUES = (
+    f"CREATE TABLE IF NOT EXISTS {_VALUES} (id TEXT PRIMARY KEY, "
+    f"task_vector_id TEXT NOT NULL UNIQUE REFERENCES {_VECTORS} (id) ON DELETE CASCADE, vector BLOB NOT NULL)"
+)
+_DROP_VECTORS = text(f"DELETE FROM {_VECTORS} WHERE task_id = :task_id")
 _DROP_OTHER_RECIPES = text(f"DELETE FROM {_VECTORS} WHERE model != :model")
 #: What a search may filter a task by, a row per task: its labels, each on its own line so a label matches whole, and
 #: when it finished (settled, or entered the done lane), NULL while it is open.
 _FACETS = "task_facets"
 _CREATE_FACETS = (
-    f"CREATE TABLE IF NOT EXISTS {_FACETS} (task_row INTEGER PRIMARY KEY, labels TEXT NOT NULL, finished_at REAL)"
+    f"CREATE TABLE IF NOT EXISTS {_FACETS} (id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, labels TEXT NOT NULL, "
+    "finished_at REAL)"
 )
-_HELD_FACETS = text(f"SELECT labels, finished_at FROM {_FACETS} WHERE task_row = :row")
-_STORE_FACETS = text(
-    f"INSERT OR REPLACE INTO {_FACETS} (task_row, labels, finished_at) VALUES (:row, :labels, :finished_at)"
-)
-_DROP_FACETS = text(f"DELETE FROM {_FACETS} WHERE task_row = :row")
+_HELD_FACETS = text(f"SELECT labels, finished_at FROM {_FACETS} WHERE task_id = :task_id")
+_STORE_FACETS = text(_upsert(_FACETS, "task_id", "labels", "finished_at"))
+_DROP_FACETS = text(f"DELETE FROM {_FACETS} WHERE task_id = :task_id")
 #: How a task is embedded, which keys its vectors with the model: changing it makes every vector again.
 _EMBEDDED_TEXT = "title+pieces"
 #: Characters of a task's text one piece holds at most (mxbai-embed-large reads 512 tokens), and the pieces a task is
 #: cut into at most: the comments of the longest threads past that are not embedded.
 _PIECE_CHARS = 2000
 _PIECES_MAX = 64
-#: The pieces stored after id `newest` whose bits are `:width` bytes and full vectors `:bytes`, as one row: their tasks,
-#: their ids, ascending, and their bits end to end. As ids only grow, these are every piece stored since the held ones
-#: were read (all of them from `newest` 0).
+#: The pieces stored after `seq` `newest` whose bits are `:width` bytes and full vectors `:bytes`, as one row: their
+#: tasks, their `seq`s, ascending, and their bits end to end. As `seq`s only grow, these are every piece stored since the
+#: held ones were read (all of them from `newest` 0).
 _EMBEDDED_SINCE = (
-    "SELECT json_group_array(task_row), json_group_array(id), unhex(group_concat(hex(bits), '')) FROM (SELECT "
-    f"piece.task_row, piece.id, piece.bits FROM {_VECTORS} AS piece CROSS JOIN {_VALUES} AS value ON value.id = piece.id "
-    "WHERE piece.model = :model AND piece.id > :newest AND length(piece.bits) = :width "
-    "AND length(value.vector) = :bytes ORDER BY piece.id)"
+    "SELECT json_group_array(task_id), json_group_array(seq), unhex(group_concat(hex(bits), '')) FROM (SELECT "
+    f"piece.task_id, piece.seq, piece.bits FROM {_VECTORS} AS piece CROSS JOIN {_VALUES} AS value "
+    "ON value.task_vector_id = piece.id WHERE piece.model = :model AND piece.seq > :newest "
+    "AND length(piece.bits) = :width AND length(value.vector) = :bytes ORDER BY piece.seq)"
 )
-#: The tasks stored after id `newest` whose bits or vectors are of another size, which no search of this size holds.
+#: The tasks stored after `seq` `newest` whose bits or vectors are of another size, which no search of this size holds.
 _ODD_SINCE = (
-    f"SELECT json_group_array(DISTINCT piece.task_row) FROM {_VECTORS} AS piece "
-    f"LEFT JOIN {_VALUES} AS value ON value.id = piece.id WHERE piece.model = :model AND piece.id > :newest "
+    f"SELECT json_group_array(DISTINCT piece.task_id) FROM {_VECTORS} AS piece "
+    f"LEFT JOIN {_VALUES} AS value ON value.task_vector_id = piece.id "
+    "WHERE piece.model = :model AND piece.seq > :newest "
     "AND (length(piece.bits) != :width OR length(value.vector) IS NOT :bytes)"
 )
 #: Pieces whose full vectors one statement reads, so a first read of them all never builds one string of every vector.
 _BATCH = 4096
-#: The full vectors of `:bytes` bytes of the pieces `:ids` names, as one row: their ids and the vectors end to end.
+#: The full vectors of `:bytes` bytes of the pieces whose `seq`s are `:seqs`, as one row: their `seq`s and the vectors
+#: end to end.
 _VALUES_OF = (
-    "SELECT json_group_array(id), unhex(group_concat(hex(vector), '')) FROM (SELECT id, vector "
-    f"FROM {_VALUES} WHERE id IN (SELECT value FROM json_each(:ids)) AND length(vector) = :bytes ORDER BY id)"
+    "SELECT json_group_array(seq), unhex(group_concat(hex(vector), '')) FROM (SELECT piece.seq, value.vector "
+    f"FROM {_VECTORS} AS piece JOIN {_VALUES} AS value ON value.task_vector_id = piece.id "
+    "WHERE piece.seq IN (SELECT value FROM json_each(:seqs)) AND length(value.vector) = :bytes ORDER BY piece.seq)"
 )
 #: Of the tasks given nearest first, those still indexed that pass a search's `_filtered` clause, cut to `:limit`, as one
-#: row: their rows in that order.
+#: row: their ids in that order.
 _NEAR_KEPT = (
-    f"SELECT json_group_array(row) FROM (SELECT {_TABLE}.task_row AS row FROM json_each(:candidates) AS near "
-    f"JOIN {_TABLE} ON {_TABLE}.task_row = near.value WHERE 1{{filtered}} ORDER BY near.key LIMIT :limit)"
+    f"SELECT json_group_array(task_id) FROM (SELECT {_TABLE}.task_id AS task_id FROM json_each(:candidates) AS near "
+    f"JOIN {_TABLE} ON {_TABLE}.task_id = near.value WHERE 1{{filtered}} ORDER BY near.key LIMIT :limit)"
 )
 _SPAN = "substr({field}, piece.start + 1, piece.stop - piece.start)"
-#: The hits, given as `[task row, piece id]` best first, with the field and text of the piece each was found by; its
+#: The hits, given as `[task id, piece seq]` best first, with the field and text of the piece each was found by; its
 #: title when that piece was replaced since it was scored.
 _HITS = _one_row(
-    "SELECT task, title, lane, ifnull(piece.field, 'title') AS field, CASE piece.field "
+    f"SELECT {_TABLE}.key AS task, title, lane, ifnull(piece.field, 'title') AS field, CASE piece.field "
     + " ".join(f"WHEN '{field}' THEN {_SPAN.format(field=field)}" for field in _BODY)
-    + f" ELSE title END AS snippet FROM json_each(:hits) AS near JOIN {_TABLE} ON {_TABLE}.task_row = near.value ->> 0 "
-    f"LEFT JOIN {_VECTORS} AS piece ON piece.id = near.value ->> 1 ORDER BY near.key",
+    + f" ELSE title END AS snippet FROM json_each(:hits) AS near JOIN {_TABLE} ON {_TABLE}.task_id = near.value ->> 0 "
+    f"LEFT JOIN {_VECTORS} AS piece ON piece.seq = near.value ->> 1 ORDER BY near.key",
     "task",
     "title",
     "lane",
@@ -157,39 +176,40 @@ _HITS = _one_row(
 #: The tasks that may lack vectors, a row each: a changed task adds itself, storing its pieces removes it, and `open`
 #: adds the tasks lacking any, so a pass with nothing to embed reads one empty table, never every task.
 _PENDING_TABLE = "task_pending"
-#: The pending set's size and a sum over it: it moves when a task is marked pending or embedded, so `keep_embedding` wakes
-#: for those only. Each row is reduced first: the sum of whole 56-bit rows overflows SQLite's integer.
-_PENDING_SIGNAL = f"SELECT count(*), coalesce(sum(task_row % 1000000007), 0) FROM {_PENDING_TABLE}"
-_CREATE_PENDING = f"CREATE TABLE IF NOT EXISTS {_PENDING_TABLE} (task_row INTEGER PRIMARY KEY)"
-_MARK_PENDING = text(f"INSERT OR IGNORE INTO {_PENDING_TABLE} (task_row) VALUES (:row)")
-_CLEAR_PENDING = text(f"DELETE FROM {_PENDING_TABLE} WHERE task_row = :row")
-_MARK_UNEMBEDDED = text(
-    f"INSERT OR IGNORE INTO {_PENDING_TABLE} (task_row) SELECT task_row FROM {_TABLE} "
-    f"WHERE task_row NOT IN (SELECT task_row FROM {_VECTORS} WHERE model = :model AND piece = 0)"
+#: The pending set's size and its newest row's id (a time-ordered UUID): it moves when a task is marked pending or
+#: embedded, so `keep_embedding` wakes for those only.
+_PENDING_SIGNAL = f"SELECT count(*), coalesce(max(id), '') FROM {_PENDING_TABLE}"
+_CREATE_PENDING = f"CREATE TABLE IF NOT EXISTS {_PENDING_TABLE} (id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE)"
+_MARK_PENDING = text(f"INSERT OR IGNORE INTO {_PENDING_TABLE} (id, task_id) VALUES (:id, :task_id)")
+_CLEAR_PENDING = text(f"DELETE FROM {_PENDING_TABLE} WHERE task_id = :task_id")
+_UNEMBEDDED = text(
+    f"SELECT task_id FROM {_TABLE} WHERE task_id NOT IN (SELECT task_id FROM {_PENDING_TABLE}) "
+    f"AND task_id NOT IN (SELECT task_id FROM {_VECTORS} WHERE model = :model AND piece = 0)"
 )
 _PENDING = text(
-    f"SELECT {_TABLE}.task_row AS row, title, {', '.join(_BODY)}, digest FROM {_PENDING_TABLE} CROSS JOIN {_TABLE} "
-    f"ON {_TABLE}.task_row = {_PENDING_TABLE}.task_row "
-    f"WHERE {_TABLE}.task_row NOT IN (SELECT value FROM json_each(:refused)) LIMIT 1"
+    f"SELECT {_TABLE}.task_id AS task_id, title, {', '.join(_BODY)}, digest FROM {_PENDING_TABLE} "
+    f"CROSS JOIN {_TABLE} ON {_TABLE}.task_id = {_PENDING_TABLE}.task_id "
+    f"WHERE {_TABLE}.task_id NOT IN (SELECT value FROM json_each(:refused)) LIMIT 1"
 )
 #: The pieces a task holds now, keyed by the hash of their text, so a piece its change left alone is not embedded again.
 _HELD_PIECES = text(
     f"SELECT json_group_array(json_array(piece.hash, hex(piece.bits), hex(value.vector))) FROM {_VECTORS} AS piece "
-    f"JOIN {_VALUES} AS value ON value.id = piece.id WHERE piece.task_row = :row AND piece.model = :model"
+    f"JOIN {_VALUES} AS value ON value.task_vector_id = piece.id "
+    "WHERE piece.task_id = :task_id AND piece.model = :model"
 )
 #: Takes the task off the pending set only while its text is still what was embedded: its first write, so the check and
 #: the pieces stored after it are one step against a writer, and a task replaced since stays pending for the next read.
 _CLAIM = text(
-    f"DELETE FROM {_PENDING_TABLE} WHERE task_row = :row AND (SELECT digest FROM {_TABLE} WHERE task_row = :row) = :digest"
+    f"DELETE FROM {_PENDING_TABLE} WHERE task_id = :task_id "
+    f"AND (SELECT digest FROM {_TABLE} WHERE task_id = :task_id) = :digest"
 )
+#: `:now` (microseconds) or one past the newest `seq`, whichever is later.
 _STORE_PIECE = text(
-    f"INSERT INTO {_VECTORS} (task_row, model, piece, field, start, stop, hash, bits) "
-    "VALUES (:row, :model, :piece, :field, :start, :stop, :hash, :bits)"
+    f"INSERT INTO {_VECTORS} (id, seq, task_id, model, piece, field, start, stop, hash, bits) "
+    f"VALUES (:id, max((SELECT coalesce(max(seq), 0) + 1 FROM {_VECTORS}), :now), :task_id, :model, :piece, :field, "
+    ":start, :stop, :hash, :bits)"
 )
-_STORE_VALUE = text(
-    f"INSERT INTO {_VALUES} (id, vector) SELECT id, :vector FROM {_VECTORS} "
-    "WHERE task_row = :row AND model = :model AND piece = :piece"
-)
+_STORE_VALUE = text(f"INSERT INTO {_VALUES} (id, task_vector_id, vector) VALUES (:value_id, :id, :vector)")
 #: The least cosine similarity at which a task is still a hit: under mxbai-embed-large a reworded task's original scores
 #: about 0.6 and an unrelated task 0.53 at most.
 _RECALL_FLOOR = 0.55
@@ -202,19 +222,19 @@ _FIRST_PIECES = 3
 #: Spare rows a read of every piece leaves in the held buffer, as a share of the rows it holds: each piece stored since
 #: is appended into them, and only once they run out are the live rows copied to a new buffer.
 _SPARE = 0.25
-#: The recipe's embedded task count and the table's newest id. Other processes write it (`starpulse worker search`
-#: stores pieces, the board worker's fold drops them), and as ids only grow, no write leaves both unchanged: an unchanged
-#: pair keeps the held pieces without reading one, and a count the held and unheld tasks exceed is a drop.
+#: The recipe's embedded task count and the table's newest `seq`. Other processes write it (`starpulse worker search`
+#: stores pieces, the board worker's fold drops them), and as `seq`s only grow, no write leaves both unchanged: an
+#: unchanged pair keeps the held pieces without reading one, and a count the held and unheld tasks exceed is a drop.
 _SHAPE = (
     f"SELECT (SELECT count(*) FROM {_VECTORS} WHERE model = :model AND piece = 0), "
-    f"(SELECT coalesce(max(id), 0) FROM {_VECTORS})"
+    f"(SELECT coalesce(max(seq), 0) FROM {_VECTORS})"
 )
 #: Every task the recipe holds pieces for, one JSON row, read when a task's pieces were dropped.
-_EMBEDDED_TASKS = f"SELECT json_group_array(task_row) FROM {_VECTORS} WHERE model = :model AND piece = 0"
+_EMBEDDED_TASKS = f"SELECT json_group_array(task_id) FROM {_VECTORS} WHERE model = :model AND piece = 0"
 #: The numbers in one stored piece's vector, which `warm` reads before it knows what a search would ask for.
 _SIZE = (
-    f"SELECT length(value.vector) / 2 FROM {_VECTORS} AS piece JOIN {_VALUES} AS value ON value.id = piece.id "
-    "WHERE piece.model = :model LIMIT 1"
+    f"SELECT length(value.vector) / 2 FROM {_VECTORS} AS piece JOIN {_VALUES} AS value "
+    "ON value.task_vector_id = piece.id WHERE piece.model = :model LIMIT 1"
 )
 _TEXT_LIMIT = 8000
 _TIMEOUT = 10.0
@@ -236,37 +256,37 @@ def _filtered(
     finished_since: float | None,
     before: tuple[str, int] | None = None,
     *,
-    row: str = f"{_TABLE}.task_row",
+    task_id: str = f"{_TABLE}.task_id",
 ) -> tuple[str, dict]:
     """The condition, ANDed onto a query's WHERE, that keeps the tasks carrying every one of `labels`, not finished
     before `finished_since` (epoch seconds) and, with `before` (a key's prefix and number), of that prefix and a lower
-    number, with its parameters; no condition when none narrows. `row` is the outer column compared to `task_row`, in a
-    select that carries the `task` column `before` reads."""
+    number, with its parameters; no condition when none narrows. `task_id` is the outer column compared to the facets'
+    `task_id`, in a select over the search table, whose `key` `before` reads."""
     conditions = [f"instr(labels, :label_{at}) > 0" for at in range(len(labels))]
     parameters: dict = {f"label_{at}": f"\n{label}\n" for at, label in enumerate(labels)}
     if finished_since is not None:
         conditions.append("(finished_at IS NULL OR finished_at >= :finished_since)")
         parameters["finished_since"] = finished_since
     clause = (
-        f" AND EXISTS (SELECT 1 FROM {_FACETS} WHERE task_row = {row} AND {' AND '.join(conditions)})"
+        f" AND EXISTS (SELECT 1 FROM {_FACETS} WHERE {_FACETS}.task_id = {task_id} AND {' AND '.join(conditions)})"
         if conditions
         else ""
     )
     if before is not None:
+        key = f"{_TABLE}.key"
         clause += (
-            " AND substr(task, 1, length(:before_prefix)) = :before_prefix"
-            " AND substr(task, length(:before_prefix) + 1) GLOB '[0-9]*'"
-            " AND substr(task, length(:before_prefix) + 1) NOT GLOB '*[^0-9]*'"
-            " AND CAST(substr(task, length(:before_prefix) + 1) AS INTEGER) < :before_number"
+            f" AND substr({key}, 1, length(:before_prefix)) = :before_prefix"
+            f" AND substr({key}, length(:before_prefix) + 1) GLOB '[0-9]*'"
+            f" AND substr({key}, length(:before_prefix) + 1) NOT GLOB '*[^0-9]*'"
+            f" AND CAST(substr({key}, length(:before_prefix) + 1) AS INTEGER) < :before_number"
         )
         parameters |= {"before_prefix": f"{before[0]}-", "before_number": before[1]}
     return clause, parameters
 
 
-def _row(task_id: str) -> int:
-    """The index's rowid for a task: 56 bits of its id's hash, so a collision between two tasks of a board is a
-    one-in-ten-billion event."""
-    return int.from_bytes(hashlib.blake2b(task_id.encode(), digest_size=7).digest(), "big")
+def _new_id() -> str:
+    """A new row's primary key: a UUIDv7, so ids sort by the time they were made."""
+    return str(uuid.uuid7())
 
 
 def _title_key(title: str) -> str:
@@ -335,7 +355,7 @@ def _snippet(text: str, query: str) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class _Near:
-    """The embedded pieces a query is ranked against, a row each: its task row (`rows`), its id (`ids`), its sign bits
+    """The embedded pieces a query is ranked against, a row each: its task's id (`tasks`), its `seq` (`seqs`), its sign bits
     (a row of `matrix`, so one pass ranks them all), its full vector (`values`) and whether it is still one of its
     task's pieces (`live`); `position` is each held task's rows.
 
@@ -345,12 +365,12 @@ class _Near:
     and `buffer` and marking the rows they replace dead in its own `live`, so a search holding this one is unaffected: the
     rows it reads never change."""
 
-    rows: np.ndarray
-    ids: np.ndarray
+    tasks: np.ndarray
+    seqs: np.ndarray
     buffer: np.ndarray
     values: np.ndarray
     live: np.ndarray
-    position: dict[int, list[int]]
+    position: dict[str, list[int]]
 
     @classmethod
     def copied(cls, held: _Near | None, extra: int, size: int) -> _Near:
@@ -360,32 +380,32 @@ class _Near:
         count = len(kept) + extra
         buffer = np.empty((count + int(count * _SPARE), (size + 63) // 64), dtype=np.uint64, order="F")
         values = np.empty((len(buffer), size), dtype=np.float32)
-        rows = np.empty(len(buffer), dtype=np.int64)
-        ids = np.empty(len(buffer), dtype=np.int64)
+        tasks = np.empty(len(buffer), dtype=object)
+        seqs = np.empty(len(buffer), dtype=np.int64)
         if held is not None:
             buffer[: len(kept)] = held.buffer[kept]  # `np.take` would first copy all of a column-major `buffer`
             np.take(held.values, kept, axis=0, out=values[: len(kept)])
-            rows[: len(kept)] = held.rows[kept]
-            ids[: len(kept)] = held.ids[kept]
-        position: dict[int, list[int]] = {}
-        for at, task in enumerate(rows[: len(kept)].tolist()):
+            tasks[: len(kept)] = held.tasks[kept]
+            seqs[: len(kept)] = held.seqs[kept]
+        position: dict[str, list[int]] = {}
+        for at, task in enumerate(tasks[: len(kept)].tolist()):
             position.setdefault(task, []).append(at)
-        return cls(rows, ids, buffer, values, np.ones(len(kept), dtype=bool), position)
+        return cls(tasks, seqs, buffer, values, np.ones(len(kept), dtype=bool), position)
 
     @property
     def matrix(self) -> np.ndarray:
         return self.buffer[: len(self.live)]
 
-    def appended(self, rows: np.ndarray, ids: np.ndarray, bits: np.ndarray) -> _Near:
-        """This with the pieces of `rows` (their `ids` and `bits`) appended, each task's set replacing the one held;
+    def appended(self, tasks: np.ndarray, seqs: np.ndarray, bits: np.ndarray) -> _Near:
+        """This with the pieces of `tasks` (their `seqs` and `bits`) appended, each task's set replacing the one held;
         only the newest `_Near`, which owns the spare rows, appends, and only when they hold `bits`."""
         size = len(self.live)
-        self.buffer[size : size + len(rows)] = bits
-        self.rows[size : size + len(rows)] = rows  # past any a refresh that failed before it was kept appended
-        self.ids[size : size + len(rows)] = ids
-        live = np.concatenate([self.live, np.ones(len(rows), dtype=bool)])
-        fresh: dict[int, list[int]] = {}
-        for at, task in enumerate(rows.tolist(), start=size):
+        self.buffer[size : size + len(tasks)] = bits
+        self.tasks[size : size + len(tasks)] = tasks  # past any a refresh that failed before it was kept appended
+        self.seqs[size : size + len(tasks)] = seqs
+        live = np.concatenate([self.live, np.ones(len(tasks), dtype=bool)])
+        fresh: dict[str, list[int]] = {}
+        for at, task in enumerate(tasks.tolist(), start=size):
             fresh.setdefault(task, []).append(at)
         position = dict(self.position)
         for task, ats in fresh.items():
@@ -394,26 +414,26 @@ class _Near:
             position[task] = ats
         return dataclasses.replace(self, live=live, position=position)
 
-    def without(self, gone: set[int]) -> _Near:
-        """This with the tasks of `gone` (rowids) held no longer."""
+    def without(self, gone: set[str]) -> _Near:
+        """This with the tasks of `gone` (task ids) held no longer."""
         live, position = self.live.copy(), dict(self.position)
         for task in gone:
             live[position.pop(task)] = False
         return dataclasses.replace(self, live=live, position=position)
 
-    def ranked(self, query: np.ndarray, first: int) -> Iterator[list[int]]:
+    def ranked(self, query: np.ndarray, first: int) -> Iterator[list[str]]:
         """The held tasks, nearest `query`'s bits first by their nearest piece, in batches: the tasks of the `first`
         nearest pieces, then of four times as many each batch, never one twice. Only the pieces a batch covers are
         sorted, so a search satisfied by the first batch never sorts the rest; each pass over every piece is one numpy
         call, as each lets a busy thread take the GIL."""
         distance = np.bitwise_count(self.matrix ^ query).sum(axis=1, dtype=np.uint16)
-        seen, count = set[int](), first
+        seen, count = set[str](), first
         while len(distance):
             count = min(count, len(distance))
             nearest = np.argpartition(distance, count - 1)[:count] if count < len(distance) else np.arange(count)
             order = nearest[np.argsort(distance[nearest], kind="stable")]
             order = order[self.live[order]]
-            batch = [task for task in dict.fromkeys(self.rows[order].tolist()) if task not in seen]
+            batch = [task for task in dict.fromkeys(self.tasks[order].tolist()) if task not in seen]
             seen.update(batch)
             if batch:
                 yield batch
@@ -422,14 +442,14 @@ class _Near:
             count *= 4
 
 
-def _fill(connection: Connection, ids: np.ndarray, values: np.ndarray) -> None:
-    """Read the full vector of each piece of `ids`, ascending, into its row of `values`; one dropped since its id was
+def _fill(connection: Connection, seqs: np.ndarray, values: np.ndarray) -> None:
+    """Read the full vector of each piece of `seqs`, ascending, into its row of `values`; one dropped since its `seq` was
     read keeps zeros, which no query is near."""
     values[:] = 0
-    for start in range(0, len(ids), _BATCH):
-        chunk = ids[start : start + _BATCH]
+    for start in range(0, len(seqs), _BATCH):
+        chunk = seqs[start : start + _BATCH]
         found, blob = connection.exec_driver_sql(
-            _VALUES_OF, {"ids": json.dumps(chunk.tolist()), "bytes": values.shape[1] * 2}
+            _VALUES_OF, {"seqs": json.dumps(chunk.tolist()), "bytes": values.shape[1] * 2}
         ).one()
         at = start + np.searchsorted(chunk, np.array(json.loads(found), dtype=np.int64))
         values[at] = np.frombuffer(blob or b"", dtype=np.float16).reshape(-1, values.shape[1])
@@ -454,7 +474,7 @@ class SearchIndex:
         self._near: _Near | None = None
         self._shape: tuple[int, int] = (0, 0)
         #: The tasks whose stored vectors are of another size than the held ones: the table counts them, the matrix not.
-        self._unheld: set[int] = set()
+        self._unheld: set[str] = set()
         #: Held by the one search refreshing `_near`, which reads outside `_lock` so a write never waits for it.
         self._refreshing = threading.Lock()
         self._queries: OrderedDict[str, tuple[np.ndarray, np.ndarray]] = OrderedDict()
@@ -471,26 +491,24 @@ class SearchIndex:
 
     @classmethod
     def open(cls, engine: Engine, settings: Search | None = None) -> SearchIndex:
-        """The index in `engine`'s database, created when absent, and an index of an earlier shape carried over: a
-        full-text table's rows are copied into the plain one, and vectors of whole tasks are dropped to be made again
-        by piece. `settings` names the embeddings service, if any."""
+        """The index in `engine`'s database, created when absent. `settings` names the embeddings service, if any."""
         index = cls(engine, settings)
         with engine.begin() as connection:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")  # a second opener waits here, so one carries the index over
+            connection.exec_driver_sql("BEGIN IMMEDIATE")  # a second opener waits here, so one makes the tables
             connection.execute(text(_CREATE_FACETS))
-            _plain(connection)
             connection.execute(text(_CREATE))
             connection.execute(text(_CREATE_TITLES))
-            _pieced(connection)
+            connection.execute(text(_CREATE_KEYS))
             connection.execute(text(_CREATE_VECTORS))
             connection.execute(text(_CREATE_FIRSTS))
             connection.execute(text(_CREATE_VALUES))
             connection.execute(text(_CREATE_PENDING))
             if index._url:
-                connection.execute(_DROP_OTHER_VALUES, {"model": index._recipe})
                 connection.execute(_DROP_OTHER_RECIPES, {"model": index._recipe})
                 if index._backfill:
-                    connection.execute(_MARK_UNEMBEDDED, {"model": index._recipe})
+                    unembedded = connection.execute(_UNEMBEDDED, {"model": index._recipe}).scalars().all()
+                    if unembedded:
+                        connection.execute(_MARK_PENDING, [{"id": _new_id(), "task_id": task} for task in unembedded])
         return index
 
     def index(self, task: BoardTask, finished_at: float | None = None) -> None:
@@ -501,7 +519,8 @@ class SearchIndex:
         if finished_at is None and task.settled:
             finished_at = task.settled_at or 0.0
         self.index_fields(
-            task.id,
+            task.id,  # a BoardTask carries no other id: its key stands for both
+            key=task.id,
             title=task.title,
             description=task.description,
             criteria=task.acceptance_criteria,
@@ -516,6 +535,7 @@ class SearchIndex:
         self,
         task_id: str,
         *,
+        key: str,
         title: str,
         description: str,
         criteria: Sequence[str],
@@ -526,11 +546,12 @@ class SearchIndex:
         connection: Connection | None = None,
         comments: str = "",
     ) -> None:
-        """Make the index hold these fields of `task_id` as they are now, as `index` does for a task. With `connection`
-        the rows are written in its transaction, so a projector's rows and its index rows commit together."""
+        """Make the index hold these fields of the task `task_id` (key `key`) as they are now, as `index` does for a
+        task. With `connection` the rows are written in its transaction, so a projector's rows and its index rows commit
+        together."""
         facets = {"labels": "\n" + "".join(f"{label}\n" for label in labels), "finished_at": finished_at}
         fields = {
-            "task": task_id,
+            "key": key,
             "title": title,
             "description": description,
             "criteria": "\n".join(criteria),
@@ -538,38 +559,44 @@ class SearchIndex:
             "comments": comments,
         }
         digest = hashlib.sha256("\x1f".join(fields.values()).encode()).hexdigest()
-        row = _row(task_id)
         with self._lock:
             if connection is not None:
-                self._write(connection, row, facets, fields, lane, digest)
+                self._write(connection, task_id, facets, fields, lane, digest)
             else:
                 with self._engine.begin() as own:
-                    self._write(own, row, facets, fields, lane, digest)
+                    self._write(own, task_id, facets, fields, lane, digest)
 
-    def _write(self, connection: Connection, row: int, facets: dict, fields: dict, lane: str, digest: str) -> None:
-        held = connection.execute(_HELD_FACETS, {"row": row}).one_or_none()
+    def _write(self, connection: Connection, task_id: str, facets: dict, fields: dict, lane: str, digest: str) -> None:
+        held = connection.execute(_HELD_FACETS, {"task_id": task_id}).one_or_none()
         if held is not None and held.finished_at is not None and facets["finished_at"] is not None:
             # a finished task keeps its earliest finish: a restart dates a done-lane entry the history lacks now
             facets["finished_at"] = min(held.finished_at, facets["finished_at"])
         if held is None or tuple(held) != tuple(facets.values()):
-            connection.execute(_STORE_FACETS, {"row": row, **facets})
-        stored = connection.execute(_HELD, {"row": row}).one_or_none()
+            connection.execute(_STORE_FACETS, {"id": _new_id(), "task_id": task_id, **facets})
+        stored = connection.execute(_HELD, {"task_id": task_id}).one_or_none()
         if stored is not None and stored.digest == digest:
             if stored.lane != lane:
-                connection.execute(_RELANE, {"row": row, "lane": lane})
+                connection.execute(_RELANE, {"task_id": task_id, "lane": lane})
             return
         # the pieces stored for the old text stay searchable until `embed_pending` replaces them
         connection.execute(
-            _UPSERT, {"row": row, "lane": lane, "digest": digest, "title_key": _title_key(fields["title"]), **fields}
+            _UPSERT,
+            {
+                "id": _new_id(),
+                "task_id": task_id,
+                "lane": lane,
+                "digest": digest,
+                "title_key": _title_key(fields["title"]),
+                **fields,
+            },
         )
-        connection.execute(_MARK_PENDING, {"row": row})
+        connection.execute(_MARK_PENDING, {"id": _new_id(), "task_id": task_id})
 
     def remove(self, task_id: str) -> None:
-        """Drop `task_id` from the index; a task the index does not hold is a no-op."""
-        row = {"row": _row(task_id)}
+        """Drop `task_id` from the index; a task the index does not hold is a no-op. A piece's values go with it."""
         with self._lock, self._engine.begin() as connection:
-            for statement in (_DELETE, _DROP_VALUES, _DROP_VECTORS, _CLEAR_PENDING, _DROP_FACETS):
-                connection.execute(statement, row)
+            for statement in (_DELETE, _DROP_VECTORS, _CLEAR_PENDING, _DROP_FACETS):
+                connection.execute(statement, {"task_id": task_id})
 
     def search(
         self,
@@ -613,11 +640,11 @@ class SearchIndex:
 
     @staticmethod
     def _kept(
-        connection: Connection, ranked: Iterator[list[int]], wanted: int, filtered: str, narrowing: dict
-    ) -> list[int]:
+        connection: Connection, ranked: Iterator[list[str]], wanted: int, filtered: str, narrowing: dict
+    ) -> list[str]:
         """The first `wanted` `ranked` tasks still indexed that pass `filtered`, checked a batch at a time (most pass,
         so the first batch usually suffices)."""
-        kept: list[int] = []
+        kept: list[str] = []
         for batch in ranked:
             passed = connection.exec_driver_sql(
                 _NEAR_KEPT.format(filtered=filtered),
@@ -632,7 +659,7 @@ class SearchIndex:
         self,
         connection: Connection,
         near: _Near,
-        kept: list[int],
+        kept: list[str],
         unit: np.ndarray,
         query: str,
         limit: int,
@@ -653,7 +680,7 @@ class SearchIndex:
         if not hits:
             return []
         nearest = [int(starts[hit] + similarities[starts[hit] : starts[hit] + len(held[hit])].argmax()) for hit in hits]
-        pieces = near.ids[at[nearest]].tolist()
+        pieces = near.seqs[at[nearest]].tolist()
         found = json.loads(
             connection.exec_driver_sql(
                 _HITS, {"hits": json.dumps([[kept[hit], piece] for hit, piece in zip(hits, pieces, strict=True)])}
@@ -668,7 +695,7 @@ class SearchIndex:
     def titled(self, title: str) -> list[dict]:
         """Every task whose title is `title`, ignoring case and spacing, as `{task, title, lane}` by task id."""
         with self._engine.connect() as connection:
-            return json.loads(connection.exec_driver_sql(_TITLED, {"key": _title_key(title)}).scalar_one())
+            return json.loads(connection.exec_driver_sql(_TITLED, {"title_key": _title_key(title)}).scalar_one())
 
     def matches(self, query: str, tasks: Sequence[str]) -> dict[str, list[dict]]:
         """For each of `tasks` holding a word starting with one of `query`'s, every field holding one, in `_FIELDS`
@@ -679,9 +706,7 @@ class SearchIndex:
             return {}
         pattern = re.compile("|".join(rf"(?<!\w){re.escape(word)}" for word in words), re.IGNORECASE)
         with self._engine.connect() as connection:
-            found = connection.exec_driver_sql(
-                _MATCHED, {"rows": json.dumps([_row(task) for task in tasks])}
-            ).scalar_one()
+            found = connection.exec_driver_sql(_MATCHED, {"keys": json.dumps(list(tasks))}).scalar_one()
         held = {
             row["task"]: [
                 {"field": field, "snippet": _snippet(row[field], query)}
@@ -722,19 +747,20 @@ class SearchIndex:
             self._near, self._shape, self._unheld = near, shape, unheld
             return near
 
-    def _read_near(self, held: _Near | None, newest: int, size: int) -> tuple[_Near, set[int]]:
-        """`held` with the pieces stored after id `newest` appended, or every piece when nothing is held, and the tasks
+    def _read_near(self, held: _Near | None, newest: int, size: int) -> tuple[_Near, set[str]]:
+        """`held` with the pieces stored after `seq` `newest` appended, or every piece when nothing is held, and the tasks
         read whose vectors are of another size, which it holds no longer."""
         words = (size + 63) // 64
         bounds = {"model": self._recipe, "newest": newest, "width": words * 8, "bytes": size * 2}
         with self._engine.connect() as connection:
-            tasks, ids, blob = connection.exec_driver_sql(_EMBEDDED_SINCE, bounds).one()
+            tasks, seqs, blob = connection.exec_driver_sql(_EMBEDDED_SINCE, bounds).one()
             odd = set(json.loads(connection.exec_driver_sql(_ODD_SINCE, bounds).scalar_one()))
-            rows, ids = np.array(json.loads(tasks), dtype=np.int64), np.array(json.loads(ids), dtype=np.int64)
-            if held is None or len(held.live) + len(rows) > len(held.buffer):
-                held = _Near.copied(held, len(rows), size)
-            _fill(connection, ids, held.values[len(held.live) :][: len(rows)])
-        near = held.appended(rows, ids, np.frombuffer(blob or b"", dtype=np.uint64).reshape(-1, words))
+            held_tasks = np.array(json.loads(tasks), dtype=object)
+            seqs = np.array(json.loads(seqs), dtype=np.int64)
+            if held is None or len(held.live) + len(seqs) > len(held.buffer):
+                held = _Near.copied(held, len(seqs), size)
+            _fill(connection, seqs, held.values[len(held.live) :][: len(seqs)])
+        near = held.appended(held_tasks, seqs, np.frombuffer(blob or b"", dtype=np.uint64).reshape(-1, words))
         return near.without(odd & near.position.keys()), odd
 
     def drop_pending(self) -> None:
@@ -748,7 +774,7 @@ class SearchIndex:
         fails raises `EmbeddingError` and leaves the rest pending; a task whose text it refuses stays pending for a
         later pass while this one goes on to the others."""
         stored = 0
-        refused: list[int] = []
+        refused: list[str] = []
         while self._url:
             with self._engine.connect() as connection:
                 task = connection.execute(_PENDING, {"refused": json.dumps(refused)}).one_or_none()
@@ -757,7 +783,7 @@ class SearchIndex:
                 held = {
                     digest: (bytes.fromhex(bits), bytes.fromhex(vector))
                     for digest, bits, vector in json.loads(
-                        connection.execute(_HELD_PIECES, {"row": task.row, "model": self._recipe}).scalar_one()
+                        connection.execute(_HELD_PIECES, {"task_id": task.task_id, "model": self._recipe}).scalar_one()
                     )
                 }
             fields = task._mapping
@@ -784,17 +810,18 @@ class SearchIndex:
                 if not refused:
                     # Refused too: the service refuses every text, so this raises and the caller backs off.
                     self._embed(["ok"])
-                logger.warning("StarPulse: cannot embed task row %s for search: %s", task.row, exc)
-                refused.append(task.row)
+                logger.warning("StarPulse: cannot embed task %s for search: %s", task.task_id, exc)
+                refused.append(task.task_id)
                 continue
-            keys = {"row": task.row, "model": self._recipe}
+            keys = {"task_id": task.task_id, "model": self._recipe}
+            now = time.time_ns() // 1000
             with self._engine.begin() as connection:
                 if not connection.execute(_CLAIM, {**keys, "digest": task.digest}).rowcount:
                     continue  # replaced or removed since it was read: the next read takes it as it is now
-                connection.execute(_DROP_VALUES, keys)
-                connection.execute(_DROP_VECTORS, keys)
-                connection.execute(_STORE_PIECE, [{**keys, **piece} for piece in pieces])
-                connection.execute(_STORE_VALUE, [{**keys, **piece} for piece in pieces])
+                connection.execute(_DROP_VECTORS, {"task_id": task.task_id})
+                rows = [{**keys, **piece, "id": _new_id(), "value_id": _new_id(), "now": now} for piece in pieces]
+                connection.execute(_STORE_PIECE, rows)
+                connection.execute(_STORE_VALUE, rows)
             stored += 1
         return stored
 
@@ -883,25 +910,3 @@ class SearchIndex:
                 f"the embeddings service at {self._url} did not answer with one vector of numbers per text"
             )
         return vectors
-
-
-def _plain(connection: Connection) -> None:
-    """Copies a full-text (FTS5) index into the plain table, keeping every task's row and so its facets."""
-    made = connection.exec_driver_sql(f"SELECT sql FROM sqlite_master WHERE name = '{_TABLE}'").scalar()
-    if made is None or "VIRTUAL" not in made.upper():
-        return
-    connection.exec_driver_sql(f"ALTER TABLE {_TABLE} RENAME TO {_TABLE}_words")
-    connection.exec_driver_sql(_CREATE)
-    connection.connection.driver_connection.create_function("title_key", 1, _title_key, deterministic=True)
-    connection.exec_driver_sql(
-        f"INSERT INTO {_TABLE} SELECT rowid, task, title, description, criteria, notes, comments, lane, digest, "
-        f"title_key(title) FROM {_TABLE}_words"
-    )
-    connection.exec_driver_sql(f"DROP TABLE {_TABLE}_words")
-
-
-def _pieced(connection: Connection) -> None:
-    """Drops a vectors table of whole tasks, which `_MARK_UNEMBEDDED` then queues to be made again by piece."""
-    made = connection.exec_driver_sql(f"SELECT sql FROM sqlite_master WHERE name = '{_VECTORS}'").scalar()
-    if made is not None and "bits" not in made:
-        connection.exec_driver_sql(f"DROP TABLE {_VECTORS}")
