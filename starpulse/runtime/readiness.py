@@ -14,8 +14,10 @@ unless a child had died before it. A server started without `serve` has no token
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
+from starpulse.event_log import lock_holders
 from starpulse.event_log.migrate import StoreNotMigrated
 
 if TYPE_CHECKING:
@@ -68,7 +70,9 @@ def _part(ready: bool, detail: str) -> dict[str, Any]:
 
 def _store(log: EventLog) -> dict[str, Any]:
     try:
-        _ = log.engine  # an open refuses a store below the head; one a newer release's migrate moved ahead stays readable
+        _ = (
+            log.engine
+        )  # an open refuses a store below the head; one a newer release's migrate moved ahead stays readable
     except StoreNotMigrated as exc:
         return _part(False, str(exc))
     return _part(True, "opened at or past the schema head")
@@ -91,7 +95,9 @@ def _crashed(log: EventLog, boot: str) -> list[str]:
     except SQLAlchemyError:  # no `worker_state` table: the store component names why
         return []
     exits = kept if isinstance(kept, dict) else {}
-    return [f"{worker} (exit {value[1]})" for worker, value in exits.items() if isinstance(value, list) and value[0] == boot]
+    return [
+        f"{worker} (exit {value[1]})" for worker, value in exits.items() if isinstance(value, list) and value[0] == boot
+    ]
 
 
 def readiness(
@@ -123,6 +129,10 @@ def readiness(
             "writer": writer,
             "contexts": contexts_part,
         }
-        return {"ready": all(part["ready"] for part in components.values()), "components": components}
+        judged = {"ready": all(part["ready"] for part in components.values()), "components": components}
+        database = make_url(log.url).database
+        if database and (named := lock_holders.migration(database)):  # asked by a client whose write timed out
+            judged["migration"] = named
+        return judged
 
     return report

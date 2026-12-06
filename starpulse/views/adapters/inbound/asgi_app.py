@@ -24,6 +24,7 @@ from anyio import CancelScope, CapacityLimiter, to_thread
 from fastapi import Depends, FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
+from sqlalchemy.exc import OperationalError
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -46,7 +47,7 @@ from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastR
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import refuse, write_guard
+from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, write_guard
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
@@ -419,6 +420,7 @@ class PageApp:
             },  # `_Traced` and `_Observed` are the page's own
         )
         self._app.add_exception_handler(Refusal, refuse)
+        self._app.add_exception_handler(OperationalError, refuse_locked)
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on

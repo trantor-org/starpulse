@@ -16,9 +16,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from starpulse.bridge.consumers import all_consumers
+from starpulse.bridge.consumers import all_consumers, subscription_of
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import INCIDENT
+from starpulse.bridge.subscriptions import covers
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.follower_lag import Behind
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -37,10 +38,17 @@ def _one_time(subject: str) -> bool:
     return subject.endswith(ONE_TIME) or subject.startswith(INCIDENT)
 
 
+def _named(subject: str, asked: set[str]) -> bool:
+    event = subject.rsplit(".", 1)[-1]
+    return any(held.endswith(f".{event}") and covers(held, subject) for held in asked)
+
+
 @dataclass(frozen=True)
 class Event:
     subject: str
     body: bytes
+    #: Whether a subject the consumer subscribed names this event itself, rather than only a wildcard covering it.
+    named: bool = True
 
 
 @dataclass(frozen=True)
@@ -151,15 +159,17 @@ class JetStreamMailbox:
 
     def fetch(self, name: str) -> Fetched:
         held = []
+        asked: set[str] = set()
 
         async def read(js):  # noqa: ANN001, ANN202
             pull = await js.pull_subscribe_bind(name, self._stream)
             try:
                 batch = await pull.fetch(_BATCH, timeout=_FETCH_TIMEOUT_S)
-                once = any(_one_time(message.subject) for message in batch)
-                created = (await js.consumer_info(self._stream, name)).created if once else None
+                info = await js.consumer_info(self._stream, name)
+                # not the filters: they leave out a named subject a wildcard also covers
+                asked.update(*subscription_of(info).origins.values())
                 for message in batch:
-                    if created and _one_time(message.subject) and message.metadata.timestamp < created:
+                    if info.created and _one_time(message.subject) and message.metadata.timestamp < info.created:
                         await message.ack()
                     else:
                         held.append(message)
@@ -174,6 +184,5 @@ class JetStreamMailbox:
             for message in held:
                 await message.ack()
 
-        return Fetched(
-            [Event(message.subject, message.data) for message in held], lambda: self._link.run(acknowledge)
-        )
+        events = [Event(message.subject, message.data, _named(message.subject, asked)) for message in held]
+        return Fetched(events, lambda: self._link.run(acknowledge))

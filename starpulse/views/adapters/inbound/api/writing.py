@@ -169,3 +169,11 @@ async def refuse(request: Request, refusal: Refusal) -> Response:
     )
     response.headers.update(refusal.headers)
     return response
+
+
+async def refuse_locked(request: Request, error: Exception) -> Response:
+    """A request that gave up on the store's lock while `starpulse migrate` held it, answered as the refusal naming the
+    migration; any other store error is raised on."""
+    if not (named := getattr(error, "detail", None)):
+        raise error
+    return await refuse(request, refusal(503, {"error": f"the database is locked: {named[0]}"}))

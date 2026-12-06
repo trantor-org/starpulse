@@ -266,6 +266,8 @@ def start_delivery(
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),
             queue=actor.queued,
+            reviewing=actor.reviewing,
+            rebooted=actor.rebooted,
         )
         follow_waiting(actor.capacity_changed, log, stop)
         follow_room(actor.capacity_changed, log, stop)

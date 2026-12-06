@@ -2681,12 +2681,14 @@ export interface TaskChangeHook {
 }
 /**
  * Whether the server can serve the board; `components` names `store`, `board`, `writer` and `contexts`, and the route
- * answers 503 with this body when any is not ready.
+ * answers 503 with this body when any is not ready. `migration` names a `starpulse migrate` holding the store's write
+ * lock.
  */
 export interface ReadyReport {
   components: {
     [k: string]: ReadyComponent;
   };
+  migration?: string | null;
   ready: boolean;
   [k: string]: unknown;
 }

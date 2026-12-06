@@ -2,6 +2,7 @@
 
 import logging
 import os
+from itertools import pairwise
 from pathlib import Path
 
 from sqlalchemy import Engine, event
@@ -20,15 +21,29 @@ def holders(database: str) -> list[int]:
     return [int(f[4]) for f in fields if len(f) >= 7 and f[3] == "WRITE" and f[5].rsplit(":", 1)[-1] == inode]
 
 
-def _command(pid: int) -> str:
+def _argv(pid: int) -> list[str]:
     try:
-        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")[:200]
+        return Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")[:-1]
     except OSError:
-        return "?"
+        return []
+
+
+def _command(pid: int) -> str:
+    return " ".join(_argv(pid))[:200] or "?"
+
+
+def migration(database: str) -> str | None:
+    """Names the `starpulse migrate` run holding the write lock of the store `database`, or None when none does."""
+    for pid in holders(database):
+        for script, verb in pairwise(_argv(pid)):
+            if Path(script).name == "starpulse" and verb == "migrate":
+                return f"starpulse migrate (pid {pid}, {script}) is migrating the store"
+    return None
 
 
 def log_holders_on_lock(engine: Engine) -> None:
-    """Logs who holds the write lock whenever a statement on `engine` fails as locked."""
+    """Logs who holds the write lock whenever a statement on `engine` fails as locked, and adds the migration holding
+    it to the error's detail."""
     if not (database := engine.url.database) or database == ":memory:":
         return
 
@@ -36,5 +51,7 @@ def log_holders_on_lock(engine: Engine) -> None:
         if "database is locked" in str(context.original_exception):
             held = "; ".join(f"pid {pid} ({_command(pid)})" for pid in holders(database)) or "no holder found"
             logger.warning("database is locked: write lock held by %s", held)
+            if context.sqlalchemy_exception is not None and (named := migration(database)):
+                context.sqlalchemy_exception.add_detail(named)
 
     event.listen(engine, "handle_error", on_error)
