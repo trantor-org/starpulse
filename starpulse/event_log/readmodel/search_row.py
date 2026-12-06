@@ -18,6 +18,7 @@ class SearchIndex(Protocol):
         self,
         task_id: str,
         *,
+        key: str,
         title: str,
         description: str,
         criteria: Sequence[str],
@@ -35,7 +36,8 @@ def index_row(search: SearchIndex, db: Connection, row: Row) -> None:
     done = row["state"].lower() == "done"
     finished = row["archived"] or row["state"].lower() in _FINISHED
     search.index_fields(
-        row["id"],
+        row["uuid"] or row["id"],  # a stream whose id is no UUID is the task's own key
+        key=row["id"],
         title=row["title"],
         description=row["description"],
         criteria=[item["text"] for item in row["criteria"] if item["kind"] == "ac"],
