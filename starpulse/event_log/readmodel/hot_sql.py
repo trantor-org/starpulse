@@ -36,7 +36,9 @@ def _column(field: str, table: str = _T) -> str:
 
 
 def _named(field: str) -> str:
-    """`_column`, selected under the field's name."""
+    """`_column`, selected under the field's name; a milestone as the key its id names, empty when the Task names none."""
+    if field == "milestone":
+        return f"coalesce({_milestone_key()}, '') AS \"milestone\""
     return f'{_column(field)} AS "{field}"'
 
 
@@ -143,9 +145,13 @@ def _card_ref(key: str, shape: Shape) -> str:
     return _keyed(shape, {"id": key, "key": key}.__getitem__)
 
 
+def _milestone_key() -> str:
+    return f'(SELECT "key" FROM "milestones" WHERE "id" = {_T}."milestone_id")'
+
+
 def _card_milestone(shape: Shape) -> str:
-    milestone = f'{_T}."milestone"'
-    return f"CASE WHEN (coalesce({milestone}, '') = '') THEN NULL ELSE {_card_ref(milestone, shape)} END"
+    key = _milestone_key()
+    return f"CASE WHEN ({key} IS NULL) THEN NULL ELSE {_card_ref(key, shape)} END"
 
 
 def _card_dependencies(shape: Shape) -> str:
@@ -315,7 +321,7 @@ def archived(
     params: dict[str, Any] = {}
     where = [f"{_column('archived')} = 1"]
     if milestone is not None:
-        where.append(f"{_column('milestone')} = :milestone")
+        where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
         params["milestone"] = milestone
     if ids is not None:
         where.append(_in_ids(ids, params))

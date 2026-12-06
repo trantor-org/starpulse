@@ -13,6 +13,8 @@ from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
 
+from sqlalchemy.dialects.sqlite import insert
+
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
@@ -28,6 +30,7 @@ from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import EVENTS
 from starpulse.event_log.store import EventStore, NewEvent
+from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config import Config
@@ -135,6 +138,20 @@ class Placed:
         not placed."""
         if self.keys is not None and not self.keys.matches(task.id):
             return
+        if task.milestone:  # the milestone a record names has the row its tasks fold to
+            with self.log.engine.begin() as db:
+                db.execute(
+                    insert(milestones).on_conflict_do_nothing(),
+                    {
+                        "id": str(uuid.uuid7()),
+                        "key": task.milestone,
+                        "title": task.milestone,
+                        "specs": [],
+                        "adrs": [],
+                        "at": 0.0,
+                        "event_id": "",
+                    },
+                )
         with self._appending:
             stream = self.events.read(KIND, task.id)
             if events := placed_events(task, replay(stream) if stream else None):

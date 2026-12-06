@@ -87,7 +87,7 @@ from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.store import StaleVersion, stream_of
-from starpulse.event_log.tables import pull_requests, retired_tasks, task_links
+from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
 lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
@@ -1210,7 +1210,10 @@ class _Retired:
             if task:
                 query = query.where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
             if milestone:
-                query = query.where(retired_tasks.c.milestone == milestone)
+                query = query.where(
+                    retired_tasks.c.milestone_id
+                    == select(milestones.c.id).where(milestones.c.key == milestone).scalar_subquery()
+                )
             with self.engine.connect() as db:
                 page = [dict(row._mapping) for row in db.execute(query)]
             yield from ({**row, "legacy": RETIRED} for row in page)
@@ -1319,11 +1322,14 @@ class _Retired:
             ).scalar()
             if held is None:
                 front = _split_record(text)[0]
-                milestone = str(front.get("milestone") or "").strip() or None
+                named = str(front.get("milestone") or "").strip()
+                milestone = (
+                    db.execute(select(milestones.c.id).where(milestones.c.key == named)).scalar() if named else None
+                )
                 stream = str(front.get("uuid") or "") or stream_of(db, "task", task)
                 db.execute(
                     insert(retired_tasks).values(
-                        uuid=stream, task=task, name=name, text=text, retired_at=time.time(), milestone=milestone
+                        uuid=stream, task=task, name=name, text=text, retired_at=time.time(), milestone_id=milestone
                     )
                 )
         return None if held in (None, text) else f"{task} is already retired with other text"

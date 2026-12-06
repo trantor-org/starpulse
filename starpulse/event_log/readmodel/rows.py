@@ -1,6 +1,7 @@
 """A Task row as the tables hold it: `fold`'s row in, the same row out, with the criteria and comments in their own tables."""
 
 import json
+import logging
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -14,14 +15,22 @@ from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, comments, criteria, tasks
 from starpulse.event_log.store.event_store import UUID
+from starpulse.event_log.tables import milestones
+
+log = logging.getLogger(__name__)
 
 
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
-#: never read: a Task's comments come from their own table.
-_TASK = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+#: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
+#: model holds, empty when the Task names none.
+_COLUMNS = (
+    f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
+    f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone"'
+)
+_TASK = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
-_TASKS = f'SELECT {fixed_sql.columns(tasks, "comments")} FROM "{tasks.name}" WHERE "key" {_LISTED}'
+_TASKS = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" {_LISTED}'
 #: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads their natural key, so the read
 #: never scans the table. One Task's read compares its UUID, which sorts nothing that a bound list would.
 _CRITERIA = (
@@ -108,8 +117,10 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     if not items:
         return
     replacing = {_uuid(row, stream) for stream, (row, _) in folded.items() if stream in replaced}
+    named = _milestone_ids(db, [row["milestone"] for row, _, _ in items])
     values = [
-        {key: value for key, value in row.items() if key not in ("criteria", "comments")} | {"seq": seq, "uuid": uuid}
+        {key: value for key, value in row.items() if key not in ("criteria", "comments", "milestone")}
+        | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items
     ]
     moved = [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if uuid != row["id"]]
@@ -139,6 +150,16 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
     _name(db, items)
     task_uuid.move(db, moved)
+
+
+def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
+    """The id of each milestone `keys` name; a key no milestone has is left out, reported by that key, so its Task holds
+    none."""
+    wanted = {key for key in keys if key}
+    found = dict(db.execute(select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(wanted))).all())
+    for key in sorted(wanted - found.keys()):
+        log.warning("a Task names milestone %s, which no milestone has: it folds to no milestone", key)
+    return found
 
 
 def _name(db: Connection, items: list[tuple[Row, int, str]]) -> None:

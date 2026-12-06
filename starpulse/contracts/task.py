@@ -101,7 +101,7 @@ ALIASES: dict[str, dict[str, str]] = {
     "create": _WRITE,
     "edit": _WRITE,
     "response": {"state": "status", "criteria": "acceptance_criteria", "created": "created_at"},
-    "column": {"state": "status"},
+    "column": {"state": "status", "milestone_id": "milestone"},
     "event": {"state": "status", "criteria": "acceptance_criteria"},
 }
 
