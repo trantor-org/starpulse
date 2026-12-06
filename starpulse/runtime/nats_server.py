@@ -82,6 +82,10 @@ class Bridge:
     """The command run with a task's id when it moves to a lane that ends its session; empty runs none."""
     end_lanes: frozenset[str] = frozenset()
     """The lanes a task's move into runs `end`: `[bridge] end_lanes`."""
+    pause: tuple[str, ...] = ()
+    """The command a policy's `pause_session` runs with a task's id; empty means the host cannot pause."""
+    unpause: tuple[str, ...] = ()
+    """The command a policy's `resume_session` runs with a task's id."""
 
 
 def asset_name(system: str, machine: str) -> str:

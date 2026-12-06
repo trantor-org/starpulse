@@ -44,6 +44,8 @@ from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.builtin_start import scheduler_starter
+from starpulse.sessions.adapters.outbound.host import HarnessHost
+from starpulse.sessions.adapters.outbound.registry import Registry, directory
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from sqlalchemy import Engine
@@ -151,6 +153,21 @@ def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Cal
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
     start = scheduler_starter(config.session_start_url, base, harness)
     return lambda task: start(task, harness=selected())
+
+
+def _host(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> HarnessHost:
+    """The host a policy's session actions run on: the harness's inbox, the task starter and the `[bridge]` commands."""
+    start = scheduler_starter(config.session_start_url, base, harness)
+    bridge = config.bridge
+    return HarnessHost(
+        harness,
+        Registry(directory(base, bridge.sessions_dir)),
+        harness.notifier(bridge.resume, lambda session, lines: None),
+        lambda task, verb: start(task, harness=selected(), verb=verb),
+        pause=harness.end_with(bridge.pause),
+        unpause=harness.end_with(bridge.unpause),
+        end=harness.end_with(bridge.end),
+    )
 
 
 def start_delivery(
@@ -302,6 +319,7 @@ def start_delivery(
         start_intents.follow(actor.start_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
     if log is not None:  # policies live in the log's database
+        harness = config.session_harness()
         PolicyRunner(
             log,
             feed,
@@ -310,6 +328,8 @@ def start_delivery(
             pulls=pulls,
             cwd=base or Path.cwd(),
             forge=_forge(),
+            sessions=_host(config, harness, base or Path.cwd(), HarnessSetting(log).get),
+            dispatch=dispatcher(log, harness.local_id),
         ).follow(stop)
     projected = None
     if config.pull_requests:
