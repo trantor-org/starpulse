@@ -19,6 +19,7 @@ from starpulse.event_log.claude_sessions import (
 
 _BRIDGE_FIELD = re.compile(r'"bridgeSessionId"\s*:\s*"([^"]+)"')
 _NAME_FIELD = re.compile(r'"agentName"\s*:\s*"([^"]+)"')
+_TASK_NAME = re.compile(r"task-\d+", re.IGNORECASE)
 _HEAD_BYTES = 16 * 1024
 
 
@@ -32,6 +33,11 @@ def _ends(path: Path) -> str:
         return _head(path) + "\n".join(tail(path, TAIL_BYTES))
     except FileNotFoundError:
         return ""
+
+
+def _task_name(name: str) -> str:
+    # An auto-generated name ("branched session (branch)") is shared by unrelated sessions, so only a task name aliases.
+    return name.lower() if _TASK_NAME.fullmatch(name) else ""
 
 
 class ClaudeCodeIdentity:
@@ -76,7 +82,7 @@ class ClaudeCodeIdentity:
         if (record := record_of(self._sessions, session)) is None:
             return frozenset()
         bridge = BRIDGE_ID.fullmatch(str(record.get("bridgeSessionId") or ""))
-        name = str(record.get("name") or "").lower()
+        name = _task_name(str(record.get("name") or ""))
         return frozenset(filter(None, (str(record.get("sessionId") or ""), bridge and bridge[1], name)))
 
     def _from_transcripts(self, session: str) -> frozenset[str]:
@@ -86,6 +92,6 @@ class ClaudeCodeIdentity:
         paths = self._transcripts.glob(f"*/{session}.jsonl") if SESSION_ID.fullmatch(session) else ()
         text = "\n".join(map(_ends, paths))
         bridges = (match[1] for match in map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text)) if match)
-        found = frozenset((*bridges, *(name.lower() for name in _NAME_FIELD.findall(text))))
+        found = frozenset((*bridges, *filter(None, map(_task_name, _NAME_FIELD.findall(text)))))
         self._kept[session] = (self._clock() + MISS_TTL_S, found)
         return found
