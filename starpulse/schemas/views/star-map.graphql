@@ -1,6 +1,7 @@
 # The Star Map view: the Kanban's card fields and every machine's task rows, which the map draws as stars on each flow,
-# for the first load and the changes after it. The drawer reads the rest (criteria, readable, pauseReason, moves, spend)
-# for one task when it opens.
+# for the first load and the changes after it. The page reads those rows once the cards are drawn, one StarMapRows query
+# after another, each a share of the tasks: all of them in one request would outlast a read's 50 ms budget. The drawer
+# reads the rest (criteria, readable, pauseReason, moves, spend) for one task when it opens.
 
 fragment StarMapCard on Task {
   id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description
@@ -24,12 +25,29 @@ fragment BoardMachine on Machine {
   launches writers next { kind name } dagActors mainLine tiers
 }
 
+fragment StatusRow on MachineTask { machine id title model task state steps active trail { state event at id } }
+
 query StarMap {
-  tasks { position items { ...StarMapCard } settled { ...Settled } milestoneDone { milestone done } archivedToday
-    machineTasks { machine id title model task state steps active trail { state event at id } } }
+  tasks { position items { ...StarMapCard } settled { ...Settled } milestoneDone { milestone done } archivedToday }
   board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ...BoardMachine } }
 }
 
+query StarMapRows {
+  tasks { machineTasks(part: 0, parts: 4) { ...StatusRow } }
+}
+
+query StarMapRows2 {
+  tasks { machineTasks(part: 1, parts: 4) { ...StatusRow } }
+}
+
+query StarMapRows3 {
+  tasks { machineTasks(part: 2, parts: 4) { ...StatusRow } }
+}
+
+query StarMapRows4 {
+  tasks { machineTasks(part: 3, parts: 4) { ...StatusRow } }
+}
+
 subscription StarMapChanges($from: Int!) {
-  tasks(from: $from) { id machine task { ...StarMapCard } settled { ...Settled } machineTask { machine id title model task state steps active trail { state event at id } } }
+  tasks(from: $from) { id machine task { ...StarMapCard } settled { ...Settled } machineTask { ...StatusRow } }
 }

@@ -925,7 +925,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 #### [[views]]
 
 - `name` (text, required): The view's name, which `GET /api/views/<name>` reads its document by; unique.
-- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally a second named query of machine rows (`tasks { machineTasks }`) the page runs right after it, and a named subscription for the changes after them; it replaces the shipped view of the same name (`kanban`, `star-map`). The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
+- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) the page runs in order right after it, and a named subscription for the changes after them; it replaces the shipped view of the same name (`kanban`, `star-map`). The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
 
 #### [worker_memory.<context>]
 

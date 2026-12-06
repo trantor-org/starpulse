@@ -46,7 +46,9 @@ function server(read: typeof READ = READ) {
     if (body?.operationName) operations.push(body.operationName);
     // a view's document holds its query and its subscription both: the operation it names says which one runs
     const field = body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
-    const rows = body?.operationName === "KanbanRows";
+    const rows = /Rows\d*$/.test(body?.operationName ?? "");
+    // a further Star Map rows query answers one row of its own, so the page shows which parts it holds
+    const part = /^StarMapRows(\d+)$/.exec(body?.operationName ?? "")?.[1];
     seen.push(rows ? "rows" : (field ?? (url === "/graphql" ? "read" : url)));
     const view = /^\/api\/views\/(.+)$/.exec(url)?.[1];
     if (view) return Response.json({ name: view, query: { kanban, "star-map": starMap }[view] });
@@ -54,7 +56,8 @@ function server(read: typeof READ = READ) {
       if (control.holdRows) await new Promise<void>((go) => holds.push(go));
       const failed = control.failRows;
       control.failRows = false; // one failed read: the next connection's answers
-      return failed ? new Response("{}", { status: 500 }) : Response.json({ data: ROWS });
+      const data = part ? { tasks: { machineTasks: [{ ...HARNESS_ROW, id: `TASK-${part}`, task: `TASK-${part}` }] } } : ROWS;
+      return failed ? new Response("{}", { status: 500 }) : Response.json({ data });
     }
     if (!field && url === "/graphql") {
       if (control.hang) return never(init);
@@ -139,10 +142,26 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect([s.operations, lanes(skies.at(-1)!), harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["Kanban", "KanbanRows"], ["TASK-1:ready"], [], false]);
 
+    s.control.holdRows = false;
     s.release();
     await vi.advanceTimersByTimeAsync(0);
 
     expect([harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["TASK-1"], true]);
+    stream.close();
+  });
+
+  it("reads each rows query of the Star Map's view in turn and holds them all before it follows the changes", async () => {
+    const s = server(withHarness);
+    const parts = [...starMap.matchAll(/^query (StarMapRows\d*)/gm)].map((m) => m[1]);
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(parts.length).toBeGreaterThan(1);
+    expect(s.operations).toEqual(["StarMap", ...parts, "StarMapChanges"]);
+    expect(harness(skies.at(-1)!)).toEqual(parts.map((_, n) => `TASK-${n + 1}`));
     stream.close();
   });
 
@@ -152,7 +171,7 @@ describe("openStream", () => {
     const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
 
-    expect([s.reads(), s.seen.filter((q) => q === "rows").length, s.seen.includes("tasks")]).toEqual([2, 2, true]);
+    expect([s.reads(), s.seen.filter((q) => q === "rows").length, s.seen.includes("tasks")]).toEqual([2, 3, true]);
     stream.close();
   });
 
@@ -274,7 +293,7 @@ describe("openStream", () => {
     });
     await vi.advanceTimersByTimeAsync(0);
     const asked = queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:"));
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(6); // the first read, its four rows reads and its changes post the one document
     for (const q of asked) expect(q).toContain("frozen { by at reason }");
 
     const frozen = { by: "operator", at: "2026-11-29 03:16", reason: "hold for the round" };
@@ -314,13 +333,13 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await settle();
     expect(s.seen.filter((url) => url.startsWith("/api/views/"))).toEqual(["/api/views/kanban"]);
-    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanChanges"]);
+    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanRows2", "KanbanChanges"]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
 
     stream.view("star-map");
     await settle();
     expect(s.seen.filter((url) => url.startsWith("/api/views/"))).toEqual(["/api/views/kanban", "/api/views/star-map"]);
-    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanChanges", "StarMap", "StarMapChanges"]);
+    expect(s.operations).toEqual(["Kanban", "KanbanRows", "KanbanRows2", "KanbanChanges", "StarMap", "StarMapRows", "StarMapRows2", "StarMapRows3", "StarMapRows4", "StarMapChanges"]);
     stream.close();
   });
   const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}, view: Parameters<typeof openStream>[3] = "star-map") => {

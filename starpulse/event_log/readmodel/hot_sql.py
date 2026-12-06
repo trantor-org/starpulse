@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import JSON, Boolean, ColumnElement, Float
 
 from starpulse.contracts.tiers import DEFAULT_TIER
+from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY
 from starpulse.event_log.readmodel.tables import criteria, tasks
 from starpulse.event_log.tables import pull_requests, task_links
@@ -87,6 +88,49 @@ def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
     return f"SELECT {_named('id')}, {_named('prs')} FROM {_T} WHERE {_in_ids(ids, params)}", params
 
 
+def _float(column: str) -> str:
+    """The column as a JSON value: SQLite renders a REAL to 15 digits, so a float is printed to the 17 that round-trip it."""
+    return f"json(CASE WHEN ({column} IS NULL) THEN 'null' ELSE printf('%!.17g', {column}) END)"
+
+
+#: A session id as `machine_fold.title_of` reads one, as a GLOB.
+_SESSION = _q("-".join("[0-9a-f]" * length for length in (8, 4, 4, 4, 12)))
+#: Each `MachineTask` field of a machine row but `trail`, over the columns `read_model` reads one by.
+_MACHINE_ROW = {
+    "machine": '"machine"',
+    "id": '"task"',
+    "task": '"task"',
+    "title": f'CASE WHEN "task" GLOB {_SESSION} THEN "machine" ELSE "task" END',
+    "model": "''",
+    "state": '"state"',
+    "steps": '"steps"',
+    "active": _float('"active_at"'),
+}
+#: The selection the stored trail already is.
+_STORED_TRAIL = tuple((field, field, None) for field in STEP_FIELDS)
+
+
+def _trail(shape: Shape, newest: int | None) -> str:
+    # `->` keeps the stored text, so a float keeps its digits.
+    step = _keyed(shape, lambda name: f"step.value -> {_q(name)}")
+    kept = "" if newest is None else f' WHERE step.key >= json_array_length("trail") - {int(newest)}'
+    return f'json((SELECT json_group_array({step} ORDER BY step.key) FROM json_each("trail") AS step{kept}))'
+
+
+def machine_rows(shape: Shape, newest: int | None) -> str:
+    """The aggregate that joins machine rows by commas in task order, each the JSON object of `shape` with its trail cut
+    to the `newest` steps."""
+    # A last, uncut trail in the stored selection goes in as its stored text: `json()` parses every step of every row.
+    *rest, (last_key, _, last_sub) = shape
+    stored = bool(rest) and last_sub == _STORED_TRAIL and newest is None
+    body = rest if stored else shape
+    pairs = (f"{_q(key)}, {_trail(sub, newest) if sub else _MACHINE_ROW[name]}" for key, name, sub in body)
+    written = f"json_object({', '.join(pairs)})"
+    if stored:  # no other value is an object, so the one closing brace rtrim takes is the row's own
+        written = f"""rtrim({written}, '}}') || {_q(f',"{last_key}":')} || "trail" || '}}'"""
+    return f"group_concat({written}, ',' ORDER BY \"task\")"
+
+
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:
     return "json_object(" + ", ".join(f"{_q(key)}, {value(name)}" for key, name, _ in shape) + ")"
 
@@ -98,11 +142,6 @@ def _at(cell: str, path: str, text: bool = False) -> str:
 
 def _text(name: str) -> str:
     return f"coalesce({_column(name)}, '')"
-
-
-def _float(column: str) -> str:
-    """The column as a JSON value: SQLite renders a REAL to 15 digits, so a float is printed to the 17 that round-trip it."""
-    return f"json(CASE WHEN ({column} IS NULL) THEN 'null' ELSE printf('%!.17g', {column}) END)"
 
 
 def _card_criteria(shape: Shape) -> str:

@@ -11,7 +11,7 @@ from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.readmodel import card_fields, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row, fold_into
-from starpulse.event_log.readmodel.machine_fold import Placer, event_of
+from starpulse.event_log.readmodel.machine_fold import Placer, agent_of, columns_of, event_of
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore
@@ -232,14 +232,7 @@ class Projector:
         if not placed:
             return
         values = [
-            {
-                "machine": flow,
-                "state": agent["state"],
-                "agent": agent,
-                "active_at": agent["active"],
-                "seq": seq,
-                "task": task,
-            }
+            {"machine": flow, "seq": seq, "task": task} | columns_of(agent)
             for (flow, task), (agent, seq) in placed.items()
         ]
         named = task_uuid.of(bindparam("task"))
@@ -250,11 +243,11 @@ class Projector:
     def _load_machine(db: Connection, machine: str, task: str) -> tuple[dict | None, int]:
         """The agent a machine last placed the task as and the entry that placed it, or (None, 0) when it has no row."""
         row = db.execute(
-            select(machine_tasks.c.agent, machine_tasks.c.seq).where(
+            select(machine_tasks).where(
                 machine_tasks.c.machine == machine, machine_tasks.c.task_id == task_uuid.of(task)
             )
         ).first()
-        return (row.agent, row.seq) if row else (None, 0)
+        return (agent_of(machine, task, row), row.seq) if row else (None, 0)
 
     def _index_changed(self) -> None:
         """Make the search index hold every row folded since it last did, by whichever process folded it."""

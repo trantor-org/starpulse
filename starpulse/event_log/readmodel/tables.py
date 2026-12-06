@@ -141,15 +141,19 @@ board_keys = Table(
     Index("ix_board_keys_task", "task_id"),
 )
 
-#: One row per (machine, task): the state the task holds on that lifecycle machine, the drawn agent as JSON and when the
-#: machine last placed it. `seq` is the `machine:events` position folded in, the cursor a `tasks` subscription resumes from.
+#: One row per (machine, task): the state the task holds on that lifecycle machine, how many steps put it there, its
+#: newest steps and when the machine last placed it; the task's own details are read from the tasks table. `trail` is
+#: the JSON a list sends, each step's `state`, `event`, `at` and `id`; `step_data` holds what each step carried, in the
+#: same order, for the server's readers alone. `seq` is the `machine:events` position folded in, the cursor a `tasks` subscription resumes from.
 machine_tasks = Table(
     "machine_tasks",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("machine", String, nullable=False),
     Column("state", String, nullable=False),
-    Column("agent", JSON, nullable=False),
+    Column("steps", Integer, nullable=False),
+    Column("trail", Text, nullable=False),
+    Column("step_data", JSON(none_as_null=True)),
     Column("active_at", Float, nullable=False),
     Column("seq", Integer, nullable=False),
     #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.

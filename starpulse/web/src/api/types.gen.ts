@@ -2123,7 +2123,7 @@ export interface Trace {
   [k: string]: unknown;
 }
 /**
- * A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's.
+ * A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's, and `part` of `parts` one share of the tasks.
  */
 export interface TaskPage {
   /**
@@ -2132,7 +2132,7 @@ export interface TaskPage {
   archivedToday: number;
   items: GraphTask[];
   /**
-   * The tasks of every machine but the board; `only` keeps that machine's.
+   * The tasks of every machine but the board; `only` keeps that machine's, and `part` (from 0) of `parts` keeps that share of the tasks, so the parts together hold each row once.
    */
   machineTasks: MachineTask[];
   /**
