@@ -18,7 +18,6 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
-
 from starpulse.board.model.plain_text import render as render_text
 from starpulse.board.model.view import (
     AGENT,
@@ -73,7 +72,7 @@ _TASK_EDIT_FIELDS = {
     "members": "members",
 }
 #: The change-only keys of an edit (`EXTRA["edit"]`, kept here so the CLI loads no pydantic): no base value.
-_UNBASED = frozenset({"appendNotes", "planReason"})
+UNBASED = frozenset({"appendNotes", "planReason"})
 #: The checklists `task edit` changes: each record field's flag key (`--ac`, `--reword-ac`, ...) and the name a refusal gives it.
 _CHECKLISTS = {"acceptanceCriteria": ("ac", "Acceptance Criteria"), "definitionOfDone": ("dod", "Definition of Done")}
 #: A checklist's flag destinations, as `{}` stands for its key: add, reword, remove, check and uncheck.
@@ -282,7 +281,12 @@ def show(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
             ],
         }
     view = _unblocked(base, task_view(agent, snapshot), document)
-    shown = _described(_keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document or {}), agent["description"], base, prefix)
+    shown = _described(
+        _keyed(_active(view, snapshot, configured(DEFAULT, os.environ)), document or {}),
+        agent["description"],
+        base,
+        prefix,
+    )
     return {**shown, "members": record.get("members") or {}, **_links(record), **_created(creation)}
 
 
@@ -349,7 +353,10 @@ def _show_cold(
 
 def _links(record: dict[str, Any]) -> dict[str, list[str]]:
     """The task's linked docs and references, which a reader of the default JSON would otherwise take for none."""
-    return {"documentation": list(record.get("documentation") or []), "references": list(record.get("references") or [])}
+    return {
+        "documentation": list(record.get("documentation") or []),
+        "references": list(record.get("references") or []),
+    }
 
 
 def moves(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -379,7 +386,14 @@ def move(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]
     if status == 200:
         return {"ok": True, "task": task, "to": args.to, "reason": "", "skill": "", "advice": reply.get("advice", "")}
     if status == 409:
-        return {"ok": False, "task": task, "to": args.to, "reason": message, "skill": reply.get("skill", ""), "advice": ""}
+        return {
+            "ok": False,
+            "task": task,
+            "to": args.to,
+            "reason": message,
+            "skill": reply.get("skill", ""),
+            "advice": "",
+        }
     if status == 404:
         raise agent_wire.CliError("not_found", message)
     if status in (400, 403, 422):
@@ -466,7 +480,14 @@ def task_dispatch(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     status, reply = agent_wire.patch(base, path, body)
     message = reply.get("error") or f"{base} answered {status} for {path}"
     if status == 200:
-        return {"ok": True, "task": args.task, "session": reply.get("session", ""), "reason": "", "skill": "", "not_live": ""}
+        return {
+            "ok": True,
+            "task": args.task,
+            "session": reply.get("session", ""),
+            "reason": "",
+            "skill": "",
+            "not_live": "",
+        }
     if status == 409:
         return {
             "ok": False,
@@ -650,7 +671,9 @@ _BY_SOURCE = (
 def _open_with_source(args: argparse.Namespace, environ: Mapping[str, str], source: str) -> list[dict[str, Any]]:
     base = agent_wire.server_url(args.server, environ)
     items = agent_wire.graphql(base, _BY_SOURCE, {"source": source})["tasks"]["items"]
-    return [task for task in items if task["state"] not in (*done_lanes("done"), ARCHIVED)]  # the read model keeps recent Done tasks
+    return [
+        task for task in items if task["state"] not in (*done_lanes("done"), ARCHIVED)
+    ]  # the read model keeps recent Done tasks
 
 
 _DONE_BY_SOURCE = "query DoneBySource($source: String!) { doneWithSource(source: $source) }"
@@ -761,7 +784,7 @@ def _task_edit_call(
     base = agent_wire.server_url(args.server, environ)
     if base_record is None:
         current = _read_record(args, environ)
-        base_record = {field: current.get(field) for field in changes.keys() - _UNBASED}
+        base_record = {field: current.get(field) for field in changes.keys() - UNBASED}
     body = {"base": base_record, "changes": changes, "comment": comment, **writer(args, environ)}
     path = f"/api/tasks/{args.task}"
     status, reply = agent_wire.put_keyed(base, path, body, send_once=agent_wire.patch)
@@ -786,25 +809,26 @@ def _checklist_flags(args: argparse.Namespace, key: str) -> tuple[list[Any], ...
     return tuple(getattr(args, dest.format(key)) or [] for dest in _CHECKLIST_DESTS)
 
 
-def _checklist_after(args: argparse.Namespace, field: str, items: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """The checklist `field` after the flags given, or None when it has none.
+def checklist_after(
+    task: str,
+    field: str,
+    items: list[dict[str, Any]],
+    *,
+    add: Sequence[str] = (),
+    reword: Mapping[int, str] | None = None,
+    remove: Sequence[int] = (),
+    check: Sequence[int] = (),
+    uncheck: Sequence[int] = (),
+) -> list[dict[str, Any]]:
+    """`task`'s checklist `field`, read as `items`, after the marks given.
 
-    A flag names an item by the number the task shows before this edit. A removal sends the whole list without numbers, so
+    A mark names an item by the number the task shows before this edit. A removal sends the whole list without numbers, so
     the board writes it numbered from 1; any other edit sends the numbers, which the board keeps.
     """
-    key, name = _CHECKLISTS[field]
-    add, reword, remove, check, uncheck = _checklist_flags(args, key)
-    if not (add or reword or remove or check or uncheck):
-        return None
-    reworded = {}
-    for value in reword:
-        number, colon, wording = value.partition(":")
-        if not (colon and number.strip().isdigit()):
-            raise agent_wire.CliError("usage", f"--reword-{key} takes N:TEXT, as 2:The new wording")
-        reworded[int(number)] = wording
+    reworded, name = reword or {}, _CHECKLISTS[field][1]
     present = {item["n"] for item in items}
     if absent := [number for number in (*reworded, *remove, *check, *uncheck) if number not in present]:
-        raise agent_wire.CliError("refused", f"{args.task} has no {name} item #{absent[0]}")
+        raise agent_wire.CliError("refused", f"{task} has no {name} item #{absent[0]}")
     kept = [
         {
             "n": item["n"],
@@ -816,6 +840,21 @@ def _checklist_after(args: argparse.Namespace, field: str, items: list[dict[str,
     ]
     after = [*kept, *({"text": text, "checked": False} for text in add)]
     return [{k: v for k, v in item.items() if k != "n"} for item in after] if remove else after
+
+
+def _flagged_checklist(args: argparse.Namespace, field: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist `field` after the flags given."""
+    key = _CHECKLISTS[field][0]
+    add, reword, remove, check, uncheck = _checklist_flags(args, key)
+    reworded = {}
+    for value in reword:
+        number, colon, wording = value.partition(":")
+        if not (colon and number.strip().isdigit()):
+            raise agent_wire.CliError("usage", f"--reword-{key} takes N:TEXT, as 2:The new wording")
+        reworded[int(number)] = wording
+    return checklist_after(
+        args.task, field, items, add=add, reword=reworded, remove=remove, check=check, uncheck=uncheck
+    )
 
 
 def task_edit(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
@@ -849,13 +888,13 @@ def task_edit(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str,
             base_record = None
         if not isinstance(base_record, dict):
             raise agent_wire.CliError("usage", '--base must be a JSON object of the values read, as {"title": "..."}')
-    unbased = base_record is not None and not changes.keys() - _UNBASED <= base_record.keys()
+    unbased = base_record is not None and not changes.keys() - UNBASED <= base_record.keys()
     if checklists or unbased:
         # The items are edited as read, so the same read is the edit's base, as it is for a field `--base` leaves out.
         record = _read_record(args, environ)
         for field in checklists:
-            changes[field] = _checklist_after(args, field, record[field])
-        read = {field: record.get(field) for field in changes.keys() - _UNBASED}
+            changes[field] = _flagged_checklist(args, field, record[field])
+        read = {field: record.get(field) for field in changes.keys() - UNBASED}
         base_record = {**read, **(base_record or {})}
     return {"task": args.task, "changed": _task_edit_call(args, environ, changes, base_record, args.comment)}
 
@@ -916,13 +955,20 @@ _RETIRED_IDS = "dependencies { task { key } }"
 
 def task_retired(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     base = agent_wire.server_url(args.server, environ)
-    filters = {key: value for key, value in (("ids", [args.task] if args.task else None), ("milestone", args.milestone)) if value}
+    filters = {
+        key: value
+        for key, value in (("ids", [args.task] if args.task else None), ("milestone", args.milestone))
+        if value
+    }
     if not filters and not args.ids:  # every task's whole record is thousands of pages
         raise agent_wire.CliError("usage", "task retired reads whole records: name a TASK, --milestone or --ids")
     if args.ids:
         return {
             "tasks": [
-                {"task": task["id"], "dependencies": [dep["task"]["key"] for dep in task["dependencies"] if dep["task"]]}
+                {
+                    "task": task["id"],
+                    "dependencies": [dep["task"]["key"] for dep in task["dependencies"] if dep["task"]],
+                }
                 for task in _archived(base, _RETIRED_IDS, filters)
             ]
         }
