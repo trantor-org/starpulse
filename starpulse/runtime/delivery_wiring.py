@@ -24,6 +24,7 @@ from starpulse.event_log.start_requests import follow_failed, follow_waiting
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
+from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
@@ -83,6 +84,12 @@ def _main_green(config: Config, pins: GitHub, engine: Engine | None) -> MainGree
         return None
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     return MainGreen(config.board_repo, pins.head, _reader(engine, token))
+
+
+def _forge() -> GitHubForge | None:
+    """The forge the policies write to: GitHub as the token the install holds signs in; none without one."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    return GitHubForge(connect(token, caller="policy_forge")) if token else None
 
 
 def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[str, Any]], None] | None:
@@ -302,6 +309,7 @@ def start_delivery(
             machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
             pulls=pulls,
             cwd=base or Path.cwd(),
+            forge=_forge(),
         ).follow(stop)
     projected = None
     if config.pull_requests:
