@@ -179,6 +179,8 @@ _GRACE_S = 190.0
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
 _STARTED = "started:"
+#: The prefix of the deadline key that checks the session a restart resumes started.
+_RESTARTED = "restarted:"
 #: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
 _RETRY = "retry:"
 #: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
@@ -996,6 +998,9 @@ class TaskActor:
         """Derive a task again at its own deadline, so a Waiting task goes overdue with no event to wake it."""
         if name.startswith(_STARTED):
             self._resume_unstarted(name.removeprefix(_STARTED))
+            return
+        if name.startswith(_RESTARTED):
+            self._restart_unstarted(name.removeprefix(_RESTARTED))
             return
         if name.startswith(_RETRY):
             task = name.removeprefix(_RETRY)
@@ -2438,7 +2443,7 @@ class TaskActor:
                     turn = self._turns.get(name, 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
-                self._memory.keep(name, resumed=None, release_due=None, revive=None)
+                self._memory.keep(name, resumed=None, release_due=None, revive=None, restarting=None)
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
@@ -2657,7 +2662,7 @@ class TaskActor:
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
         by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
-        The stop of a restart (a `Restart checkpoint` the task's latest comment) is dropped the same way, once per checkpoint.
+        The stop of a restart is dropped the same way (`session_ended`).
         An `unreachable` nudge after the one resume parks the task on the fault, never drops it.
         A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
         resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
@@ -2711,10 +2716,6 @@ class TaskActor:
             _, count = self._memory.resumes(name, key)
             if count >= _ONE_TRY and not reentered:
                 if operators:
-                    return
-                if checkpoint := self._restart_checkpoint(name, agent):  # the restart's own start answers it, and the
-                    # session has its one resume anew; the checkpoint excuses this one stop only
-                    self._memory.keep(name, resumes=None, resumed=True, restart_spent=checkpoint)
                     return
                 self._memory.keep(name, resumes=None)
                 self._park_on_fault(
@@ -2956,7 +2957,9 @@ class TaskActor:
 
     def session_ended(self, name: str, session: str) -> None:
         """The harness ended `session`: the lease of `name` it holds ends, and the task keeps its lane, since started work
-        never returns to Ready."""
+        never returns to Ready. The stop of a restart (`_restart_checkpoint`) keeps the lease and starts nothing: the client
+        resumes the same session itself, so its end, sent twice included, is dropped until that session starts, and the
+        session has its one resume anew. One not started within the start bound loses the lease (`_restart_unstarted`)."""
 
         with self._lock:
             if self._dispatching.get(name) == session:
@@ -2964,11 +2967,30 @@ class TaskActor:
             holder = str((self._read(name) or {}).get("assignee") or "")
             if not same_session(holder, session):
                 return
+            if self._memory.has(name, "restarting"):  # the restart's end, sent again
+                return
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and (checkpoint := self._restart_checkpoint(name, agent)):
+                self._memory.keep(name, resumes=None, resumed=True, restarting=session, restart_spent=checkpoint)
+                self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
+                return
             written = self._apply(name, {"assignee": ""}, "", again=lambda: self.session_ended(name, session))
         if written.ok:
             self._hold(name, None)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
+
+    def _restart_unstarted(self, name: str) -> None:
+        """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost."""
+        with self._lock:
+            session = self._memory.of(name).get("restarting")
+            if not session:
+                return
+            self._memory.keep(name, restarting=None, resumed=None)
+            if self._session_live(name):
+                return
+        self.session_ended(name, str(session))
+        self.holder_ended(name)
 
     def link_requested(self, ask: Mapping[str, Any]) -> None:
         """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named
