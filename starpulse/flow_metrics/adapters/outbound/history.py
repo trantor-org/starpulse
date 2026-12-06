@@ -239,6 +239,7 @@ class HistoryStore:
             insert = self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing()
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
+                self._moved(db, task, row, before and before[1])
                 at = row["occurred_at"]
                 seconds = 0.0 if before is None else at - before[0]
                 daily_report.add(db, row["machine"], at, "" if before is None else before[1], state or "", seconds)
@@ -271,6 +272,7 @@ class HistoryStore:
             "state": state,
             "machine_version": recorded_version(db, row["machine"]),
         }
+        self._moved(db, task, row, newest and newest.state)
         values = row | stamp
         if same is None:
             db.execute(sqlite.insert(_latest_events).values(values))
@@ -284,6 +286,18 @@ class HistoryStore:
             state or "",
             0.0 if newest is None else at - newest.occurred_at,
         )
+
+    def _moved(self, db: Connection, task: str | None, row: dict, before: str | None) -> None:
+        """Put the edge the event took, on a machine history draws, on the log's moves stream."""
+        if (drawn := self._machines.get(row["machine"])) is None:
+            return
+        table = Transitions(drawn)
+        source = before or table.initial
+        if (target := table.target(source, row["event"])) is None:
+            return
+        move = {"machine": row["machine"], "event": row["event"], "from": source, "to": target}
+        named = {name: value for name, value in (("task", task), ("run", row["run"])) if value}
+        insert_event(db, machine_events.MOVES_STREAM, move | named, f"move:{row['event_id']}")
 
     def latest_events(self, key: str) -> list[dict]:
         """`{machine, event, actor, at, state}` for each event name the task, or the run with that id, last took on a machine

@@ -3,8 +3,9 @@
 `starpulse.board.adapters.native.board` builds the one a `[board]` table of type `native` names.
 """
 
-from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
@@ -53,6 +54,8 @@ __all__ = [
     "TaskRestorer",
     "TaskRetirer",
     "Written",
+    "moved_by",
+    "moving_event",
 ]
 
 #: Who the page acts for, which it names on every write it makes.
@@ -71,6 +74,26 @@ AGENT = "agent"
 ANONYMOUS = "anonymous"
 #: The task actor, who writes the moves no agent or operator makes (`pulls.adapters.inbound.task_actor.ACTOR`).
 TASK_ACTOR = "starpulse/task-actor"
+#: The policy runner, who makes the writes of a policy's actions (`pulls.adapters.inbound.policy_runner`).
+POLICY_RUNNER = "starpulse/policy-runner"
+
+
+_MOVING: ContextVar[str] = ContextVar("moving_event", default="")
+
+
+@contextmanager
+def moved_by(event: str) -> Generator[None]:
+    """Name `event` as what makes the lane moves written inside, which the task's History records with each."""
+    token = _MOVING.set(event)
+    try:
+        yield
+    finally:
+        _MOVING.reset(token)
+
+
+def moving_event() -> str:
+    """The event `moved_by` names, empty outside one."""
+    return _MOVING.get()
 
 
 class Written(NamedTuple):

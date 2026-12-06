@@ -116,6 +116,7 @@ from starpulse.cli.agent_keys import (
 if TYPE_CHECKING:
     from starpulse.runtime.config import Config
 lazy from starpulse.board.adapters import project_machines
+lazy from starpulse.board.model.seam import POLICY_RUNNER
 lazy from starpulse.cli import board_tools, board_watch, doctor, skill_install
 lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
 lazy from starpulse.machine_engine.model.diagram import dot
@@ -382,7 +383,11 @@ def _unlisted_writers(config: Config, base: Path) -> list[str]:
     refused = []
     for name, compiled in flows.items():
         try:
-            refuse_unlisted(name, compiled.writers, [*listed, SCHEDULER_ACTOR, *([ACTOR] if config.task_actor else [])])
+            refuse_unlisted(
+                name,
+                compiled.writers,
+                [*listed, SCHEDULER_ACTOR, POLICY_RUNNER, *([ACTOR] if config.task_actor else [])],
+            )
         except MachineDefinitionError as exc:
             refused.append(str(exc))
     return refused

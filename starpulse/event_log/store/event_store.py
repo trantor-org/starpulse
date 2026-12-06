@@ -382,6 +382,11 @@ class EventStore:
         with self._engine.connect() as db:
             return [self._upcasters.apply(_stored(row)) for row in db.execute(query).mappings()]
 
+    def last_position(self) -> int:
+        """The position of the newest Event of any stream, where a reader of new Events starts; 0 with none."""
+        with self._engine.connect() as db:
+            return db.execute(select(func.max(stream_events.c.id))).scalar() or 0
+
     def legacy(self, subject_kind: str, subject_id: str) -> str:
         """Why the stream reads legacy, empty when it does not: the reason of the newest Event no upcast reaches, unless a
         `Migrated` Event follows it."""

@@ -82,6 +82,7 @@ from starpulse.board.model.seam import (
     TaskReader,
     TaskRememberer,
     Written,
+    moved_by,
 )
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
@@ -1473,7 +1474,12 @@ class TaskActor:
                         task, exited=exited
                     )  # a transient refusal clears it (`_write`), so the next pass goes again
                     self._write(
-                        task, target, f"{phase['state']} phase exited on {event}", self._clock(), phase["state"]
+                        task,
+                        target,
+                        f"{phase['state']} phase exited on {event}",
+                        self._clock(),
+                        phase["state"],
+                        event=event,
                     )
                     exited = self._memory.of(task).get("exited") or {}  # a transient refusal cleared the marker
                 else:
@@ -2216,6 +2222,7 @@ class TaskActor:
                 feedback=feedback,
                 start=start,
                 revive=fact == "pr_unfinished_restart",
+                event=event,
             ):
                 if feedback and not self._wake_holder(
                     name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
@@ -3698,6 +3705,7 @@ class TaskActor:
         feedback: bool = False,
         start: bool = False,
         revive: bool = False,
+        event: str = "",
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
@@ -3712,7 +3720,8 @@ class TaskActor:
                 # in the move's own write: a reply sent after it is a new one, and a refused move keeps no memory
                 changes = {**changes, "actorMemory": memory}
         begun = self._clock()
-        written = refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version)
+        with moved_by(event):  # two events may share an edge, so the History records the one that moved it
+            written = refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version)
         if merged is not None and self._received is not None and refusal.ok:
             self._merge_board_write.observe(self._clock() - begun)
         if written.ok and self._recovering:
@@ -3860,7 +3869,8 @@ class TaskActor:
             changes["status"] = target
             if dependencies:
                 changes["dependencies"] = []
-        written = self._apply(name, changes, reason)
+        with moved_by("ACTOR_FAULT"):
+            written = self._apply(name, changes, reason)
         if not written.ok:
             logger.warning("task actor: the fault of %s was not written: %s", name, written.output)
             self._refused_by(written)

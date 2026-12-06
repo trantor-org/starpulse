@@ -25,9 +25,11 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
+from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+from starpulse.pulls.adapters.inbound.policy_runner import PolicyRunner
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
-from starpulse.pulls.adapters.outbound.github import GitHubAdapter
+from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
@@ -145,9 +147,9 @@ def start_delivery(
     after_project: Callable[[], None] | None = None,
     base: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
-    """Start the Delivery context: the task actor, the projection of the pull store to the Board, and the unblock of
-    dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store changed), each None
-    when not started.
+    """Start the Delivery context: the task actor, the policy runner, the projection of the pull store to the Board,
+    and the unblock of dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store
+    changed), each None when not started.
 
     The actor records the lane of each write it makes on `feed` (`BoardFeed.record_written`); `after_project` runs
     after each set of pull request rows reaches the feed. Raises `ValueError` naming a table the board cannot serve.
@@ -276,6 +278,15 @@ def start_delivery(
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
+    if log is not None:  # policies live in the log's database
+        PolicyRunner(
+            log,
+            feed,
+            archiving(board)[0] if board.edit else None,
+            machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
+            pulls=pulls,
+            cwd=base or Path.cwd(),
+        ).follow(stop)
     projected = None
     if config.pull_requests:
         pull_requests = PullRequests(
