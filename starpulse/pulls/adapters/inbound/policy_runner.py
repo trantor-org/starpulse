@@ -28,6 +28,7 @@ from starpulse.event_log.store import EventStore, StoredEvent
 from starpulse.event_log.store.action_runs import ActionRun, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.event_log.wake import StopEvent
+from starpulse.github.ports.forge import Forge
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import (
@@ -61,6 +62,7 @@ class PolicyRunner:
         machines: Mapping[str, Mapping[str, Any]],
         pulls: PullStore | None = None,
         cwd: Path | None = None,
+        forge: Forge | None = None,
     ) -> None:
         self._log = log
         self._feed = feed
@@ -69,6 +71,7 @@ class PolicyRunner:
         self._read_model = ReadModel(log.engine)
         self._pulls = pulls if pulls is not None else PullStore(log.engine)
         self._cwd = cwd
+        self._forge = forge
         self._events = EventStore(log.engine)
         self._checkpoints = Checkpoints(log.engine)
         self._links = TaskLinks(log.engine)
@@ -170,7 +173,7 @@ class PolicyRunner:
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 action = binding["action"]
-                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}")
+                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull)
                 result = "ok" if failed is None else "failed"
                 self._runs.record(
                     ActionRun(
@@ -190,9 +193,13 @@ class PolicyRunner:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]
         if "pull_request" in subjects:
-            keys = [pull] if pull else [self._pull_of(each.ref) for each in self._links.of(task["uuid"], "delivers")]
-            facts["pull_request"] = list(self._pulls.cited([key for key in keys if key]).values())
+            facts["pull_request"] = self._pulls_of(task, pull)
         return facts
+
+    def _pulls_of(self, task: Mapping[str, Any], pull: tuple[str, int] | None) -> list[Mapping[str, Any]]:
+        """The stored pull request the hook point names, else those `task` delivers."""
+        keys = [pull] if pull else [self._pull_of(each.ref) for each in self._links.of(task["uuid"], "delivers")]
+        return list(self._pulls.cited([key for key in keys if key]).values())
 
     @staticmethod
     def _pull_of(ref: str) -> tuple[str, int] | None:
@@ -200,7 +207,9 @@ class PolicyRunner:
         parts = ref.split(":")
         return (parts[2], int(parts[3])) if parts[:2] == ["change", "github"] else None
 
-    def _act(self, action: Mapping[str, Any], task: Mapping[str, Any], event_id: str) -> str | None:
+    def _act(
+        self, action: Mapping[str, Any], task: Mapping[str, Any], event_id: str, pull: tuple[str, int] | None
+    ) -> str | None:
         """Run `action` on `task`; why it failed, or None."""
         match action["kind"]:
             case "run_command":
@@ -211,7 +220,32 @@ class PolicyRunner:
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
                 return self._post(action["machine"], action["event"], task, event_id)
+            case "post_pull_request_status" | "close_pull_requests" | "enqueue_pull_requests":
+                return self._on_pulls(action, self._pulls_of(task, pull))
         return f"no {action['kind']} action yet"
+
+    def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]]) -> str | None:
+        """Make the forge call `action` names for each open pull request of `pulls`; why any was refused, or None."""
+        if self._forge is None:
+            return "no forge is configured"
+        failed = []
+        for record in pulls:
+            if record["state"] != "OPEN" or (action.get("drafts_only") and not record["isDraft"]):
+                continue
+            repo, number = record["repo"], record["number"]
+            try:
+                match action["kind"]:
+                    case "post_pull_request_status":
+                        self._forge.post_status(
+                            repo, record["headRefOid"], action["context"], action["state"], action.get("description")
+                        )
+                    case "close_pull_requests":
+                        self._forge.close_pull_request(repo, number, action.get("comment"))
+                    case "enqueue_pull_requests":
+                        self._forge.enqueue_pull_request(repo, number)
+            except OSError as exc:
+                failed.append(f"{repo}#{number}: {exc}")
+        return "; ".join(failed)[:_REASON_CAP] or None
 
     def _command(self, command: Sequence[str], task: str) -> str | None:
         argv = [part.replace("{id}", task) for part in command]
