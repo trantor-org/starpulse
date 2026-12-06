@@ -219,6 +219,7 @@ latest_events = Table(
 daily_report = Table(
     "daily_report",
     metadata,
+    uuid_id(),
     Column("machine", String, nullable=False),
     Column("day", String, nullable=False),
     Column("from_state", String, nullable=False),
@@ -227,7 +228,7 @@ daily_report = Table(
     Column("seconds", Float, nullable=False, server_default="0"),
     Column("steps", Integer, nullable=False, server_default="0"),
     Column("wte", Float, nullable=False, server_default="0"),
-    PrimaryKeyConstraint("machine", "day", "from_state", "to_state", name="pk_daily_report"),
+    UniqueConstraint("machine", "day", "from_state", "to_state"),
 )
 
 #: Each milestone as the API last wrote it, keyed by its id (`m-N`): a row is written in the transaction that appends
@@ -289,6 +290,7 @@ doc_index = Table(
 signal_folds = Table(
     "signal_folds",
     metadata,
+    uuid_id(),
     Column("view", String, nullable=False),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
@@ -297,7 +299,7 @@ signal_folds = Table(
     Column("folded_through", Integer, nullable=False),
     Column("basis", String, nullable=False, default=""),
     Column("result", JSON, nullable=False),
-    PrimaryKeyConstraint("view", "harness", "session"),
+    UniqueConstraint("view", "harness", "session"),
     Index("ix_signal_folds_last_at", "last_at"),
     Index("ix_signal_folds_basis", "basis"),
     Index("ix_signal_folds_through", "view", "folded_through"),  # a follower reads the folds past its cursor
@@ -311,12 +313,13 @@ signal_folds = Table(
 signal_fold_parts = Table(
     "signal_fold_parts",
     metadata,
+    uuid_id(),
     Column("view", String, nullable=False),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
     Column("part", Integer, nullable=False),
     Column("result", JSON, nullable=False),
-    PrimaryKeyConstraint("view", "harness", "session", "part"),
+    UniqueConstraint("view", "harness", "session", "part"),
 )
 
 #: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
@@ -430,10 +433,11 @@ session_tasks = Table(
 task_sessions = Table(
     "task_sessions",
     metadata,
+    uuid_id(),
     Column("task", String, nullable=False),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
-    PrimaryKeyConstraint("task", "harness", "session"),
+    UniqueConstraint("task", "harness", "session"),
     Index("ix_task_sessions_session", "harness", "session"),
 )
 
@@ -443,13 +447,14 @@ task_sessions = Table(
 task_phase_spend = Table(
     "task_phase_spend",
     metadata,
+    uuid_id(),
     Column("task", String, nullable=False),
     Column("phase", String, nullable=False),
     Column("profile", String, nullable=False),
     Column("wte", Float, nullable=False),
     Column("last_at", Float, nullable=False),
     Column("row", JSON, nullable=False),
-    PrimaryKeyConstraint("task", "phase"),
+    UniqueConstraint("task", "phase"),
     # Holds every column the read of a window's tasks and of its peers takes, so neither opens a row and its `row`
     Index("ix_task_phase_spend_peers", "task", "last_at", "phase", "profile", "wte"),
 )
