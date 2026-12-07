@@ -573,7 +573,7 @@ class _PullsChanged:
     `broken` names the `parts` (a name for a regular expression) each refused open body lacks."""
 
     def __init__(self, spec: Mapping[str, Any], where: str) -> None:
-        _unknown(spec, {"files", "matches", "merged_matches", "parts"}, where, "pulls_changed")
+        _unknown(spec, {"files", "except_files", "matches", "merged_matches", "parts"}, where, "pulls_changed")
         self._globs = spec.get("files")
         if (
             not isinstance(self._globs, list)
@@ -581,6 +581,9 @@ class _PullsChanged:
             or not all(isinstance(glob, str) for glob in self._globs)
         ):
             raise ValueError(f"{where}: pulls_changed needs `files`, a list of globs a changed file is matched against")
+        self._except = spec.get("except_files", [])  # globs a changed file is skipped for, though `files` names it
+        if not isinstance(self._except, list) or not all(isinstance(glob, str) for glob in self._except):
+            raise ValueError(f"{where}: pulls_changed `except_files` is a list of globs")
         try:
             self._wanted = re.compile(spec["matches"])
         except KeyError as error:
@@ -614,9 +617,9 @@ class _PullsChanged:
             pull
             for pull in pulls
             if any(
-                fnmatchcase(path, glob)
+                any(fnmatchcase(path, glob) for glob in self._globs)
+                and not any(fnmatchcase(path, glob) for glob in self._except)
                 for path in (declared if pull["files"] is None else pull["files"])
-                for glob in self._globs
             )
         ]
         return [
