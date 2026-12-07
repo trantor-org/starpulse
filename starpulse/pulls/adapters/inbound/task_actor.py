@@ -3259,12 +3259,14 @@ class TaskActor:
             return False
         if admitted:
             self._blocked.discard(name)
-            self._memory.keep(name, slot_wanted=None)
+            with self._lock:  # a memory write replaces the task's whole record
+                self._memory.keep(name, slot_wanted=None)
             return True
         self._blocked.add(name)
         self._await_headroom(start_requests.waiting(self._log)[name]["dimension"])
         # the card draws "waiting for room" from its own read; a working holder waits for none
-        self._memory.keep(name, slot_wanted=None if name in self._awake else True)
+        with self._lock:
+            self._memory.keep(name, slot_wanted=None if name in self._awake else True)
         return False
 
     def _await_headroom(self, dimension: str) -> None:
