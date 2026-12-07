@@ -46,13 +46,13 @@ class Ledger:
     def record(self, run: RunRecord) -> None:
         """Keep `run`, stamped now. Raises when the store cannot be written."""
         with self.log.engine.begin() as db:
-            db.execute(insert(scheduler_runs).values(task_uuid=task_uuid.of(bindparam("task")), recorded_at=time.time()), asdict(run))
+            db.execute(insert(scheduler_runs).values(task_id=task_uuid.of(bindparam("task")), recorded_at=time.time()), asdict(run))
 
     def runs(self, task: str | None = None) -> list[RunRecord]:
         """Every recorded run, oldest first, or only `task`'s. Raises when the store cannot be read."""
-        query = select(scheduler_runs, task_uuid.key_of(scheduler_runs.c.task_uuid).label("task")).order_by(scheduler_runs.c.id)
+        query = select(scheduler_runs, task_uuid.key_of(scheduler_runs.c.task_id).label("task")).order_by(scheduler_runs.c.seq)
         if task is not None:
-            query = query.where(scheduler_runs.c.task_uuid == task_uuid.of(task))
+            query = query.where(scheduler_runs.c.task_id == task_uuid.of(task))
         with self.log.engine.connect() as db:
             return [
                 RunRecord(row.task, row.tier, row.points, row.outcome, row.duration_s, row.peak)
@@ -78,10 +78,10 @@ class Ledger:
         recorded since the last ask to the sums it kept."""
         c = scheduler_runs.c
         with self.log.engine.connect() as db:
-            stamp = db.execute(select(func.max(c.id))).scalar()
+            stamp = db.execute(select(func.max(c.seq))).scalar()
             seen, last, count, sums = self._kept.get((tier, points), (None, 0, 0, {}))
             if seen != stamp:
-                newer = select(c.id, c.peak).where(c.tier == tier, c.points == points, c.id > last).order_by(c.id)
+                newer = select(c.seq, c.peak).where(c.tier == tier, c.points == points, c.seq > last).order_by(c.seq)
                 for run_id, peak in db.execute(newer):
                     sums = sums or dict.fromkeys(peak, 0.0)
                     sums = {n: total + peak[n] for n, total in sums.items()}

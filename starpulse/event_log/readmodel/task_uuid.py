@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, Connection, Select, bindparam, column, del
 
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
-from starpulse.event_log.tables import point_spend, stays, traces
+from starpulse.event_log.tables import point_spend, scheduler_runs, stays, traces
 
 #: Each written durable table that names a task.
 TABLES = (
@@ -21,7 +21,7 @@ TABLES = (
     "trajectory_tasks",
 )
 #: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.
-_BY_ID = (stays.name, point_spend.name, traces.name, machine_tasks.name)
+_BY_ID = (stays.name, point_spend.name, traces.name, machine_tasks.name, scheduler_runs.name)
 
 
 def _uuid_tokens(*columns: ColumnElement) -> Select:

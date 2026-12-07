@@ -278,8 +278,8 @@ def _import_runs(engine: Engine, file: Path) -> None:
         return
     rows = [{**json.loads(line), "recorded_at": written} for line in text.splitlines() if line.strip()]
     with engine.begin() as db:
-        if rows and db.execute(select(scheduler_runs.c.id).limit(1)).first() is None:
-            db.execute(insert(scheduler_runs).values(task_uuid=task_uuid.of(bindparam("task"))), rows)
+        if rows and db.execute(select(scheduler_runs.c.seq).limit(1)).first() is None:
+            db.execute(insert(scheduler_runs).values(task_id=task_uuid.of(bindparam("task"))), rows)
             logger.info("migrate: imported %d scheduler runs from %s", len(rows), file)
     _retire(file)
 
