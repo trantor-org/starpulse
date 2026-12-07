@@ -61,7 +61,6 @@ from starpulse.contracts.api.dto.results import (
     TasksBatched,
 )
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.operator_ask import fallback_ask, in_description, paragraph_in
 from starpulse.contracts.task_events import FrozenEdit
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
@@ -239,38 +238,17 @@ def _field_refusal(
     return None
 
 
-def _asked(todo: Mapping[str, Any], current: Mapping[str, Any], *, in_lane: bool) -> dict[str, Any]:
-    written = str(todo["description"])
-    changed: dict[str, Any] = {}
-    # a move in drops an old section; a rewrite in the lane keeps it
-    if in_lane and "Needs attention" not in _SECTION_HEADING.findall(written):
-        held_ask = _board_sections(current.get("description") or "", ("Needs attention",))
-        written = changed["description"] = f"{written}\n\n{held_ask}".strip()
-    asked = in_description(written) or (
-        fallback_ask(" ".join(paragraph.split())) if (paragraph := paragraph_in(written)) else None
-    )
-    if asked != current.get("ask"):
-        changed["ask"] = (
-            asked  # a follow-up ask rewrites the section the stored ask renders as, so the field follows it
-        )
-    return changed
-
-
 def _changed(
     fields: Mapping[str, Any],
     changes: Mapping[str, Any],
     current: Mapping[str, Any],
     *,
     brief: Any,
-    attention: bool,
-    in_lane: bool,
 ) -> dict[str, Any]:
     todo = {field: value for field, value in fields.items() if value != current[field]}
     held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
     if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
         todo["startCriteria"] = stops
-    if "description" in todo and attention:
-        todo.update(_asked(todo, current, in_lane=in_lane))
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
@@ -351,8 +329,6 @@ def _edited(
             changes,
             current,
             brief=brief,
-            attention=lane == feed.roles.attention,
-            in_lane=agent["state"] == lane,
         )
         comment = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if not todo and not comment.strip():

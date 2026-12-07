@@ -5,7 +5,7 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
 
-__all__ = ["ASK", "OperatorAsk", "fallback_ask", "from_text", "in_description", "paragraph_in", "parse", "render"]
+__all__ = ["ASK", "OperatorAsk", "fallback_ask", "from_text", "parse", "render"]
 
 
 def _one_line(text: str) -> str:
@@ -73,20 +73,6 @@ def parse(text: str) -> OperatorAsk | None:
         return ASK.validate_python(from_text(text))
     except ValidationError:
         return None
-
-
-_ATTENTION = re.compile(r"(?ms)^## Needs attention[ \t]*\n+(?P<paragraph>.*?)(?:\n[ \t]*\n|^## |\Z)")
-
-
-def paragraph_in(description: str) -> str:
-    """The first paragraph of the description's `## Needs attention` section, else empty."""
-    found = _ATTENTION.search(description)
-    return found["paragraph"].strip() if found else ""
-
-
-def in_description(description: str) -> OperatorAsk | None:
-    """The ask the first paragraph of the description's `## Needs attention` section holds in full, else None."""
-    return parse(paragraph_in(description)) if paragraph_in(description) else None
 
 
 def render(ask: OperatorAsk) -> str:
