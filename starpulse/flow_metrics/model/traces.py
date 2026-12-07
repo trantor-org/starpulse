@@ -19,10 +19,11 @@ def cluster_key(activities: list[str]) -> str:
     return hashlib.sha1(f"trace|{' > '.join(activities)}".encode()).hexdigest()[:12]
 
 
-def cases_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def cases_of(rows: list[dict[str, Any]], before: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """The cases of one session's step `rows`, oldest first, the last one still open. Each is plain JSON data: its
-    `task`, `skill`, `started_at`, `ended_at` and `activities`. A case may have no Activity; it has no Trace."""
-    cases: list[dict[str, Any]] = []
+    `task`, `skill`, `started_at`, `ended_at` and `activities`. A case may have no Activity; it has no Trace. `before`
+    is the case open ahead of `rows`, which they go on from."""
+    cases: list[dict[str, Any]] = [{**before, "activities": [*before["activities"]]}] if before else []
     steps = (r["step"] for r in rows)
     for step in sorted((s for s in steps if s["captured"] and s["origin"] == "main" and s["task"]), key=lambda s: s["at"]):
         if step["skill"] == NO_SKILL:
