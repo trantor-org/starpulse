@@ -2910,19 +2910,21 @@ class TaskActor:
             f"Operator answer recorded at {at}: read it with `starpulse task show {name} --text` and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
+            self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after
 
     def _follow_answer(self, name: str, section: str) -> None:
         """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
         read, is woken, and a task whose holder ended gets a session through start unless an open incident covers it, the
         answer being progress no earlier resume answered. A holder's own answer, or one citing its session, tells
         nobody."""
-        parked = self._park_on_covering(name)
+        with self._lock:
+            blocked = self._park_on_covering(name) or bool(self._covering_blockers(name))  # parked now, or already
         if HOLDER_ANSWER in section or same_session(self._holder(name), answer_session(section)):
             return
         if self._idle is None or self._port.alive(name) is not False:
             self._wake_answered(name)
             return
-        if parked:
+        if blocked:
             return
         with self._lock:  # a `revive` waits for room across the record change telling of the move
             self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
@@ -2932,6 +2934,15 @@ class TaskActor:
         holder = str((self._read(name) or {}).get("assignee") or "")
         return "" if holder == "released" else holder
 
+    def _covering_blockers(self, name: str) -> list[str]:
+        """The owner of each open incident covering `name` that its holder did not find, which blocks its start."""
+        holder = self._holder(name)
+        return [
+            owner
+            for owner in self.covering(name)
+            if not any(same_session(holder, each) for each in _finders(self._memory.of(owner)[INCIDENT_LABEL]))
+        ]
+
     def _park_on_covering(self, name: str) -> bool:
         """Park a claimed or releasing task on the owner of each open incident whose scope covers it, so it never starts
         into the fault; whether it must not start now."""
@@ -2940,13 +2951,7 @@ class TaskActor:
             if agent is None or agent["state"] not in (self._feed.roles.working, self._feed.roles.waiting):
                 return False
             waits = list(agent.get("dependencies", ()))
-            holder = self._holder(name)
-            owners = [
-                owner
-                for owner in self.covering(name)
-                if owner not in waits
-                and not any(same_session(holder, each) for each in _finders(self._memory.of(owner)[INCIDENT_LABEL]))
-            ]
+            owners = [owner for owner in self._covering_blockers(name) if owner not in waits]
             if not owners:
                 return False
             written = self._apply(

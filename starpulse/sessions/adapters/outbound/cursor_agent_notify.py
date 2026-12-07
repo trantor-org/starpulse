@@ -26,6 +26,7 @@ def resume_with(command: Sequence[str]) -> Callable[[Registration, str], bool]:
         try:
             done = subprocess.run(  # fixed argv, no shell
                 [*command, "--resume", registration.session, prompt],
+                cwd=registration.cwd or None,
                 capture_output=True,
                 timeout=_RESUME_TIMEOUT_S,
                 check=False,
