@@ -2174,7 +2174,10 @@ class TaskActor:
                 continue  # the lane outranks the one the dependency leads to and its question is pending: a park drops the question
             evidence, comment = held
             if fact == "move_requested":
-                target = self._moves.get((agent["state"], f"{event}:{derivation.requested_lane(evidence)}"))
+                event = (
+                    f"{event}:{derivation.requested_lane(evidence)}"  # the edge's own id, in the lookup and the History
+                )
+                target = self._moves.get((agent["state"], event))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
             released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
@@ -3015,8 +3018,8 @@ class TaskActor:
             self._memory.keep(name, restarting=None, resumed=None)
             if self._session_live(name):
                 return
-        self.session_ended(name, str(session))
-        self.holder_ended(name)
+            self.session_ended(name, str(session))  # under the lock: a session starting between would lose its lease
+            self.holder_ended(name)
 
     def link_requested(self, ask: Mapping[str, Any]) -> None:
         """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named

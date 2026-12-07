@@ -169,6 +169,7 @@ class PolicyRunner:
         policies: Sequence[PolicyVersion],
         pull: tuple[str, int] | None = None,
     ) -> None:
+        left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         for policy in policies:
             name = policy.document["name"]
             for binding in policy.document["bindings"]:
@@ -178,7 +179,7 @@ class PolicyRunner:
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 action = binding["action"]
-                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull)
+                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left)
                 result = "ok" if failed is None else "failed"
                 self._runs.record(
                     ActionRun(
@@ -213,7 +214,12 @@ class PolicyRunner:
         return (parts[2], int(parts[3])) if parts[:2] == ["change", "github"] else None
 
     def _act(
-        self, action: Mapping[str, Any], task: Mapping[str, Any], event_id: str, pull: tuple[str, int] | None
+        self,
+        action: Mapping[str, Any],
+        task: Mapping[str, Any],
+        event_id: str,
+        pull: tuple[str, int] | None,
+        left: dict[str, str],
     ) -> str | None:
         """Run `action` on `task`; why it failed, or None."""
         match action["kind"]:
@@ -224,7 +230,7 @@ class PolicyRunner:
                     return "a status changes only by posting an event"
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
-                return self._post(action["machine"], action["event"], task, event_id)
+                return self._post(action["machine"], action["event"], task, event_id, left)
             case "post_pull_request_status" | "close_pull_requests" | "enqueue_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
@@ -303,7 +309,9 @@ class PolicyRunner:
         written: Written = self._editor(task, changes, "", actor=POLICY_RUNNER)
         return None if written.ok else written.output
 
-    def _post(self, machine: str, event: str, task: Mapping[str, Any], event_id: str) -> str | None:
+    def _post(
+        self, machine: str, event: str, task: Mapping[str, Any], event_id: str, left: dict[str, str]
+    ) -> str | None:
         """Post `event` for `task`: the board moves the task along the edge, another machine takes it from its writer.
         A state with no edge for the event is left as it is."""
         drawn = self._machines.get(machine)
@@ -311,6 +319,8 @@ class PolicyRunner:
             return f"no machine {machine}"
         if machine == BOARD:
             state = lane_id(self._row(task["uuid"])["state"])  # an earlier binding may have moved it
+        elif machine in left:
+            state = left[machine]
         elif held := self._read_model.machine_task(machine, task["uuid"]):
             state = held["state"]
         else:
@@ -324,4 +334,7 @@ class PolicyRunner:
             with moved_by(event):
                 return self._edit(task["id"], {"status": target})
         posted = events.publish(machine, event, actor=POLICY_RUNNER, task=task["id"], event_id=event_id, log=self._log)
-        return "the log refused the event" if posted is None else None
+        if posted is None:
+            return "the log refused the event"
+        left[machine] = target
+        return None
