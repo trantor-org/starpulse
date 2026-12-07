@@ -42,7 +42,7 @@ def refusal(ask: OperatorAsk, task: Mapping[str, Any]) -> Refusal | None:
             "review_move",
             "question",
             "only the task actor moves a task to Review, once its pull request is ready with green checks: ready a "
-            "green draft with `starpulse command run ready`, then leave the task In Progress for the actor; on pending "
+            "green draft with `command_run` of `ready`, then leave the task In Progress for the actor; on pending "
             "checks end the turn (the verdict resumes the task), on failing ones run `starpulse:fix-checks`, and with "
             "no pull request yet run `starpulse:deliver`",
         )

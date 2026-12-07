@@ -1,6 +1,6 @@
 ---
 name: authoring-starpulse-machines
-description: Writes and checks the lifecycle machine YAML StarPulse enforces, with `starpulse machine validate` and `import mermaid`. Use when adding or changing a board's columns, states, transitions, guards, writers or submachines, or converting a Mermaid stateDiagram.
+description: Writes and checks the lifecycle machine YAML StarPulse enforces, with the `machine_validate` and `machine_import_mermaid` MCP tools. Use when adding or changing a board's columns, states, transitions, guards, writers or submachines, or converting a Mermaid stateDiagram.
 ---
 
 # Authoring StarPulse Machines
@@ -55,9 +55,9 @@ Done when the file names its states, events, bindings and writers and every even
 
 ## Validate it
 
-1. Run `starpulse machine validate .starpulse/machines/board.yaml`, passing the parent and each child file. It reads
+1. Call `machine_validate` with `paths: [".starpulse/machines/board.yaml"]`, naming the parent and each child file. It reads
    no server and answers `{ok, machines: [{path, ok, errors}]}`, each error `{file, line, message}`.
-2. Exit 1 means a file was refused: fix the error at its line and run it again.
+2. `ok: false` means a file was refused: fix the error at its line and run it again.
 3. It also refuses a state no route reaches from the initial state, a transition leaving a final state, a non-final
    state with no outgoing transition, and a state with no path to a final state.
 
@@ -65,10 +65,10 @@ Done when `ok` is true for every file.
 
 ## Import a Mermaid diagram
 
-1. Run `starpulse machine import mermaid flow.mmd --out .starpulse/machines/flow.yaml`. It drafts the file from a
-   `stateDiagram-v2` and answers `{written}`; it never overwrites an existing file, so pick a new `--out`.
+1. Call `machine_import_mermaid` with `source: flow.mmd` and `out: .starpulse/machines/flow.yaml`. It drafts the file from a
+   `stateDiagram-v2` and answers `{written}`; it never overwrites an existing file, so pick a new `out`.
 2. Edit the draft: events are named from the transition labels (`Deps done` becomes `DEPS_DONE`), and guards,
    bindings and writers are left for you to add.
-3. Run `starpulse machine validate` on the result.
+3. Call `machine_validate` on the result.
 
 Done when the drafted file validates and carries the guards and writers the diagram could not.

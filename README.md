@@ -29,8 +29,8 @@ live, with tasks, workflow runs and agent sessions moving through it.
 ## Highlights
 
 - **Machines as data.** Lifecycles, guards and writer permissions are declared in YAML and validated with
-  `starpulse machine validate`; a Kanban board is one machine, its states rendered as lanes.
-- **Enforced writes.** One write path for the CLI, the API and the page; a forbidden transition is refused, not drawn.
+  the `machine_validate` tool; a Kanban board is one machine, its states rendered as lanes.
+- **Enforced writes.** One write path for the MCP tools, the API and the page; a forbidden transition is refused, not drawn.
 - **Event-sourced state.** Append-only streams with optimistic concurrency and schema
   upcasters, in a single portable SQLite database.
 - **Agent-native CLI.** Every verb prints JSON with documented exit codes; `starpulse help --agent` emits the full verb
@@ -90,8 +90,7 @@ uv tool install "$dir/$name-py3-none-any.whl"
 ```sh
 starpulse init                                  # scaffold starpulse.toml, board.yaml and .starpulse/board/
 export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the scaffolded config
-starpulse serve                                 # open http://localhost:8766
-starpulse task create "First task"
+starpulse serve                                 # open http://localhost:8766, then add a task on the page
 ```
 
 `init` writes a board machine with its roles declared, an example `[[board.guards]]` rule, a `[board.actor]` table, a `[scheduler]` table and
@@ -111,9 +110,8 @@ For any other harness, point the agent at the CLI from `AGENTS.md` or `CLAUDE.md
 ```md
 ## Tasks
 
-This project tracks work on a StarPulse board. Run `starpulse help --agent` for every verb, its
-arguments and exit codes. Read the board with `starpulse board` and open a task with
-`starpulse task create "<title>"`.
+This project tracks work on a StarPulse board. Read and write the board through
+the `starpulse` MCP tools (`board_query`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
 ```
 
 The same verbs work by hand, and **New task** on the Kanban view writes to the same board.

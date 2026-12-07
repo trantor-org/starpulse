@@ -90,7 +90,7 @@ def _closing_role(agent: dict, who: Who) -> str:
 
 def done_hint(refused: Refusal, task: str) -> Refusal:
     """`refused`, an agent's refused move to Done, naming the reasoned close `who` may make."""
-    hint = f"; you may close {task} with a reason: `starpulse task move {task} done --reason '<why>'`"
+    hint = f"; you may close {task} with a reason: `board_edit` of {task} with `changes.status` Done and a `reason`"
     return Refusal(refused.status, refused.model.model_copy(update={"error": refused.model.error + hint}))
 
 

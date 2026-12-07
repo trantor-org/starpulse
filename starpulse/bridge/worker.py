@@ -23,7 +23,15 @@ from starpulse.bridge.metrics import Published
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.reach import Reach
 from starpulse.bridge.requests import serve
-from starpulse.bridge.subjects import CHECKPOINT, STREAMS, headers_for, payload, stream_subjects, subject_for, wake_subject
+from starpulse.bridge.subjects import (
+    CHECKPOINT,
+    STREAMS,
+    headers_for,
+    payload,
+    stream_subjects,
+    subject_for,
+    wake_subject,
+)
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log.event_log import Entry, EventLog, Tail
@@ -88,8 +96,15 @@ def run(
                 logger.error(
                     "bridge: entry %s for %s exceeds the server's payload limit and is not published", entry.id, subject
                 )
-            except ValidationError as refused:  # no model defines its shape, so no subscriber may read it; it stays in the log
-                logger.error("bridge: entry %s for %s breaks its message model and is not published: %s", entry.id, subject, refused)
+            except (
+                ValidationError
+            ) as refused:  # no model defines its shape, so no subscriber may read it; it stays in the log
+                logger.error(
+                    "bridge: entry %s for %s breaks its message model and is not published: %s",
+                    entry.id,
+                    subject,
+                    refused,
+                )
             else:
                 published.count(subject)
         try:
@@ -105,7 +120,9 @@ def run(
             try:
                 log.checkpoints.save(CHECKPOINT, handled)
             except Exception:  # noqa: BLE001 - a lost write only widens the replay; `handled` keeps, so the next batch saves past it
-                logger.warning("bridge: the checkpoint was not saved at entry %s, the next batch retries", handled, exc_info=True)
+                logger.warning(
+                    "bridge: the checkpoint was not saved at entry %s, the next batch retries", handled, exc_info=True
+                )
 
     try:
         started, position = _await_start_position(log, stop)
@@ -154,10 +171,15 @@ def start(
     delivery: Delivery | None = None
     if route:
         link = Publisher(url, stream, stream_subjects(board))
-        delivery = Delivery(JetStreamMailbox(link, stream), route, behind=Behind(log, DELIVERY), **({"running": running} if running else {}))
+        delivery = Delivery(
+            JetStreamMailbox(link, stream),
+            route,
+            behind=Behind(log, DELIVERY),
+            **({"running": running} if running else {}),
+        )
         link.listen(
             wake_subject(board), lambda: (registered(), delivery.wake())
-        )  # `starpulse subscribe` signals it once a session's route is registered
+        )  # `board_subscribe` signals it once a session's route is registered
         threading.Thread(
             target=_deliver, args=(delivery, link, stop, registered), name="bridge-delivery", daemon=True
         ).start()

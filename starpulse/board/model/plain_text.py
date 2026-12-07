@@ -1,6 +1,6 @@
 """A Task as plain text for a reader at a terminal: its header, every filled section, then its comments.
 
-The text is what `starpulse task show --text` prints. Unlike the markdown rendering it is never read back, so it keeps
+The text is what the task page prints. Unlike the markdown rendering it is never read back, so it keeps
 the comments and leaves out every empty section.
 """
 
@@ -26,7 +26,12 @@ def _labelled(stamp: object) -> str:
 
 def render(record: Mapping[str, Any], *, done: bool) -> str:
     """`record` as plain text; `done` marks its lane as the finished one."""
-    header = [f"Task {record['id']} - {record['title']}", "=" * 50, "", f"Status: {'✔' if done else '○'} {record['status']}"]
+    header = [
+        f"Task {record['id']} - {record['title']}",
+        "=" * 50,
+        "",
+        f"Status: {'✔' if done else '○'} {record['status']}",
+    ]
     for label, value in (
         ("Tier", record.get("tier") or "standard"),
         ("Type", record.get("type")),

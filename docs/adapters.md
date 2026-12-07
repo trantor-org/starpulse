@@ -38,7 +38,7 @@ The `starpulse.board.Board` the server holds says:
 `starpulse.board.adapters.native`, the default, holds a task only in its History (the `task` event stream) and writes no
 task file: a move, assignee change, new task, edit or archive appends to that stream, and a task is read back for the task
 view (priority, description, acceptance criteria, plan, notes and definition of done) from it alone, on the board page, the
-API and `starpulse task show --markdown`. Nothing writes under the board's `tasks/`, `completed/` or `archive/tasks/`;
+API and the `board_query` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or `archive/tasks/`;
 `starpulse import-board` and `starpulse parity` alone read a legacy file there, and `parity --import --remove`, once no
 task is missing a History, removes the files left, once, and a rerun does nothing (no deploy runs it). An archive appends `Archived` after a reason is added to
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.

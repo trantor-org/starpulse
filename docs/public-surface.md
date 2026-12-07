@@ -45,7 +45,7 @@ internal and can change in any release.
   `rerank_url`, `rerank_model`, `rerank_query`, `rerank_document` and `backfill` ([Config file](serving.md#config-file)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
-  history still holds), which `starpulse machine lanes` prints.
+  history still holds), which the `machine_lanes` board tool returns.
 - A machine state's optional `role` key: `resting`, `waiting_on_fact`, or `waiting_on_person`; a state flagged
   `initial` or `final` has that role already. `Compiled.roles` maps every state id to its role (`None` when it declares none) and
   `role_of(compiled, state)` answers it, raising `KeyError` for a state the machine lacks. StarPulse code reads roles,
@@ -114,16 +114,12 @@ is public for the names listed here:
 - `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
-- `starpulse.cli.agent_tasks`: `writer(args, environ)`, the session a write is made as, `record_call(base, path, status, reply, *, noun, missing=())`, a record route's answer or its refusal as a `CliError`, `TASK_MISSING`, the words a task route's 404 for an absent task holds, `show(args, environ)`, `board(args, environ)`, `milestone_list(args, environ)`, `pull_show(args, environ)` and `task_retired(args, environ)`, the views the verbs of those names answer, `checklist_after(task, field, items, *, add, reword, remove, check, uncheck)`, a checklist once its marks are applied, `start_criteria(items)`, the start criteria a park's events are written as, and `UNBASED`, the edit fields that carry no base.
-- `starpulse.cli.board_tools`: `trace(base, task)`, a task's creation and lane changes, and `machine_lanes(config)`, the Board machine's lanes and retired aliases.
 - `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.
 - `starpulse.board.model.plain_text`: `render(record, *, done)`, a task record as the plain-text page `task show --text` prints.
 - `starpulse.board.model.view`: `read_lane(state, phase=None, *, archived=False, done=None)`, the lane a task reads in.
 - `starpulse.machine_engine.model.board_lanes`: `lane_id(name)`, the lane id of a column name.
 - `starpulse.sessions.identity`: `same_session(held, name)`, whether two names are one session.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
-- `starpulse.cli.board_watch`: `watch(base, machine=None, task=None)`, each board change as the server publishes it, for a process that follows the board.
-- `starpulse.cli.agent_cli`: `_parser()`, the `starpulse` argument parser, for a test that checks each command form a skill shows parses.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
 - `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `start(url, board, token, source, data)`, which publishes a `start-requested` intent and returns the answer, and `WAIT_S`, how long either waits for one.
 - `starpulse.event_log.link_events`: `REFUSED`, the event name of a refused link ask.
@@ -163,16 +159,16 @@ A package test pins this list and each module's names, so adding or removing one
 A task carries an optional `type`, a free string the board gives no meaning: `starpulse` ships no built-in names.
 `[board] types` in the config file (the native board's `types` setting) is an optional list of the names it may take.
 With the list declared, a write that sets a type outside it is refused with the list in the reason, whichever writer
-makes it: `starpulse task create` and `task edit`, the page, `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`; a task whose type is
+makes it: `board_create` and `board_edit`, the page, `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`; a task whose type is
 unchanged is not refused, so narrowing the list never blocks an edit to a task already of another type. With no list,
-any non-empty string lands. `starpulse board --type NAME` keeps only the tasks of that type, and each task the board
+any non-empty string lands. A task query filtered by `type` keeps only the tasks of that type, and each task the board
 reports carries its `type` (empty when it has none).
 
 ## Board guards
 
 `[[board.guards]]` in the config file (the native board's `guards` setting) declares record-level rules every task write
-must satisfy, whichever writer makes it: `starpulse task move` and the other agent verbs, the page, and a workflow.
-They are enforced where the native board lands a task write, so a move from the CLI and the same move from the page
+must satisfy, whichever writer makes it: `board_edit` and the other board tools, the page, and a workflow.
+They are enforced where the native board lands a task write, so a move from a tool and the same move from the page
 meet the same rule and are refused with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting
 (a list of actors, empty by default) is the one exception: a move by an actor it lists that breaks a lane rule (`on` with
 `to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`

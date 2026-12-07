@@ -3,8 +3,8 @@
 `[board] guards` lists them. Each is `{on, require, reason}` (and optionally `skill` and `unless_actor`): `on` says
 which writes it judges, `require` is one primitive the task as it will be after the write must satisfy, and `reason`
 is the refusal every writer, the CLI's and the page's, answers with. A primitive is a one-key table naming its kind:
-`{field: {...}}`, `{label: {...}}`, `{section: {...}}`, `{body: {...}}`, `{block: {...}}`,
-`{dependencies: {...}}`, `{checklist: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
+`{field: {...}}`, `{label: {...}}`,
+`{dependencies: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
 `{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}`, `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
 `references` cite, never GitHub), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
@@ -24,7 +24,6 @@ from functools import lru_cache
 from typing import Any, NamedTuple
 
 from starpulse.board.model import entry, readable
-from starpulse.board.model.sections import fenced_list, under
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -63,19 +62,6 @@ class Record:
 
 #: A primitive: whether the record satisfies it.
 Primitive = Callable[[Record], bool]
-#: The regions of a body a rule can read, by the name a rule gives them and the markers that bound them.
-_REGIONS = {
-    "description": "SECTION:DESCRIPTION",
-    "plan": "SECTION:PLAN",
-    "acceptance_criteria": "AC",
-    "definition_of_done": "DOD",
-    "comments": "COMMENTS",
-    "final_summary": "SECTION:FINAL_SUMMARY",
-}
-#: The regions that hold a checklist.
-_CHECKLISTS = ("acceptance_criteria", "definition_of_done")
-_UNCHECKED = re.compile(r"^- \[ \] #\d+ ", re.M)
-_ITEM = re.compile(r"^- \[[ xX]\]", re.M)
 _RULE_KEYS = {"on", "require", "reason", "skill", "unless_actor"}
 _ON_KEYS = {"to", "from", "while", "write", "create"}
 
@@ -239,67 +225,6 @@ def _label(spec: Mapping[str, Any], where: str) -> Primitive:
     )
 
 
-def _section(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"heading", "nonempty", "not_matching", "except_self", "except_in"}, where, "section")
-    heading = spec.get("heading")
-    if not isinstance(heading, str) or not heading.strip():
-        raise ValueError(f"{where}: section needs `heading`, the `## ` heading it reads")
-    clean = _not_matching(spec, "section", heading, where)
-    nonempty = bool(spec.get("nonempty"))
-
-    def holds(record: Record) -> bool:
-        text = under(record.body, heading.strip())
-        if text is None and clean is None:
-            return False
-        if nonempty and not text:
-            return False
-        return True if clean is None else clean(record, text or "")
-
-    return holds
-
-
-def _region(name: str) -> re.Pattern[str]:
-    marker = _REGIONS[name]
-    return re.compile(rf"<!-- {marker}:BEGIN -->(.*?)<!-- {marker}:END -->", re.S)
-
-
-def _body(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "matches"}, where, "body")
-    region = spec.get("region")
-    if region is not None and region not in _REGIONS:
-        raise ValueError(f"{where}: body has no region {region}; known: {', '.join(_REGIONS)}")
-    try:
-        wanted = re.compile(spec["matches"])
-    except KeyError as error:
-        raise ValueError(f"{where}: body needs `matches`, the regular expression it searches for") from error
-    except (re.error, TypeError) as error:
-        raise ValueError(f"{where}: body `matches` is not a regular expression: {error}") from error
-    bounds = _region(region) if region else None
-
-    def holds(record: Record) -> bool:
-        found = bounds.search(record.body) if bounds else None
-        return bool(wanted.search(found.group(1) if found else "" if bounds else record.body))
-
-    return holds
-
-
-def _block(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"heading", "key"}, where, "block")
-    heading, key = spec.get("heading"), spec.get("key")
-    if not isinstance(heading, str) or not heading.strip():
-        raise ValueError(f"{where}: block needs `heading`, the `## ` heading whose fenced YAML it reads")
-    if not isinstance(key, str) or not key.strip():
-        raise ValueError(f"{where}: block needs `key`, the YAML key that holds the list")
-
-    def holds(record: Record) -> bool:
-        try:
-            return bool(fenced_list(record.body, heading.strip(), key))
-        except ValueError:
-            return False
-
-    return holds
-
-
 def _dependencies(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, {"all_in"}, where, "dependencies")
     states = _states(spec.get("all_in"), f"{where}.all_in")
@@ -347,51 +272,40 @@ def _acyclic(spec: Mapping[str, Any], where: str) -> Primitive:
 
 
 def _unchanged(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"field", "region", "ignoring", "matches"}, where, "unchanged")
-    name, region = spec.get("field"), spec.get("region")
-    if (name is None) == (region is None):
-        raise ValueError(f"{where}: unchanged needs one of `field` (a front matter key) or `region`")
-    if region is not None and region not in _REGIONS:
-        raise ValueError(f"{where}: unchanged has no region {region}; known: {', '.join(_REGIONS)}")
-    if "matches" in spec and region is not None:
-        raise ValueError(f"{where}: unchanged `matches` filters a field's values, so it takes `field`, not `region`")
+    if "region" in spec:
+        return _retired(spec, where)
+    _unknown(spec, {"field", "matches"}, where, "unchanged")
+    name = spec.get("field")
+    if name is None:
+        raise ValueError(f"{where}: unchanged needs `field`, the front matter key it reads")
     try:
-        ignored = re.compile(spec.get("ignoring") or "(?!)")
         kept = re.compile(spec["matches"]) if "matches" in spec else None
     except (re.error, TypeError) as error:
-        raise ValueError(f"{where}: unchanged `ignoring` or `matches` is not a regular expression: {error}") from error
-    bounds = _region(region) if region else None
+        raise ValueError(f"{where}: unchanged `matches` is not a regular expression: {error}") from error
 
     def read(record: Record) -> object:
-        if kept is not None:
-            return sorted(value for value in _values(record.front.get(name)) if kept.search(value))
-        if bounds is None:
+        if kept is None:
             return record.front.get(name)
-        found = bounds.search(record.body)
-        return ignored.sub("", found.group(1)) if found else ""
+        return sorted(value for value in _values(record.front.get(name)) if kept.search(value))
 
     return lambda record: record.earlier is not None and read(record) == read(record.earlier)
 
 
 def _no_more(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "field", "matches"}, where, "no_more")
-    region, name, pattern = spec.get("region"), spec.get("field"), spec.get("matches")
-    if name is None and region not in _REGIONS:
-        raise ValueError(f"{where}: no_more needs a `region`; known: {', '.join(_REGIONS)}, or a `field`")
-    if name is not None and region is not None:
-        raise ValueError(f"{where}: no_more reads a `region` or a `field`, not both")
+    if "region" in spec:
+        return _retired(spec, where)
+    _unknown(spec, {"field", "matches"}, where, "no_more")
+    name, pattern = spec.get("field"), spec.get("matches")
+    if name is None:
+        raise ValueError(f"{where}: no_more needs `field`, the front matter key it counts")
     try:
-        found = re.compile(pattern) if pattern is not None or name is None else None
+        found = re.compile(pattern) if pattern is not None else None
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: no_more `matches` is not a regular expression: {error}") from error
-    bounds = _region(region) if name is None else None
 
     def count(record: Record) -> int:
-        if bounds is None:
-            values = _values(record.front.get(name))
-            return len(values) if found is None else sum(len(found.findall(value)) for value in values)
-        inside = bounds.search(record.body)
-        return len(found.findall(inside.group(1))) if inside else 0
+        values = _values(record.front.get(name))
+        return len(values) if found is None else sum(len(found.findall(value)) for value in values)
 
     return lambda record: record.earlier is not None and count(record) <= count(record.earlier)
 
@@ -439,25 +353,19 @@ class _NamesIds:
 
 
 def _retained(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "field", "matches"}, where, "retained")
-    region, name, pattern = spec.get("region"), spec.get("field"), spec.get("matches")
-    if name is None and region not in _REGIONS:
-        raise ValueError(
-            f"{where}: retained needs a `region`, not {region}; known: {', '.join(_REGIONS)}, or a `field`"
-        )
-    if name is not None and region is not None:
-        raise ValueError(f"{where}: retained reads a `region` or a `field`, not both")
+    if "region" in spec:
+        return _retired(spec, where)
+    _unknown(spec, {"field", "matches"}, where, "retained")
+    name, pattern = spec.get("field"), spec.get("matches")
+    if name is None:
+        raise ValueError(f"{where}: retained needs `field`, the front matter key it reads")
     try:
-        found = re.compile(pattern) if pattern is not None or name is None else None
+        found = re.compile(pattern) if pattern is not None else None
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: retained `matches` is not a regular expression: {error}") from error
-    bounds = _region(region) if name is None else None
 
     def lines(record: Record) -> Counter[str]:
-        if bounds is None:
-            return Counter(value for value in _values(record.front.get(name)) if found is None or found.search(value))
-        inside = bounds.search(record.body)
-        return Counter(line for line in (inside.group(1) if inside else "").splitlines() if found.search(line))
+        return Counter(value for value in _values(record.front.get(name)) if found is None or found.search(value))
 
     return lambda record: record.earlier is None or not lines(record.earlier) - lines(record)
 
@@ -513,18 +421,18 @@ def _no_implied_dependency(spec: Mapping[str, Any], where: str) -> Primitive:
 
 
 def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"region", "field", "matches"}, where, "pull_proof")
+    if "region" in spec:
+        return _retired(spec, where)
+    _unknown(spec, {"field", "matches"}, where, "pull_proof")
     name = spec.get("field")
-    region = None if name is not None else spec.get("region", "comments")
-    if name is None and region not in _REGIONS:
-        raise ValueError(f"{where}: pull_proof has no region {region}; known: {', '.join(_REGIONS)}")
+    if name is None:
+        raise ValueError(f"{where}: pull_proof needs `field`, the front matter key whose lines hold the proof")
     try:
         selects = re.compile(spec["matches"])
     except KeyError as error:
         raise ValueError(f"{where}: pull_proof needs `matches`, the pattern that selects a proof line") from error
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: pull_proof `matches` is not a regular expression: {error}") from error
-    bounds = _region(region) if region else None
 
     def named(line: str, repo: str, number: str, alone: bool) -> bool:
         owner, _, name = repo.partition("/")
@@ -538,11 +446,7 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
 
     def holds(record: Record) -> bool:
         links = [(repo, str(number)) for _, repo, number in _linked(record)]
-        if bounds is None:
-            text = "\n".join(_values(record.front.get(name)))
-        else:
-            inside = bounds.search(record.body)
-            text = inside.group(1) if inside else ""
+        text = "\n".join(_values(record.front.get(name)))
         proof = [line for line in text.splitlines() if selects.search(line)]
         return all(
             any(
@@ -590,32 +494,8 @@ def _matrix_profile(spec: Mapping[str, Any], where: str) -> Primitive:
     return holds
 
 
-def _checklist(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, {"sections", "all_checked", "min_items"}, where, "checklist")
-    names = spec.get("sections")
-    if not isinstance(names, list) or not names or not all(isinstance(name, str) for name in names):
-        raise ValueError(f"{where}: checklist `sections` is a list of: {', '.join(_CHECKLISTS)}")
-    if missing := [name for name in names if name not in _CHECKLISTS]:
-        raise ValueError(f"{where}: checklist has no section {', '.join(missing)}; known: {', '.join(_CHECKLISTS)}")
-    minimum = spec.get("min_items")
-    if "all_checked" in spec and spec["all_checked"] is not True:
-        raise ValueError(f"{where}: checklist `all_checked` can only be `true`")
-    if minimum is None and "all_checked" not in spec:
-        raise ValueError(f"{where}: checklist needs `all_checked: true` or `min_items`, what it can require")
-    if minimum is not None and (not isinstance(minimum, int) or isinstance(minimum, bool) or minimum < 1):
-        raise ValueError(f"{where}: checklist `min_items` must be a whole number of at least 1")
-    regions = [_region(name) for name in names]
-
-    def holds(record: Record) -> bool:
-        lists = [found.group(1) for region in regions if (found := region.search(record.body))]
-        return (not spec.get("all_checked") or not any(_UNCHECKED.search(text) for text in lists)) and (
-            minimum is None or sum(len(_ITEM.findall(text)) for text in lists) >= minimum
-        )
-
-    return holds
-
-
-# Retired: loads so a policy chain that once named it replays, and never holds.
+# Retired: loads so a policy chain that once named it replays, and never holds. A primitive reads a `field` only, so one
+# that names a text `region` is retired the same way.
 def _retired(_spec: Mapping[str, Any], _where: str) -> Primitive:
     return lambda _record: False
 
@@ -807,11 +687,11 @@ _COMBINATORS: dict[str, Callable[[int, int], bool]] = {
 _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "field": _field,
     "label": _label,
-    "section": _section,
-    "body": _body,
-    "block": _block,
+    "section": _retired,
+    "body": _retired,
+    "block": _retired,
     "dependencies": _dependencies,
-    "checklist": _checklist,
+    "checklist": _retired,
     "unique": _unique,
     "acyclic": _acyclic,
     "unchanged": _unchanged,

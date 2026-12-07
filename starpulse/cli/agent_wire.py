@@ -1,6 +1,5 @@
 """How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
 
-import argparse
 import http.client
 import json
 import time
@@ -126,31 +125,9 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
 
 
-def get_flows(base: str) -> dict[str, Any]:
-    """The whole board the server at `base` answers (`board_read.read_flows`): what the `snapshot` verb prints."""
-    return board_read.read_flows(base)
-
-
-def get_board(
-    base: str, narrowing: dict[str, Any], holds: Callable[[str | None], bool] | None = None
-) -> dict[str, Any]:
-    """The server's board as the `board` verb reads it (`board_read.read_board`)."""
-    return board_read.read_board(base, narrowing, holds)
-
-
-def get_counts(base: str) -> list[dict[str, Any]]:
-    """Each machine of the server with its task count (`board_read.read_counts`): what `machine list` prints."""
-    return board_read.read_counts(base)
-
-
 def get_checked(base: str) -> dict[str, Any]:
     """What `doctor` checks of the server (`board_read.read_checked`)."""
     return board_read.read_checked(base)
-
-
-def get_shown(base: str, task_id: str) -> board_read.Shown:
-    """Everything `task show` prints of `task_id`, in one read (`board_read.read_shown`)."""
-    return board_read.read_shown(base, task_id)
 
 
 def get_machine(base: str, name: str) -> dict[str, Any] | None:
@@ -179,11 +156,6 @@ def get_runs(base: str) -> dict[str, Any]:
     if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "error"}:
         raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
     return document
-
-
-def whole_snapshot(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """The `snapshot` verb's document: the whole board, with every active task's moves."""
-    return get_flows(server_url(args.server, environ))
 
 
 def graphql(

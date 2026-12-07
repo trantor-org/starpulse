@@ -204,8 +204,8 @@ export function App() {
       {view === "constellation" && hud.tree !== null && hud.cards.length === 0 && (
         <section id="first-run" aria-label="Get started">
           <strong>No tasks yet.</strong> Create one:
-          <code>uvx starpulse task create "My first task"</code>
-          <span>An agent usually runs the CLI; you can too, or use New task on the Kanban.</span>
+          <code>board_create</code>
+          <span>An agent usually calls this tool; you can too, or use New task on the Kanban.</span>
         </section>
       )}
       <Kept name="kanban" on={view === "kanban"}>

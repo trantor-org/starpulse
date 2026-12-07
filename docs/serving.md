@@ -8,7 +8,7 @@ holding the project name (that directory's name, the team its tasks are in), the
 Kanban view starts with no tasks: **New task**, at the top right beside the task count, opens a form for its title, description, priority, impact, urgency, labels,
 milestone, assignee, dependencies and acceptance criteria and adds it to the first column. The `starpulse` verbs, `task create`
 among them, are written for an agent to run ([the Agent CLI](cli.md)) and work the same typed by hand; the page and the verbs write the
-same board. While a board that can create tasks (the native one) has none, the Star Map says so under the breadcrumb, naming `uvx starpulse task create "My first task"`
+same board. While a board that can create tasks (the native one) has none, the Star Map says so under the breadcrumb, naming the `board_create` tool
 and **New task** as the two ways to add one. StarPulse keeps its event log and history in
 `starpulse-history.sqlite` beside its config file, or in the working directory without one. The page has no sign-in and listens on this machine only (`127.0.0.1`): `--host 0.0.0.0` widens it to
 every interface so another computer on your network can open it, which you do only on a network you trust. A write (move, edit,
@@ -170,12 +170,12 @@ keeps no table of them. Four things add subjects:
   deleted. A session whose process ended keeps its consumer while it holds a task, since the `resume` hook wakes it from it.
 - A `PR_OPENED` machine event naming a task and a pull request: the holder gets the kind's `pr_opened` subjects, with
   `{task}` and `{pr}`.
-- A session registering its inbox (`starpulse register`, run by the `session_register` hook at session start, each prompt
+- A session registering its inbox (`register_session`, run by the `session_register` hook at session start, each prompt
   and stop): the bridge adds `incident.>` under the `default` origin, so a session started before an incident opens
   receives it (an incident is published once, and a consumer made afterwards never sees it). The bridge drops it on the
   session's `SESSION_ENDED` machine event, and at its start and each `reconcile` for a session not running, so an ended
   session is never resumed for an incident. A bridge that is off or not answering skips it; the next registration adds it.
-- `starpulse subscribe <subject>...`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `starpulse unsubscribe
+- `board_subscribe`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `board_unsubscribe
   <subject>`; a task change leaves it alone. A subject written `incident.<type>.<key>` (or `incident.<type>.>`) is taken whole, not relative to the board.
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
   names the event; delivery acks one covered only by a wildcard such as `task.<id>.>` with no line.
@@ -183,17 +183,17 @@ keeps no table of them. Four things add subjects:
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
 or a rule with no subject, it subscribes to nothing. A session left with no subject has no consumer.
 A subject in a rule is relative to the board and may not name `starpulse`; `serve` refuses a rule naming a value its
-event does not know. `subscribe` and `unsubscribe` ask the running bridge on
+event does not know. `board_subscribe` and `board_unsubscribe` ask the running bridge on
 `starpulse-bridge.<board>.subscription`, and the bridge applies the change under the same lock as its own grants, so it
 alone writes a session's consumer; with no bridge running they exit unavailable.
 
 #### Incidents
 
-`starpulse incident open <type> <key>` tells the sessions of a shared fault through the task actor. The verb asks the
+`board_incident` tells the sessions of a shared fault through the task actor. The tool asks the
 actor to open the incident (`PUT /api/incidents`, kept in the event log's `incidents.requested` state until the actor
 makes it, so an open asked while the actor is down is made when it returns) and touches no task itself. The actor holds
-the owner task: it joins the open one recorded for source `incident.<type>.<key>` (each token as `subscribe` writes
-one), else files one, so two finders never make two; `--owner <task>` names an existing open task instead. It records
+the owner task: it joins the open one recorded for source `incident.<type>.<key>` (each token as `board_subscribe` writes
+one), else files one, so two finders never make two; `owner` names an existing open task instead. It records
 the incident and its scope on the owner task's memory, labels it `incident`, parks the tasks the scope covers on it and
 publishes
 `incident.<type>.<key>` to the NATS server as a plain message, which the bridge's one stream also keeps (it takes
@@ -232,17 +232,17 @@ merged since the incident opened.
 The same reach subscribes the sessions to the incident: the bridge gives the holder of a working-lane task in a type's
 reach the subject `incident.<type>.>` beside the task's own, and drops it when the task leaves the working lane or
 finishes, so a session told of one incident is not woken by the next after it has moved on. The notifier posts one line,
-`incident.<type>.<key>: task=<owner task> finder=<session> (<time>)`, and a session may also `subscribe` to one by hand. A consumer created after an incident was published, and a session of an incident whose owner task is done or archived, are delivered none.
+`incident.<type>.<key>: task=<owner task> finder=<session> (<time>)`, and a session may also `board_subscribe` to one by hand. A consumer created after an incident was published, and a session of an incident whose owner task is done or archived, are delivered none.
 An incident older than six hours is acked with no line, so a consumer first granted the subject is not woken by every
 old key the stream still holds. The publish needs no API, but the line needs the bridge and the session's registration,
 so a stopped `serve` delivers nothing and the finder's owner task is the record.
 
 #### Notifying a session
 
-`starpulse subscribe`, run by a Claude Code session, also registers how to reach it: the inbox socket and token the
+`board_subscribe`, run by a Claude Code session, also registers how to reach it: the inbox socket and token the
 harness gave its process (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`) and its working directory, in an
 owner-only file `starpulse-sessions/<session>.json` beside the config. The token never reaches NATS and no command prints
-it. A session that never ran `subscribe` has no registration, is not notified, and keeps its events on its consumer; a
+it. A session that never ran `board_subscribe` has no registration, is not notified, and keeps its events on its consumer; a
 session subscribes explicitly to be woken, so a change reaches one session before any other.
 
 Once a second the bridge lists the consumers with messages waiting and, for each registered session, fetches a batch and
@@ -267,7 +267,7 @@ start still reads the latest move. With no table every move is delivered. A depl
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
 
-A resumed process has a new socket and token: it registers again by running `starpulse subscribe` for any subject.
+A resumed process has a new socket and token: it registers again by running `board_subscribe` for any subject.
 
 ### What the page shows when the server restarts
 
@@ -343,7 +343,7 @@ GET /              the page, built by `pnpm --filter @starpulse/web build` into 
                    reads it asks for nothing but its `/graphql` subscriptions
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
-POST /graphql      the CLI's reads: `starpulse snapshot` and `starpulse board|task|search|machines|machine|doctor|incident` ask its
+POST /graphql      the reads of `starpulse doctor` and of every client: they ask its
                    `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
 GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
@@ -486,7 +486,7 @@ POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; sav
   Tasks after its fold and folds what they append. `kind-size-mode-fields` edits each open Task to hold the `kind`, `size` and `mode`
   (`starpulse/contracts/classification.py`) its `kind-*`, `size-*` and `mode-*` labels name, when exactly one label
   names an allowed value and the field is unset. A `FieldsEdited` from before a field replaced its `meta` key folds that key into the field
-  (`event_log/readmodel/fold.py`); the stored Event is unchanged. A retired task reads legacy in `starpulse task retired` (`legacy` is
+  (`event_log/readmodel/fold.py`); the stored Event is unchanged. A retired task reads legacy through `board_query` (`legacy` is
   `RETIRED`), since it is kept as file text.
 - Event-log pruning never touches these tables.
 - `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events
@@ -575,7 +575,7 @@ budget and the board to its soft memory limit.
 ## Task History
 
 The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`,
-`complete`, `retire` and `create` covers every entry path: the `starpulse task` verbs, `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}`, the page, the
+`complete`, `retire` and `create` covers every entry path: the board tools, `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 
 - The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns),
@@ -876,10 +876,10 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `enabled` (true or false, default `true`): `serve` supervises a `nats-server` (the official release, checked against its pinned checksum) on `127.0.0.1` with JetStream on, as its `nats` child; false: none starts. A change restarts `serve`.
 - `port` (whole number, 1 or more, default `4222`): The port the server listens on, on localhost only.
 - `store_dir` (text): Where JetStream keeps its streams. Default: `starpulse-nats` beside the config.
-- `sessions_dir` (text): Where `starpulse subscribe` and `starpulse register` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
+- `sessions_dir` (text): Where `board_subscribe` and `register_session` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
 - `board` (text, default `"trantor"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
-- `incidents` (table of `IncidentReachFile` table): The sessions `starpulse incident open <type> <key>` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
+- `incidents` (table of `IncidentReachFile` table): The sessions `board_incident` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
@@ -1596,7 +1596,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
-- the CLI verbs read `/api/jobs`, the task query and the routes above, and a verb that needs a task's description or
+- the clients read `/api/jobs`, the task query and the routes above, and a verb that needs a task's description or
   criteria reads the task query's `record`.
 
 The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks

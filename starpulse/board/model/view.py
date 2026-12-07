@@ -118,11 +118,6 @@ def read_lane(state: str, phase: str | None = None, *, archived: bool = False, d
     return "waiting" if state == "in_progress" and phase == "parked" else state
 
 
-def lanes_read_in(column: str) -> list[str]:
-    """The lanes whose tasks may read in `column`, the reverse of `read_lane`."""
-    return [column, "in_progress"] if column == "waiting" else [column]
-
-
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
 _OPENED = ("pr_opened", "ci_green", "pr_ready")
 
@@ -137,7 +132,7 @@ def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) ->
     return (
         ""
         if not ran_deliver(phase, substate) or agent.get("delivered")
-        else f'{agent["id"]} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`starpulse command run deliver`).'
+        else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`command_run` of `deliver`)."
     )
 
 

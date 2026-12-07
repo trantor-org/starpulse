@@ -498,7 +498,7 @@ def _searched(spec: CreateSpec, who: Who, details: dict[str, Any], duplicates: D
     queries = spec.duplicateQueries or []
     if not queries and not spec.source:
         if duplicates is not None and who.actor == AGENT and not spec.duplicateSearch:
-            named = "a create names `duplicateQueries` (`--duplicate-search-queries` on `starpulse task create`)"
+            named = "a create names `duplicateQueries` (`duplicate_queries` on `board_create`)"
             raise refusal(409, {"error": f"{named}: words to search the board for a task that does this work"})
         return None
     if duplicates is None:

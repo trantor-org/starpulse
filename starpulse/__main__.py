@@ -9,8 +9,8 @@ schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration cha
 (`starpulse.runtime.rehearse`), `import-history` adds a
 board's earlier lane changes to the store (`starpulse.runtime.history_import`), and `conform` replays the recorded
 history against the machines the project declares (`starpulse.runtime.conform`); each reads the rest of the
-line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a verb that reads the
-running server as JSON (`starpulse.cli.agent_cli`), and `starpulse help --agent` lists them.
+line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a process verb (`config check`, `doctor`, `skills`, `help`) that
+prints JSON (`starpulse.cli.agent_cli`); `starpulse help --agent` lists them, and the board is reached through the MCP tools.
 """
 
 import importlib

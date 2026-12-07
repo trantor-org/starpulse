@@ -28,17 +28,17 @@ events:
     - {from: diagnosed, to: followed_up, cite: {skill: mitigate, quote: "File the durable fix as a task, or fix it under starting-task."}}
 writers:
   HEALTH_RED:
-    - {actor: agent, trigger: "starpulse command run health"}
+    - {actor: agent, trigger: "command_run health"}
   EVIDENCE_CAPTURED:
-    - {actor: agent, trigger: "starpulse command run snapshot"}
+    - {actor: agent, trigger: "command_run snapshot"}
   MITIGATED:
-    - {actor: agent, trigger: "starpulse command run mitigate"}
+    - {actor: agent, trigger: "command_run mitigate"}
   HEALTH_GREEN:
-    - {actor: agent, trigger: "starpulse command run health"}
+    - {actor: agent, trigger: "command_run health"}
   ESCALATED:
-    - {actor: agent, trigger: "starpulse command run mitigate"}
-    - {actor: agent, trigger: "starpulse task park"}
+    - {actor: agent, trigger: "command_run mitigate"}
+    - {actor: agent, trigger: "board_defer"}
   DIAGNOSED:
-    - {actor: agent, trigger: "starpulse task edit"}
+    - {actor: agent, trigger: "board_edit"}
   FOLLOWUP_FILED:
-    - {actor: agent, trigger: "starpulse task create"}
+    - {actor: agent, trigger: "board_create"}

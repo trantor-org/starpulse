@@ -1,4 +1,4 @@
-"""`starpulse subscribe|unsubscribe`: ask the bridge to add a subject to, or remove it from, the calling session's
+"""`board_subscribe` and `board_unsubscribe`: ask the bridge to add a subject to, or remove it from, the calling session's
 JetStream consumer."""
 
 import argparse
@@ -136,7 +136,7 @@ def register(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
 
 def subscribed(session: str, task: str, event: str, uuid: str, config: Path | None = None) -> bool:
     """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters `event` of the task the
-    key `task` names, on the subject the bridge publishes it on: under `uuid`, the id `starpulse task show` gives, else
+    key `task` names, on the subject the bridge publishes it on: under `uuid`, the id `board_query` gives, else
     the key. False when the bridge is off or unreachable."""
     try:
         settings = bridge(argparse.Namespace(config=config))
