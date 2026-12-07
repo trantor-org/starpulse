@@ -112,6 +112,17 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool
     return ended
 
 
+def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) -> Callable[[str], bool]:
+    """Whether the session holding a task has a running process: the stored claim, read by the harness the task's
+    session runs on, and no command."""
+
+    def running(task: str) -> bool:
+        holder = str(((read(task) if read else None) or {}).get("assignee") or "")
+        return holder not in ("", "released") and harness.process(harness.consumer_id(holder) or holder) is not None
+
+    return running
+
+
 def _incident_publisher(config: Config) -> Callable[[str, bytes], None] | None:
     if not config.bridge.enabled:
         return None
@@ -238,13 +249,12 @@ def start_delivery(
             memories=feed.actor_memories,
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
-            unpublished=board.unpublished,
             notices=board.notices,
             idle=board.idle,
             end=harness.end_with(config.bridge.end),
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
-            alive=board.alive,
+            alive=_holder_running(harness, board.read),
             faulted=board.faulted,
             live=live,
             main_green=_main_green(config, pins, log.engine if log is not None else None),

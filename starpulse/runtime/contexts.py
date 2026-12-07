@@ -303,10 +303,6 @@ def default_starters(
             row = built[1].task(task, lean=True) if built else None
             return bool(row and row.get("frozen"))
 
-        def owned(task: str) -> bool:
-            built = shared.peek()
-            return built is not None and built[0].owned(task)
-
         def held_by(session: str) -> str | None:
             built = shared.peek()
             if built is None:
@@ -356,7 +352,6 @@ def default_starters(
                 lambda: shared()[1].roles.working,
                 closed,
                 frozen=frozen,
-                owned=owned,
                 log=log,
             ),
             forget_ended(registry, harness),

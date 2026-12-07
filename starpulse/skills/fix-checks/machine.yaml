@@ -1,5 +1,5 @@
 # The fix-checks phase: a task PR's failing checks read, placed and fixed through delivery, then the task actor's
-# move to review, or parked on the owner of a fault that is not the branch's. Each transition cites the sentence of this
+# move to review, or parked on the owner of the incident a fault that is not the branch's opens. Each transition cites the sentence of this
 # skill that authorizes it, and `writers` names who fires each event.
 name: FixChecks
 states:
@@ -22,6 +22,6 @@ writers:
   LINT_GREEN:
     - {actor: agent, trigger: "starpulse command run check"}
   PARKED:
-    - {actor: agent, trigger: "starpulse task park"}
+    - {actor: agent, trigger: "starpulse incident open"}
   REVIEW_RECORDED:
     - {actor: starpulse/task-actor, trigger: "its pr_ready watch on the PR's green checks"}
