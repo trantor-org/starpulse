@@ -32,11 +32,6 @@ _OF_STREAM = (
     stream_events.c.subject_kind == bindparam("kind"),
     stream_events.c.subject_id == bindparam("subject"),
 )
-#: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`).
-_STREAM = (
-    f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
-    'WHERE "subject_kind" = :kind AND "subject_id" = :subject AND "version" > :after ORDER BY "version"'
-)
 #: `_STREAM` of many streams at once, each past its own version, bound as one JSON object of version by stream.
 _STREAMS = (
     f"SELECT {fixed_sql.columns(stream_events)} FROM (SELECT key AS stream, value AS held FROM json_each(:after)) "
@@ -46,7 +41,6 @@ _FIRST_OF_TYPE = (
     f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
     'WHERE "subject_kind" = :kind AND "subject_id" = :subject AND "type" = :type ORDER BY "version" LIMIT 1'
 )
-_HEAD = f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = :subject'
 _OF_TYPE = select(func.count()).where(*_OF_STREAM, stream_events.c.type == bindparam("type"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 #: The key a `TaskKeyed` Event carries, spelled as `ix_stream_events_task_key` indexes it.
@@ -80,6 +74,17 @@ def keyed_sql(key: str) -> str:
 
 #: The `stream_keyed` of a key: the partial index `ix_stream_events_task_key` serves it, which needs the type as a literal.
 _KEYED = keyed_sql(":key")
+#: The stream `:subject` names under `:kind`, as `stream_of` finds it, inside the statement that reads the stream: a task
+#: named by its key is the stream whose `TaskKeyed` Event carries it, any other name is its own.
+_STREAM_NAMED = f"coalesce(CASE :kind WHEN 'task' THEN ({keyed_sql(':subject')}) END, :subject)"
+#: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`).
+_STREAM = (
+    f"SELECT {fixed_sql.columns(stream_events)} FROM {_EVENTS} "
+    f'WHERE "subject_kind" = :kind AND "subject_id" = {_STREAM_NAMED} AND "version" > :after ORDER BY "version"'
+)
+_HEAD = (
+    f'SELECT coalesce(max("version"), 0) FROM {_EVENTS} WHERE "subject_kind" = :kind AND "subject_id" = {_STREAM_NAMED}'
+)
 #: `CROSS JOIN` keeps the asked names outermost, so each seeks its own stream by index; the names are selected in a
 #: subquery because `json_each` has an `id` column of its own.
 _OF_TYPE_AMONG = (
@@ -331,8 +336,7 @@ class EventStore:
 
     def read_in(self, db: Connection, subject_kind: str, subject_id: str, after: int = 0) -> list[StoredEvent]:
         """`read` inside the caller's transaction `db`."""
-        subject = stream_of(db, subject_kind, subject_id)
-        found = db.exec_driver_sql(_STREAM, {"kind": subject_kind, "subject": subject, "after": after}).mappings()
+        found = db.exec_driver_sql(_STREAM, {"kind": subject_kind, "subject": subject_id, "after": after}).mappings()
         return [self._upcasters.apply(_stored(fixed_sql.decode(stream_events, row))) for row in found]
 
     def read_each(self, subject_kind: str, after: Mapping[str, int]) -> dict[str, list[StoredEvent]]:
@@ -449,9 +453,7 @@ class EventStore:
 
     @staticmethod
     def _head(db: Connection, subject_kind: str, subject_id: str) -> int:
-        return db.exec_driver_sql(
-            _HEAD, {"kind": subject_kind, "subject": stream_of(db, subject_kind, subject_id)}
-        ).scalar_one()
+        return db.exec_driver_sql(_HEAD, {"kind": subject_kind, "subject": subject_id}).scalar_one()
 
 
 # Built on a kind's first append, so a board read never loads pydantic.

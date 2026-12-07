@@ -37,12 +37,16 @@ class ReadMethods:
 
     def _row(self, key: str, *, lean: bool = False) -> Mapping[str, Any] | None:
         """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included.
-        `lean`, for a caller that reads only the stub's fields, reads the stub where no row is held, and holds nothing."""
-        rows = {} if (held := getattr(self._rows, "held", None)) is None else held[1]
+        `lean`, for a caller that reads only the stub's fields, reads the stub where no row is held, and holds the stub apart."""
+        held = getattr(self._rows, "held", None)
+        rows = {} if held is None else held[1]
         if key in rows:
             return rows[key]
+        stubs = {} if held is None else held[2]
         if lean:
-            return self._read_model.stub(key)
+            if key not in stubs:
+                stubs[key] = self._read_model.stub(key)
+            return stubs[key]
         rows[key] = self._read_model.task(key)
         return rows[key]
 
@@ -59,7 +63,7 @@ class ReadMethods:
             yield
             return
         with self._read_model.pinned():
-            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {})
+            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {}, {})
             try:
                 yield
             finally:
@@ -70,7 +74,7 @@ class ReadMethods:
         if (held := getattr(self._rows, "held", None)) is not None and held[0] != (
             position := self._read_model.position()
         ):
-            self._rows.held = (position, {})
+            self._rows.held = (position, {}, {})
 
     def _found(
         self, task_id: str, load: Callable[[str], Mapping[str, Any] | None] | None = None
