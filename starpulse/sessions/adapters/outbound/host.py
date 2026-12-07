@@ -30,7 +30,9 @@ class HarnessHost:
         self._commands = {"pause": pause, "resume": unpause, "stop": end}
 
     def running(self, session: str) -> bool:
-        return self._harness.process(self._harness.consumer_id(session) or session) is not None
+        """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor)."""
+        process = self._harness.process(self._harness.consumer_id(session) or session)
+        return process is not None or self._harness.identity().live(session)
 
     def message(self, session: str, text: str) -> None:
         names = filter(None, {session, self._harness.local_id(session)})
