@@ -9377,6 +9377,9 @@
             },
             "type": "array"
           },
+          "selected": {
+            "type": "string"
+          },
           "harnesses": {
             "items": {
               "$ref": "#/components/schemas/HarnessBody"
@@ -9386,6 +9389,7 @@
         },
         "required": [
           "tiers",
+          "selected",
           "harnesses"
         ],
         "title": "Harnesses",
@@ -9393,7 +9397,7 @@
       },
       "HarnessesRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/harnesses`: the tier names in order and/or each harness that changes, whole, by name; a harness left\nout keeps its config, and the result must still define every tier on every harness.",
+        "description": "`PUT /api/harnesses`: the tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left\nout keeps its config, and the result must still define every tier on every harness.",
         "properties": {
           "tiers": {
             "anyOf": [
@@ -9402,6 +9406,17 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"

@@ -529,10 +529,12 @@ class DocBatchRequest(_Request):
 
 
 class HarnessesRequest(_Request):
-    """`PUT /api/harnesses`: the tier names in order and/or each harness that changes, whole, by name; a harness left
+    """`PUT /api/harnesses`: the tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left
     out keeps its config, and the result must still define every tier on every harness."""
 
     tiers: list[NonBlank] | None = None
+    selected: NonBlank | None = None
+    """The harness Autopilot starts sessions on; it must name a harness that can start sessions."""
     harnesses: list[HarnessBodyRequest] | None = None
 
 

@@ -37,4 +37,6 @@ class Harnesses(_Api):
     """`GET /api/harnesses`: the tiers in order and each harness with its models and efforts."""
 
     tiers: list[str]
+    selected: str
+    """The harness Autopilot starts, resumes and release-wakes sessions on."""
     harnesses: list[HarnessBody]

@@ -13,6 +13,9 @@ from typing import Any
 __all__ = ["Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses", "parse_harnesses"]
 
 
+DEFAULT_SELECTED = "claude"
+
+
 class HarnessError(ValueError):
     """The harness file is not one the view or a session start can run from."""
 
@@ -67,11 +70,14 @@ class Harness:
 class Harnesses:
     tiers: tuple[str, ...]
     harnesses: dict[str, Harness]
+    selected: str = DEFAULT_SELECTED
+    """The harness Autopilot starts, resumes and release-wakes sessions on; the operator sets it."""
 
     def as_json(self) -> dict[str, Any]:
         """What the page reads: the tiers in order and each harness with its models and efforts."""
         return {
             "tiers": list(self.tiers),
+            "selected": self.selected,
             "harnesses": [
                 {
                     "name": h.name,
@@ -87,7 +93,11 @@ class Harnesses:
     def as_toml(self) -> dict[str, Any]:
         """The config as the harness file holds it, which `parse_harnesses` reads back."""
         body = self.as_json()
-        return {"tiers": body["tiers"], "harnesses": {h.pop("name"): h for h in body["harnesses"]}}
+        return {
+            "tiers": body["tiers"],
+            "selected": body["selected"],
+            "harnesses": {h.pop("name"): h for h in body["harnesses"]},
+        }
 
 
 def _names(value: object) -> tuple[str, ...] | None:
@@ -143,4 +153,5 @@ def parse_harnesses(raw: dict[str, Any]) -> Harnesses:
     """The harnesses a config in the harness file's shape declares, or a `HarnessError` naming what is wrong."""
     if not (tiers := _names(raw.get("tiers"))):
         raise HarnessError("tiers must be a non-empty list of names")
-    return Harnesses(tiers, {name: _harness(name, spec, tiers) for name, spec in raw.get("harnesses", {}).items()})
+    harnesses = {name: _harness(name, spec, tiers) for name, spec in raw.get("harnesses", {}).items()}
+    return Harnesses(tiers, harnesses, raw.get("selected", DEFAULT_SELECTED))
