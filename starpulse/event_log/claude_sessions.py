@@ -56,6 +56,8 @@ MESSAGE_CHARS = 2000
 """How much of a holder's latest report `session_activity` carries before an ellipsis."""
 MISS_TTL_S = 30.0
 """How long a session with no transcript stays unlooked-for: each lookup globs every transcript-project directory."""
+RUNNING_MISS_TTL_S = 2.0
+"""The same for a running session, whose transcript is about to appear."""
 SNAPSHOT_TTL_S = 1.0
 """How long the session records read for one lookup serve the next: one wake's holder lookups share one read."""
 _PATHS: dict[tuple[Path, str], Path] = {}
@@ -355,6 +357,10 @@ def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: fl
     """`session_activity` of the session holding a task, whether its assignee is the local session id or the claude.ai
     URL of its bridge, with that local id as `session`; None when the holder is not a running session with a transcript."""
     session = local_id(sessions, assignee)
+    if session and record_of(sessions, session) is not None:
+        key = (transcripts, session)  # its transcript may have appeared since a read missed it: look again sooner
+        if key in _MISSES:
+            _MISSES[key] = min(_MISSES[key], _MISSES[key] - MISS_TTL_S + RUNNING_MISS_TTL_S)
     activity = session_activity(transcripts, session, now=now)
     return activity and {**activity, "session": session}
 
