@@ -3,7 +3,7 @@ request and raises `OSError` when the forge refuses it."""
 
 from typing import Protocol
 
-__all__ = ["Forge"]
+__all__ = ["Branches", "Forge"]
 
 
 class Forge(Protocol):
@@ -17,4 +17,12 @@ class Forge(Protocol):
 
     def enqueue_pull_request(self, repo: str, number: int) -> None:
         """Queue the pull request for merge once its required checks pass."""
+        ...
+
+
+class Branches(Protocol):
+    """What a task's unfinished work asks of a forge: a read."""
+
+    def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
+        """The pushed branches whose name starts with `prefix` and hold commits not on the default branch."""
         ...

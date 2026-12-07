@@ -125,7 +125,6 @@ _SETTINGS = {
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
     "holds",
     "holds_labels",
-    "unfinished",
     "unpublished",
     "parked",
     "released",
@@ -1616,7 +1615,7 @@ def _creator(
     return create
 
 
-#: Seconds a `holds`, `unfinished` or notice hook may run. Each starts a Python process and reads the board over HTTP, which takes
+#: Seconds a `holds` or notice hook may run. Each starts a Python process and reads the board over HTTP, which takes
 #: 20 s under load; a timeout holds the task until the next pass.
 HOOK_TIMEOUT = 60.0
 
@@ -1645,8 +1644,8 @@ def _entered(command: object, base: Path, shelf: _Shelf, labels: object) -> Call
 def _holds(
     command: object, base: Path, shelf: _Shelf | None = None, labels: object = None
 ) -> Callable[[str], list[str]]:
-    """The `holds` or `unfinished` command, run in `base` with `{id}` replaced by the task's id: it prints a JSON array
-    of the reasons the task's `deps_done` is withheld, or of the work a merged task has left. Output that is no such array
+    """The `holds` command, run in `base` with `{id}` replaced by the task's id: it prints a JSON array
+    of the reasons the task's `deps_done` is withheld. Output that is no such array
     raises, which holds the task. With `labels` (a regex) and the board's `shelf`, a task found with no label that fully
     matches it holds nothing and the command, a process spawn per call, does not run. With no command nothing is held."""
     if not command:
@@ -1810,7 +1809,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
             "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
-            "unfinished": _holds(settings.get("unfinished"), base),
             "unpublished": _reason(_holds(settings.get("unpublished"), base)),
             "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
             "idle": _notice(idle, base, unreachable=True) if (idle := settings.get("idle")) else None,

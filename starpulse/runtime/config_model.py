@@ -651,12 +651,12 @@ class ConfigFile(_Table):
         if "actor" in board and not isinstance(actor, dict):
             raise ValueError("actor must be a [board.actor] table")
         if actor:
-            unknown = sorted(actor.keys() - {"owner_source", "repo", "gitmodules"})
+            unknown = sorted(actor.keys() - {"owner_source", "repo", "gitmodules", "branches"})
             if unknown:
                 raise ValueError(
-                    f"the [board.actor] table takes only owner_source, repo and gitmodules, not {', '.join(unknown)}"
+                    f"the [board.actor] table takes only owner_source, repo, gitmodules and branches, not {', '.join(unknown)}"
                 )
-            for key in ("owner_source", "repo", "gitmodules"):
+            for key in ("owner_source", "repo", "gitmodules", "branches"):
                 if not isinstance(actor.get(key, ""), str):
                     raise ValueError(f"{key} must be text")
         return board

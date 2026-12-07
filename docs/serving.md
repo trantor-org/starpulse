@@ -637,7 +637,6 @@ type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # holds = "my-holds {id}"    # prints a JSON array of reasons the task actor withholds the task's `deps_done` (see Task actor)
-# unfinished = "my-unfinished {id}"  # prints a JSON array of the work a task whose pull requests merged still has; the task actor routes it to Ready instead of closing it (see Task actor)
 # parked = "my-parked {id}"  # runs after the task actor moves a task from the working lane to Waiting, to tell the session that holds it (see Task actor)
 # released = "my-released {id} {verdict}"  # runs after the task actor moves a task from Waiting to Ready, Review or the working lane ({verdict}: the lane it entered), so a session parked mid-work is resumed whether or not anything admits Ready tasks (see Task actor)
 # returned = "my-returned {id}"  # runs after the task actor moves a task into the working lane (a Review task whose pull request turned red, draft or conflicting, or a failed post-merge QA), so the session that delivered it is woken to fix it
@@ -1259,8 +1258,8 @@ re-derived each poll, so a restart onto the new build settles the dependents its
 
 With a `[board.actor]` table, `serve` runs the task actor: an in-process worker that moves a task out of a lane when a
 fact that lane's machine state waits on (`waits`, [Public surface](public-surface.md)) holds, through the board's task
-editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source` and `gitmodules`. `repo` (`owner/name`) names the board's own repository: its pull
-requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`. `gitmodules` (a path from beside the config) names the parent's `.gitmodules`: with `repo` set, the actor answers the unfinished work of a task citing pull requests itself, the repositories its Modified Files name (a file under a submodule's path belongs to that submodule, any other to `repo`) with no merged pull request in the store, so a merge spawns no `[board] unfinished` command; that command answers only a task citing none. An actor with no `gitmodules` or no `repo` asks it of every task, and it checks only task branches.
+editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source`, `gitmodules` and `branches`. `repo` (`owner/name`) names the board's own repository: its pull
+requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`. `gitmodules` (a path from beside the config) names the parent's `.gitmodules`: with `repo` set, the actor answers the unfinished work of a task citing pull requests itself, the repositories its Modified Files name (a file under a submodule's path belongs to that submodule, any other to `repo`) with no merged pull request in the store, so a merge spawns no process. `branches` (a glob, `{id}` the task's id in lower case, as `claude/{id}-*`) names a task's pushed branches in `repo`: a task citing no pull request has unfinished work for each such branch the forge reports with commits not on the default branch, read through the `GITHUB_TOKEN` or `GH_TOKEN` the server holds. With no token, no `repo` or no `branches` the actor reports none and nothing fails; it reads no local git state, so commits never pushed are invisible.
 
 The actor reads the `waits` of the Board machine and the transition each wait's event draws, so it moves only along a
 move the machine declares. For a task in a state with `waits`, the first fact that holds fires its event:
@@ -1285,10 +1284,10 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   the answer redelivered nothing. An answer that chooses to archive, redeliver or wait (its words open with that choice,
   or name it `Chosen:`) is not that statement. A checked task with none of these is a rejected change and keeps the
   `pr_closed_unmerged` ask. A state that waits on it may declare an event that closes the task.
-- `pr_merged_unfinished`: `pr_merged` holds and the board's `unfinished` command prints a non-empty JSON array of the
-  work the merge leaves, so a task whose planned pull request in another repo never opened does not close. The edit's
+- `pr_merged_unfinished`: `pr_merged` holds and the actor finds work the merge leaves (the Modified Files left unmerged, or a pushed branch
+  the forge reports, see `branches`), so a task whose planned pull request in another repo never opened does not close. The edit's
   comment names the merge proof and the work left. A state lists it before `pr_merged` and maps it to a move into
-  Ready. With no `unfinished` command, or an empty array, it never holds. A command that fails or prints no array
+  Ready. With none found it never holds. A read that fails
   holds it, with the error as the work left: a task is not closed on a board that cannot say what is unfinished.
 - `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request

@@ -80,7 +80,6 @@ def refusing(**fields: Any) -> Board:
         "restore_doc": _refused,
         "move_doc": _refused,
         "holds": lambda *_: (),
-        "unfinished": lambda *_: (),
         "unpublished": lambda *_: None,
         "notices": dict.fromkeys(NOTICES, _nothing),
         "idle": None,

@@ -324,9 +324,6 @@ class Board:
     holds: Callable[[str], Sequence[str]]
     """Why the board withholds a task's `deps_done` from the task actor, given its id; empty when nothing does, and an
     exception holds the task."""
-    unfinished: Callable[[str], Sequence[str]]
-    """The work a task whose pull requests merged still has, given its id; empty when none, and an exception reports
-    the error as the work left."""
     unpublished: Callable[[str], str | None]
     """Why no component publishes an event subject, so a wait on it never ends, given the subject; None when one does
     or the board cannot judge. An exception counts as None."""

@@ -35,3 +35,13 @@ class GitHubForge:
         answer = self._call("POST", "/graphql", {"query": _ENQUEUE, "variables": {"id": node}})
         if errors := answer.get("errors"):  # GraphQL answers a refusal with 200
             raise GitHubError(200, "/graphql", "; ".join(str(each.get("message")) for each in errors))
+
+    def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
+        default = self._call("GET", f"/repos/{repo}")["default_branch"]
+        refs = self._call("GET", f"/repos/{repo}/git/matching-refs/heads/{prefix}?per_page=100").get("items", [])
+        branches = [each["ref"].removeprefix("refs/heads/") for each in refs]
+        return [
+            branch
+            for branch in branches
+            if self._call("GET", f"/repos/{repo}/compare/{default}...{branch}").get("ahead_by", 0)
+        ]
