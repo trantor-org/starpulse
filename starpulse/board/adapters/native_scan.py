@@ -23,8 +23,8 @@ except ImportError:
 
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
-from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.board.model.policy import waits_of
+from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -134,9 +134,9 @@ def _criteria(body: str) -> list[tuple[bool, str]]:
     return [(mark != " ", text) for mark, _, text in _ITEM.findall(found.group(1))] if found else []
 
 
-def _pause_reason(body: str, lane: str, attention: str | None) -> str:
-    """The first line of a `Needs attention` task's `## Needs attention` section, else empty."""
-    return needs_attention_reason(body) if lane == attention else ""
+def _pause_reason(frontmatter: dict[str, Any], lane: str, attention: str | None) -> str:
+    """The first line of a `Needs attention` task's stored ask, else empty."""
+    return pause_reason(frontmatter.get("ask")) if lane == attention else ""
 
 
 def _marked(body: str) -> str:
@@ -358,7 +358,7 @@ class NativeScan:
             description=_description(body),
             acceptance_criteria=tuple(text for _, text in criteria),
             acceptance_checked=tuple(checked for checked, _ in criteria),
-            pause_reason=_pause_reason(body, lane, self._roles.attention),
+            pause_reason=_pause_reason(frontmatter, lane, self._roles.attention),
             notes=_notes(body),
             comments=_comments(body),
             moves={} if settled else self._offered(lane, frontmatter, body),

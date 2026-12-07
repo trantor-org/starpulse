@@ -20,10 +20,10 @@ from starpulse.board.model.feed.shared import (
     LINKED,
 )
 from starpulse.board.model.ledger import MERGE_EVENT
-from starpulse.board.model.markdown import needs_attention_reason
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.operator_ask import pause_reason
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
@@ -225,7 +225,7 @@ def read_model_detail(
     row: Mapping[str, Any], attention: str | None = None, links: Sequence[tuple[str, str]] = ()
 ) -> dict:
     """The fields a summary leaves out that a Task's record draws: its pull requests (`prs`, the pages of its links), description, criteria,
-    Definition of Done items and, in the `attention` lane, the reason its description's Needs attention section gives."""
+    Definition of Done items and, in the `attention` lane, the first line of its stored ask."""
     acceptance = [item for item in row["criteria"] if item["kind"] == "ac"]
     done = [item for item in row["criteria"] if item["kind"] == "dod"]
     waits_on_person = attention is not None and lane_id(row["state"]) == lane_id(attention)
@@ -235,7 +235,7 @@ def read_model_detail(
         "description": row["description"],
         "criteria": [{"text": item["text"], "checked": item["checked"]} for item in acceptance],
         "definition_of_done": [{"text": item["text"], "checked": item["checked"]} for item in done],
-        "pause_reason": needs_attention_reason(row["description"]) if waits_on_person else "",
+        "pause_reason": pause_reason(row.get("ask")) if waits_on_person else "",
     }
 
 
@@ -373,7 +373,7 @@ class ViewMethods:
         if name == "sessionActivity":
             return self._activity(row.assignee) if held else None
         if name == "pauseReason":
-            return needs_attention_reason(row.waiting) if row.waiting else ""
+            return pause_reason(from_json(row.ask)) if row.ask else ""
         if name == "slotHeld":
             return True if row.resume_held or row.slot_wanted else None  # any lane: a held resume waits for room too
         awaited = from_json(row.awaited) if held and row.awaited else None
