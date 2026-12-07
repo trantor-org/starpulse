@@ -1131,7 +1131,7 @@ async def _spend_splits(agent: strawberry.Parent[dict], info: strawberry.Info) -
 
 
 @task("prs")
-def _prs(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
+def _task_prs(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     """The pull requests the task's row holds, the scalar fields a card draws: the list read's own, else one read of
     every card's row, no pull store read."""
     if (stored := agent.get("stored", {}).get("prs")) is not None:
