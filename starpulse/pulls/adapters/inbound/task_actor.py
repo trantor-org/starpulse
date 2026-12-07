@@ -3803,11 +3803,24 @@ class TaskActor:
             self._hold_done(name, written.output)
         elif target == self._review and source in (self._feed.roles.working, self._feed.roles.attention):
             self._hold_review(name, written.output)
+        elif target == self._review and source == self._feed.roles.ready and written.lint:
+            moved = self._park_merged(name, source, target, written.output)
         elif not written.lint and target != self._moves.get((source, "ACTOR_FAULT")):
             faulted = self._feed.task(name, lean=True)
             moved = faulted is not None and self._fault(faulted, f"move {source} to {target}", written.output)
         self._refused_by(written)
         return moved
+
+    def _park_merged(self, name: str, source: str, target: str, refusal: str) -> bool:
+        """Move a Ready task whose pull request merged to Needs attention when the board refuses its Review move, naming
+        the open criteria: no session holds it to wake, and the scheduler skips a merged Ready task, so it would sit."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None:
+            return False
+        opened = "; ".join(f"#{number} {text}" for number, text in open_criteria(agent.get("criteria", ())))
+        return self._write_fault(
+            agent, f"move {source} to {target}: {refusal}" + (f" (open: {opened})" if opened else "")
+        )
 
     def _refused_by(self, written: Written) -> None:
         with self._metrics:

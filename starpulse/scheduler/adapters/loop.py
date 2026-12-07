@@ -87,6 +87,8 @@ GATE_HISTORY_SERVED = 20
 GATE_HISTORY_EVERY = 300.0
 #: The gate a full session-start service limit shows as, beside the capacity dimensions.
 START_LIMIT = "start-limit"
+#: What `next_pick` says of a merged Ready task no session will start.
+DELIVERED = "delivered, awaiting criteria"
 #: The dimensions a host reading measures, so a run's peak is how far they rose while it ran.
 _HOST = ("cpu", "memory")
 
@@ -729,7 +731,20 @@ class Loop:
         readings = self.readings()
         tasks, decisions = self._decide(readings, set(), log=False)
         blocks = self._block_rows(readings, decisions[0].overfit if decisions else (), self._clock())
-        return (self._pick(tasks, decisions[0]) if decisions else None), blocks
+        return (self._pick(tasks, decisions[0]) if decisions else self._delivered_pick()), blocks
+
+    def _delivered_pick(self) -> dict[str, Any] | None:
+        """With no workable task, the first eligible one whose own pull request merged, named for why it never starts."""
+        for agent in self._feed.scheduled_tasks():
+            if self._delivered(agent):
+                return {
+                    "task": agent["id"],
+                    "title": agent["title"],
+                    "verdict": "waits",
+                    "reason": DELIVERED,
+                    "priority": self._policy.priority_of(agent)[0],
+                }
+        return None
 
     def _pick(self, tasks: list[dict[str, Any]], top: Decision) -> dict[str, Any]:
         agent = next(a for a in tasks if a["id"] == top.task)
