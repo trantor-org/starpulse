@@ -16,8 +16,8 @@ rather than rewriting them whole: the ledger's signals not yet settled (`tail`),
 the `spend` fold's settled steps. A part is the slice of such a list one fold added, under
 that fold's revision; the list is its parts in revision order, then what the `signal_folds` row holds. A fold rewrites a
 part only to change or drop what it holds. The fold that first sees the task actor's binding reads the settled rows,
-names them, bills them and keeps their totals in the `ledger` row; from then on an export reads no settled part, only
-appends them, for the release before this one, which folds a session from every row.
+names them, bills them and keeps their totals in the `ledger` row, and drops the `ledger` parts it read; from then on an
+export reads and stores no settled `ledger` part.
 
 The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
 tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step
@@ -261,7 +261,7 @@ class SessionLedger:
         settled = folded.rows[: folded.settled]
         grown = {
             TAIL: folded.state["tail"],
-            LEDGER: settled,
+            LEDGER: folded.state["rows"],
             "spend": ledger.spend_of(folded._replace(rows=settled), harness, session)["steps"],
         }
         results: dict[str, Any] = {
