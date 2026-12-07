@@ -2687,6 +2687,8 @@ class TaskActor:
                 if unreachable and not operators:
                     logger.warning("task actor: %s holder unreachable after its one resume", name)
                     self._park_on_fault(name, "its holder is unreachable after its one resume", "has no holder route")
+                else:
+                    logger.info("task actor: %s has no live session and its resume is already sent", name)
                 return
             items = agent.get("criteria", ())
             opened = open_criteria(items)
@@ -2770,6 +2772,8 @@ class TaskActor:
             with self._lock:
                 now = self._feed.task(name, lean=True)
                 if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator
+                    # no session started, so a later return to In Progress resumes it
+                    self._memory.keep(name, resumed=None)
                     self._park_on_fault(
                         name,
                         f"{before}no session can start for it: {error}",
