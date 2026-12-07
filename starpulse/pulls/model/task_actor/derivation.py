@@ -791,12 +791,20 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent) if pr_ready(facts, agent) else None
 
 
+def answer_key(agent: Agent) -> str | None:
+    """What identifies the answer a Needs attention task carries: its `## Needs attention` section once that holds an
+    `Operator answer` line, else the evidence of a met `operator_answer` criterion; None with no answer."""
+    if operator_answered(agent["description"]):
+        return needs_attention_text(agent["description"])
+    return next((each.get("evidence") or "" for each in agent["start_criteria"] if criteria.answered([each])), None)
+
+
 def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
-    """The `## Needs attention` section once it carries an `Operator answer` line, which a follow-up ask replaces. An
-    answer the task already left the lane with moves nothing again. Held back while the comments are unread, so an answer
-    choosing to archive or wait is read first."""
-    section = needs_attention_text(agent["description"])
-    if not operator_answered(agent["description"]) or facts.memory(agent["id"]).get("spent_answer") == section:
+    """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
+    already left the lane with moves nothing again, though a met criterion outlives the move. Held back while the
+    comments are unread, so an answer choosing to archive or wait is read first."""
+    section = answer_key(agent)
+    if section is None or facts.memory(agent["id"]).get("spent_answer") == section:
         return None
     if facts.comments(agent) is None:
         facts.unsettled()
