@@ -16,6 +16,7 @@ from starpulse.board.model.seam import (
 from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
+from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events, link_events, start_intents
 from starpulse.event_log.incident_requests import follow_requested
@@ -166,15 +167,28 @@ def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Cal
     return lambda task: start(task, harness=selected())
 
 
-def _host(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> HarnessHost:
-    """The host a policy's session actions run on: the harness's inbox, the task starter and the `[bridge]` commands."""
+def _policy_session(
+    config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
+) -> Callable[[str, str, str], None]:
+    """The task actor's start of the session a policy asked for: the starter, then the pin that replaces a dead holder."""
     start = scheduler_starter(config.session_start_url, base, harness)
+    dispatch = dispatcher(log, harness.local_id)
+
+    def session_start(task: str, verb: str, holder: str) -> None:
+        session = start(task, harness=selected(), verb=verb)
+        if not dispatch(task, session, holder, False):
+            raise StartFailedError(f"{task} is running at {session} but was not pinned")
+
+    return session_start
+
+
+def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
+    """The host a policy's session actions run on: the harness's inbox and the `[bridge]` commands."""
     bridge = config.bridge
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
         harness.notifier(bridge.resume, lambda session, lines: None),
-        lambda task, verb: start(task, harness=selected(), verb=verb),
         pause=harness.end_with(bridge.pause),
         unpause=harness.end_with(bridge.unpause),
         end=harness.end_with(bridge.end),
@@ -293,6 +307,7 @@ def start_delivery(
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
+            session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
@@ -338,8 +353,8 @@ def start_delivery(
             pulls=pulls,
             cwd=base or Path.cwd(),
             forge=_forge(),
-            sessions=_host(config, harness, base or Path.cwd(), HarnessSetting(log).get),
-            dispatch=dispatcher(log, harness.local_id),
+            sessions=_host(config, harness, base or Path.cwd()),
+            starts=actor.policy_start if actor is not None else None,
         ).follow(stop)
     projected = None
     if config.pull_requests:

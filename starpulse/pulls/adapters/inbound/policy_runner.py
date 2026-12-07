@@ -65,10 +65,10 @@ class PolicyRunner:
         cwd: Path | None = None,
         forge: Forge | None = None,
         sessions: SessionHost | None = None,
-        dispatch: Callable[[str, str, str, bool], bool] | None = None,
+        starts: Callable[[str, str, str], None] | None = None,
     ) -> None:
         self._sessions = sessions
-        self._dispatch = dispatch
+        self._starts = starts
         self._log = log
         self._feed = feed
         self._editor = edit
@@ -261,8 +261,8 @@ class PolicyRunner:
         return "; ".join(failed)[:_REASON_CAP] or None
 
     def _session(self, action: Mapping[str, Any], task: Mapping[str, Any]) -> str | None:
-        """Ask the session host what `action` names; why it refused, or None. A start reuses a live holder by messaging
-        it and otherwise starts a session and reassigns the task from the dead one."""
+        """Ask the session host what `action` names; why it refused, or None. A start messages a live holder and otherwise
+        hands the task, its prompt and the dead holder to the task actor, which waits for room, starts and pins."""
         host, name = self._sessions, task["id"]
         if host is None:
             return "no session host is configured"
@@ -283,10 +283,10 @@ class PolicyRunner:
                     verb = action.get("prompt") or "Start"
                     if holder and host.running(holder):
                         host.message(holder, f"{verb} {name}")
+                    elif self._starts is None:
+                        return "no task actor is configured to start a session"
                     else:
-                        session = host.start(name, verb)
-                        if self._dispatch is None or not self._dispatch(name, session, holder, False):
-                            return f"{name} is running at {session} but was not pinned"
+                        self._starts(name, verb, holder)
         except SessionRefused as exc:
             return str(exc)[:_REASON_CAP]
         return None
