@@ -226,8 +226,10 @@ class Config:
     """The `[board.actor]` table is present: `serve` runs the task actor, which moves a task on the facts its lane waits on and replaces the release pass."""
     board_repo: str | None = None
     """`[board.actor] repo`, the `owner/name` the board's own pull requests live in: the actor renders them as a bare `PR #N`."""
+    branches: str | None = None
+    """`[board.actor] branches`, the glob a task's pushed branches match in `repo`, `{id}` its lower-case id (`claude/{id}-*`): the forge reports those holding commits not on the default branch as the task's unfinished work; none: it reports none."""
     gitmodules: Path | None = None
-    """`[board.actor] gitmodules`, the parent's `.gitmodules` from beside the config: with `repo`, the actor answers the unfinished work of a task citing pull requests from its Modified Files and the store, never by the board's `unfinished` command; none, or no `repo`: that command answers every task, and now checks only task branches."""
+    """`[board.actor] gitmodules`, the parent's `.gitmodules` from beside the config: with `repo`, the actor answers the unfinished work of a task citing pull requests from its Modified Files and the store; none, or no `repo`: it reads only the forge's pushed branches (`branches`)."""
     owner_source: str = ""
     """The `source` prefix of the tasks the actor closes once the board repository's main passes its required checks and no open task waits on them (`[board.actor]` `owner_source`); none: it closes none."""
     search: Search = field(default_factory=Search)
@@ -502,6 +504,7 @@ def load(path: Path | None) -> Config:
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),
         gitmodules=_beside(path, file.board.get("actor", {}).get("gitmodules")),
+        branches=file.board.get("actor", {}).get("branches"),
         owner_source=file.board.get("actor", {}).get("owner_source", ""),
         search=_search(file.search),
         sequences=_sequences(file.sequences),

@@ -492,7 +492,7 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
 
 def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The merge evidence and what is left when the task's pull requests merged and the board reports work
-    unfinished, else None, as the Needs attention reason naming its cause bug. A command that fails reports its
+    unfinished, else None, as the Needs attention reason naming its cause bug. A read that fails reports its
     error: the task is asked about, never closed."""
     merged = pr_merged(facts, agent)
     if merged is None or not (left := facts.unfinished(agent["id"])):
@@ -510,7 +510,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
     sequence has no `deliver`, or it delivers none and its final summary is recorded. A delivered pull request
     that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
-    A task citing none whose board reports work unfinished (`unfinished`: an uncommitted change or a built branch not on main) is held from Done
+    A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
     if not all(ticks):

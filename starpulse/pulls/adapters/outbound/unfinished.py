@@ -3,9 +3,12 @@ parent's declared submodule paths, so a merge spawns no process."""
 
 import configparser
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+
+from starpulse.github.ports.forge import Branches
 
 _SECTION = re.compile(r'submodule "(.+)"')
 _ESCAPES = {"n": "\n", "t": "\t", "b": "\b"}
@@ -42,7 +45,9 @@ def submodule_paths(gitmodules: Path) -> list[tuple[str, str]]:
     parser.read(gitmodules)
     return [
         (
-            _git_value(section_url).rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") if (section_url := parser[section].get("url")) else found[1],
+            _git_value(section_url).rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+            if (section_url := parser[section].get("url"))
+            else found[1],
             _git_value(parser[section]["path"]),
         )
         for section in parser.sections()
@@ -65,3 +70,22 @@ def work_left(
         for path in modified
     )
     return [f"{repo} has no merged pull request" for repo in repos if repo not in covered]
+
+
+def pushed_work(forge: Branches | None, repo: str | None, pattern: str | None) -> Callable[[str], list[str]]:
+    """The work a task has left that the forge reports: each pushed branch of `repo` named by `pattern` (`{id}` the
+    task's id in lower case) holding commits not on the default branch. With no forge, repository or pattern none is
+    reported, and nothing reads local git state."""
+    if forge is None or not repo or not pattern:
+        return lambda _task: []
+
+    def left(task: str) -> list[str]:
+        glob = pattern.replace("{id}", task.lower())
+        pushed = forge.unmerged_branches(repo, re.split(r"[*?\[]", glob, maxsplit=1)[0])
+        return [
+            f"{branch} is pushed with commits not on the default branch"
+            for branch in pushed
+            if fnmatchcase(branch, glob)
+        ]
+
+    return left

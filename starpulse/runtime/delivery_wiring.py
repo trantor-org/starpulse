@@ -36,7 +36,7 @@ from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
-from starpulse.pulls.adapters.outbound.unfinished import submodule_paths
+from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime.capacity import follow_room, session_capacity
 from starpulse.runtime.config import Config
@@ -236,7 +236,7 @@ def start_delivery(
             holds=board.holds,
             read=board.read,
             memories=feed.actor_memories,
-            unfinished=board.unfinished,
+            unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             unpublished=board.unpublished,
             notices=board.notices,
