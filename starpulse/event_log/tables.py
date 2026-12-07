@@ -445,34 +445,6 @@ session_tasks = Table(
     PrimaryKeyConstraint("harness", "session"),
 )
 
-#: Dead: a task's spend reads its Stays' running totals, so nothing writes or reads this; a later release drops it.
-task_sessions = Table(
-    "task_sessions",
-    metadata,
-    uuid_id(),
-    Column("task", String, nullable=False),
-    Column("harness", String, nullable=False),
-    Column("session", String, nullable=False),
-    UniqueConstraint("task", "harness", "session"),
-    Index("ix_task_sessions_session", "harness", "session"),
-)
-
-#: Dead, as `task_sessions`.
-task_phase_spend = Table(
-    "task_phase_spend",
-    metadata,
-    uuid_id(),
-    Column("task", String, nullable=False),
-    Column("phase", String, nullable=False),
-    Column("profile", String, nullable=False),
-    Column("wte", Float, nullable=False),
-    Column("last_at", Float, nullable=False),
-    Column("row", JSON, nullable=False),
-    UniqueConstraint("task", "phase"),
-    # Holds every column the read of a window's tasks and of its peers takes, so neither opens a row and its `row`
-    Index("ix_task_phase_spend_peers", "task", "last_at", "phase", "profile", "wte"),
-)
-
 #: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
 policy_versions = Table(
     "policy_versions",

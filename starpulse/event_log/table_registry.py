@@ -78,12 +78,12 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
     **dict.fromkeys(("worker_state",), "ephemeral"),
-    **dict.fromkeys(("leases", "task_sessions", "task_phase_spend"), "dead"),
+    **dict.fromkeys(("leases",), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
-UNREAD_VIEWS = frozenset({"counted_steps", "steps", "spend"})
+UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
 
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
