@@ -464,7 +464,7 @@ class HistoryStore:
         """Each pushed workflow's steps, in the order they were first reported, with the steps each waits on."""
         steps = _learned_steps.c
         with self.engine.connect() as db:
-            rows = db.execute(select(steps.workflow, steps.step, steps.depends).order_by(steps.id)).all()
+            rows = db.execute(select(steps.workflow, steps.step, steps.depends).order_by(steps.seq)).all()
         graphs: dict[str, dict[str, list[str]]] = {}
         for workflow, step, depends in rows:
             graphs.setdefault(workflow, {})[step] = json.loads(depends)

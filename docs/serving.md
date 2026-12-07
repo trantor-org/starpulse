@@ -1137,7 +1137,7 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   `StarPulse scheduler: <task> admitted|refused (<dimension> full|no agent profile) enforced_rank=<n>`.
   The rank numbers the admitted tasks from 1; a refused task has none.
 
-The run ledger is the history store's `scheduler_runs` table (migration 0016, renamed by 0028), one row per finished run: its task, tier,
+The run ledger is the history store's `scheduler_runs` table (migration 0016, renamed by 0028), one row per finished run, keyed by a UUID `id` with its position in `seq`: its task (`task_id`), tier,
 points, outcome, duration in seconds, the peak demand it drew on each dimension and the epoch second it was recorded. Event-log pruning never deletes
 it, and the store's snapshot carries it. The ledger file of that older name (`LEDGER_FILE` in `scheduler/model/ledger.py`) in `state_dir` when set, else beside the config, is imported by `starpulse migrate`
 once into an empty table, each run stamped with the file's modification time, then renamed to the same name plus `.imported`. While

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    literal_column,
     text,
 )
 
@@ -32,6 +33,17 @@ VERSION_TABLE = "alembic_version"
 def uuid_id() -> Column:
     """A table's primary key: the UUIDv7 a new row takes; a revision backfills a stored row's."""
     return Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7()))
+
+
+def seq_column(table: str) -> Column:
+    """A table's position: unique, and each new row takes the next one, SQLite having one writer."""
+    return Column(
+        "seq",
+        Integer,
+        nullable=False,
+        unique=True,
+        default=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {table})"),
+    )
 
 
 #: The append-only event log. `id` is the readers' cursor: SQLite's AUTOINCREMENT never hands a pruned id out again,
@@ -101,17 +113,17 @@ leases = Table(
 scheduler_runs = Table(
     "scheduler_runs",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
+    uuid_id(),
+    seq_column("scheduler_runs"),
     Column("tier", String, nullable=False),
     Column("points", Integer, nullable=False),
     Column("outcome", String, nullable=False),
     Column("duration_s", Float, nullable=False),
     Column("peak", JSON, nullable=False),
     Column("recorded_at", Float, nullable=False),
-    Column("task_uuid", String, nullable=False),
+    Column("task_id", String, nullable=False),
     Index("ix_scheduler_runs_tier_points", "tier", "points"),
-    Index("ix_scheduler_runs_task_uuid", "task_uuid"),
-    sqlite_autoincrement=True,
+    Index("ix_scheduler_runs_task_id", "task_id"),
 )
 
 #: The native board's retired tasks: a finished task's file taken off the board, so its reads and numbering scan fewer
@@ -501,7 +513,8 @@ lane_changes = Table(
 learned_steps = Table(
     "learned_steps",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
+    uuid_id(),
+    seq_column("learned_steps"),
     Column("workflow", String, nullable=False),
     Column("step", String, nullable=False),
     Column("depends", Text, nullable=False),
