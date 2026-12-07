@@ -262,7 +262,7 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 #: A row of `cards`: the card alone, or with `parts` the card and its row parts.
 CardText = namedtuple("CardText", "card")
 CardRow = namedtuple(
-    "CardRow", "card id lane waiting assignee kind size profile awaited resume_held slot_wanted skill substate"
+    "CardRow", "card id lane ask assignee kind size profile awaited resume_held slot_wanted skill substate"
 )
 
 
@@ -272,7 +272,7 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
     Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text holds only
     escaped, and a JSON array of one array per Task, both in one unspecified order. A card is an object of `shape`'s
     fields (`CARD_JSON`) under their response keys. A Task's array holds its `id`, and with `parts` the row parts the
-    feed draws the rest of its fields from, as `CardRow` names them; `waiting` is the description of a Task in the bound
+    feed draws the rest of its fields from, as `CardRow` names them; `ask` is the stored ask's JSON of a Task in the bound
     `attention` lane. With `only`, just those whose id the bound JSON array `only` holds."""
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ")"
@@ -280,7 +280,7 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
     if parts:
         columns += [
             _LANE.format(_column("state")),
-            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN {_column('description')} END",
+            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN nullif({_column('ask')}, '{{}}') END",
             _column("assignee"),
             _column("kind"),
             _column("size"),

@@ -94,6 +94,11 @@ def render(ask: OperatorAsk) -> str:
     return f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}. Options: {'; '.join(ask['options'])}. {ask['question']}"
 
 
+def pause_reason(ask: OperatorAsk | None) -> str:
+    """The first line of the `ask`'s render, empty for no ask."""
+    return render(ask).partition("\n")[0].strip() if ask else ""
+
+
 def fallback_ask(paragraph: str) -> OperatorAsk:
     """The ask a paragraph that is no ask becomes: the fields it holds, the rest a default that names the gap."""
     default: OperatorAsk = {
