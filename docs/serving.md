@@ -640,8 +640,6 @@ type = "native"
 # parked = "my-parked {id}"  # runs after the task actor moves a task from the working lane to Waiting, to tell the session that holds it (see Task actor)
 # released = "my-released {id} {verdict}"  # runs after the task actor moves a task from Waiting to Ready, Review or the working lane ({verdict}: the lane it entered), so a session parked mid-work is resumed whether or not anything admits Ready tasks (see Task actor)
 # returned = "my-returned {id}"  # runs after the task actor moves a task into the working lane (a Review task whose pull request turned red, draft or conflicting, or a failed post-merge QA), so the session that delivered it is woken to fix it
-# alive = "my-alive {id}"  # exits 0 while the session holding the task is alive; `pr_unfinished_alive` holds on it, `pr_unfinished_dead` on a nonzero exit; with `idle` set it also runs for an answered task (`answer_recorded`)
-# owned = "my-owned {id}"  # exits 0 when an open task owns the task's red required check and the command parked the task on it; the bridge then acks the task's `checks.failing` event with no line, and a nonzero exit, a fault or a 60 s timeout delivers it
 # enqueued = "my-enqueued {id}"  # runs when a same-lane route fires (an `ENQUEUE` that leaves the task where it is), such as queueing a green Review pull request for merge
 # closed = "my-closed {id}"  # runs after the task actor moves a task to Done, so the board can file what follows the close (see Task actor)
 # milestone_closed = "my-milestone-closed {id}"  # runs after the task actor moves a milestone's last open task to Done ({id}: the milestone's id), so the board can archive the milestone; the actor also publishes `MILESTONE_CLOSED` on the `milestone` machine (see Task actor)
@@ -1313,15 +1311,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `deps_unresolved`: a dependency is not Done.
 - `answer_recorded`: the task's `## Needs attention` section carries an `Operator answer (<harness>:<session>#<id>): ` line and its
   comments read. A section the task already left the attention lane with holds it no more, so an operator's drag back
-  stays; a new ask or a new answer holds it again. After the move the actor wakes a holder that is alive or whose `alive`
-  check cannot run, and asks for a session through the `resume` start for a holder that ended, unless an open incident
+  stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
   covers the task. A holder's own answer (`agent:holder#answer`, or a line citing the holder's session) wakes nobody.
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
-- `pr_unfinished_alive`, `pr_unfinished_restart` and `pr_unfinished_dead`: a cited pull request is open and a draft,
-  conflicting or failing a required check (a check still running is neither), and the board's `alive` command exits 0
-  (alive) or not. A dead holder's task holds `pr_unfinished_restart` until its send-back records that pull request's head
-  in the task's actor memory (`unfinished_restart`), and `pr_unfinished_dead` once it has. A state maps them to different
-  moves, so a Review task goes to its live holder, then once per head to a new session, and otherwise to Needs attention.
 - `criteria_met`: an event the task is parked on arrived (below) and no dependency is open.
 - `overdue`: a Waiting task is past its service level expectation: seven days from the lane's `entered` time, or
   two days past the latest `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).

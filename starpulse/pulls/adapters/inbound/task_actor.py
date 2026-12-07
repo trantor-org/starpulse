@@ -274,7 +274,6 @@ _ASKS = (
     "pr_failing",
     "pr_closed_unmerged",
     "ask_requested",
-    "pr_unfinished_dead",
     "pr_merged_unfinished",
 )
 
@@ -296,9 +295,7 @@ _COMMENTED = frozenset(
 _FREEZES = ("freeze_requested", "unfreeze_requested")
 #: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
 #: or a not-green pull request.
-_OWN_ENTRIES = frozenset(
-    {"operator_pushback", "move_requested", "phase_resumed", "pr_unfinished_alive", "pr_unfinished_restart"}
-)
+_OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
@@ -460,7 +457,6 @@ class TaskActor:
         wall: Callable[[], float] = time.time,
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
-        unpublished: Callable[[str], str | None] = lambda _subject: None,
         holds: Callable[[str], Sequence[str]] = _no_holds,
         notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         link: Callable[[str, str], None] = lambda _task, _url: None,
@@ -619,8 +615,6 @@ class TaskActor:
         self._accepts: dict[
             str, frozenset[str]
         ] = {}  # a task -> the subjects whose park accepts an event recorded before it
-        self._unpublished = unpublished
-        self._publisher: dict[str, tuple[str | None, float]] = {}
         self._holds = holds
         #: The reasons each task's board hook printed for the facts it names, read on `task-actor-holds` off the lock,
         #: and the tasks whose read is queued or running: a hook runs a command for seconds, and run under `_lock` it
@@ -2227,7 +2221,6 @@ class TaskActor:
                 timed=self._merge_after_entry(agent, merged),
                 feedback=feedback,
                 start=start,
-                revive=fact == "pr_unfinished_restart",
                 event=event,
                 answer=evidence if fact == "answer_recorded" else "",
             ):
@@ -2235,8 +2228,6 @@ class TaskActor:
                     name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
                 ):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
-                if fact == "pr_unfinished_restart":  # these heads had their restart: one ending unfinished again asks
-                    self._memory.keep(name, **{derivation.UNFINISHED_RESTART: evidence})
                 return True
             if self._tried.get(name) != sent:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
@@ -2248,25 +2239,15 @@ class TaskActor:
 
     def _release_dead(self, agent: dict[str, Any], digest: str) -> bool | None:
         """Release a Waiting task whose wait can never end, with no ask: a dependency the board holds in no store or
-        archived is dropped, and a Start Criteria subject nothing publishes goes to the `faulted` hook, which the task
-        then waits on. None while the wait is live; else whether a release was written."""
+        archived is dropped. None while the wait is live; else whether a release was written."""
         name = agent["id"]
         lost = derivation.lost(self._port, agent)
-        subjects = () if lost else derivation.unpublished_subjects(self._port, agent)
-        if not (lost or subjects):
+        if not lost:
             return None
-        sent = (agent["state"], "dead", tuple(lost) or subjects, digest)
+        sent = (agent["state"], "dead", tuple(lost), digest)
         if self._tried.get(name) == sent:
             return False
         self._tried[name] = sent
-        if subjects:
-            return self._park_on_fault(
-                name,
-                "; ".join(subjects),
-                "waits on a subject nothing publishes",
-                "Fix the publisher, re-park it on the right events, or close it?",
-                ("fix the publisher", "re-park it on the right events", "close it"),
-            )
         kept = [dependency for dependency in agent["dependencies"] if dependency not in lost]
         written = self._apply(name, {"dependencies": kept}, f"Dropped dead dependency: {'; '.join(lost.values())}.")
         if not written.ok:
@@ -3733,7 +3714,6 @@ class TaskActor:
         timed: bool = False,
         feedback: bool = False,
         start: bool = False,
-        revive: bool = False,
         event: str = "",
         answer: str = "",
     ) -> bool:
@@ -3789,9 +3769,6 @@ class TaskActor:
                 )
             if start and self._launch is not None:  # the operator moved an unheld task in
                 self._queue(name, lambda: self._send_launch(name))
-            elif revive and self._log is not None:  # no session to tell: its start needs room
-                self._memory.keep(name, revive=True, resume_held=True, unreachable=True)
-                self._queue(name, lambda: self.holder_ended(name, unreachable=True))
             elif answer:
                 self._queue(name, lambda: self._follow_answer(name, answer))
             elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start

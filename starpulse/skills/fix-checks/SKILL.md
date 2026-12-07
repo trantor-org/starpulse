@@ -1,13 +1,13 @@
 ---
 name: fix-checks
-description: Takes a task PR's failing checks, including a merge-queue eviction, through the logs to a pushed fix and green checks, or parks the task when the fault is not its branch's. Use when a task PR's required check is red. Not for review threads or merge conflicts.
+description: Takes a task PR's failing checks, including a merge-queue eviction, through the logs to a pushed fix and green checks, or opens an incident when the fault is not its branch's. Use when a task PR's required check is red. Not for review threads or merge conflicts.
 machine: machine.yaml
 ---
 
 # Fixing Failing Checks
 
 This phase starts on a task pull request with red checks and ends when its checks are green and the task is back in
-review, or when the task is parked on the fault's owner.
+review, or when the task waits on the owner of the incident its fault opened.
 
 A step named `starpulse command run NAME` is the project's own command. When it exits 4 the project maps no
 `NAME`: do that step as the project's `AGENTS.md` says.
@@ -49,11 +49,15 @@ Done when each failure carries one of those three labels and the run that shows 
 
 Done when the PR's head holds every fix and its checks are green.
 
-## 5. Park a fault that is not the branch's
+## 5. Open an incident for a fault that is not the branch's
 
-A base fault or a flaky check has one owner task: find it with `starpulse search <check name> <error terms>` or file
-it, comment the run link, then park with `starpulse task park PROJ-45 --until-task PROJ-46`. A flaky check the
-branch did not touch may go back through delivery once first; a second failure of it parks.
+A base fault or a flaky check is shared, never this task's alone: the engine fingerprints no log and files no owner for
+it, so the session that finds it opens the incident and names it. Run
+`starpulse incident open <type> <key> --failing-pull`, the key naming the cause (`github-quota`, `ci-host-starved`):
+a second finder of the same cause uses the same key and files no second owner task. It files the owner task once, parks
+the tasks with a failing pull request on it, and releases them when it is Done. Pass `--owner PROJ-46` when an open task
+already owns the cause, which `starpulse search <check name> <error terms>` finds. A flaky check the branch did not touch
+may go back through delivery once first; a second failure of it opens the incident.
 
 Done when the task waits on the owner, or a redelivery turned the check green.
 

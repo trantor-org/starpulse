@@ -324,9 +324,6 @@ class Board:
     holds: Callable[[str], Sequence[str]]
     """Why the board withholds a task's `deps_done` from the task actor, given its id; empty when nothing does, and an
     exception holds the task."""
-    unpublished: Callable[[str], str | None]
-    """Why no component publishes an event subject, so a wait on it never ends, given the subject; None when one does
-    or the board cannot judge. An exception counts as None."""
     notices: Mapping[str, Callable[..., None]]
     """The hooks that tell the board what the task actor did to a task, each given the task's id, one for every name in
     `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.
@@ -347,9 +344,6 @@ class Board:
     """Tells the session holding a task In Progress that it went idle, given the task's id and `checkpoint` (the first
     idle: resume the holder to checkpoint) or `confirm` (the second); a raise says the holder is busy or was not reached,
     and that idle is not counted. None when the config sets no idle command, so the task actor tracks no idle."""
-    alive: Callable[[str], bool]
-    """Whether the session holding a task is running, given its id, so a Review task whose pull request is not green goes
-    back to that session when it is and to the queue when it is not."""
     entered: Callable[[str], None]
     """Tells the board that a task entered a lane, given its id, for every lane change `board:lanes` records whoever
     wrote it; a raise is logged and the move stands."""
@@ -361,10 +355,6 @@ class Board:
     """The open task that owns a fault the task actor met working a task, given the task's id and the fault, filed when
     none does, so the task parks in Waiting on it; a raise leaves the task with the operator. None when the config sets
     no `faulted` command."""
-    owned: Callable[[str], bool] = lambda _task: False
-    """Whether an open task owns the red required check of a task's pull request, given the task's id, having parked the
-    task on that owner, so the bridge acks the failing-checks event without waking the holder; a raise wakes it. No
-    task's red check is owned when the config sets no `owned` command."""
     remember: TaskRememberer | None = None
     """Keeps the actor memory of many tasks at once, a write each, in one transaction; None when the board has none, and the
     actor then edits one task at a time."""

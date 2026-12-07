@@ -125,12 +125,10 @@ _SETTINGS = {
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
     "holds",
     "holds_labels",
-    "unpublished",
     "parked",
     "released",
     "idle",
     "returned",
-    "alive",
     "enqueued",
     "closed",
     "milestone_closed",
@@ -138,7 +136,6 @@ _SETTINGS = {
     "frozen",
     "halted",
     "faulted",
-    "owned",
     "validate",
     "python_path",
     "types",
@@ -1670,12 +1667,6 @@ def _holds(
     return holds
 
 
-def _reason(holds: Callable[[str], list[str]]) -> Callable[[str], str | None]:
-    """The `unpublished` command, run with `{id}` replaced by an event subject: it prints a JSON array holding the one
-    reason no component publishes the subject, or none."""
-    return lambda subject: next(iter(holds(subject)), None)
-
-
 def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[..., None]:
     """The `parked`, `released`, `idle`, `returned`, `enqueued`, `closed`, `milestone_closed`, `archived`, `frozen`, `halted` or `entered` command
     (the last on any lane entry the board records, by whoever moves the task), run in `base` with `{id}` replaced by the
@@ -1702,19 +1693,6 @@ def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[
             logger.info("board hook %s said: %s", shlex.join(argv), line)
 
     return notice
-
-
-def _probe(command: object, base: Path) -> Callable[[str], bool]:
-    """The `alive` or `owned` command, run in `base` with `{id}` replaced by the task's id: exit 0 says yes, any other exit no; with no command every answer is no."""
-    if not command:
-        return lambda _task: False
-    parts = shlex.split(str(command))
-
-    def probe(task: str) -> bool:
-        argv = [part.replace("{id}", task) for part in parts]
-        return subprocess.run(argv, cwd=base, capture_output=True, timeout=HOOK_TIMEOUT, check=False).returncode == 0
-
-    return probe
 
 
 def _owner(command: object, base: Path) -> Callable[[str, str], str] | None:
@@ -1809,12 +1787,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
             "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
-            "unpublished": _reason(_holds(settings.get("unpublished"), base)),
             "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
             "idle": _notice(idle, base, unreachable=True) if (idle := settings.get("idle")) else None,
-            "alive": _probe(settings.get("alive"), base),
             "faulted": _owner(settings.get("faulted"), base),
-            "owned": _probe(settings.get("owned"), base),
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
