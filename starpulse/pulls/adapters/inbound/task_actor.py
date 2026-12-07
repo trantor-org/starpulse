@@ -2500,7 +2500,7 @@ class TaskActor:
             if wait_ended and name in self._awake:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None)  # a woken holder needs no restart
                 return
-            if awaited := self._awaits(agent):
+            if awaited := self._awaits(agent, lenses=False):  # a lens in flight is `confirm`'s busy, not a hold
                 self._memory.keep(name, awaited=awaited)
                 return
             self._settling = name
@@ -3713,7 +3713,7 @@ class TaskActor:
     def _last_step(placement: dict[str, Any]) -> float | None:
         return next((step["at"] for step in reversed(placement["trail"]) if step["event"] != HOLDER_RESUME), None)
 
-    def _awaits(self, agent: dict[str, Any]) -> dict[str, Any] | None:
+    def _awaits(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none
         does: its open pull request's checks still pending (a CI pass,
         fail or merge), a pull request of its own the store holds no record of yet (the record landing), a task citing
@@ -3721,7 +3721,7 @@ class TaskActor:
         `DELIVER_FINISHED`, after which a missing link was refused and the holder is nudged to link it, or an unfinished
         placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit state (a
         placement left while the task is in no such phase holds nothing), else a machine no link names, until a final
-        state."""
+        state. `lenses` False leaves the linked machines out: a settle asks `confirm` whether a lens runs."""
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
@@ -3744,7 +3744,7 @@ class TaskActor:
                 (parent, link) for parent, links in self._links.items() for link in links if link["machine"] == machine
             ]
             if named:
-                if any(
+                if lenses and any(
                     (phase := self._phase(parent, name))
                     and link["state"] == phase["state"]
                     and placed["active"] >= phase.get("since", 0.0)
