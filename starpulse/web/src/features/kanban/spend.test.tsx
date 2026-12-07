@@ -6,8 +6,8 @@ import type { SpendPhase } from "../../api";
 import { SpendRail, SpendRows, compactWte, fetchSpend, forgetSpend, phasesOf } from "./spend";
 
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
-  task: "TASK-1", phase: "implement", steps: 3, side_steps: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
-  peak_context: 0, compactions: 0, models: ["claude-sonnet-5-5"], first_at: 0, last_at: 0, kind: "execute", size: 3,
+  task: "TASK-1", phase: "implement", steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
+  compactions: 0, models: ["claude-sonnet-5-5"], kind: "execute", size: 3,
   task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, ...over,
 });
 const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend, spendSplits: [] } } }) }) as unknown as Response);
@@ -39,8 +39,8 @@ describe("spend", () => {
   });
 
   it("keeps one task's phases in lifecycle order", () => {
-    const rows = [phase({ phase: "deliver" }), phase({ task: "TASK-2" }), phase({ phase: "claim" })];
-    expect(phasesOf(rows, "TASK-1").map((r) => r.phase)).toEqual(["claim", "deliver"]);
+    const rows = [phase({ phase: "deliver" }), phase({ task: "TASK-2" }), phase({ phase: "setup" })];
+    expect(phasesOf(rows, "TASK-1").map((r) => r.phase)).toEqual(["setup", "deliver"]);
   });
 
   it("asks the server once a minute, and again after a few seconds when it failed", async () => {
@@ -146,7 +146,7 @@ describe("spend", () => {
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
     const text = await draw(<SpendRows rows={[
-      phase({ phase: "claim", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
+      phase({ phase: "setup", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
       phase({ phase: "implement", wte: 89_850, compactions: 2, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
     ]} />);
     expect(text).toContain("90.0K WTE");

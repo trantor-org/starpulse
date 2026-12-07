@@ -10,7 +10,7 @@ const FAILED_TTL_MS = 5_000;
 
 /** Every field of a `SpendPhase` the rail draws or totals. */
 const SPEND_FIELDS =
-  "task phase kind size steps side_steps input output cache_read cache_write wte peak_context compactions models profile first_at last_at task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm";
+  "task phase kind size steps input output cache_read cache_write wte compactions models profile task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm";
 
 /** A task's spend phases and the split-out members it was, or became, a party to. */
 export interface TaskSpend { spend: SpendPhase[]; spendSplits: SpendSplit[] }
@@ -53,8 +53,8 @@ export function compactWte(wte: number): string {
   return String(Math.round(wte));
 }
 
-const PHASES = ["claim", "implement", "qa", "deliver", "review_fix"];
-const PHASE_NAME: Record<string, string> = { claim: "Claim", implement: "Implement", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
+const PHASES = ["setup", "implement", "qa", "deliver", "review_fix"];
+const PHASE_NAME: Record<string, string> = { setup: "Setup", implement: "Implement", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
 
 /** The task's phases in lifecycle order. */
 export const phasesOf = (rows: SpendPhase[], task: string): SpendPhase[] =>

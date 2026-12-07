@@ -1,4 +1,4 @@
-"""The per-session ledger: a session's step rows and its `cost` and `spend` folds, advanced one export at a time.
+"""The per-session ledger: a session's step rows and its `cost` fold, advanced one export at a time.
 
 A session's folds are pure functions of its signals, and StarPulse keeps no signal past its fold. The ledger is the
 state that lets an export be folded without the signals before it: the raw signals of the stretch not yet settled (the
@@ -19,8 +19,9 @@ A session's task is the one the board's task actor bound it to when it dispatche
 board never dispatched): every step of the session bills to it from its first request, and a session with none bills to
 no task whatever it claims or checks out. A settled row folded before the binding landed takes the task when it does.
 
-The carry is the skill in force, the last shell command a call ran (the repeat check), and the bound task's first claim
-and compaction times.
+The carry is the skill in force and the last shell command a call ran (the repeat check). A bound session's compaction
+signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound session keeps
+their times in the state until its binding lands.
 """
 
 import math
@@ -32,7 +33,7 @@ from starpulse.contracts.signals import Signal, signal_of
 from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of, session_totals
 from starpulse.flow_metrics.model.traces import cases_of
 
-__all__ = ["Folded", "apply", "cost_of", "given", "spend_of", "steps_of"]
+__all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
 
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "StrReplace"}
 _CALLS = {"tool", "skill", "decision"}
@@ -41,7 +42,8 @@ _CALLS = {"tool", "skill", "decision"}
 class Folded(NamedTuple):
     """`state`, what to store for the session; `rows`, the step rows this fold holds, settled then open, the first
     `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
-    ahead of `rows`, no longer kept; `late`, the keys of the settled rows a binding has just named."""
+    ahead of `rows`, no longer kept; `late`, the keys of the settled rows a binding has just named; `compacted`, the
+    times of the compactions the export brought to a bound session."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
@@ -49,14 +51,13 @@ class Folded(NamedTuple):
     settled: int
     done: dict[str, Any]
     late: frozenset[str] = frozenset()
+    compacted: tuple[float, ...] = ()
 
 
 def _carry() -> dict[str, Any]:
     return {
         "skill": NO_SKILL,
         "before": None,
-        "claims": {},
-        "compactions": {},
     }
 
 
@@ -79,7 +80,6 @@ def _fold(
     signals: list[Signal],
     carry: dict[str, Any] | None,
     bound: str | None,
-    bound_at: float | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows of `signals`, a stretch of one session, and the carry at its end, `carry` being the one its earlier
     stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session was
@@ -98,19 +98,7 @@ def _fold(
         }
         for o in owned
     ]
-    claims = dict(held["claims"])
-    if bound and bound_at is not None:
-        claims[bound] = bound_at
-    compactions = {task: list(times) for task, times in held["compactions"].items()}
-    for s in signals if bound else ():
-        if s.kind == "compaction":
-            compactions.setdefault(bound, []).append(s.time)
-    return rows, {
-        "skill": owned[-1].step["skill"] if owned else held["skill"],
-        "before": before,
-        "claims": claims,
-        "compactions": compactions,
-    }
+    return rows, {"skill": owned[-1].step["skill"] if owned else held["skill"], "before": before}
 
 
 def _start(s: Signal) -> float:
@@ -151,11 +139,10 @@ def apply(
     ended: bool = False,
     *,
     bound: str | None,
-    bound_at: float | None = None,
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
-    dispatched it) at `bound_at`, the task's claim time; see the module docstring."""
+    dispatched it); see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None}
     cut, tail, done = held["cut"], held["tail"], held.get("done")
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
@@ -168,9 +155,9 @@ def apply(
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw, bool(settled or done))
     if p:
-        added, carry = _fold(raw[:p], carry, bound, bound_at)
+        added, carry = _fold(raw[:p], carry, bound)
         settled, cut = [*settled, *added], raw[p - 1].time
-    open_rows, end = _fold(raw[p:], carry, bound, bound_at)
+    open_rows, end = _fold(raw[p:], carry, bound)
     late = []
     if bound:  # a binding that landed after rows settled bills them too
         late = [row["step"]["key"] for row in settled if not row["named"]]
@@ -185,7 +172,10 @@ def apply(
     if after:
         stored["done"] = after
     before = done or _nothing()
-    return Folded(stored, [*settled, *open_rows], end, len(settled), before, frozenset(late))
+    compactions = [*held.get("compactions", ()), *(s.time for s in fresh if s.kind == "compaction")]
+    if compactions and not bound:  # kept for the binding that lands later to count
+        stored["compactions"] = compactions
+    return Folded(stored, [*settled, *open_rows], end, len(settled), before, frozenset(late), tuple(compactions) if bound else ())
 
 
 def _done_with(done: dict[str, Any] | None, rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -231,19 +221,6 @@ def cost_of(rows: list[dict[str, Any]], before: Iterable[dict[str, Any]] = ()) -
         part["agent_s"] += row["agent_s"]
         part["peak_context"] = max(part["peak_context"], tokens["input"] + tokens["cache_read"] + tokens["cache_write"])
     return list(cost.values())
-
-
-def spend_of(folded: Folded, harness: str, session: str) -> dict[str, Any]:
-    """The `spend` fold of the session `session` of `harness`: its captured, non-auxiliary steps that belong to a
-    task, each with whether it `edits`, and the task's first claim time and compaction times, as plain JSON data
-    `combine_spend` reads."""
-    return {
-        "harness": harness,
-        "session": session,
-        "steps": [{**row["step"], "edits": row["edits"]} for row in folded.rows if _spent(row) and row["step"]["task"]],
-        "claims": folded.carry["claims"],
-        "compactions": folded.carry["compactions"],
-    }
 
 
 def _spent(row: dict[str, Any]) -> bool:

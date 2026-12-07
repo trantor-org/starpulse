@@ -429,6 +429,7 @@ point_spend = Table(
     Column("cache_read", Integer, nullable=False),
     Column("cache_write", Integer, nullable=False),
     Column("wte", Float, nullable=False),
+    Column("compactions", Integer, nullable=False, server_default="0"),
     UniqueConstraint("task_id", "at", "model", "effort"),
 )
 
@@ -444,8 +445,7 @@ session_tasks = Table(
     PrimaryKeyConstraint("harness", "session"),
 )
 
-#: Each session whose `spend` fold names a task (`spend.named`): one task's spend reads its own sessions' folds by it.
-#: Derived from `signal_folds` by `views.adapters.outbound.task_spend`.
+#: Dead: a task's spend reads its Stays' running totals, so nothing writes or reads this; a later release drops it.
 task_sessions = Table(
     "task_sessions",
     metadata,
@@ -457,9 +457,7 @@ task_sessions = Table(
     Index("ix_task_sessions_session", "harness", "session"),
 )
 
-#: Each task's spend in each phase over every session naming it (`spend.phase_rows`): the peers one task's norms are
-#: drawn over, a phase whose last step is in the window standing in with its all-time `wte`, and in `row` the whole
-#: phase row a task's own spend read answers from while its window cuts none of its sessions. Derived as `task_sessions`.
+#: Dead, as `task_sessions`.
 task_phase_spend = Table(
     "task_phase_spend",
     metadata,

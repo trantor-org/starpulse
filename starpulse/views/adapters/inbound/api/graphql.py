@@ -669,7 +669,7 @@ async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.In
     return [{"machine": name, **row} for name, row in placed]
 
 
-#: The fields the task's id alone answers: its spend reads the fold rows by that id, its split-out members the read
+#: The fields the task's id alone answers: its spend reads its Stays by that id, its split-out members the read
 #: model's members records, its creation, lane path, machine path, stays, traces, events, sessions and plan revisions
 #: the History, its machine tasks the machines' agents, its moves the board's rules over its stub row, its pull requests the stored row's.
 _ID_ONLY = frozenset(
@@ -1112,8 +1112,8 @@ async def _moves(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
 
 
 def _week(api: Any, task: str) -> tuple[bytes, int]:
-    """The task's week of spend, read from its sessions' fold rows and its peers' phase rows."""
-    return spend_response(api.services.telemetry, task, {}, api.clock())
+    """The task's spend, read from its Stays' running totals and its recent peers'."""
+    return spend_response(api.services.telemetry, task, api.clock())
 
 
 @task("spend")

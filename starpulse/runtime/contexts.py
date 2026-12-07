@@ -237,12 +237,10 @@ def default_starters(
         # the api worker reads the fold rows; counting their cost and summing each task's spend here keeps both off its GIL
         from starpulse.views.adapters.outbound.signal_folds import SignalFolds
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
-        from starpulse.views.adapters.outbound.task_spend import TaskSpend
 
         _, feed = shared()
         folds = SignalFolds(log, feed.titled)
         threading.Thread(target=folds.follow, args=(own,), name="signal-folds", daemon=True).start()
-        threading.Thread(target=TaskSpend(log).follow, args=(own,), name="task-spend", daemon=True).start()
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
         slices = SliceMetrics(log, store, feed.titled, settled)
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()

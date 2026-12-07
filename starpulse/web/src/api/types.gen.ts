@@ -3872,7 +3872,7 @@ export interface components {
          */
         SpendPhase: {
             task: string;
-            /** @description `claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`. */
+            /** @description `setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first `worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the board machine's; see `docs/sources.md`. */
             phase: string;
             /** @description The task's `kind-*` label, without the prefix; null when it has none. */
             kind: string | null;
@@ -3880,26 +3880,20 @@ export interface components {
             size: number | null;
             /** @description Model requests, a subagent's included. */
             steps: number;
-            /** @description The subagents' share of `steps`. */
-            side_steps: number;
             input: number;
             output: number;
             cache_read: number;
             cache_write: number;
             /** @description Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output. */
             wte: number;
-            /** @description The most input, cache-read and cache-write tokens one request held. */
-            peak_context: number;
             /** @description The compactions that fell in the phase. */
             compactions: number;
             models: string[];
             /**
-             * @description `<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.
+             * @description `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
              * @default
              */
             profile?: string;
-            first_at: number;
-            last_at: number;
             /** @description `wte` summed over the task's phases. */
             task_wte: number;
             /** @description The sum of `phase_norm_wte` over the task's phases; null when any is null. */
@@ -4016,6 +4010,8 @@ export interface components {
             output: number;
             cacheRead: number;
             cacheWrite: number;
+            /** @description Compactions of a session billed to the task during the Stay. */
+            compactions: number;
             wte: number;
         };
         /**

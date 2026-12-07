@@ -60,7 +60,7 @@ BODIES: dict[str, Any] = {
     "policy": Policy | ApiError,
     "policy_put": Policy | ApiError,
     "policy_retire": PolicyRetired | ApiError,
-    "spend": Spend | ApiError | WindowTooLong,
+    "spend": Spend | ApiError,
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
     "admin": Admin | ApiError,

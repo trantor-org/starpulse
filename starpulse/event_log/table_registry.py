@@ -28,7 +28,6 @@ class Family(NamedTuple):
 
 FAMILIES: dict[str, Family] = {
     "snapshots": Family(("snapshot_deltas",), ("tasks",)),
-    "task_spend": Family(("task_sessions", "task_phase_spend"), ("signal_folds", "signal_fold_parts")),
 }
 _DURABLE = (
     "events",
@@ -79,12 +78,12 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
     **dict.fromkeys(("worker_state",), "ephemeral"),
-    **dict.fromkeys(("leases",), "dead"),
+    **dict.fromkeys(("leases", "task_sessions", "task_phase_spend"), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
-UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
+UNREAD_VIEWS = frozenset({"counted_steps", "steps", "spend"})
 
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
@@ -124,8 +123,6 @@ READERS: dict[str, str] = {
     "point_spend": "spend per state and per task",
     "signal_folds": "task spend and the skill series on `/metrics`",
     "signal_fold_parts": "the session ledger's next fold and task spend",
-    "task_sessions": "task spend",
-    "task_phase_spend": "task spend norms",
     "tasks": "the Board and task views",
     "task_criteria": "the task view and the task actor",
     "task_comments": "the task view",
