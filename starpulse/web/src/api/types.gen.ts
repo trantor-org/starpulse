@@ -2023,16 +2023,19 @@ export interface components {
          */
         Harnesses: {
             tiers: string[];
+            selected: string;
             harnesses: components["schemas"]["HarnessBody"][];
         };
         /**
          * HarnessesRequest
-         * @description `PUT /api/harnesses`: the tier names in order and/or each harness that changes, whole, by name; a harness left
+         * @description `PUT /api/harnesses`: the tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left
          *     out keeps its config, and the result must still define every tier on every harness.
          */
         HarnessesRequest: {
             /** @default null */
             tiers?: string[] | null;
+            /** @default null */
+            selected?: string | null;
             /** @default null */
             harnesses?: components["schemas"]["HarnessBodyRequest"][] | null;
         };
