@@ -53,8 +53,8 @@ describe("the page's first tree", () => {
     frame();
 
     const hint = host.querySelector('[aria-label="Get started"]')?.textContent ?? "";
-    expect(hint).toContain("uvx starpulse task create");
-    expect(hint).toContain("agent"); // an agent usually drives the CLI, and a person may: by hand, or the Kanban's New task
+    expect(hint).toContain("board_create");
+    expect(hint).toContain("agent"); // an agent usually calls the board_create tool, and a person may use the Kanban's New task
     expect(hint).toContain("you can too");
     expect(hint).toContain("New task");
   });

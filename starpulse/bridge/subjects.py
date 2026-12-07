@@ -42,7 +42,7 @@ def stream_subjects(board: str) -> list[str]:
 
 
 def wake_subject(board: str) -> str:
-    """The core subject outside the stream that `starpulse subscribe` signals once a session's route is registered."""
+    """The core subject outside the stream that `board_subscribe` signals once a session's route is registered."""
     return f"starpulse-wake.{board}"
 
 

@@ -9,19 +9,19 @@ machine: machine.yaml
 This phase starts on a task pull request with red checks and ends when its checks are green and the task is back in
 review, or when the task waits on the owner of the incident its fault opened.
 
-A step named `starpulse command run NAME` is the project's own command. When it exits 4 the project maps no
-`NAME`: do that step as the project's `AGENTS.md` says.
+A step named `command_run NAME` is the project's own command: call the `command_run` MCP tool with `name: NAME`. When it
+answers a `fallback` the project maps no `NAME`: do that step as the project's `AGENTS.md` says.
 
 ## 1. Gather the inputs
 
 Hold the task ID, PR number, branch, base branch, the failing check names and the run or queue-run link. Whatever
-the hand-off left out, read with `starpulse command run pr-status --arg pr=<number>`.
+the hand-off left out, read with `command_run` `name: pr-status`, `args: {pr: <number>}`.
 
 Done when you can name each failing check and the run that failed it.
 
 ## 2. Read each failing check's log
 
-Run `starpulse command run check-logs --arg pr=<number> -- <check name or run link>` for each failing check and
+Call `command_run` with `name: check-logs`, `args: {pr: <number>}` and `extra: [<check name or run link>]` for each failing check and
 take the first error line, not the last. Read only the slice that names the failing step.
 
 Done when each failing check has the error line that failed it.
@@ -40,10 +40,10 @@ Done when each failure carries one of those three labels and the run that shows 
 ## 4. Fix a branch fault
 
 1. A failure that changes behavior gets a failing test first, then the fix; rerun with
-   `starpulse command run test --task PROJ-45 -- <test files>`,
+   `command_run` `name: test`, `task: PROJ-45`, `extra: [<test files>]`,
    only a deliberate broad run takes the project's whole-run
    option (such as `--whole`), with the reason stated.
-2. Run `starpulse command run check -- <changed paths>`; once it passes, the change goes back to delivery, which
+2. Call `command_run` with `name: check` and `extra: [<changed paths>]`; once it passes, the change goes back to delivery, which
    pushes it and waits for green checks again. Never wait on it with a sleep, a poll, a loop on a file or `pgrep`, or a
    `Monitor`: the delivery's exit is the wake, so end the turn. Return to step 1 after it.
 
@@ -52,11 +52,11 @@ Done when the PR's head holds every fix and its checks are green.
 ## 5. Open an incident for a fault that is not the branch's
 
 A base fault or a flaky check is shared, never this task's alone: the engine fingerprints no log and files no owner for
-it, so the session that finds it opens the incident and names it. Run
-`starpulse incident open <type> <key> --failing-pull`, the key naming the cause (`github-quota`, `ci-host-starved`):
+it, so the session that finds it opens the incident and names it. Call `board_incident` with `type`, `key` and
+`failing_pull: true`, the key naming the cause (`github-quota`, `ci-host-starved`):
 a second finder of the same cause uses the same key and files no second owner task. It files the owner task once, parks
-the tasks with a failing pull request on it, and releases them when it is Done. Pass `--owner PROJ-46` when an open task
-already owns the cause, which `starpulse search <check name> <error terms>` finds. A flaky check the branch did not touch
+the tasks with a failing pull request on it, and releases them when it is Done. Pass `owner: PROJ-46` when an open task
+already owns the cause, which `board_search` for `<check name> <error terms>` finds. A flaky check the branch did not touch
 may go back through delivery once first; a second failure of it opens the incident.
 
 Done when the task waits on the owner, or a redelivery turned the check green.
@@ -66,10 +66,10 @@ Done when the task waits on the owner, or a redelivery turned the check green.
 When every check is green, end the turn with the task in progress: the task actor moves it to review on the green
 checks, and an agent's move there is refused.
 
-Done when `starpulse task show PROJ-45` shows the task in review, moved by the task actor.
+Done when `board_query` of PROJ-45 shows the task in review, moved by the task actor.
 
 ## Keep the loop bounded
 
 - Fix only the failing checks; a finding beyond the task's criteria becomes a recommendation to fork it.
 - Never skip, disable or bypass a required check to turn it green.
-- After a reset, start from `starpulse task show PROJ-45` and a fresh pr-status read.
+- After a reset, start from `board_query` of PROJ-45 and a fresh pr-status read.

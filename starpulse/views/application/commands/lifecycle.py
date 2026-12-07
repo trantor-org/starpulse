@@ -328,7 +328,7 @@ def _park_lane(feed: BoardFeed, reason: str) -> str | None:
 def _not_parkable(feed: BoardFeed, task: str, state: str) -> Refusal:
     """The refusal for a park that does not reach a task in `state`, with the way on for the lane it is in."""
     way = {
-        feed.roles.ready: f"; start it first (`starpulse task dispatch {task}`), then park it",
+        feed.roles.ready: f"; start it first (`board_start` of {task}), then park it",
         feed.roles.attention: "; the operator's answer returns it to work",
     }
     only = "only an In Progress task can be parked (one waiting on a task or an event settles in Waiting)"

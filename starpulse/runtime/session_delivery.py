@@ -121,7 +121,7 @@ def _incident_line(event: Event, body: dict) -> Line:
 
 def line_for(event: Event) -> Line:
     """`<subject>: <event> <task> <data> (<event id>)`, from the entry the bridge published; an incident, which
-    `starpulse incident open` publishes to NATS directly, reads `<subject>: task=<owner task> finder=<session> (<at>)`."""
+    `board_incident` publishes to NATS directly, reads `<subject>: task=<owner task> finder=<session> (<at>)`."""
     if (incident := _incident(event)) is not None:
         return _incident_line(event, incident)
     try:
@@ -234,7 +234,6 @@ def _unrepeated(
 def running(harness: SessionHarness) -> Callable[[str], bool]:
     """Whether the consumer `name` names, a local session id or a holder URL, has a running process."""
     return lambda name: harness.process(harness.consumer_id(name) or name) is not None
-
 
 
 def session_gone(harness: SessionHarness) -> Callable[[str], bool]:
@@ -380,7 +379,9 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
                 registration
                 and (harness.socket(registration.session) or (key in wanted and Path(registration.cwd).is_dir()))
             ):
-                logger.info("registration %s removed: its session is not running and cannot be resumed for a consumer", key)
+                logger.info(
+                    "registration %s removed: its session is not running and cannot be resumed for a consumer", key
+                )
                 registry.delete(key)
 
     return forget

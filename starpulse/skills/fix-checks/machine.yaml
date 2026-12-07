@@ -15,13 +15,13 @@ events:
   PARKED:
     - {from: start, to: parked, cite: {skill: fix-checks, quote: "Done when the task waits on the owner, or a redelivery turned the check green."}}
   REVIEW_RECORDED:
-    - {from: start, to: review_recorded, cite: {skill: fix-checks, quote: "Done when `starpulse task show PROJ-45` shows the task in review, moved by the task actor."}}
+    - {from: start, to: review_recorded, cite: {skill: fix-checks, quote: "Done when `board_query` of PROJ-45 shows the task in review, moved by the task actor."}}
 writers:
   GREEN:
-    - {actor: agent, trigger: "starpulse command run test"}
+    - {actor: agent, trigger: "command_run test"}
   LINT_GREEN:
-    - {actor: agent, trigger: "starpulse command run check"}
+    - {actor: agent, trigger: "command_run check"}
   PARKED:
-    - {actor: agent, trigger: "starpulse incident open"}
+    - {actor: agent, trigger: "board_incident"}
   REVIEW_RECORDED:
     - {actor: starpulse/task-actor, trigger: "its pr_ready watch on the PR's green checks"}

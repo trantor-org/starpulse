@@ -1,4 +1,4 @@
-"""`starpulse incident open <type> <key>`: ask the task actor to open a shared fault's incident, which files its owner task;
+"""`board_incident`: ask the task actor to open a shared fault's incident, which files its owner task;
 only the board-down type publishes straight to NATS."""
 
 import argparse
@@ -62,7 +62,8 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     config = bridge(args)
     if chosen(args.kinds, args.areas, config.incidents.get(kind)) is None:
         raise agent_wire.CliError(
-            "refused", f"incident {kind} selects no kind or area: name `kinds` or `areas`, or declare `[bridge.incidents.{kind}]`"
+            "refused",
+            f"incident {kind} selects no kind or area: name `kinds` or `areas`, or declare `[bridge.incidents.{kind}]`",
         )
     requested = False
     try:

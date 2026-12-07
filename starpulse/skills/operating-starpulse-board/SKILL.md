@@ -1,46 +1,44 @@
 ---
 name: operating-starpulse-board
-description: Operates a StarPulse task board through the starpulse CLI, never by editing task files or calling its HTTP API. Use to pick the next task, find why a task cannot move, move it, or check what it waits on.
+description: Operates a StarPulse task board through the starpulse MCP tools, never by editing task files. Use to pick the next task, find why a task cannot move, move it, or check what it waits on.
 ---
 
 # Operating the StarPulse Board
 
-Every `starpulse` verb here reads the running server and writes one JSON document to stdout. An error is
-`{"error", "code"}`. Exit codes: 0 ok, 1 refused or invalid, 2 usage, 3 server or board writer unavailable, 4 not
-found. Never edit a task file to change its column: the board's guard decides which moves are legal, and a
-hand edit skips it.
+Read the board with `board_query` (GraphQL) and write it with `board_edit`, `board_park` and `board_defer`. A refused tool
+call answers its reason. Never edit a task file to change its column: the board's guard decides which moves are legal,
+and a hand edit skips it.
 
 ## Pick what to work on
 
-1. Run `starpulse board`. Each column is `{state, name, tasks}`; narrow it with `--state`, `--profile`, `--assignee`, `--label` or
-   `--milestone`. Take the state ids from this output rather than assuming them.
-2. Choose a task in the column that holds ready work whose `waiting_on` is empty. A non-empty `waiting_on` lists the
-   dependencies that have not completed.
-3. Run `starpulse task show PROJ-45` for its description, pull requests and moves before starting.
+1. Call `board_query` for `{ tasks(filter: {status: "<state>"}) { items { id title workable } } }`; narrow the filter with
+   `label`, `profile`, `assignee` or `milestone`. Take the state ids from the board rather than assuming them.
+2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
+   has not completed: read its `dependencies`.
+3. Read the task with `board_query` for its `description`, `prs` and `moves` before starting.
 
 Done when you can name the task and why nothing it depends on is open.
 
 ## Explain why a task cannot move
 
-1. Run `starpulse task moves PROJ-45`. Each column the task may move to is `{allowed, reason, skill}` as the agent
-   meets it.
+1. Call `board_query` for `{ task(id: "PROJ-45") { moves { to allowed reason skill } } }`. Each column the task may move to
+   is `{to, allowed, reason, skill}` as the agent meets it.
 2. For a column with `allowed: false`, report its `reason`. When `skill` is set, follow that skill: it names the step
    the guard wants done first.
 3. A reason that names the operator means only the operator may make that move. Say so and stop; do not route around
    the guard.
-4. Run `starpulse task show PROJ-45` and read `waiting_on` when the reason is a dependency.
+4. Read the task's `dependencies` when the reason is a dependency.
 
 Done when you can state, for the column asked about, the reason and the one thing that clears it.
 
 ## Move a task
 
-1. Run `starpulse task moves PROJ-45` and confirm the target column is `allowed`.
-2. Run `starpulse task move PROJ-45 <state>`, with the column's state id as `task moves` lists it. A column only
-   an automated actor writes, such as review on a board whose task actor moves a delivered PR there, refuses you.
-3. Read the result: `ok: true` is the move made. `ok: false` with exit 1 is the guard's refusal with its `reason`
-   and `skill`; do the skill's step, then move again, and do not retry unchanged. Exit 3 means the board has no
-   writer or no server answers; exit 4 means the task is not on the board.
+1. Read the task's `moves` and confirm the target column is `allowed`.
+2. Call `board_edit` with `changes.status` set to the column. A column only an automated actor writes, such as review on a
+   board whose task actor moves a delivered PR there, refuses you.
+3. Read the answer: an accepted edit is the move made. A refusal carries the guard's `reason` and `skill`; do the
+   skill's step, then move again, and do not retry unchanged.
 
-Done when `ok` is true, or you have reported the refusal's reason and skill.
+Done when the move is made, or you have reported the refusal's reason and skill.
 
 When no server answers, use the `setting-up-starpulse` skill and run `starpulse doctor`.

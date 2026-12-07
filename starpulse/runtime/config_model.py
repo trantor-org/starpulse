@@ -273,7 +273,7 @@ class BridgeFile(_Table):
     sessions_dir: str | None = Field(
         default=None,
         description=(
-            "Where `starpulse subscribe` and `starpulse register` record each session's inbox socket and token, and "
+            "Where `board_subscribe` and `register_session` record each session's inbox socket and token, and "
             "where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from "
             "another checkout than the served one does not share; name a state path when they differ."
         ),
@@ -295,7 +295,7 @@ class BridgeFile(_Table):
     incidents: dict[str, IncidentReachFile] = Field(
         default_factory=dict,
         description=(
-            "The sessions `starpulse incident open <type> <key>` makes wait on its owner task, by incident type, "
+            "The sessions `board_incident` makes wait on its owner task, by incident type, "
             "`[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task "
             "must match every one declared; a type with no table reaches none."
         ),

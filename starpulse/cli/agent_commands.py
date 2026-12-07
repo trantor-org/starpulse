@@ -1,9 +1,7 @@
 """A project's `[project.commands]` steps, run with no shell: the `command_run` and `command_show` tools and verbs."""
 
-import argparse
 import json
 import os
-import shlex
 import string
 import subprocess
 import tempfile
@@ -14,7 +12,7 @@ from typing import IO, Any
 
 from starpulse.cli.agent_wire import CliError
 from starpulse.cli.project import Project
-from starpulse.runtime.config import ConfigError, discover, load
+from starpulse.runtime.config import ConfigError, load
 
 #: What a caller does for a step the project has not mapped.
 FALLBACK = "AGENTS.md"
@@ -106,16 +104,6 @@ def _tool_project(directory: Path, name: str) -> Project:
     )
 
 
-def _verb_project(args: argparse.Namespace) -> Project:
-    path = discover(args.config)
-    return _project(
-        path,
-        (path or Path.cwd() / "starpulse.toml").resolve().parent,
-        args.name,
-        lambda parent, child: f"from the superproject {parent} with --arg worktree={child}",
-    )
-
-
 def _ran(project: Project, name: str, argv: list[str], **streams: Any) -> dict[str, Any]:
     """Run `argv` as the step `name` and report it."""
     started = time.monotonic()
@@ -166,19 +154,6 @@ def run(
         return {**report, "output": _tail(written)}
 
 
-def run_verb(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """`starpulse command run NAME`: the child's output streams to stderr and the document is its report."""
-    project = _verb_project(args)
-    named = {"task": args.task} if args.task is not None else {}
-    for pair in args.arg:
-        key, sep, value = pair.partition("=")
-        if not sep:
-            raise CliError("usage", f"--arg {pair!r} is not NAME=VALUE")
-        named[key] = value
-    filled = _Values(Path.cwd(), named, lambda key: f"--arg {key}=VALUE" + (" or --task" if key == "task" else ""))
-    return _ran(project, args.name, _argv(project.commands[args.name], filled, args.args), stdout=2)
-
-
 def _shown(
     directory: Path, name: str, argv: Sequence[str], invoked: Callable[[bool, list[str]], str]
 ) -> dict[str, Any]:
@@ -210,16 +185,3 @@ def show(directory: Path, name: str, cwd: str | None = None) -> dict[str, Any]:
         return f"command_run {json.dumps(call)}"
 
     return _shown(directory, name, _tool_project(directory, name).commands[name], invoked)
-
-
-def show_verb(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
-    """`starpulse command show NAME`: what `command run NAME` needs."""
-
-    def invoked(takes_task: bool, needed: list[str]) -> str:
-        task = " --task <TASK>" if takes_task else ""
-        flags = "".join(f" --arg {field}=<{field}>" for field in needed)
-        config = f" --config {shlex.quote(str(args.config))}" if args.config else ""
-        return f"starpulse command run {args.name}{config}{task}{flags}"
-
-    root = args.config.parent if args.config else Path.cwd()
-    return _shown(root, args.name, _verb_project(args).commands[args.name], invoked)

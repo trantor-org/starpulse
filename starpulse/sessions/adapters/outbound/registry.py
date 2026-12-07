@@ -1,6 +1,6 @@
 """Where a session is reached: one owner-only file per session, written when it subscribes.
 
-The inbox socket and token are the harness's grant to the process that runs `starpulse subscribe`, so they are kept
+The inbox socket and token are the harness's grant to the process that runs `board_subscribe`, so they are kept
 here, in a `0600` file beside the config, and never in the session's JetStream consumer: the server would carry the
 token, and a later change of the subscription would overwrite it.
 """
@@ -38,7 +38,7 @@ class Registry:
     def get(self, key: str) -> Registration | None:
         try:
             return Registration(**json.loads((self._directory / f"{key}.json").read_text()))
-        except (OSError, ValueError, TypeError):
+        except OSError, ValueError, TypeError:
             return None
 
     def keys(self) -> list[str]:
