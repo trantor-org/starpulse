@@ -297,6 +297,7 @@ _FREEZES = ("freeze_requested", "unfreeze_requested")
 #: or a not-green pull request.
 _OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
+_POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
@@ -478,6 +479,7 @@ class TaskActor:
         log: EventLog | None = None,
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
+        session_start: Callable[[str, str, str], None] | None = None,
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
@@ -669,7 +671,7 @@ class TaskActor:
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
-        self._capacity, self._launch = capacity, launch
+        self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: When each task's closed-lane end last launched (`_ENDED`).
@@ -3303,14 +3305,18 @@ class TaskActor:
                 self._memory.keep(name, resume_held=None)
             self._stop_waiting(name)  # answered already: a session since
             return
-        if row["verb"] == _LAUNCH and name in self._retrying:
+        if row["verb"] in (_LAUNCH, _POLICY) and name in self._retrying:
             return  # its retry sends it
         if refused := self._capacity.refused(name, row["slot"]):
             self._await_headroom(refused[0])
             return  # still no room: it keeps its place
         self._blocked.discard(name)
         self._send(name, row["verb"])
-        if row["verb"] != _LAUNCH and name not in self._blocked and start_requests.waiting(self._log).get(name) == row:
+        if (
+            row["verb"] not in (_LAUNCH, _POLICY)
+            and name not in self._blocked
+            and start_requests.waiting(self._log).get(name) == row
+        ):
             self._stop_waiting(name)  # the path sent nothing: the work is gone
 
     def _send(self, name: str, verb: str) -> None:
@@ -3319,6 +3325,8 @@ class TaskActor:
             self._send_restart(name)
         elif verb == _LAUNCH:
             self._send_launch(name)
+        elif verb == _POLICY:
+            self._send_policy(name)
         else:
             self.holder_ended(name)
 
@@ -3343,6 +3351,43 @@ class TaskActor:
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._log is not None:  # `start_failed` parks it with the reason
                 start_requests.fail(self._log, name, str(error))
+        self._stop_waiting(name)
+
+    def policy_start(self, name: str, prompt: str, holder: str = "") -> None:
+        """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
+        task's memory, so a restart sends it, and runs as any start does: it waits for Sessions room."""
+        with self._lock:
+            self._memory.keep(name, policy_start={"prompt": prompt, "holder": holder})
+        self._queue(name, lambda: self._send_policy(name))
+
+    def _send_policy(self, name: str) -> None:
+        """Start the session a policy asked for once Sessions has room for it; a task in the operator's lanes takes no slot."""
+        if self._session_start is None:
+            return
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+            asked = self._memory.of(name).get("policy_start")
+        if now is None or not asked or now.get("frozen") or self._alive(name):
+            self._policy_done(name)  # the task left, or a live session holds it: nothing to start
+            return
+        roles = self._feed.roles
+        if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
+            return
+        try:
+            self._session_start(name, asked["prompt"], asked["holder"])
+        except Exception as error:
+            if start_requests.transient(str(error)):
+                logger.warning("task actor: %s's policy session start is tried again: %s", name, error)
+                self._retry_later(name, lambda: self._send_policy(name))
+                return
+            logger.warning("task actor: no session could be started for %s: %s", name, error)
+            if self._log is not None:  # `start_failed` parks it with the reason
+                start_requests.fail(self._log, name, str(error))
+        self._policy_done(name)
+
+    def _policy_done(self, name: str) -> None:
+        with self._lock:
+            self._memory.keep(name, policy_start=None)
         self._stop_waiting(name)
 
     def _retry_later(self, name: str, again: Callable[[], None]) -> None:
