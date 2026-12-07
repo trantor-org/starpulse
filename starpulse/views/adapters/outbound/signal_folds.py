@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from pydantic_core import from_json
-from sqlalchemy import Connection, and_, bindparam, func, select, text
+from sqlalchemy import Connection, String, and_, bindparam, func, select, text, type_coerce
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.event_log import EventLog
@@ -44,7 +44,9 @@ _LINKED = task_sessions.join(
     ),
 )
 _OWN = (
-    select(signal_folds.c.first_at, signal_folds.c.result)
+    select(
+        signal_folds.c.first_at, type_coerce(signal_folds.c.result, String).label("result")
+    )  # decoded by `from_json`
     .select_from(_LINKED)
     .where(task_sessions.c.task == bindparam("task"), signal_folds.c.last_at >= bindparam("floor"))
     .order_by(task_sessions.c.harness, task_sessions.c.session)
@@ -138,7 +140,9 @@ class SignalFolds:
         self._events = events
         self._engine = events.engine
         self._clock = clock
-        self._in_cell = in_cell or (lambda *_: {})  # the board's tasks, of those with rows, in a (kind, size) cell, by id
+        self._in_cell = in_cell or (
+            lambda *_: {}
+        )  # the board's tasks, of those with rows, in a (kind, size) cell, by id
         self._oldest: tuple[float, float] | None = None  # (read at, the oldest signal's time)
 
     def window(self, since: float, views: Iterable[str] = VIEWS) -> dict[str, list[Any]]:
@@ -184,10 +188,12 @@ class SignalFolds:
             if not db.execute(_UNSTORED, {"task": task, "floor": since, "cursor": cursor}).scalar():
                 rows = {(task, phase): row for phase, row in db.execute(_ROWS, {"task": task})}
             else:
-                own = db.execute(_OWN, {"task": task, "floor": since}).all()
+                own = [
+                    (row.first_at, from_json(row.result)) for row in db.execute(_OWN, {"task": task, "floor": since})
+                ]
                 folds = [
-                    _inside("spend", fold, since) if row.first_at < since else fold
-                    for row, fold in zip(own, whole_spend(db, [row.result for row in own]))
+                    _inside("spend", fold, since) if first_at < since else fold
+                    for (first_at, _), fold in zip(own, whole_spend(db, [fold for _, fold in own]))
                 ]
                 rows = {key: row for key, row in spend.phase_rows(folds).items() if key[0] == task}
             among = from_json(db.connection.execute(_WINDOW_TASKS, {"floor": since}).fetchone()[0])
