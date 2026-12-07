@@ -1,8 +1,8 @@
 """The starts waiting for room and the starts that failed: two states in the event log.
 
 Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
-scheduler leaves it out of Ready work, so Sessions refuses a Ready dispatch the slot it waits for. The scheduler keeps a start it could not make as `failed` for the task
-actor to park. The contexts meet only here, so a refused start waits on an event, never on a clock.
+scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` start it writes, which the task actor
+sends. The task actor keeps a start it could not make as `failed`, which it parks and the scheduler reads for a usage limit. The contexts meet only here, so a refused start waits on an event, never on a clock.
 """
 
 import re
@@ -16,7 +16,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
 WAITING = "starts.waiting"
 FAILED = "starts.failed"
 #: The starts that can wait for room, by the verb each carries.
-VERBS = ("resume", "revive", "restart", "launch", "policy")
+VERBS = ("resume", "revive", "restart", "launch", "policy", "pick")
 
 _TRANSIENT = re.compile(
     r"did not answer|timed out|no Claude account has room|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
@@ -27,8 +27,8 @@ _TRANSIENT = re.compile(
 
 def waiting(log: EventLog) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
-    session, `restart`, `launch` for a task the operator moved to In Progress unheld, or `policy` for a session a policy's
-    `start_session` asked for), the `at` it was first refused,
+    session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
+    `start_session` asked for, or `pick` for a task the scheduler picked), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
     _, kept = log.state(WAITING)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
@@ -37,6 +37,20 @@ def waiting(log: EventLog) -> dict[str, dict[str, Any]]:
 def wait(log: EventLog, task: str, row: dict[str, Any]) -> None:
     """Keep `task`'s refused start waiting as `row`."""
     log.put_state_entry(WAITING, task, row)
+
+
+def pick(log: EventLog, task: str, at: float, prompt: str = "Start", profile: str = "") -> None:
+    """Hand the task actor the start of the task the scheduler picked: a `pick` start waiting from `at`, which the actor
+    sends once Sessions has room and no live session holds the task. `prompt` is the session's prompt verb (`Verify` for the verify lane) and `profile` the profile a verify session runs on."""
+    row = {
+        "verb": "pick",
+        "at": at,
+        "slot": True,
+        "dimension": "",
+        "prompt": prompt,
+        "profile": profile,
+    }
+    wait(log, task, row)
 
 
 def stop_waiting(log: EventLog, task: str) -> None:

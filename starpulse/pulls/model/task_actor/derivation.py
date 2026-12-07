@@ -26,6 +26,7 @@ from starpulse.board.model.markdown import (
     UNFREEZE_REQUEST,
     WAIT_ANSWER,
     WAIT_REQUEST,
+    agent_answered,
     attention_reason,
     needs_attention_reason,
     needs_attention_text,
@@ -49,8 +50,10 @@ DISPATCHED_NOTE = "Dispatched:"
 ARCHIVE_DROPPED = "Archive request dropped:"
 #: The opening of the comment the actor makes as it moves an answered task on.
 ANSWERED_NOTE = "Answered:"
+#: The opening of the comment the actor writes when an agent's own answer leaves a task in Needs attention.
+UNPROVEN_NOTE = "Answer not accepted:"
 #: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
-ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE)
+ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
@@ -791,6 +794,14 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent) if pr_ready(facts, agent) else None
 
 
+#: The opening of an agent's own answer comment.
+AGENT_CITED = "Operator answer (agent:"
+_UNPROVEN_WHY = (
+    "an agent's own `Operator answer (agent:...)` line is no operator answer, so the task stays in Needs attention "
+    "until the operator answers"
+)
+
+
 def answer_key(agent: Agent) -> str | None:
     """What identifies the answer a Needs attention task carries: its `## Needs attention` section once that holds an
     `Operator answer` line, else the evidence of a met `operator_answer` criterion; None with no answer."""
@@ -804,9 +815,12 @@ def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     already left the lane with moves nothing again, though a met criterion outlives the move. Held back while the
     comments are unread, so an answer choosing to archive or wait is read first."""
     section = answer_key(agent)
+    texts = facts.comments(agent)
+    if section is None and (agent_answered(agent["description"]) or (texts and texts[-1].startswith(AGENT_CITED))):
+        facts.note_hold(agent, (_UNPROVEN_WHY,), UNPROVEN_NOTE)  # the note is then the newest comment: said once
     if section is None or facts.memory(agent["id"]).get("spent_answer") == section:
         return None
-    if facts.comments(agent) is None:
+    if texts is None:
         facts.unsettled()
         return None
     return section, f"{ANSWERED_NOTE} the question carries an answer."

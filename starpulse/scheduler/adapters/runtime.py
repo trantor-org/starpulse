@@ -13,7 +13,6 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
@@ -197,7 +196,6 @@ def build(
     clock: Callable[[], float] = time.time,
     *,
     start: Callable[..., str] | None = None,
-    claim: Callable[[str, str], Written] | None = None,
     merged: Callable[[Mapping[str, Any]], bool] = lambda agent: False,
     lane: str = "",
     transcript: Callable[[str], float | None] = lambda session: None,
@@ -259,7 +257,6 @@ def build(
             ledger=Ledger(log),
             start=start,
             lane=lane,
-            claim=claim,
             merged=merged,
             clock=clock,
             quiet_hours=quiet_hours.get,

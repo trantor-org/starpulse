@@ -1085,8 +1085,8 @@ def _editor(
             if leaving and "ask" not in changes:  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
-            # the operator's answer, whose comment records the `Operator answer (...)` line that releases the task.
-            answered = any("Operator answer (" in text for text in texts)
+            # the operator's answer, whose comment records the proven `Operator answer (...)` line that releases the task.
+            answered = any(criteria.proves_answer(text) for text in texts)
             ungated = not criteria.waits(frontmatter.get("start_criteria") or []) and not _strings(
                 frontmatter.get("dependencies")
             )

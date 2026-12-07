@@ -204,15 +204,12 @@ def default_starters(
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.account_room import account_room
         from starpulse.runtime.assembly import scheduler_board
-        from starpulse.runtime.capacity import session_capacity
         from starpulse.scheduler.bin import scheduler_worker
-        from starpulse.sessions.adapters.outbound.session_start import starter
 
         return scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
-            starter=starter, delivered=own_pull_merged,
-            rooms=account_room, capacity=session_capacity,
+            delivered=own_pull_merged, rooms=account_room,
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:

@@ -122,10 +122,15 @@ def follow_status(log: EventLog, feed: BoardFeed, stop: StopEvent) -> None:
     apply()
 
 
-def follow_wakes(log: EventLog, wake: Callable[[], None], stop: StopEvent) -> None:
-    """Call `wake` for each setting `serve` writes and each change of the starts waiting for room, on threads until `stop`."""
+def follow_wakes(
+    log: EventLog, wake: Callable[[], None], stop: StopEvent, failed: Callable[[], None] | None = None
+) -> None:
+    """Call `wake` for each setting `serve` writes and each change of the starts waiting for room, and with `failed`, each start the task actor failed (and once now), on threads
+    until `stop`."""
     log.follow_state(WAKE, wake, stop, thread_name="scheduler-wakes")
     log.follow_state(start_requests.WAITING, wake, stop, thread_name="scheduler-start-waiting")
+    if failed is not None:
+        log.follow_state(start_requests.FAILED, failed, stop, thread_name="scheduler-start-failed", catch_up=True)
 
 
 class Remote:

@@ -111,17 +111,22 @@ REDELIVER_ANSWER = re.compile(_CHOICE + r"redeliver\b", re.IGNORECASE | re.DOTAL
 #: An answer comment choosing to wait.
 WAIT_ANSWER = re.compile(_CHOICE + r"wait\b", re.IGNORECASE | re.DOTALL)
 
-#: The prefix of an agent's answer, whose holder the task actor wakes, and of the holder's own, which wakes nobody.
-AGENT_ANSWER = "Operator answer (agent:message#answer)"
-HOLDER_ANSWER = "Operator answer (agent:holder#answer)"  # lint_docs.answer_recorded takes it as no approval
-
-_OPERATOR_ANSWER = re.compile(r"(?m)^Operator answer \(\w+:([\w-]+)#[\w-]+\): ")
+#: A transcript-proven citation, `{harness}:{session}#{uuid}` with the session captured: an `agent:` one is an agent's own words.
+PROVEN_CITATION = r"(?!agent:)\w+:([\w-]+)#[\w-]+"
+_OPERATOR_ANSWER = re.compile(rf"(?m)^Operator answer \({PROVEN_CITATION}\): ")
+_AGENT_ANSWERED = re.compile(r"(?m)^Operator answer \(agent:")
 
 
 def operator_answered(text: str) -> bool:
-    """Whether `text`'s `## Needs attention` section carries an `Operator answer` line."""
+    """Whether `text`'s `## Needs attention` section carries a proven `Operator answer` line, never an `agent:` one."""
     found = _NEEDS_ATTENTION.search(text)
     return bool(found and _OPERATOR_ANSWER.search(found.group(1)))
+
+
+def agent_answered(text: str) -> bool:
+    """Whether `text`'s `## Needs attention` section carries an `agent:` answer line and no proven one."""
+    found = _NEEDS_ATTENTION.search(text)
+    return bool(found and _AGENT_ANSWERED.search(found.group(1)) and not _OPERATOR_ANSWER.search(found.group(1)))
 
 
 def answer_session(section: str) -> str:

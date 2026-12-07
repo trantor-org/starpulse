@@ -1309,10 +1309,10 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, its `## Needs attention` section asks nothing, and a dependency reached `Done` after the task entered the lane. A state that
   holds the operator's questions maps it to a resume, so a task parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done.
-- `answer_recorded`: the task's `## Needs attention` section carries an `Operator answer (<harness>:<session>#<id>): ` line and its
+- `answer_recorded`: the task's `## Needs attention` section carries a transcript-proven `Operator answer (<harness>:<session>#<id>): ` line, never an `agent:` one, and its
   comments read. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
-  covers the task. A holder's own answer (`agent:holder#answer`, or a line citing the holder's session) wakes nobody.
+  covers the task. A line citing the holder's own session wakes nobody; an `agent:` answer (`agent:holder#answer`, `agent:message#answer`) is no operator answer: the actor comments `Answer not accepted:` and leaves the task parked.
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
 - `criteria_met`: an event the task is parked on arrived (below) and no dependency is open.
 - `overdue`: a Waiting task is past its service level expectation: seven days from the lane's `entered` time, or

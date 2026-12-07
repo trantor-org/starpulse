@@ -30,7 +30,6 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Written
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
@@ -127,10 +126,11 @@ class _Run:
 
 
 class Loop:
-    """Starts admitted tasks through `start`.
+    """Picks admitted tasks and hands each to `start`, which the task actor answers by starting its session.
 
-    `start` takes a task id and answers the session's address, raising `StartFailedError` when it cannot; `lane` is the
-    eligible lane, `claim` comments a started session's address on its task, `merged` says whether a task's own pull
+    `start` takes a task id and answers the session's address when it knows it (the handoff to the task actor answers
+    none), raising `StartFailedError` when it cannot; `lane` is the
+    eligible lane, `merged` says whether a task's own pull
     request has merged, which leaves the task unstarted whatever its lane, `clock` is the loop's notion of now,
     `quiet_hours` answers the window in which it admits nothing, read on every pass so Admin's change holds, `log` is the
     history store a restart restores in-flight runs and start times from, and `transcript` answers when a session's
@@ -148,7 +148,6 @@ class Loop:
         ledger: Ledger,
         start: Callable[..., str],
         lane: str,
-        claim: Callable[[str, str], Written] | None = None,
         merged: Callable[[Mapping[str, Any]], bool] = lambda agent: False,
         clock: Callable[[], float] = time.time,
         quiet_hours: Callable[[], QuietHours | None] = lambda: None,
@@ -166,7 +165,6 @@ class Loop:
         self._ledger = ledger
         self._start = start
         self._lane = lane
-        self._claim = claim
         self._merged = merged
         self._clock = clock
         self._quiet_hours = quiet_hours
@@ -185,6 +183,10 @@ class Loop:
         self._skip_logged: str | None = None  # the last reason a tick logged for skipping admission
         self._full: tuple[int, float] = (0, 0.0)  # refusals while the session limit is full, and when to try again
         self._full_counts: tuple[int, int] = (0, 0)  # the live count and limit the last refusal named
+        self._noted: dict[str, str] = {}  # the failed starts `note_failed` has kept, by reason
+        self._unlearned: queue.SimpleQueue[str] = (
+            queue.SimpleQueue()
+        )  # the reasons of failed starts the next tick learns
         self._slots_logged = False  # this run of ticks already logged skipping admission for a full session limit
         self._events: queue.Queue | None = None
         self.first_pass = threading.Event()  # set once `run_forever` has ticked once
@@ -358,6 +360,7 @@ class Loop:
         self._finish(now, agents)
         self._revive(now, agents)
         self._release(now, agents)
+        self._learn_failed(now)
         if not admit:
             return []
         if (why := self._admission_off(now)) is not None:
@@ -367,6 +370,26 @@ class Loop:
             return []
         self._skip_logged = None
         return self._admit(now)
+
+    def note_failed(self) -> None:
+        """Keep each start the task actor newly failed for the next tick, from the thread that follows the failures: the
+        actor forgives a failure once it parked the task, so a tick that read them later could miss one."""
+        if self._log is None:
+            return
+        failed = start_requests.failed(self._log)
+        for task, reason in failed.items():
+            if self._noted.get(task) != reason:
+                self._unlearned.put(reason)
+        self._noted = failed
+        self.wake()
+
+    def _learn_failed(self, now: float) -> None:
+        """A start the task actor could not make teaches the loop what a refused start did: a usage limit or a failure only a
+        host change cures pauses the selected harness."""
+        while not self._unlearned.empty():
+            reason = self._unlearned.get_nowait()
+            self._note_limit(reason, now, self.selected_harness())
+            self._note_halt(reason, now, self.selected_harness())
 
     def _refused_start(self, task: str, exc: StartFailedError, now: float, harness: str) -> bool:
         """Log and note a refused start; whether the refusal says the machine's sessions are full."""
@@ -638,14 +661,6 @@ class Loop:
                 out.append(replace(reading, use=reading.use + taken.get(reading.name, 0.0)))
         return out
 
-    def _note_claim(self, task: str, session: str) -> None:
-        """Comment the session's address on its task; a board that refuses it leaves the session started."""
-        if self._claim is None:
-            return
-        written = self._claim(task, f"Scheduler started {task}: {session}")
-        if not written.ok:
-            logger.warning("StarPulse scheduler: cannot comment the session of %s: %s", task, written.output)
-
     def _decide(
         self, readings: list[Reading], skipped: set[str], log: bool = True, lane: str | None = None
     ) -> tuple[list[dict[str, Any]], list[Decision]]:
@@ -875,8 +890,7 @@ class Loop:
             harness=harness,
         )
         self._remember()
-        logger.info("StarPulse scheduler: started %s at %s", picked.task, session)
-        self._note_claim(picked.task, session)
+        logger.info("StarPulse scheduler: picked %s%s", picked.task, f", started at {session}" if session else "")
 
     def _hold(self, task: str) -> None:
         self._held.add(task)
