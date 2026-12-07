@@ -21,10 +21,10 @@ from starpulse.event_log.tables import point_spend, stays
 from starpulse.flow_metrics.adapters.outbound import daily_report
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["enter", "of_tasks", "spend", "stay_of", "stored"]
+__all__ = ["compacted", "enter", "of_tasks", "spend", "stay_of", "stored"]
 
 #: What a point and a pair total.
-_TOTALS = ("steps", *CLASSES, "wte")
+_TOTALS = ("steps", *CLASSES, "compactions", "wte")
 #: The columns of a point that a `stored` row holds, in order.
 _POINT = ("model", "effort", *_TOTALS)
 
@@ -73,7 +73,7 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
         row = sqlite.insert(point_spend).values(
             {"task_id": uuid, "at": at, "model": step["model"], "effort": step["effort"] or "", "steps": 1}
             | {name: tokens[name] for name in CLASSES}
-            | {"wte": wte(tokens)}
+            | {"compactions": 0, "wte": wte(tokens)}
         )
         db.execute(
             row.on_conflict_do_update(
@@ -82,6 +82,25 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
             )
         )
         _report_late(db, uuid, step["at"], wte(tokens))
+
+
+def compacted(db: Connection, task: str, times: Iterable[float]) -> None:
+    """Count each of `times`, a compaction of a session billed to `task`, at the point the task was at then, under no
+    model or effort; one before the task's first Stay is at no point and is dropped."""
+    c, p = stays.c, point_spend.c
+    uuid = task_uuid.of(task)
+    for at in times:
+        held = db.execute(select(func.max(c.entered_at)).where(c.task_id == uuid, c.entered_at <= at)).scalar()
+        if held is None:
+            continue
+        row = sqlite.insert(point_spend).values(
+            {"task_id": uuid, "at": held, "model": "", "effort": ""} | dict.fromkeys(_TOTALS, 0) | {"compactions": 1}
+        )
+        db.execute(
+            row.on_conflict_do_update(
+                index_elements=[p.task_id, p.at, p.model, p.effort], set_={"compactions": p.compactions + 1}
+            )
+        )
 
 
 def _report_late(db: Connection, uuid: Any, at: float, spent: float) -> None:
@@ -101,29 +120,36 @@ def _report_late(db: Connection, uuid: Any, at: float, spent: float) -> None:
 #: Each point inside the Stay `held`, as the JSON of its `_POINT` columns; `quote` keeps every bit of the one REAL.
 _INSIDE = (
     f"SELECT json_group_array(json_array({', '.join(_POINT[:-1])}, quote(wte))) FROM {point_spend.name} AS point "
-    "WHERE point.task_id = held.task_id AND point.at >= held.entered_at AND point.at < held.entered_at + held.seconds"
+    "WHERE point.task_id = held.task_id AND point.at >= held.entered_at "
+    "AND point.at < held.entered_at + coalesce(held.seconds, 1e18)"
 )
 #: One fixed statement that resolves each key and reads its Stays: a statement per step outlasts a board read's budget.
 _STORED = (
     f"SELECT asked.value, machine, state, entered_at, seconds, reconstructed, spend, ({_INSIDE}) "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {stays.name} AS held ON task_id = {task_uuid.stored_sql('asked.value')} "
-    "WHERE seconds IS NOT NULL AND machine = coalesce(:machine, machine) ORDER BY entered_at, machine"
+    "WHERE (seconds IS NOT NULL OR :live) AND machine = coalesce(:machine, machine) ORDER BY entered_at, machine"
 )
 
 
-def of_tasks(engine: Engine, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict[str, Any]]]:
+def of_tasks(
+    engine: Engine, tasks: Iterable[str], machine: str | None = None, live: bool = False
+) -> dict[str, list[dict[str, Any]]]:
     """Each state each of `tasks` has left, oldest first, on `machine` or on every machine when None, read by UUID for all
-    of them at once: when it entered it, for how many `seconds`, whether it is `reconstructed`, and its `spend` per model
-    and effort pair (`[]` for none, None when unknown)."""
-    return {task: [stay_of(row) for row in rows] for task, rows in stored(engine, tasks, machine).items()}
+    of them at once: when it entered it, for how many `seconds` (None while it is open), whether it is `reconstructed`,
+    and its `spend` per model and effort pair (`[]` for none, None when unknown). `live` adds the open ones."""
+    return {task: [stay_of(row) for row in rows] for task, rows in stored(engine, tasks, machine, live).items()}
 
 
-def stored(engine: Engine, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[tuple]]:
+def stored(
+    engine: Engine, tasks: Iterable[str], machine: str | None = None, live: bool = False
+) -> dict[str, list[tuple]]:
     """`of_tasks`' Stays as hashable rows, so a caller can key a cache on one: `spend` and the points inside the Stay
     still text."""
     found: dict[str, list[tuple]] = {task: [] for task in tasks}
     with engine.connect() as db:
-        for task, *row in db.exec_driver_sql(_STORED, {"tasks": json.dumps(list(found)), "machine": machine or None}):
+        for task, *row in db.exec_driver_sql(
+            _STORED, {"tasks": json.dumps(list(found)), "machine": machine or None, "live": live}
+        ):
             found[task].append(tuple(row))
     return found
 
@@ -147,7 +173,7 @@ def stay_of(row: tuple) -> dict[str, Any]:
 
 def _pairs(own: list[dict[str, Any]], points: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The model and effort pairs of a Stay: its `own` with the totals of `points` added, in model then effort order."""
-    pairs = {(pair["model"], pair["effort"]): dict(pair) for pair in own}
+    pairs = {(pair["model"], pair["effort"]): {"compactions": 0, **pair} for pair in own}
     for point in points:
         key = point["model"], point["effort"] or None
         pair = pairs.setdefault(key, {"model": key[0], "effort": key[1], **dict.fromkeys(_TOTALS, 0)})

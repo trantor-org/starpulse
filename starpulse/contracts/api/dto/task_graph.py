@@ -160,6 +160,7 @@ class StaySpend(_Api):
     output: int
     cacheRead: int
     cacheWrite: int
+    compactions: int = Field(..., description="Compactions of a session billed to the task during the Stay.")
     wte: float
 
 
@@ -317,7 +318,9 @@ class GraphTask(_Api):
     mode: str | None = Field(
         None, description="The task's mode field, `attended` or `unattended`; null when it has none."
     )
-    dependencies: list[Dependency] = Field(..., description="What the task waits on, in the order its record names them.")
+    dependencies: list[Dependency] = Field(
+        ..., description="What the task waits on, in the order its record names them."
+    )
     workable: bool
     created: float = Field(..., description="Seconds since the epoch the task was made.")
     entered: float = Field(
@@ -477,7 +480,10 @@ class TaskPage(_Api):
         description="Each milestone's completed count: its settled tasks plus the completed ones older than the window.",
     )
     archivedToday: int = Field(..., description="The tasks archived since local midnight.")
-    machineTasks: list[MachineTask] = Field(..., description="The tasks of every machine but the board; `only` keeps that machine's, and `part` (from 0) of `parts` keeps that share of the tasks, so the parts together hold each row once.")
+    machineTasks: list[MachineTask] = Field(
+        ...,
+        description="The tasks of every machine but the board; `only` keeps that machine's, and `part` (from 0) of `parts` keeps that share of the tasks, so the parts together hold each row once.",
+    )
 
 
 class TaskChange(_Api):
@@ -605,8 +611,12 @@ class GraphBoard(_Api):
         ..., description="The board machine's states, in the order its columns are drawn."
     )
     roles: Roles
-    taskPrefix: str = Field(..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.")
-    machines: list[GraphMachine] = Field(..., description="Every machine the page draws, the board's first; `only` keeps the one of that name.")
+    taskPrefix: str = Field(
+        ..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
+    )
+    machines: list[GraphMachine] = Field(
+        ..., description="Every machine the page draws, the board's first; `only` keeps the one of that name."
+    )
     dags: list[DagBody] = Field(..., description="Every runs workflow, as `GET /api/jobs` lists it.")
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
 

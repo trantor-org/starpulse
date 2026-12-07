@@ -1010,7 +1010,7 @@ type SpendPhase {
   task: String!
 
   """
-  `claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`.
+  `setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first `worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the board machine's; see `docs/sources.md`.
   """
   phase: String!
 
@@ -1022,9 +1022,6 @@ type SpendPhase {
 
   """Model requests, a subagent's included."""
   steps: Int!
-
-  """The subagents' share of `steps`."""
-  side_steps: Int!
   input: Int!
   output: Int!
   cache_read: Int!
@@ -1033,19 +1030,14 @@ type SpendPhase {
   """Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output."""
   wte: Float!
 
-  """The most input, cache-read and cache-write tokens one request held."""
-  peak_context: Int!
-
   """The compactions that fell in the phase."""
   compactions: Int!
   models: [String!]!
 
   """
-  `<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.
+  `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
   """
   profile: String!
-  first_at: Float!
-  last_at: Float!
 
   """`wte` summed over the task's phases."""
   task_wte: Float!
@@ -1169,6 +1161,9 @@ type StaySpend {
   output: Int!
   cacheRead: Int!
   cacheWrite: Int!
+
+  """Compactions of a session billed to the task during the Stay."""
+  compactions: Int!
   wte: Float!
 }
 

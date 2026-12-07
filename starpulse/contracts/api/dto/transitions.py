@@ -10,27 +10,23 @@ class SpendPhase(_Api):
 
     task: str
     phase: str = Field(
-        description="`claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a "
-        "file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads "
-        "another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`."
+        description="`setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first "
+        "`worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the "
+        "board machine's; see `docs/sources.md`."
     )
     kind: str | None = Field(description="The task's `kind-*` label, without the prefix; null when it has none.")
     size: int | None = Field(description="The task's `size-*` label; null when it has none.")
     steps: int = Field(description="Model requests, a subagent's included.")
-    side_steps: int = Field(description="The subagents' share of `steps`.")
     input: int
     output: int
     cache_read: int
     cache_write: int
     wte: float = Field(description="Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.")
-    peak_context: int = Field(description="The most input, cache-read and cache-write tokens one request held.")
     compactions: int = Field(description="The compactions that fell in the phase.")
     models: list[str]
     profile: str = Field(
-        "", description="`<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded."
+        "", description="`<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded."
     )
-    first_at: float
-    last_at: float
     task_wte: float = Field(description="`wte` summed over the task's phases.")
     norm_wte: float | None = Field(
         description="The sum of `phase_norm_wte` over the task's phases; null when any is null."

@@ -14391,7 +14391,7 @@
             "type": "string"
           },
           "phase": {
-            "description": "`claim`, `implement`, `qa`, `deliver` or `review_fix`. A main-thread step under `qa` that edits a file, and the session's later main-thread `qa` steps until it launches a subagent (a lens round) or loads another skill, are `implement`; subagent `qa` steps stay `qa`; see `docs/sources.md`.",
+            "description": "`setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first `worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the board machine's; see `docs/sources.md`.",
             "type": "string"
           },
           "kind": {
@@ -14420,10 +14420,6 @@
             "description": "Model requests, a subagent's included.",
             "type": "integer"
           },
-          "side_steps": {
-            "description": "The subagents' share of `steps`.",
-            "type": "integer"
-          },
           "input": {
             "type": "integer"
           },
@@ -14440,10 +14436,6 @@
             "description": "Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.",
             "type": "number"
           },
-          "peak_context": {
-            "description": "The most input, cache-read and cache-write tokens one request held.",
-            "type": "integer"
-          },
           "compactions": {
             "description": "The compactions that fell in the phase.",
             "type": "integer"
@@ -14456,14 +14448,8 @@
           },
           "profile": {
             "default": "",
-            "description": "`<model>-<effort>` of the phase's first main-thread step, each `unknown` when unrecorded.",
+            "description": "`<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.",
             "type": "string"
-          },
-          "first_at": {
-            "type": "number"
-          },
-          "last_at": {
-            "type": "number"
           },
           "task_wte": {
             "description": "`wte` summed over the task's phases.",
@@ -14528,17 +14514,13 @@
           "kind",
           "size",
           "steps",
-          "side_steps",
           "input",
           "output",
           "cache_read",
           "cache_write",
           "wte",
-          "peak_context",
           "compactions",
           "models",
-          "first_at",
-          "last_at",
           "task_wte",
           "norm_wte",
           "above_norm",
@@ -14804,6 +14786,10 @@
           "cacheWrite": {
             "type": "integer"
           },
+          "compactions": {
+            "description": "Compactions of a session billed to the task during the Stay.",
+            "type": "integer"
+          },
           "wte": {
             "type": "number"
           }
@@ -14815,6 +14801,7 @@
           "output",
           "cacheRead",
           "cacheWrite",
+          "compactions",
           "wte"
         ],
         "title": "StaySpend",
