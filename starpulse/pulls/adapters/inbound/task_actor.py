@@ -1392,7 +1392,7 @@ class TaskActor:
                 answered = (  # an answer rejects an open or unread pull request; with none it holds no later one
                     before
                     and before[0] == self._feed.roles.attention
-                    and operator_answered(agent["description"])
+                    and derivation.answer_key(agent) is not None
                     and any((self._record(url) or {"state": "OPEN"})["state"] == "OPEN" for url in self._own_prs(agent))
                 )
                 if (
@@ -1415,9 +1415,9 @@ class TaskActor:
                     if before and before[0] == self._feed.roles.attention:
                         kept["own_send_back"] = None  # the actor's own ask ended with no answer
                 roles = self._feed.roles
-                if before and before[0] == roles.attention and operator_answered(agent["description"]):
-                    kept["spent_answer"] = needs_attention_text(agent["description"])
-                elif now[0] == roles.attention and not operator_answered(agent["description"]):
+                if before and before[0] == roles.attention and (spent := derivation.answer_key(agent)) is not None:
+                    kept["spent_answer"] = spent
+                elif now[0] == roles.attention and derivation.answer_key(agent) is None:
                     kept["spent_answer"] = None  # a new ask may be answered in the words of the last
                 sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (

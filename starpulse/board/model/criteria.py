@@ -83,6 +83,11 @@ def meet_answer(held: _Entries, comments: Sequence[str]) -> None:
         each |= {"met": True, "evidence": cited}
 
 
+def answered(entries: _Entries) -> bool:
+    """Whether an `operator_answer` criterion is met by a recorded answer."""
+    return any(each["kind"] == OPERATOR_ANSWER and each.get("met") for each in entries)
+
+
 def _unmet_answer(entry: dict[str, Any]) -> bool:
     return entry["kind"] == OPERATOR_ANSWER and not entry.get("met")
 
