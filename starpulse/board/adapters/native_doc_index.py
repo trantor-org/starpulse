@@ -102,13 +102,28 @@ class DocIndex:
             held = dict(db.execute(select(doc_index.c.path, doc_index.c.id).where(doc_index.c.path.in_(gone))).all())
             db.execute(delete(doc_index).where(doc_index.c.path.in_(gone)))
             if rows:
-                db.execute(insert(doc_index), [row | {"id": _id(row, held, replacing)} for row in rows])
+                named = {row["path"]: _named(row) for row in rows}
+                taken = set(db.execute(select(doc_index.c.id).where(doc_index.c.id.in_(named.values()))).scalars())
+                inserted = []
+                for row in rows:
+                    chosen = _id(named[row["path"]], row, held, replacing, taken)
+                    taken.add(chosen)
+                    inserted.append(row | {"id": chosen})
+                db.execute(insert(doc_index), inserted)
 
 
-def _id(row: dict[str, str | None], held: dict[str, str], replacing: str | None) -> str:
-    """The row's UUID: the one its `names` hold, else that of the row it replaces, else a new one."""
-    named = next((token for token in (row["names"] or "").split() if UUID.fullmatch(token)), None)
-    return named or held.get(row["path"]) or held.get(replacing or "") or str(uuid.uuid7())
+def _named(row: dict[str, str | None]) -> str | None:
+    return next((token for token in (row["names"] or "").split() if UUID.fullmatch(token)), None)
+
+
+def _id(
+    named: str | None, row: dict[str, str | None], held: dict[str, str], replacing: str | None, taken: set[str]
+) -> str:
+    """The row's UUID: the one its `names` hold unless another row has it, else that of the row it replaces, else a new one."""
+    for candidate in (named, held.get(row["path"] or ""), held.get(replacing or "")):
+        if candidate and candidate not in taken:
+            return candidate
+    return str(uuid.uuid7())
 
 
 @cache
