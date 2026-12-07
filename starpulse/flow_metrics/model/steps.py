@@ -92,12 +92,16 @@ def owned_of(pairs: list[tuple[str | None, Signal]], skill: str = NO_SKILL) -> l
     return [Owned(*row) for row in zip(steps, seconds, owned, strict=True)]
 
 
-def session_totals(steps: list[dict[str, Any]]) -> dict[str, Any]:
+def session_totals(steps: list[dict[str, Any]], before: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the session series count of one session's step rows: its main-thread calls per activity, and the prompt
-    tokens of its first main request that held any input (None when none did)."""
+    tokens of its first main request that held any input (None when none did). `before` is the totals of the rows
+    ahead of `steps`, which these are added to."""
+    held = before or {"calls": {}, "prompt": None}
     main = [step for step in steps if step["origin"] == "main"]
+    calls = Counter(held["calls"])
+    calls.update(name for step in main for name in step["activities"])
     prompts = (prompt for step in main if (prompt := sum(step["tokens"][n] for n in _PROMPT)))
-    return {"calls": dict(Counter(name for step in main for name in step["activities"])), "prompt": next(prompts, None)}
+    return {"calls": dict(calls), "prompt": next(prompts, None) if held["prompt"] is None else held["prompt"]}
 
 
 def session_increase(before: dict[str, Any] | None, after: dict[str, Any]) -> tuple[dict[str, int], int | None]:

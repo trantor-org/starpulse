@@ -1,9 +1,11 @@
 """The per-session ledger: a session's step rows and its `cost` and `spend` folds, advanced one export at a time.
 
 A session's folds are pure functions of its signals, and StarPulse keeps no signal past its fold. The ledger is the
-state that lets an export be folded without the signals before it: the step rows already settled, the raw signals of
-the stretch not yet settled (the tail), and the `carry` the settled stretch ends on, so folding the tail from the carry
-gives what folding the whole session gives.
+state that lets an export be folded without the signals before it: the raw signals of the stretch not yet settled (the
+tail), the `carry` the settled stretch ends on, and what the settled step rows add up to, so folding the tail from them
+gives what folding the whole session gives. A bound session's settled rows are given out once and not kept in the state: `done`
+holds their `calls` and `cost` totals and the case they leave open. An unbound session keeps the rows themselves, for
+its binding to name.
 
 `apply` merges an export into the tail, settles a prefix of it, and returns the rows of the whole session. A prefix
 settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, and
@@ -27,7 +29,8 @@ from dataclasses import asdict
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal, signal_of
-from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of
+from starpulse.flow_metrics.model.steps import NO_SKILL, owned_of, session_totals
+from starpulse.flow_metrics.model.traces import cases_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "spend_of", "steps_of"]
 
@@ -36,12 +39,15 @@ _CALLS = {"tool", "skill", "decision"}
 
 
 class Folded(NamedTuple):
-    """`state`, what to store for the session; `rows`, every step row of it, settled then open; `carry`, the carry at
-    the end of the open rows; `late`, the keys of the settled rows a binding has just named."""
+    """`state`, what to store for the session; `rows`, the step rows this fold holds, settled then open, the first
+    `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
+    ahead of `rows`, no longer kept; `late`, the keys of the settled rows a binding has just named."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
     carry: dict[str, Any]
+    settled: int
+    done: dict[str, Any]
     late: frozenset[str] = frozenset()
 
 
@@ -52,6 +58,10 @@ def _carry() -> dict[str, Any]:
         "claims": {},
         "compactions": {},
     }
+
+
+def _nothing() -> dict[str, Any]:
+    return {"calls": None, "cost": [], "case": None}
 
 
 def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str | None]:
@@ -147,7 +157,7 @@ def apply(
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
     dispatched it) at `bound_at`, the task's claim time; see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None}
-    cut, tail = held["cut"], held["tail"]
+    cut, tail, done = held["cut"], held["tail"], held.get("done")
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
     fresh = []
     for s in incoming:
@@ -156,7 +166,7 @@ def apply(
             fresh.append(s)
     raw = sorted([*map(signal_of, tail), *fresh], key=lambda s: s.time)
     settled, carry = held["rows"], held["carry"]
-    p = len(raw) if ended else _settle_point(raw, bool(settled))
+    p = len(raw) if ended else _settle_point(raw, bool(settled or done))
     if p:
         added, carry = _fold(raw[:p], carry, bound, bound_at)
         settled, cut = [*settled, *added], raw[p - 1].time
@@ -166,12 +176,26 @@ def apply(
         late = [row["step"]["key"] for row in settled if not row["named"]]
         settled = [{**row, "named": True, "step": {**row["step"], "task": bound}} for row in settled]
     stored = {
-        "rows": settled,
+        "rows": [] if bound else settled,
         "tail": [known[s.key] or asdict(s) for s in raw[p:]],
         "cut": cut,
         "carry": carry,
     }
-    return Folded(stored, [*settled, *open_rows], end, frozenset(late))
+    after = _done_with(done, settled) if bound and settled else done
+    if after:
+        stored["done"] = after
+    before = done or _nothing()
+    return Folded(stored, [*settled, *open_rows], end, len(settled), before, frozenset(late))
+
+
+def _done_with(done: dict[str, Any] | None, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    held = done or _nothing()
+    cases = cases_of(rows, held["case"])
+    return {
+        "calls": session_totals(steps_of(rows), held["calls"]),
+        "cost": cost_of(rows, held["cost"]),
+        "case": cases[-1] if cases else None,
+    }
 
 
 def steps_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -179,10 +203,11 @@ def steps_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row["step"] for row in rows]
 
 
-def cost_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def cost_of(rows: list[dict[str, Any]], before: Iterable[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The `cost` fold of a session: one row per (task, skill) of its steps, as plain JSON data, with the steps, the
-    subagent's, the wasted ones, the seconds and the peak context `transition_cost` sums per cell."""
-    cost: dict[tuple[str | None, str], dict[str, Any]] = {}
+    subagent's, the wasted ones, the seconds and the peak context `transition_cost` sums per cell. `before` is the fold
+    of the rows ahead of `rows`, which these are added to."""
+    cost: dict[tuple[str | None, str], dict[str, Any]] = {(c["task"], c["skill"]): {**c} for c in before}
     for row in rows:
         step = row["step"]
         if not step["captured"] or step["origin"] == "auxiliary":

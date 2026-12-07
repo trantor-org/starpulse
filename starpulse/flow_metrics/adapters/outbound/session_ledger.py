@@ -11,11 +11,13 @@ go on meanwhile; it takes that lock (`BEGIN IMMEDIATE`) only to write. Instead t
 turns, so each folds what the last one stored and a session's arrive in order; all of them come from the one process that
 runs the receiver.
 
-The lists of a fold that only grow are kept apart, in `signal_fold_parts`, so a fold writes what it added
-rather than rewriting them whole: the ledger's settled step rows (`ledger`) and its signals not yet settled (`tail`), and
-the `spend` fold's settled steps. A part is the slice of such a list one fold added, under that fold's revision; the list
-is its parts in revision order, then what the `signal_folds` row holds. A fold rewrites a part only to drop what left the
-list or to change what a fold changed in place, as a session naming its first task names its settled steps'.
+The lists of a fold that grow are kept apart, in `signal_fold_parts`, so a fold writes what it added
+rather than rewriting them whole: the ledger's signals not yet settled (`tail`), its settled step rows (`ledger`) and
+the `spend` fold's settled steps. A part is the slice of such a list one fold added, under
+that fold's revision; the list is its parts in revision order, then what the `signal_folds` row holds. A fold rewrites a
+part only to change or drop what it holds. The fold that first sees the task actor's binding reads the settled rows,
+names them, bills them and keeps their totals in the `ledger` row; from then on an export reads no settled part, only
+appends them, for the release before this one, which folds a session from every row.
 
 The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
 tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step
@@ -73,7 +75,11 @@ _SETTLED = text(
 
 _PARTS = (
     select(signal_fold_parts.c.view, signal_fold_parts.c.part, signal_fold_parts.c.result)
-    .where(signal_fold_parts.c.harness == bindparam("harness"), signal_fold_parts.c.session == bindparam("session"))
+    .where(
+        signal_fold_parts.c.view.in_(bindparam("views", expanding=True)),
+        signal_fold_parts.c.harness == bindparam("harness"),
+        signal_fold_parts.c.session == bindparam("session"),
+    )
     .order_by(signal_fold_parts.c.part)
 )
 
@@ -89,10 +95,18 @@ def whole_spend(db: Connection, folds: list[dict[str, Any]]) -> list[dict[str, A
     return [{**fold, "steps": [*settled.get((fold["harness"], fold["session"]), ()), *fold["steps"]]} for fold in folds]
 
 
-def _parts(db: Connection, harness: str, session: str) -> dict[str, dict[int, list[dict[str, Any]]]]:
+def _parts(db: Connection, harness: str, session: str, billed: bool) -> dict[str, dict[int, list[dict[str, Any]]]]:
+    """The parts a fold of the session may change: its settled `ledger` and `spend` ones only until its binding has
+    `billed` them."""
     held: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(dict)
-    for row in db.execute(_PARTS, {"harness": harness, "session": session}):
-        held[row.view][row.part] = row.result
+
+    def read(*views: str) -> None:
+        for row in db.execute(_PARTS, {"views": views, "harness": harness, "session": session}):
+            held[row.view][row.part] = row.result
+
+    read(*((TAIL,) if billed else (LEDGER, TAIL)))
+    if held[LEDGER]:
+        read("spend")
     return held
 
 
@@ -176,8 +190,8 @@ class SessionLedger:
             ).first()
             if ended and not held:
                 return []
-            parts = _parts(db, harness, session)
             bound, bound_at = session_tasks.bound(db, harness, session)
+            parts = _parts(db, harness, session, bool(bound and held and "done" in held.result))
             db.rollback()
             # The fold is the costly part, so every other writer of the store goes on while it runs.
             fold = self._fold(held and held.result, parts, bound, bound_at, harness, session, batch, ended)
@@ -241,10 +255,10 @@ class SessionLedger:
             "tail": [*chain(*parts[TAIL].values()), *stored.get("tail", ())],
         }
         folded = ledger.apply(state, batch, ended, bound=bound, bound_at=bound_at)
-        finished = cases_of(folded.rows)
+        finished = cases_of(folded.rows, folded.done["case"])
         current = finished.pop() if finished else None
         taken, untaken, given, pending = ledger.given(state, folded)
-        settled = folded.state["rows"]
+        settled = folded.rows[: folded.settled]
         grown = {
             TAIL: folded.state["tail"],
             LEDGER: settled,
@@ -252,8 +266,8 @@ class SessionLedger:
         }
         results: dict[str, Any] = {
             LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
-            "calls": session_totals(ledger.steps_of(folded.rows)),
-            "cost": ledger.cost_of(folded.rows),
-            "spend": ledger.spend_of(folded._replace(rows=folded.rows[len(settled) :]), harness, session),
+            "calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
+            "cost": ledger.cost_of(folded.rows, folded.done["cost"]),
+            "spend": ledger.spend_of(folded._replace(rows=folded.rows[folded.settled :]), harness, session),
         }
         return _Fold(finished, [current] if ended and current else [], taken, untaken, grown, results)
