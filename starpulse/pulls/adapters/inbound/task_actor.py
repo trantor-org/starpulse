@@ -2688,6 +2688,9 @@ class TaskActor:
             reentered = parked and entered
             if not operators and self._memory.of(name).get("resumed") == _REVIEW_RESUME:
                 self._memory.keep(name, resumed=None)  # Review's try, not the working lane's
+            owed = not operators and self._memory.has(name, "release_due")
+            if owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
+                self._memory.keep(name, release_due=None, resumed=None)
             if self._memory.has(name, "resumed") and not reentered:
                 if unreachable and not operators:
                     logger.warning("task actor: %s holder unreachable after its one resume", name)
@@ -2698,7 +2701,7 @@ class TaskActor:
             items = agent.get("criteria", ())
             opened = open_criteria(items)
             if not operators:
-                if not self._memory.has(name, "release_due"):  # a release owes its session whatever work is left
+                if not owed:  # a release owes its session whatever work is left
                     if not agent["prs"] and not opened and not unreachable:
                         return
                     if agent["prs"] and self._ended_unproved(agent) is False:
