@@ -21,7 +21,6 @@ class SchedulerConfig(Protocol):
     board_type: str
     board: Mapping[str, object]
     scheduler: Scheduler
-    session_start_url: str | None
     bridge: _Bridge
     account_room_alert: str | None
     harness: str
@@ -36,4 +35,4 @@ def scheduler_fixed_blocks(config: SchedulerConfig) -> tuple:
 
 def scheduler_live_blocks(config: SchedulerConfig) -> tuple:
     """What of `config` the runtime is built from; a change to anything else needs no rebuild."""
-    return (config.scheduler, config.session_start_url, config.account_room_alert, config.harness)
+    return (config.scheduler, config.account_room_alert, config.harness)

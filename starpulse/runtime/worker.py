@@ -146,9 +146,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(1, f"{path}: {exc}\n")
     if args.context == "scheduler":
         from starpulse.bridge.account_room import account_room
-        from starpulse.runtime.capacity import session_capacity
         from starpulse.scheduler.bin import scheduler_worker
-        from starpulse.sessions.adapters.outbound.session_start import starter
 
         return scheduler_worker.main(
             argv,
@@ -156,10 +154,8 @@ def main(argv: list[str] | None = None) -> None:
             **loader,
             worker_board=scheduler_board,
             hold=hold,
-            starter=starter,
             delivered=own_pull_merged,
             rooms=account_room,
-            capacity=session_capacity,
         )
     if args.context == "runs":
         from starpulse.runs.bin import runs_worker

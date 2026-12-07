@@ -9,6 +9,8 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from starpulse.board.model.markdown import PROVEN_CITATION
+
 __all__ = [
     "OPERATOR_ANSWER",
     "accepting_met",
@@ -16,6 +18,7 @@ __all__ = [
     "commits",
     "expect_dates",
     "meet_answer",
+    "proves_answer",
     "questions",
     "stop_entries",
     "subjects",
@@ -27,8 +30,9 @@ EVENT = "event"
 OPERATOR_ANSWER = "operator_answer"
 _Entries = Sequence[dict[str, Any]]
 #: A comment that opens as an answer, alone or after the move it requests: one that only quotes the line is none.
-#: Group 1 is the opening of the citation, without which the comment records no answer.
-_ANSWER = re.compile(r"(?:Move requested: [^.\n]+\. )?Operator answer\b( \()?")
+#: Group 1 is the opening of the citation, without which the comment records no answer; group 2 is a proven one
+#: (`PROVEN_CITATION`), never an `agent:` one, which is an agent's own words and meets nothing.
+_ANSWER = re.compile(rf"(?:Move requested: [^.\n]+\. )?Operator answer\b( \()?({PROVEN_CITATION}\):)?")
 
 
 def expect_dates(entries: _Entries) -> list[str]:
@@ -68,13 +72,20 @@ def questions(entries: _Entries) -> list[str]:
     return [each["subject"] for each in entries if each["kind"] == OPERATOR_ANSWER]
 
 
+def proves_answer(text: str) -> bool:
+    """Whether `text` opens as a proven cited answer, never an `agent:` one."""
+    found = _ANSWER.match(text.strip())
+    return bool(found and found[2])
+
+
 def meet_answer(held: _Entries, comments: Sequence[str]) -> None:
-    """Mark the unmet `operator_answer` criterion met by the first of `comments` that is a cited answer, its evidence.
-    Refuse an answer lacking the `(` citation opening, which would leave the answered question unmet."""
+    """Mark the unmet `operator_answer` criterion met by the first of `comments` that is a proven cited answer, its
+    evidence. Refuse an answer lacking the `(` citation opening, which would leave the answered question unmet; an
+    `agent:` citation records and meets nothing."""
     unmet = [each for each in held if _unmet_answer(each)]
     answers = [found for each in comments if (found := _ANSWER.match(each.strip()))]
-    cited = next((found.string for found in answers if found[1]), None)
-    if unmet and answers and not cited:
+    cited = next((found.string for found in answers if found[2]), None)
+    if unmet and answers and not any(found[1] for found in answers):
         raise ValueError(
             "this comment lacks the `Operator answer (` citation, so the question would stay unmet: "
             "record the answer with `backlog-task answer`"

@@ -7,7 +7,6 @@ start is kept waiting in the event log, where the actor that wants it and the sc
 import time
 from collections.abc import Callable, Collection, Mapping
 
-from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 
@@ -43,21 +42,16 @@ class Capacity:
             self.withdraw(task)
             return True
         kept = start_requests.waiting(self._log).get(task)
-        row = {"verb": verb, "at": kept["at"] if kept else time.time(), "slot": slot}
+        row = {
+            **(kept or {}),
+            "verb": verb,
+            "at": kept["at"] if kept else time.time(),
+            "slot": slot,
+        }  # what its asker kept stays
         row["dimension"] = refused[0] if refused else ""
         if row != kept:  # each write wakes every waiter's retry
             start_requests.wait(self._log, task, row)
         return refused is None
-
-    def gated(self, start: Callable[..., str]) -> Callable[..., str]:
-        """`start` refusing with `StartFailedError`, which names why, while there is no room for the task's process."""
-
-        def gate(task: str, **options: object) -> str:
-            if refused := self.refused(task):
-                raise StartFailedError(refused[1])
-            return start(task, **options)
-
-        return gate
 
     def withdraw(self, task: str) -> None:
         """Stop `task`'s start waiting: it was sent, or is no longer needed."""

@@ -61,11 +61,9 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.markdown import (
-    AGENT_ANSWER,
     ANSWER_COMMENT,
     ASK_REQUEST,
     FREEZE_REQUEST,
-    HOLDER_ANSWER,
     UNFREEZE_REQUEST,
     answer_session,
     attention_reason,
@@ -298,6 +296,8 @@ _FREEZES = ("freeze_requested", "unfreeze_requested")
 _OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
+_PICK = "pick"  # the scheduler picked a task: the actor starts its session
+_KEPT = (_LAUNCH, _POLICY, _PICK)  # the starts that wait in the log until sent
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
@@ -479,7 +479,7 @@ class TaskActor:
         log: EventLog | None = None,
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
-        session_start: Callable[[str, str, str], None] | None = None,
+        session_start: Callable[..., None] | None = None,
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
@@ -2864,7 +2864,7 @@ class TaskActor:
             if parked and not rebound:
                 description = (self._feed.task(name) or {}).get("description", "")
                 text = needs_attention_text(description)
-                answered = AGENT_ANSWER in text
+                answered = operator_answered(description) and not same_session(session, answer_session(text))
                 if not answered and _unstarted_why(session) in text:
                     logger.info(
                         "task actor: a dispatch of %s to %s was not acted on: the replay of the dispatch it is parked for"
@@ -2920,11 +2920,10 @@ class TaskActor:
     def _follow_answer(self, name: str, section: str) -> None:
         """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
         read, is woken, and a task whose holder ended gets a session through start unless an open incident covers it, the
-        answer being progress no earlier resume answered. A holder's own answer, or one citing its session, tells
-        nobody."""
+        answer being progress no earlier resume answered. One citing the holder's own session tells nobody."""
         with self._lock:
             blocked = self._park_on_covering(name) or bool(self._covering_blockers(name))  # parked now, or already
-        if HOLDER_ANSWER in section or same_session(self._holder(name), answer_session(section)):
+        if same_session(self._holder(name), answer_session(section)):
             return
         if self._idle is None or self._port.alive(name) is not False:
             self._wake_answered(name)
@@ -3305,7 +3304,7 @@ class TaskActor:
                 self._memory.keep(name, resume_held=None)
             self._stop_waiting(name)  # answered already: a session since
             return
-        if row["verb"] in (_LAUNCH, _POLICY) and name in self._retrying:
+        if row["verb"] in _KEPT and name in self._retrying:
             return  # its retry sends it
         if refused := self._capacity.refused(name, row["slot"]):
             self._await_headroom(refused[0])
@@ -3313,7 +3312,7 @@ class TaskActor:
         self._blocked.discard(name)
         self._send(name, row["verb"])
         if (
-            row["verb"] not in (_LAUNCH, _POLICY)
+            row["verb"] not in _KEPT
             and name not in self._blocked
             and start_requests.waiting(self._log).get(name) == row
         ):
@@ -3327,12 +3326,14 @@ class TaskActor:
             self._send_launch(name)
         elif verb == _POLICY:
             self._send_policy(name)
+        elif verb == _PICK:
+            self._send_pick(name)
         else:
             self.holder_ended(name)
 
     def _send_launch(self, name: str) -> None:
         """Start a session on an unheld task the operator moved to In Progress, once Sessions has room for it."""
-        if self._launch is None:
+        if (launch := self._launch) is None:
             return
         with self._lock:
             now = self._feed.task(name, lean=True)
@@ -3341,17 +3342,8 @@ class TaskActor:
             return
         if not self._room(name, _LAUNCH, keep=True):  # waits until sent, so a restart sends it
             return
-        try:
-            self._launch(name)
-        except Exception as error:
-            if start_requests.transient(str(error)):
-                logger.warning("task actor: %s's session start is tried again: %s", name, error)
-                self._retry_later(name, lambda: self._send_launch(name))
-                return
-            logger.warning("task actor: no session could be started for %s: %s", name, error)
-            if self._log is not None:  # `start_failed` parks it with the reason
-                start_requests.fail(self._log, name, str(error))
-        self._stop_waiting(name)
+        if self._attempt(name, lambda: launch(name), lambda: self._send_launch(name)):
+            self._stop_waiting(name)
 
     def policy_start(self, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
@@ -3362,7 +3354,7 @@ class TaskActor:
 
     def _send_policy(self, name: str) -> None:
         """Start the session a policy asked for once Sessions has room for it; a task in the operator's lanes takes no slot."""
-        if self._session_start is None:
+        if (session_start := self._session_start) is None:
             return
         with self._lock:
             now = self._feed.task(name, lean=True)
@@ -3373,17 +3365,45 @@ class TaskActor:
         roles = self._feed.roles
         if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
             return
+        if self._attempt(
+            name, lambda: session_start(name, asked["prompt"], asked["holder"]), lambda: self._send_policy(name)
+        ):
+            self._policy_done(name)
+
+    def _send_pick(self, name: str) -> None:
+        """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the
+        prompt. The actor's own read of the task may not show it yet, so the start waits on room alone: the session
+        service refuses a task that is not startable."""
+        if (session_start := self._session_start) is None or self._log is None:
+            return
+        row = start_requests.waiting(self._log).get(name)
+        if row is None or row["verb"] != _PICK:
+            return
+        if self._alive(name):
+            self._stop_waiting(name)  # a live session holds it: nothing to start
+            return
+        if not self._room(name, _PICK, keep=True):
+            return
+        if self._attempt(
+            name,
+            lambda: session_start(name, row["prompt"], "", row.get("profile", "")),
+            lambda: self._send_pick(name),
+        ):
+            self._stop_waiting(name)
+
+    def _attempt(self, name: str, start: Callable[[], object], again: Callable[[], None]) -> bool:
+        """Run `start`; whether it is over: a transient refusal runs `again` once the start bound passes, any other failure is kept for `start_failed` to park."""
         try:
-            self._session_start(name, asked["prompt"], asked["holder"])
+            start()
         except Exception as error:
             if start_requests.transient(str(error)):
-                logger.warning("task actor: %s's policy session start is tried again: %s", name, error)
-                self._retry_later(name, lambda: self._send_policy(name))
-                return
+                logger.warning("task actor: %s's session start is tried again: %s", name, error)
+                self._retry_later(name, again)
+                return False
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._log is not None:  # `start_failed` parks it with the reason
                 start_requests.fail(self._log, name, str(error))
-        self._policy_done(name)
+        return True
 
     def _policy_done(self, name: str) -> None:
         with self._lock:

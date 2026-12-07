@@ -7,19 +7,16 @@ imported at the top of `starpulse.runtime.server`, so the Delivery worker's impo
 import threading
 import time
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Board, Written
+from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.adapters.pressure import watch
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.adapters.runtime import build as build_scheduler
 from starpulse.scheduler.bin.blocks import SchedulerConfig
-from starpulse.sessions.adapters.outbound.builtin_start import scheduler_starter
-from starpulse.sessions.capacity import Capacity
 
 
 def _aside(end: Callable[[str, str], bool] | None) -> Callable[[str], None]:
@@ -31,29 +28,22 @@ def _aside(end: Callable[[str, str], bool] | None) -> Callable[[str], None]:
 
 def start_scheduler(
     config: SchedulerConfig,
-    base: Path,
     feed: BoardFeed,
-    board: Board,
     log: EventLog,
     stop: StopEvent,
     probe: Callable[[], Mapping[str, float]] | None = None,
     publish: Callable[[str, dict[str, Any]], None] | None = None,
     *,
-    starter: Callable[..., Any],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     clock: Callable[[], float] = time.time,
-    capacity: Callable[..., Capacity] | None = None,
 ) -> Runtime:
     """The scheduler's runtime with its sampler and dispatch loop running on daemon threads until `stop` is set.
 
-    The loop admits from the lane `[scheduler] lane` names (else the board's initial lane), starts a session through
-    `session_start_url` (else the built-in tmux starter in `base`), refused by the Sessions `capacity` while it has no room.
-    `runtime` passes `capacity`, `starter`, `delivered` and `rooms` (the check that an account has room, which wakes the loop when room frees), as no context imports them.
+    The loop admits from the lane `[scheduler] lane` names (else the board's initial lane) and hands each pick to the
+    task actor, which starts the session once Sessions has room; the scheduler starts none itself.
+    `runtime` passes `delivered` and `rooms` (the check that an account has room, which wakes the loop when room frees), as no context imports them.
     """
-
-    def claim(task: str, comment: str) -> Written:
-        return board.edit(task, {}, comment)
 
     def merged(agent: Mapping[str, Any]) -> bool:
         return delivered(log, agent)
@@ -68,16 +58,17 @@ def start_scheduler(
         if started and started[0].loop is not None:
             started[0].loop.wake()
 
-    start = scheduler_starter(config.session_start_url, base, harness)
-    if capacity is not None:  # Sessions refuses a Ready dispatch it has no room for
-        start = capacity(config.scheduler, log, feed).gated(start)
+    def hand_over(task: str, *, verb: str = "Start", profile: str | None = None, **_: object) -> str:
+        """The pick as the one waiting start the task actor sends; no session address."""
+        start_requests.pick(log, task, clock(), verb, profile or "")
+        return ""
+
     runtime = build_scheduler(
         config.scheduler,
         log,
         feed,
         probe,
-        start=start,
-        claim=claim,
+        start=hand_over,
         merged=merged,
         lane=lane,
         clock=clock,

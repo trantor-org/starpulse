@@ -24,7 +24,6 @@ from starpulse.scheduler.adapters.remote import follow_wakes, publisher
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.bin.blocks import SchedulerConfig, scheduler_fixed_blocks, scheduler_live_blocks
 from starpulse.scheduler.bin.scheduler_service import start_scheduler
-from starpulse.sessions.capacity import Capacity
 
 logger = logging.getLogger(__name__)
 
@@ -37,23 +36,17 @@ class Scheduler:
     def __init__(
         self,
         config: SchedulerConfig,
-        base: Path,
-        board: Board,
         feed: BoardFeed,
         log: EventLog,
         probe: Callable[[], Mapping[str, float]] | None = None,
         *,
-        starter: Callable[..., Any],
         delivered: Callable[[EventLog, Mapping[str, Any]], bool],
         rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
-        capacity: Callable[..., Capacity] | None = None,
     ) -> None:
         self._config = config
-        self._starter = starter
         self._delivered = delivered
         self._rooms = rooms
-        self._capacity = capacity
-        self._built = (base, board, feed, log)
+        self._built = (feed, log)
         self._probe = probe
         self._stop = StopEvent()
         self._wakes = threading.Event()
@@ -62,23 +55,24 @@ class Scheduler:
     def start(self) -> None:
         """Start the sampler and the loop of the running config, each ending when `stop` is called, and wake the loop
         for each setting `serve` writes."""
-        base, board, feed, log = self._built
+        feed, log = self._built
         self._stop = stop = StopEvent()
         self.runtime = start_scheduler(
             self._config,
-            base,
             feed,
-            board,
             log,
             stop,
             probe=self._probe,
             publish=publisher(log, feed),
-            starter=self._starter,
             delivered=self._delivered,
             rooms=self._rooms,
-            capacity=self._capacity,
         )
-        follow_wakes(log, self._wake, stop)
+        follow_wakes(log, self._wake, stop, self._failed)
+
+    def _failed(self) -> None:
+        runtime = self.runtime
+        if runtime is not None and runtime.loop is not None:
+            runtime.loop.note_failed()
 
     def _wake(self) -> None:
         runtime = self.runtime
@@ -121,26 +115,14 @@ def start(
     *,
     load: Callable[[Path | None], SchedulerConfig],
     worker_board: Callable[..., tuple[Board, BoardFeed]],
-    starter: Callable[..., Any],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
-    capacity: Callable[..., Capacity] | None = None,
 ) -> Callable[[], None]:
     """Start the sampler and the dispatch loop over `log` and return their reload once the loop has ticked once, so
     nothing started after this competes with that pass; the threads are daemons that end with the process.
     Raises `ValueError` as `worker_board` does."""
-    board, feed = worker_board(config, base, log, stop)
-    scheduler = Scheduler(
-        config,
-        base,
-        board,
-        feed,
-        log,
-        starter=starter,
-        delivered=delivered,
-        rooms=rooms,
-        capacity=capacity,
-    )
+    _, feed = worker_board(config, base, log, stop)
+    scheduler = Scheduler(config, feed, log, delivered=delivered, rooms=rooms)
     scheduler.start()
     if scheduler.runtime is not None and scheduler.runtime.loop is not None:
         _await_first_pass(scheduler.runtime.loop.first_pass, stop)
@@ -164,10 +146,8 @@ def main(
     load: Callable[[Path | None], SchedulerConfig],
     worker_board: Callable[..., tuple[Board, BoardFeed]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
-    starter: Callable[..., Any],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
-    capacity: Callable[..., Capacity] | None = None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -188,10 +168,8 @@ def main(
             stop,
             load=load,
             worker_board=worker_board,
-            starter=starter,
             delivered=delivered,
             rooms=rooms,
-            capacity=capacity,
         )
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
