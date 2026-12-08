@@ -18,7 +18,6 @@ internal and can change in any release.
   when any key was refused, the others still archived (an agent's archive of an open task is a request the task actor carries out); `task restore TASK`, which returns `{task}` and is refused (exit 1) for a task that is open, not archived or
   whose file name is taken; `task retire TASK`, which returns `{task}` and is refused (exit 1) for a task that is open;
   `task retired TASK`, `--milestone` or `--ids` (a call giving none is a usage error), which returns `{tasks}`, each `{task, name, text}`, or `{task, dependencies}` with `--ids`; `task cold-done`, which returns `{tasks}`, every Done task past its hot day, newest first; `task complete TASK`, which returns `{task}` and is refused (exit 1) for a task that is not Done;
-  `task dispatch TASK --session S`, which returns `{ok, task, session, reason, skill, not_live}` and is refused (exit 1) when another session holds the task or the lane is wrong; the task actor pins the session from the event it publishes, so the reply is not the pin;
   `task park TASK`, which returns `{ok, task, to, assignee, reason, skill}` ([cli](cli.md)) and is refused (exit 1) with the reason and skill of the guard or rule that judged it; and
   `task checkpoint-ac TASK CRITERION EVIDENCE`, which returns `{task, criterion, changed}` and is refused (exit 1) for a
   criterion the task lacks. Each exits 0 on success, 1 refused, 2 usage, 3 when the board cannot write tasks and, for
@@ -240,7 +239,7 @@ op. A `PATCH` sends only the changed fields, each with the value read in `base`,
 `dependencies`, `needsAttention` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`
-completes; `retired: true` retires; `assignee` alone dispatches. A change the board's rules refuse answers 409 with the
+completes; `retired: true` retires; `assignee` is refused, since `POST /api/tasks/{id}/start` pins the session it starts. A change the board's rules refuse answers 409 with the
 reason, the task actor moves the lane after the answer, and `PUT` on a task answers 405.
 
 A write names its actor, which `unless_actor` matches. `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}` and `DELETE /api/tasks/{id}`

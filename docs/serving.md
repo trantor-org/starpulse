@@ -1632,5 +1632,5 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 `starpulse init [--dir DIR] [--harness claude-code]` scaffolds a first install: `starpulse.toml` (a native `[board]` with
 one `[[board.guards]]` rule, a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`), `board.yaml`
-(five States, every role declared; a created Task waits in Backlog, which `task dispatch` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
+(five States, every role declared; a created Task waits in Backlog, which `POST /api/tasks/{id}/start` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
 token, and writes nothing, naming the file on stderr and exiting 1, when any of the files exists.

@@ -143,7 +143,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 ),
             ),
             op=Op(
-                "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, ask for a freeze or unfreeze, or dispatch a session to it",
+                "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, or ask for a freeze or unfreeze",
                 BODIES["task_patch"],
                 TaskPatchRequest,
             ),
