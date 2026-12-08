@@ -825,7 +825,7 @@ def _board() -> dict:
 
 @board("columns")
 def _columns(info: strawberry.Info) -> list[dict]:
-    return _prioritised(info.context["feed"].machines["board"]["states"])
+    return _prioritised([s for s in info.context["feed"].machines["board"]["states"] if not s.get("hidden")])
 
 
 def _prioritised(states: list[dict]) -> list[dict]:

@@ -235,6 +235,6 @@ def board_columns(
                 ],
             }
             for column in board["machine"]["states"]
-            if not state or column["id"] == state
+            if not column.get("hidden") and (not state or column["id"] == state)
         ]
     }

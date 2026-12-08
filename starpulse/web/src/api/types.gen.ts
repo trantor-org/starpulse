@@ -2385,6 +2385,11 @@ export interface components {
              * @default 0
              */
             priority?: number;
+            /**
+             * @description Whether no lane, count or scheduler sees the state: the board draws no column for it.
+             * @default false
+             */
+            hidden?: boolean;
         };
         /**
          * MachineStep
