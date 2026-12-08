@@ -145,8 +145,8 @@
           "minimum": 0
         },
         "role": {
-          "description": "What this state is for, so StarPulse code reads the role and never the state's name: resting (a task rests here), waiting_on_fact (it leaves when a fact holds) or waiting_on_person (it leaves when a person acts). A state flagged initial or final has that role already.",
-          "enum": ["resting", "waiting_on_fact", "waiting_on_person"]
+          "description": "Which of the engine's five points this state is, so StarPulse code reads the role and never the state's name: ready (a task waits to be picked up), working (a session works it), review (it waits on its pull request), attention (it waits on a person) or done (the work is done). Each is optional and a role no state declares is off for the machine. A state flagged initial has that role already and one flagged final has it unless it declares a role, as a final state does that declares done.",
+          "enum": ["ready", "working", "review", "attention", "done"]
         },
         "uuid": {
           "description": "The stored state's id. Carry it to keep the id when the state is re-keyed; a state without one keeps the id its key held.",

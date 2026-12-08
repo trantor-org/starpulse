@@ -9,7 +9,7 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 
 const LANES = { ready: "Ready", waiting: "Waiting", in_progress: "In Progress", review: "Review", needs_attention: "Needs attention", done: "Done" };
-const TYPES = { ready: "initial", waiting: null, in_progress: "resting", review: "waiting_on_fact", needs_attention: "waiting_on_person", done: "final" };
+const TYPES = { ready: "initial", waiting: null, in_progress: "working", review: "review", needs_attention: "attention", done: "final" };
 const board = () => ({ cards: [], names: LANES, types: TYPES, roles: LIFECYCLE_ROLES, settled: [] }) as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
@@ -37,9 +37,9 @@ afterEach(() => {
 describe("a column header's type glyph", () => {
   it.each([["#cols section", "desktop header"], ["#kb .lanes button", "phone lane tab"]])("draws the declared type in the %s", (site) => {
     const sel = (lane: string) => host.querySelector<SVGElement>(`${site}[data-lane=${lane}] svg.rg`);
-    expect(sel("in_progress")?.dataset.type).toBe("resting");
-    expect(sel("in_progress")?.getAttribute("aria-label")).toBe("Type: resting");
-    expect(sel("needs_attention")?.getAttribute("aria-label")).toBe("Type: waiting on a person");
+    expect(sel("in_progress")?.dataset.type).toBe("working");
+    expect(sel("in_progress")?.getAttribute("aria-label")).toBe("Type: working");
+    expect(sel("needs_attention")?.getAttribute("aria-label")).toBe("Type: attention");
   });
 
   it.each([["#cols section"], ["#kb .lanes button"]])("marks a state that declares no type in the %s", (site) => {

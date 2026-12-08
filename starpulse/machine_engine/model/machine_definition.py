@@ -1,7 +1,7 @@
 """Compile a YAML machine definition to a `Machine` class.
 
 A machine is declared in YAML and validated against `machine.schema.json`, the
-published schema. States carry `initial` or `final`, or a `role` (`resting`, `waiting_on_fact`, `waiting_on_person`) that `role_of` answers by state, so code reads roles and never a deployment's state names; each event lists
+published schema. States carry `initial` or `final`, or a `role` (`ready`, `working`, `review`, `attention`, `done`; each optional) that `role_of` answers by state, so code reads roles and never a deployment's state names; each event lists
 transitions from one or more states to one state. A guard is a `when:` field match on the event that fires the
 transition (`equals`, `in`, `exists`). Config holds no expressions or code, so a shared definition is never executable.
 
@@ -164,7 +164,7 @@ def writers_of(machine: type[Machine]) -> Mapping[str, tuple[Writer, ...]]:
 
 
 def role_of(compiled: Compiled, state: str) -> str | None:
-    """The role `state` plays in the machine: `initial` or `final` from its flags, else the `role:` it declares, else `None`.
+    """The role `state` plays in the machine: `initial` from its flag, else the `role:` it declares, else `final` from its flag, else `None`.
 
     Raises `KeyError` for a state the machine lacks."""
     return compiled.roles[state]
@@ -304,4 +304,6 @@ def _sources(transition: Mapping[str, Any]) -> list[str]:
 
 
 def declared_role(declared: Mapping[str, Any]) -> str | None:
-    return "initial" if declared.get("initial") else "final" if declared.get("final") else declared.get("role")
+    return (
+        "initial" if declared.get("initial") else declared.get("role") or ("final" if declared.get("final") else None)
+    )

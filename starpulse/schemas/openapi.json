@@ -10445,7 +10445,7 @@
               }
             ],
             "default": null,
-            "description": "The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none."
+            "description": "The type the machine declares the state: `initial`, `final`, `ready`, `working`, `review`, `attention` or `done`; null when it declares none."
           },
           "priority": {
             "default": 0,
@@ -13073,7 +13073,7 @@
               }
             ],
             "default": null,
-            "description": "Where the work is done: a resting State, else the final one."
+            "description": "Where the work is done: the State that declares `done`."
           },
           "working": {
             "anyOf": [

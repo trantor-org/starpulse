@@ -537,7 +537,7 @@ type MachineState {
   final: Boolean!
 
   """
-  The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
+  The type the machine declares the state: `initial`, `final`, `ready`, `working`, `review`, `attention` or `done`; null when it declares none.
   """
   role: String
 
@@ -1094,7 +1094,7 @@ type StateRoles {
   """Where a task is settled for good."""
   final: String
 
-  """Where the work is done: a resting State, else the final one."""
+  """Where the work is done: the State that declares `done`."""
   done: String
 
   """Where a session works a task."""
