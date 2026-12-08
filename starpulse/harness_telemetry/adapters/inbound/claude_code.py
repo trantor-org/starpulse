@@ -91,6 +91,8 @@ class ClaudeCodeAdapter:
             return True
         first = self.settled.get(log.session) != log.prompt
         self.settled[log.session] = log.prompt
+        if not first:
+            logger.info("settle of session %s dropped: prompt %s already settled", log.session, log.prompt)
         return first
 
     def _ended(self, log: LogEvent, at: float) -> dict:
