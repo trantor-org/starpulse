@@ -2,7 +2,7 @@
 
 It is the pull request store's projection from the machine events and the webhook deliveries, the task actor and the
 release of dependents. It reads the config and the history database `serve` does and meets `serve` only in the event log
-(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection there and relays the actor's metrics. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
+(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection in a key-value bucket and relays the actor's metrics through the log. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
 loops in the same process.
 """
 
@@ -18,6 +18,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.store import StaleVersion
@@ -51,9 +52,11 @@ class Delivery:
         pins: GitHub,
         start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
         *,
+        state: Bucket,
         resume: bool = False,
     ) -> None:
         self._config = config
+        self._state = state
         self._built = (board, feed, log, pulls, pins)
         self._start_delivery = start_delivery
         self._stop = StopEvent()
@@ -76,7 +79,7 @@ class Delivery:
                 pulls,
                 pins,
                 stop,
-                after_project=Publisher(log, feed).publish,
+                after_project=Publisher(self._state, feed).publish,
             )
         except ValueError:
             stop.set()
@@ -145,6 +148,8 @@ def start(
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
+    state: Bucket,
+    saved: Bucket,
 ) -> Callable[[], None]:
     """Start the Delivery loops over `log`, each ending when `stop` is set, and return their reload. Raises
     `ValueError` as `worker_board` and `start_delivery` do. A standby start (`go`) folds its replica read-only, calls
@@ -152,7 +157,8 @@ def start(
     board, feed = worker_board(config, base, log, stop)
     # the task actor records the lane of each write it makes under its own name; the placements of the Board are `serve`'s
     feed.record_lanes(history_store(config, base, feed.machines), log)
-    Projected(log, feed).apply()  # the pull request answers the pins read: the Board's checkpoint no longer holds them
+    # the pull request answers the pins read: the Board's checkpoint no longer holds them
+    Projected(state, feed).restore()
     if go is not None:
         if prepared is not None:
             prepared()
@@ -168,8 +174,8 @@ def start(
     # a store that holds records was built by the replays before; a new or wiped one rebuilds from the whole retention.
     # Read before any loop writes a record, `pull_deliveries.start` included.
     resume = bool(store.repos())
-    announce_saves(store, log, stop)  # `serve` holds records in memory and takes each save from the database again
-    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, resume=resume)
+    announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
+    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, resume=resume)
     if config.github:  # a delivery writes its record whether or not a task cites the pull request
         pull_deliveries.start(config, log.engine, stop, store, log.signal_wake, delivery.merge_received, delivery.main_checked)
     stop.listen(delivery.stop)
@@ -188,6 +194,7 @@ def main(
     worker_board: Callable[..., tuple[Board, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
+    buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -204,6 +211,7 @@ def main(
     base = args.config.parent if args.config else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
     stop = StopEvent()
+    state, saved = buckets(config)
     if kept is not None:
         kept(log)
     try:
@@ -219,6 +227,8 @@ def main(
             start_delivery=start_delivery,
             go=go,
             prepared=prepared,
+            state=state,
+            saved=saved,
         )
     except ValueError as exc:
         stop.set()  # `worker_board` may have started its read model follower before the start refused

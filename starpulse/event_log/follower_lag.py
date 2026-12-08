@@ -42,7 +42,7 @@ class Behind:
         if self._since is None:
             self._keep(at)
 
-    def caught_up(self) -> None:
+    def at_head(self) -> None:
         if self._since is not None or not self._kept:
             self._keep(None)
 
@@ -51,7 +51,7 @@ class Behind:
         if self._clock() - appended > GRACE:
             self.since(appended)
         else:
-            self.caught_up()
+            self.at_head()
 
     def _keep(self, since: float | None) -> None:
         try:

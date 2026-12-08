@@ -193,11 +193,12 @@ def default_starters(
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
         from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
+        from starpulse.runtime import buckets
         from starpulse.runtime.writer_followers import feed_followers
 
         return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
-            followers=feed_followers(adapters), ready=shared.publish,
+            followers=feed_followers(adapters, buckets.state(config)), ready=shared.publish,
             snapshots=SnapshotStore(log.engine), go=go,
         )  # fmt: skip
 
@@ -215,20 +216,22 @@ def default_starters(
     def runs(own: threading.Event) -> Callable[[], None]:
         from starpulse.runs.bin import runs_worker
         from starpulse.runs.model import opt_in
+        from starpulse.runtime import buckets
 
         return runs_worker.start(
             config, path, base, log, own, load=load, adapters=opt_in.followed_by(adapters, None), worker_board=shared,
-            history_store=history_store,
+            history_store=history_store, state=buckets.state(config),
         )  # fmt: skip
 
     def adapter(name: str) -> Starter:
         def start(own: threading.Event) -> Callable[[], None]:
             from starpulse.runs.bin import adapter_worker
             from starpulse.runs.model import opt_in
+            from starpulse.runtime import buckets
 
             return adapter_worker.start(
                 config, path, base, log, own, load=load, worker_board=shared,
-                adapters=opt_in.followed_by(adapters, name),
+                adapters=opt_in.followed_by(adapters, name), state=buckets.state(config),
             )  # fmt: skip
 
         return start

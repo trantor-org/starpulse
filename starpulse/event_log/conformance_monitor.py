@@ -374,7 +374,7 @@ class Conformance:
             return self._stall_state()
 
     def _stall_state(self) -> dict[str, Any]:
-        if not (self.caught_up() and self._working and self._review):
+        if not (self.at_head() and self._working and self._review):
             return {}
         working = self._working_now()
         live = {task: last for task, last in self._active.items() if task in working}
@@ -398,7 +398,7 @@ class Conformance:
     def _harness_active(self, task: str) -> bool:
         return _HARNESS in self._judges and self._judges[_HARNESS].states(task) == {"active"}
 
-    def caught_up(self) -> bool:
+    def at_head(self) -> bool:
         """Whether both streams are read up to the entries they held when `follow` began."""
         return self._until is not None and all(
             self._cursors.get(stream, 0) >= last for stream, last in self._until.items()
@@ -422,11 +422,11 @@ class Conformance:
                 f'{OCCURRENCES_METRIC}{{machine="{escape_label(name)}",event="{escape_label(event)}"}} {count}\n'
                 for (name, event), count in self._occurrences.items()
             )
-            caught_up = self.caught_up()
+            at_head = self.at_head()
             entered = "".join(
                 f'{ENTERED_METRIC}{{lane="{escape_label(lane)}"}} {count}\n' for lane, count in self._entered.items()
             )
-            entered = entered if caught_up else ""
+            entered = entered if at_head else ""
             entered_head = (
                 f"# HELP {ENTERED_METRIC} {ENTERED_HELP}\n# TYPE {ENTERED_METRIC} counter\n" if entered else ""
             )
@@ -436,21 +436,21 @@ class Conformance:
                 remaining = f"# HELP {REMAINING_METRIC} {REMAINING_HELP}\n# TYPE {REMAINING_METRIC} gauge\n{REMAINING_METRIC} {left}\n"
             watched = ""
             if self._working and self._review:
-                if caught_up or self._review_after:
+                if at_head or self._review_after:
                     watched += (
                         f"# HELP {REVIEW_MOVES_METRIC} {REVIEW_MOVES_HELP}\n# TYPE {REVIEW_MOVES_METRIC} counter\n"
                         f"{REVIEW_MOVES_METRIC} {self._review_moves}\n"
                     )
-                if caught_up or self._open_tasks is not None:
+                if at_head or self._open_tasks is not None:
                     watched += (
                         f"# HELP {WORKING_METRIC} {WORKING_HELP}\n# TYPE {WORKING_METRIC} gauge\n"
                         f"{WORKING_METRIC} {len(self._working_now())}\n"
                     )
-                if caught_up and stalled:
+                if at_head and stalled:
                     watched += stalled_exposition(self._stall_state(), self._clock())
             return (
                 f"{counters}# HELP {OCCURRENCES_METRIC} {OCCURRENCES_HELP}\n# TYPE {OCCURRENCES_METRIC} counter\n"
-                f"{occurrences}{remaining}{entered_head}{entered}{watched}{self._exports() if caught_up else ''}"
+                f"{occurrences}{remaining}{entered_head}{entered}{watched}{self._exports() if at_head else ''}"
             )
 
     def checkpoint(self) -> dict[str, Any]:

@@ -947,7 +947,7 @@ file has no tracing setting.
 A span is named `<method> <route>` (`GET /api/docs/{id}`) and runs from the request's arrival to the last byte sent.
 Its attributes are `http.request.method`, `http.route`, `http.response.status_code`, `starpulse.workers_busy` and
 `starpulse.streams_open` (the request workers in use, the request itself included, and the streams open when it
-arrived), and `starpulse.caught_up_s` when the request waited for the workers' writes.
+arrived).
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 an `embed` for a search's vector, and a `sql` for each statement the request ran, with the statement's first 500

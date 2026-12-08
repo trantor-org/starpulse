@@ -39,7 +39,7 @@ from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.bridge.subjects import CHECKPOINT, STREAMS
 from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests
-from starpulse.event_log.caught_up import CaughtUp
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
@@ -49,10 +49,6 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.machine_engine.model.replay import initial
 from starpulse.pulls.adapters.inbound.delivery import (
-    PROJECTION as PULLS_PROJECTION,
-)
-from starpulse.pulls.adapters.inbound.delivery import (
-    SAVED_STREAM,
     Projected,
     metrics_of,
     refresh_on_save,
@@ -115,6 +111,7 @@ class Host:
     history_store: Callable[..., Any]
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
+    buckets: Callable[[Any], tuple[Bucket, Bucket]]
     github_metrics: Callable[..., Callable[[], str]]
     probes: Any
     static: Path
@@ -175,22 +172,22 @@ def serve_page(
     board.attach(log, drawn=feed.machines, search=search, docs=True)
     ready_lane = config.scheduler.eligible_lane(initial(feed.machines["board"]))
     feed.ready.set()
-    # no follower runs in this process: what the workers keep in the log is applied when a request reads it (`CaughtUp`)
-    caught_up = CaughtUp(log)
+    # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
+    state, saved = host.buckets(config)
     # the Ledger a pull or run update changes is rebuilt here, so the request that applies the update never waits on it
     ledgers = ThreadPoolExecutor(1, thread_name_prefix="ledger")
     feed.build_ledgers_on(ledgers)
-    # `starpulse worker board` keeps the claim refusals and verdicts as the deltas a stream replays
-    saved_after = log.head() or 0  # before the store loads: a save between the two is announced past it
     pulls = PullStore(log.engine)
     feed.on_relinked(
         lambda task: restater(model, pulls, feed.cited)([task])
     )  # a link moves the pull requests its row holds
-    caught_up.entries(SAVED_STREAM, refresh_on_save(pulls), saved_after)
+    saved.watch(refresh_on_save(pulls), stop)  # the first change set holds every save the store's load may have missed
     actor_metrics = None
     # `starpulse worker pulls` runs the context, as a child of this process or beside it; this process reads its
     # projection and asks it
-    caught_up.state(PULLS_PROJECTION, Projected(log, feed).apply)
+    pulled = Projected(state, feed)
+    pulled.restore()  # what the bucket holds now is drawn before the first request; the watch keeps it current
+    pulled.follow(stop)
     # the analytics routes read the per-session folds of the signal table; the `signal-folds` context of
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(log, feed.titled, in_cell=feed.in_cell)
@@ -198,10 +195,9 @@ def serve_page(
     # draws the workflows that worker keeps in the log, and starts a run only when the page asks; an opt-in
     # worker's instance also shows the page whether that worker's process runs
     watched = {name: opt_in.Liveness(log, name) for name in opted_in}
-    runs = runs_projection.Projected(log, feed, watched)
-    caught_up.state(runs_projection.PROJECTION, runs.apply)
-    if watched:
-        caught_up.every_read(runs.refresh)  # a worker that exits announces nothing to the log
+    runs = runs_projection.Projected(state, feed, watched)
+    runs.restore()
+    runs.follow(stop)  # an opt-in worker that exits announces nothing, so its liveness is followed too
     if config.task_actor:
         actor_metrics = metrics_of(log)
     host.announce(port)
@@ -292,7 +288,7 @@ def serve_page(
     # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
-    app = page_app(feed, snapshots, static, store, board, services, caught_up=caught_up)
+    app = page_app(feed, snapshots, static, store, board, services)
     try:
         httpd = PageServer(
             app,

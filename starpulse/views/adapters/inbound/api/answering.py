@@ -26,7 +26,6 @@ PLACE = "starpulse.place"  # in a request's scope: its place among the streams o
 WORKERS = (
     "starpulse.workers"  # in a request's scope: the limiter of the threads it runs on, the reserve for a light one
 )
-CAUGHT_UP_S = "starpulse.caught_up_s"  # in a request's scope: the seconds it waited to apply what the workers keep
 ROUTE = "starpulse.route"  # in a traced request's scope: its route template, the label a metric may carry
 RAN = "starpulse.ran"  # in a traced request's scope: what its worker thread calls once it has the request
 

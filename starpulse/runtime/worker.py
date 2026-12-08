@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> None:
     write_history_with_events(args.config)
     if args.context == "api":
         from starpulse.cli import doctor
-        from starpulse.runtime import listen, sched, wiring
+        from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, github_metrics
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
@@ -117,6 +117,7 @@ def main(argv: list[str] | None = None) -> None:
             history_store=history_store,
             contract=doctor.contract,
             readiness=_readiness,
+            buckets=buckets.both,
             github_metrics=github_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
@@ -159,6 +160,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     if args.context == "runs":
         from starpulse.runs.bin import runs_worker
+        from starpulse.runtime import buckets
         from starpulse.runtime.wiring import run_adapters
 
         return runs_worker.main(
@@ -168,16 +170,25 @@ def main(argv: list[str] | None = None) -> None:
             run_adapters=run_adapters,
             worker_board=worker_board,
             history_store=history_store,
+            state_bucket=buckets.state,
             hold=hold,
         )
     if (
         args.context in OPT_IN
     ):  # a run adapter's worker: the `contexts` child runs it, the runs worker leaves it its instances
         from starpulse.runs.bin import adapter_worker
+        from starpulse.runtime import buckets
         from starpulse.runtime.wiring import run_adapters
 
         return adapter_worker.main(
-            argv, parser, args.context, **loader, run_adapters=run_adapters, worker_board=worker_board, hold=hold
+            argv,
+            parser,
+            args.context,
+            **loader,
+            run_adapters=run_adapters,
+            worker_board=worker_board,
+            state_bucket=buckets.state,
+            hold=hold,
         )
     if args.context == "search":
         from starpulse.board.bin import search_worker
@@ -185,6 +196,7 @@ def main(argv: list[str] | None = None) -> None:
         return search_worker.main(argv, parser, **loader, hold=hold)
     if args.context == "board":
         from starpulse.board.bin import board_worker
+        from starpulse.runtime import buckets
         from starpulse.runtime.assembly import assemble
         from starpulse.runtime.read_model_follow import follow
         from starpulse.runtime.wiring import run_adapters
@@ -192,10 +204,11 @@ def main(argv: list[str] | None = None) -> None:
 
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
-            followers=lambda parser, config: feed_followers(run_adapters(parser, config)), hold=hold,
+            followers=lambda parser, config: feed_followers(run_adapters(parser, config), buckets.state(config)), hold=hold,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
     from starpulse.pulls.bin import pulls_worker
+    from starpulse.runtime import buckets
     from starpulse.runtime.delivery_wiring import start_delivery
     from starpulse.runtime.hold import announce_ready, go_event
     from starpulse.runtime.readiness import stamp
@@ -211,6 +224,7 @@ def main(argv: list[str] | None = None) -> None:
         worker_board=worker_board,
         history_store=history_store,
         start_delivery=partial(start_delivery, base=args.config.parent if args.config else Path.cwd()),
+        buckets=buckets.both,
         hold=hold,
         go=go_event(os.environ),
         prepared=lambda: announce_ready(os.environ),

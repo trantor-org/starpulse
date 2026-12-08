@@ -33,13 +33,13 @@ class WriteInstance:
 
     board: Path
     url: str
-    caught_up: Callable[[float], bool] = field(compare=False, repr=False)
+    folded: Callable[[float], bool] = field(compare=False, repr=False)
     placed: Placed | None = field(default=None, compare=False, repr=False)
 
     def settle(self) -> None:
         """Fold the History appended so far, and wait for the Board writer to fold it into the snapshot a read is served from."""
         self._fold()
-        if not self.caught_up(FOLDED_WITHIN_S):
+        if not self.folded(FOLDED_WITHIN_S):
             raise TimeoutError(f"the Board writer folded no change in {FOLDED_WITHIN_S} s")
 
     def _fold(self) -> None:
@@ -83,7 +83,7 @@ def write_instance(base: Path, config_file: str = "starpulse.toml") -> Generator
     stream.start(feed, "write-instance", placed.log)
     try:
         with tempfile.TemporaryDirectory() as scratch, serve(Path(scratch), feed, stream) as server:
-            yield WriteInstance(board, url(server, ""), server.caught_up, placed)
+            yield WriteInstance(board, url(server, ""), server.folded, placed)
     finally:
         stop.set()
         feed.stop(PLACED_WITHIN_S)

@@ -37,12 +37,11 @@ from starlette.staticfiles import StaticFiles
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
-from starpulse.event_log.caught_up import CaughtUp
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
-from starpulse.views.adapters.inbound.api.answering import CAUGHT_UP_S, PLACE, RAN, ROUTE, WORKERS, operation_key
+from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
@@ -135,21 +134,6 @@ class _Build(StaticFiles):
         if scope["path"].startswith(_ASSETS):
             response.headers["cache-control"] = _KEPT
         return response
-
-
-class _CaughtUp:
-    """Applies what the workers keep in the log before a request under `/api`, or to `/graphql`, reads it, so no follower thread does."""
-
-    def __init__(self, app: ASGIApp, caught_up: CaughtUp, workers: CapacityLimiter) -> None:
-        self.app, self._caught_up, self._workers = app, caught_up, workers
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        reads = scope["type"] == "http" and (scope["path"].startswith("/api/") or scope["path"] == "/graphql")
-        if reads and self._caught_up.due():
-            started = time.monotonic()
-            await to_thread.run_sync(self._caught_up, abandon_on_cancel=True, limiter=scope.get(WORKERS, self._workers))
-            scope[CAUGHT_UP_S] = time.monotonic() - started
-        await self.app(scope, receive, send)
 
 
 _BUSY_RETRY_S = 1
@@ -317,8 +301,6 @@ class _Traced:
         with _tracer.start_as_current_span(
             f"{method} {self._route}", kind=SpanKind.SERVER, start_time=arrived, attributes=attributes
         ) as span:
-            if CAUGHT_UP_S in scope:
-                span.set_attribute("starpulse.caught_up_s", scope[CAUGHT_UP_S])
 
             async def answering(message: MutableMapping[str, Any]) -> None:
                 if message["type"] == "http.response.start":
@@ -370,7 +352,6 @@ class PageApp:
         flows: Collection[str],
         grpc: ASGIApp | None = None,
         seams: Api | None = None,
-        caught_up: CaughtUp | None = None,
     ) -> None:
         self._grpc = grpc
         self._flows = flows
@@ -406,10 +387,9 @@ class PageApp:
         admitted = Middleware(
             _Admitted, workers=self._workers, reserve=self._reserve, streams=self._streams, inflight=self._inflight
         )
-        fresh = [] if caught_up is None else [Middleware(_CaughtUp, caught_up=caught_up, workers=self._workers)]
         self._app = DocumentedApp(
             routes=table,
-            middleware=[Middleware(Gzip), admitted, *fresh],
+            middleware=[Middleware(Gzip), admitted],
             lifespan=self._scrape_rendered,
             title="StarPulse API",
             version="1",
@@ -595,7 +575,6 @@ def page_app(
     board: Board,
     services: Services = Services(),
     clock: Callable[[], float] = time.time,
-    caught_up: CaughtUp | None = None,
 ) -> PageApp:
     """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`)."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
@@ -618,5 +597,4 @@ def page_app(
         feed.machines.keys(),
         grpc,
         api,
-        caught_up,
     )

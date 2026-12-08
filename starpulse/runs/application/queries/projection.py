@@ -1,12 +1,13 @@
-"""The Runs context's seam with `serve`: the workflows each run adapter instance reports, kept in the event log.
+"""The Runs context's seam with `serve`: the workflows each run adapter instance reports, kept in a JetStream key-value bucket.
 
 `starpulse worker runs` and each adapter's own worker run the adapters, so `serve` never sees what they report directly. A `Publisher` stands in the
-adapters' sink: it keeps what each instance last reported as its own entry of one worker state, which another process's
-`Publisher` never overwrites, and `serve` applies that state to its feed (`Projected`) as the page's workflows and pools
-when its version moves. A new `serve` or worker process reads the state, so neither restart blanks
+adapters' sink: it keeps what each instance last reported under its own key of the `STATE` bucket, which another process's
+`Publisher` never overwrites, and `serve` and the Board writer watch the bucket and apply each change to their feed
+(`Projected`) as the page's workflows and pools. A new process starts from the bucket's entries, so no restart blanks
 the page.
 """
 
+import json
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -16,23 +17,24 @@ from pydantic import TypeAdapter, ValidationError
 
 from starpulse.contracts import Dag
 from starpulse.contracts.task_keys import TaskKeys
+from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.wake import StopEvent
 
-if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+if TYPE_CHECKING:  # annotation only: the liveness reads the event log
     from starpulse.runs.model.opt_in import Liveness
 
 logger = logging.getLogger(__name__)
 
-PROJECTION = "runs.projection"
+#: The key of an instance's report in the `state` bucket is `RUNS` + its name.
+RUNS = "runs."
 _DAGS = TypeAdapter(list[Dag])
 
 
 class Publisher:
-    """Keeps each instance's last report in the log, announcing a change."""
+    """Keeps each instance's last report in the `state` bucket."""
 
-    def __init__(self, log: EventLog) -> None:
-        self._log = log
+    def __init__(self, bucket: Bucket) -> None:
+        self._bucket = bucket
         self._lock = threading.Lock()
         self._kept: dict[str, dict] = {}
         self._listeners: list[Callable[[str, list[str]], None]] = []
@@ -53,7 +55,7 @@ class Publisher:
         pools: list | None,
     ) -> None:
         """Merge a report into the instance's kept one (None keeps the last dags and pools) and write it
-        when it changed. A log that cannot be written is tried again on the next report."""
+        when it changed. A bucket that cannot be written is tried again on the next report."""
         with self._lock:
             last = self._kept.get(instance, {"dags": [], "pools": []})
             kept = {
@@ -63,7 +65,7 @@ class Publisher:
             }
             if kept != last:
                 try:
-                    self._log.put_state_entry(PROJECTION, instance, kept)
+                    self._bucket.put(f"{RUNS}{instance}", json.dumps(kept).encode())
                 except Exception:
                     logger.warning("runs: the projection was not kept", exc_info=True)
                 else:
@@ -72,6 +74,19 @@ class Publisher:
         if dags is not None and error is None:
             for listener in self._listeners:
                 listener(instance, [dag["name"] for dag in dags])
+
+
+def drop_unnamed(bucket: Bucket, names: set[str]) -> list[str]:
+    """Delete the report of each instance not in `names` and return those instances; a bucket that cannot be read drops none."""
+    try:
+        kept = [key.removeprefix(RUNS) for key in bucket.entries() if key.startswith(RUNS)]
+        dropped = [instance for instance in kept if instance not in names]
+        for instance in dropped:
+            bucket.delete(f"{RUNS}{instance}")
+    except Exception:
+        logger.warning("runs: the kept workflows were not listed", exc_info=True)
+        return []
+    return dropped
 
 
 class _Sink:
@@ -110,36 +125,48 @@ class Projected:
     shows why the worker is down as the instance's error the moment its process exits, also for an instance whose worker never reported.
     """
 
-    def __init__(self, log: EventLog, feed: Any, watched: Mapping[str, Liveness] | None = None) -> None:
-        self._log = log
+    def __init__(self, bucket: Bucket, feed: Any, watched: Mapping[str, Liveness] | None = None) -> None:
+        self._bucket = bucket
         self._feed = feed
         self._watched = dict(watched or {})
         self._refused: set[str] = set()
         self._applying = threading.Lock()
-        self._down_seen: dict[str, str | None] | None = None
+        self._reports: dict[str, Any] = {}
         self._drawn: set[str] = set()
+        self._applied = False
 
-    def apply(self) -> None:
-        """Take the kept reports; none kept yet, or one unreadable, leaves the feed as it was. Applies run one at a
-        time, so one that read an older state never sets the feed after one that read a newer."""
+    def apply(self, changes: Changes) -> None:
+        """Take the changed reports; one unreadable leaves its instance as it was. Applies run one at a time, so an older
+        change set never sets the feed after a newer."""
+        with self._applying:
+            ours = {key.removeprefix(RUNS): value for key, value in changes.items() if key.startswith(RUNS)}
+            if not ours and self._applied:  # a change to another context's key
+                return
+            self._applied = True
+            for instance, value in ours.items():
+                try:
+                    if value is None:
+                        self._reports.pop(instance, None)
+                    else:
+                        self._reports[instance] = json.loads(value)
+                except ValueError:
+                    logger.warning("runs: the report of %s was not read", instance)
+            self._apply()
+
+    def restore(self) -> None:
+        """Apply what the bucket holds now; one that cannot be read leaves the feed as it was."""
+        try:
+            self.apply(self._bucket.entries())
+        except Exception:
+            logger.warning("runs: the kept reports were not read", exc_info=True)
+
+    def reapply(self) -> None:
+        """Apply the kept reports again, when a watched worker's reason to count as down has changed."""
         with self._applying:
             self._apply()
 
-    def refresh(self) -> None:
-        """Apply the kept reports when a watched worker's reason to count as down has changed since the last apply."""
-        with self._applying:
-            down = {instance: liveness.problem() for instance, liveness in self._watched.items()}
-            if down != self._down_seen:
-                self._apply()
-                self._down_seen = down
-
     def _apply(self) -> None:
-        try:
-            _, body = self._log.state(PROJECTION)
-        except Exception:
-            logger.warning("runs: the projection was not read", exc_info=True)
-            return
-        reports = body if isinstance(body, dict) else {}
+        reports = self._reports
         for instance, report in reports.items():
             if isinstance(report, dict) and isinstance(report.get("dags"), list):
                 down = self._down(instance)
@@ -151,7 +178,7 @@ class Projected:
                 )
         for instance in self._watched.keys() - reports.keys():
             self._feed.set_dags(instance, [], self._down(instance), None)
-        # an instance whose report was dropped from the log draws nothing
+        # an instance whose report was dropped from the bucket draws nothing
         for instance in self._drawn - reports.keys() - self._watched.keys():
             self._feed.set_dags(instance, [], None, None)
         self._drawn = {instance for instance, report in reports.items() if isinstance(report, dict)}
@@ -174,10 +201,8 @@ class Projected:
         liveness = self._watched.get(instance)
         return liveness.problem() if liveness else None
 
-    def follow(self, stop: StopEvent) -> threading.Thread:
-        """Apply the kept reports now, then each one announced after, on a thread until `stop`."""
-        thread = self._log.follow_state(PROJECTION, self.apply, stop, thread_name="runs-projected")
-        self.apply()
+    def follow(self, stop: StopEvent) -> None:
+        """Apply the kept reports now, then each change, until `stop`."""
+        self._bucket.watch(self.apply, stop)
         for liveness in self._watched.values():
-            liveness.follow(self.apply, stop)
-        return thread
+            liveness.follow(self.reapply, stop)

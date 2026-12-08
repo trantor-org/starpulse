@@ -139,7 +139,7 @@ class HeldSnapshot:
         else:
             self._save([_STARTED])
 
-    def caught_up(self, timeout: float) -> bool:
+    def folded(self, timeout: float) -> bool:
         """Whether every change the feed published is folded into the snapshot and, with a store, stored, waiting up to
         `timeout` for the ones not. A fold or save that failed is not caught up: the queue drains either way."""
         return self._drained(timeout) and not self._stale and not self._unsaved
