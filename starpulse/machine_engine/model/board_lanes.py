@@ -6,22 +6,32 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # annotation only
     from starpulse.machine_engine.model.machine_definition import Writer
 
+from starpulse.contracts.legacy_lanes import ARCHIVED, COMPLETED
 lazy from starpulse.contracts.adapters import Move
 
-__all__ = ["ARCHIVED", "COMPLETED", "DEFAULT_STATUSES", "board_machine", "board_moves", "done_lanes", "lane_id"]
+__all__ = [
+    "ARCHIVED",
+    "COMPLETED",
+    "DEFAULT_STATUSES",
+    "board_machine",
+    "board_moves",
+    "done_lanes",
+    "lane_id",
+    "status_key",
+]
 
 
 #: Upstream's own defaults, used for a project with no `config.yml`.
 DEFAULT_STATUSES = ("To Do", "In Progress", "Done")
-#: The lane an archived task enters: its file keeps its status, so only the folder it sits in says it was archived.
-ARCHIVED = "archived"
-#: The lane a swept task enters where the Board has it: its file keeps the done status in the folder it was swept to.
-COMPLETED = "completed"
 
 
-def lane_id(status: str) -> str:
-    """A status as the Board machine's state id: lower-cased, spaces as `_`."""
+def status_key(status: str) -> str:
+    """The key a board that declares no machine gives a status: lower-cased, spaces as `_`."""
     return status.lower().replace(" ", "_")
+
+
+#: The name the packages that still guess a state from its label import; the board, event log, machine engine and flow metrics read none.
+lane_id = status_key
 
 
 def done_lanes(done: str) -> tuple[str, str]:
@@ -34,10 +44,10 @@ def board_machine(statuses: tuple[str, ...]) -> dict:
 
     Backlog.md lets a task move to any status, so the machine does too; `to_<state>` names the event.
     """
-    ids = [lane_id(status) for status in statuses]
+    ids = [status_key(status) for status in statuses]
     return {
         "states": [
-            {"id": lane_id(s), "name": s, "initial": i == 0, "final": i == len(statuses) - 1, "priority": 0}
+            {"id": status_key(s), "name": s, "initial": i == 0, "final": i == len(statuses) - 1, "priority": 0}
             for i, s in enumerate(statuses)
         ],
         "transitions": [

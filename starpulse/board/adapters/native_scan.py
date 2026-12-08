@@ -24,11 +24,11 @@ except ImportError:
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.policy import waits_of
-from starpulse.contracts.operator_ask import pause_reason
+lazy from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves, lane_id
 
 if TYPE_CHECKING:
     from starpulse.contracts.adapters import Move
@@ -217,8 +217,8 @@ class NativeScan:
         self._refusal = refusal
         self._readable = readable
         self._moves = moves if moves is not None else board_moves(board_machine(self.config.statuses))
-        self._lanes = {lane_id(status) for status in self.config.statuses}
         self._roles = roles or StateRoles.of_statuses(self.config.statuses)
+        self._lanes = {key for status in self.config.statuses if (key := self._roles.key_of(status))}
         # keyed by the listing's path string, so a scan of unchanged files builds no Path
         self._seen: dict[str, tuple[int, int]] = {}
         self._ids: dict[str, str] = {}
@@ -322,7 +322,7 @@ class NativeScan:
         if not (task_id and title and status):
             return None
         task_id = canonical_key(self.config.prefix, task_id)
-        lane = lane_id(status)
+        lane = self._roles.key_of(status) or ""
         if lane not in self._lanes and settled is None:
             logger.warning(
                 "%s: status %r is not in %s's statuses; task skipped", path, status, self.root / "config.yml"
@@ -404,7 +404,8 @@ def _machine(
 
     compiled = replace(load_machine(path), waits=waits)
     drawn = describe(compiled.machine)
-    ids = [lane_id(status) for status in config.statuses]
+    roles = StateRoles.of_machine(compiled)
+    ids = [key for status in config.statuses if (key := roles.key_of(status))]
     cues = []
     for cue in compiled.cues:
         if len(lanes := {t["target"] for t in drawn["transitions"] if t["event"] == cue.event} & set(ids)) != 1:
@@ -429,12 +430,14 @@ def project_board(
     config = read_config(root, statuses)
     require_project(root, config)
     board_file = base / str(settings["machine"]) if "machine" in settings else None
-    lane_ids = [lane_id(status) for status in config.statuses]
     if board_file:
-        compiled, drawn, cues = _machine(board_file, config, waits_of(rows) if (rows := settings.get("policy_rows")) is not None else {})
+        compiled, drawn, cues = _machine(
+            board_file, config, waits_of(rows) if (rows := settings.get("policy_rows")) is not None else {}
+        )
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []
     roles = StateRoles.of_machine(compiled) if compiled else StateRoles.of_statuses(config.statuses)
+    lane_ids = [key for status in config.statuses if (key := roles.key_of(status))]
 
     states = {state["id"] for state in drawn["states"]}
 

@@ -61,7 +61,6 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenEdit
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -162,7 +161,7 @@ _PLAN_REASON = "planReason"
 
 def _spelled(field: str, value: Any) -> Any:
     """`value` as the edit compares it: a status is its lane, however the page or the board spells it."""
-    return lane_id(value) if field == "status" and isinstance(value, str) else value
+    return value.strip().casefold() if field == "status" and isinstance(value, str) else value
 
 
 # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
@@ -300,7 +299,11 @@ def _edited(
     who = who_of(request)
     if (agent := held_task(feed, task)) is None:
         raise not_held(feed, task)
-    lane = lane_id(str(changes["status"])) if "status" in changes else agent["state"]
+    lane = (
+        (feed.roles.key_of(changes["status"]) or str(changes["status"]).strip().casefold())
+        if "status" in changes
+        else agent["state"]
+    )
     resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
     reasoned = request.reason is not None
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
@@ -487,7 +490,7 @@ def _claim_refusal(session: str, status: str | None, into: _Into) -> Refusal | N
     if into.feed is None or into.dispatch is None:
         return refusal(501, {"error": "this deployment publishes no dispatch events, so a create takes no claim"})
     roles = into.feed.roles
-    if roles.ready is None or (status and lane_id(status) not in (roles.ready, roles.attention, roles.working)):
+    if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
         only = "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
         return refusal(409, {"error": only})
     task = "the new task"
@@ -643,7 +646,7 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
     board refuses a task that is not Done."""
     status = request.changes.get("status")
     back = (feed.roles.working, feed.roles.ready)
-    return request.reason is not None and status is not None and lane_id(status) in back
+    return request.reason is not None and status is not None and feed.roles.key_of(status) in back
 
 
 def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:

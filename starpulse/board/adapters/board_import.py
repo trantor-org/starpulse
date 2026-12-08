@@ -12,12 +12,12 @@ from typing import Any, TypedDict
 
 from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
-from starpulse.board.model.seam import OPERATOR
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
+from starpulse.board.model.seam import OPERATOR
 from starpulse.contracts.classification import Kind, Mode, Size
-from starpulse.event_log.readmodel.fold import BrokenHistory, replay
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import StartCriteria
+from starpulse.event_log.readmodel.fold import BrokenHistory, replay
 from starpulse.event_log.store import EventStore, NewEvent
 
 __all__ = ["Report", "import_board"]
@@ -112,7 +112,7 @@ class Report:
         return not (self.differing or self.broken or self.refused)
 
 
-def _lane_id(name: object) -> str:
+def _spelling(name: object) -> str:
     """A lane's id, the form `HistoryStore.lane_changes` lists: `In Progress` is `in_progress`."""
     return str(name or "").lower().replace(" ", "_").replace("-", "_")
 
@@ -135,7 +135,7 @@ def _reconcile(store: EventStore, task: str, record: Record, report: Report) -> 
 def _import_task(store: EventStore, task: str, record: Record, lanes: list[Lane], report: Report) -> None:
     """Append the Task's History unless it has one; list it when its lane history does not end at the record."""
     ends = lanes[-1][2] if lanes else None
-    if ends is None or _lane_id(ends) != _lane_id(record.get("status")):
+    if ends is None or _spelling(ends) != _spelling(record.get("status")):
         report.gaps.append(task)
     if store.head(KIND, task):
         _reconcile(store, task, record, report)
@@ -146,7 +146,7 @@ def _import_task(store: EventStore, task: str, record: Record, lanes: list[Lane]
     version = len(store.append(KIND, task, 0, [_new("TaskImported", first)], at=lanes[0][3] if lanes else None))
     previous = ""
     for index, (_, _, lane, at) in enumerate(lanes):
-        if index == len(lanes) - 1 and _lane_id(lane) == _lane_id(record.get("status")):
+        if index == len(lanes) - 1 and _spelling(lane) == _spelling(record.get("status")):
             lane = record["status"]
         version += len(
             store.append(
@@ -154,7 +154,7 @@ def _import_task(store: EventStore, task: str, record: Record, lanes: list[Lane]
             )
         )
         previous = lane
-    if lanes and ends is not None and _lane_id(ends) != _lane_id(record.get("status")):
+    if lanes and ends is not None and _spelling(ends) != _spelling(record.get("status")):
         move = {"from": previous, "to": record.get("status") or "", "imported": True}
         store.append(KIND, task, version, [_new("Transitioned", move)])
     report.imported += 1

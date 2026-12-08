@@ -24,8 +24,8 @@ from sqlalchemy import (
 )
 
 from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import milestones, task_links
-from starpulse.machine_engine.model.board_lanes import done_lanes
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
@@ -34,6 +34,28 @@ MILESTONE = func.coalesce(
     select(milestones.c.key).where(milestones.c.id == tasks.c.milestone_id).scalar_subquery(), ""
 ).label("milestone")
 
+
+def _key_of(state_id: ColumnElement[str], name: str) -> ColumnElement[str]:
+    return select(machine_states.c.key).where(machine_states.c.id == state_id).scalar_subquery().label(name)
+
+
+def state_named(key: str) -> ColumnElement[str]:
+    """The id of the Board machine's state `key` names, null when it names none."""
+    return (
+        select(machine_states.c.id)
+        .join(machines, machines.c.id == machine_states.c.machine_id)
+        .where(machines.c.name == TASK_MACHINE, machine_states.c.key == key)
+        .scalar_subquery()
+    )
+
+
+def _in_done(done: str, table: Any = tasks) -> ColumnElement[bool]:
+    return table.c.state_id == state_named(done)
+
+
+#: The key of the state a Task's `state_id` names and of its `previous_id`, null for a lane the machine lacks.
+STATE_KEY, PREVIOUS_KEY = _key_of(tasks.c.state_id, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
+
 SUMMARY = (
     ID,
     tasks.c.seq,
@@ -41,6 +63,8 @@ SUMMARY = (
     tasks.c.title,
     tasks.c.type,
     tasks.c.state,
+    STATE_KEY,
+    PREVIOUS_KEY,
     tasks.c.priority,
     MILESTONE,
     tasks.c.assignee,
@@ -85,11 +109,12 @@ CARD = (
 def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
-    The partial index `ix_tasks_live_set` on `(archived, state, updated_at)` serves it, so a Done Task
+    The partial index `ix_tasks_live_set` on `(archived, state_id, updated_at)` serves it, so a Done Task
     changed before `since` costs the read nothing.
     """
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return and_(tasks.c.archived == false(), or_(lane.not_in(done_lanes(done)), tasks.c.updated_at >= since))
+    return and_(
+        tasks.c.archived == false(), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_at >= since)
+    )
 
 
 def held_states() -> Select[Any]:
@@ -109,20 +134,17 @@ def unarchived_uuids() -> Select[Any]:
 
 def held_done(done: str) -> Select[Any]:
     """The ids of unarchived Done Tasks of any age, in id order."""
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return select(tasks.c.id).where(tasks.c.archived == false(), lane.in_(done_lanes(done))).order_by(tasks.c.id)
+    return select(tasks.c.id).where(tasks.c.archived == false(), _in_done(done)).order_by(tasks.c.id)
 
 
 def done_uuids(done: str) -> Select[Any]:
     """The UUIDs of the Tasks in a done lane, archived or not."""
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return select(tasks.c.uuid).where(lane.in_(done_lanes(done)))
+    return select(tasks.c.uuid).where(_in_done(done))
 
 
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    return select(tasks.c.id).where(tasks.c.source == source, lane.in_(done_lanes(done))).order_by(tasks.c.id)
+    return select(tasks.c.id).where(tasks.c.source == source, _in_done(done)).order_by(tasks.c.id)
 
 
 #: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'
@@ -157,10 +179,9 @@ def citing(ref: str, any_case: bool = False) -> Select[Any]:
 
 
 def _cold(done: str, since: float) -> ColumnElement[bool]:
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
     return and_(
         tasks.c.archived == false(),
-        lane.in_(done_lanes(done)),
+        _in_done(done),
         tasks.c.updated_at < since,
         tasks.c.milestone_id.is_not(None),
     )
@@ -195,7 +216,7 @@ def live_criteria(done: str, since: float, only: str | None = None) -> Select[An
 
 
 def unblocked(done: str) -> ColumnElement[bool]:
-    """Whether the Task has no dependency outside `done_lanes(done)`; a dependency with no row blocks too: it is a Task
+    """Whether the Task has no dependency outside the done state of `done`; a dependency with no row blocks too: it is a Task
     the board has not imported yet."""
     dependency = func.json_each(tasks.c.dependencies).table_valued("value").alias("dependency")
     target = tasks.alias("target")
@@ -207,7 +228,7 @@ def unblocked(done: str) -> ColumnElement[bool]:
                 target.c.id.is_(None),
                 and_(
                     target.c.archived == false(),
-                    func.lower(func.replace(target.c.state, " ", "_")).not_in(done_lanes(done)),
+                    target.c.state_id.is_not(state_named(done)),
                 ),
             )
         )
@@ -255,7 +276,7 @@ def archived_since(since: float) -> Select[Any]:
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
     archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
-    entry = (ID, tasks.c.state, tasks.c.updated_at, tasks.c.title, MILESTONE, tasks.c.labels)
+    entry = (ID, _key_of(tasks.c.state_id, "state"), tasks.c.updated_at, tasks.c.title, MILESTONE, tasks.c.labels)
     return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.profile)
 
 
@@ -265,8 +286,7 @@ def settled_ids(done: str, since: float) -> Select[Any]:
 
 
 def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select[Any]:
-    lane = func.lower(func.replace(tasks.c.state, " ", "_"))
-    query = select(*columns).where(tasks.c.archived == true(), tasks.c.archived_at >= since, lane.in_(done_lanes(done)))
+    query = select(*columns).where(tasks.c.archived == true(), tasks.c.archived_at >= since, _in_done(done))
     return query if only is None else query.where(tasks.c.id == only)
 
 
@@ -323,7 +343,13 @@ def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str
     by that match, and only one with two (or more) is tested with `json_each`. It goes to the driver as it is: the
     answer is read on every task modal, where compiling a statement costs more than running it. Only the Tasks `among`
     are looked at, each by its primary key: a cell holds every Task ever filed in it, archived ones too."""
-    params = {"ids": json.dumps(list(among)), "kind": kind, "size": size, "kind_label": f'%"kind-{kind}"%', "size_label": f'%"size-{size}"%'}
+    params = {
+        "ids": json.dumps(list(among)),
+        "kind": kind,
+        "size": size,
+        "kind_label": f'%"kind-{kind}"%',
+        "size_label": f'%"size-{size}"%',
+    }
     return _IN_CELL, params
 
 

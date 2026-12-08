@@ -2,14 +2,21 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from starpulse.machine_engine.model.board_lanes import lane_id
+from starpulse.machine_engine.model.board_lanes import status_key
 
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.machine_definition import Compiled
 
-__all__ = ["StateRoles"]
+__all__ = ["StateRoles", "spoken"]
+
+
+def spoken(key: str) -> str:
+    """How a state with no label of its own is named in a task file: its key as words, in any case."""
+    return key.replace("_", " ").casefold()
+
 
 #: The fact the waiting point of the task lifecycle waits on: its Start Criteria met.
 _MET = "criteria_met"
@@ -31,6 +38,8 @@ class StateRoles:
     start_is_lane: bool = False
     priorities: Mapping[str, int] = field(default_factory=dict)
     policy: Mapping[str, Any] = field(default_factory=dict)
+    labels: Mapping[str, str] = field(default_factory=dict)
+    aliases: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def of_machine(cls, compiled: Compiled) -> StateRoles:
@@ -41,7 +50,33 @@ class StateRoles:
             tuple(compiled.drawing.get("rests", ())),
             priorities=compiled.priorities,
             policy=compiled.policy,
+            labels=compiled.labels,
+            aliases=compiled.aliases,
         )
+
+    @cached_property
+    def _named(self) -> dict[str, str]:
+        named = {state.casefold(): state for state in self.roles} | {spoken(state): state for state in self.roles}
+        return named | {label.casefold(): state for state, label in self.labels.items()}
+
+    def named_key(self, label: object) -> str | None:
+        """The key of the State whose label or key `label` is, in any case, or None when it names none."""
+        return self._named.get(str(label or "").strip().casefold())
+
+    def key_of(self, label: object) -> str | None:
+        """The key of the State `label` names, by its label, a retired name (an alias) or its key in any case, or None when it names none."""
+        spelled = str(label or "").strip().casefold()
+        return self._named.get(spelled) or next(
+            (state for alias, state in self.aliases.items() if alias.casefold() == spelled), None
+        )
+
+    def has(self, role: str, state: str | None) -> bool:
+        """Whether `state` is the State that holds `role`; false when the machine declares none, whatever `state` is."""
+        return state is not None and state == getattr(self, role)
+
+    def label_of(self, key: str | None) -> str:
+        """The label a State shows: the one it declares, else its key."""
+        return self.labels.get(key or "", key or "")
 
     def outranks(self, state: str, other: str) -> bool:
         """Whether `state` declares a higher `priority` than `other`: the lane a task's dependencies split it across."""
@@ -50,10 +85,10 @@ class StateRoles:
     @classmethod
     def of_statuses(cls, statuses: Sequence[str]) -> StateRoles:
         """The roles of a board that only lists statuses: the first is initial, the last done, the rest working."""
-        ids = [lane_id(status) for status in statuses]
+        ids = [status_key(status) for status in statuses]
         last = len(ids) - 1
         roles = {s: "initial" if i == 0 else "done" if i == last else "working" for i, s in enumerate(ids)}
-        return cls(roles, {}, start_is_lane=True)
+        return cls(roles, {}, start_is_lane=True, labels=dict(zip(ids, statuses, strict=True)))
 
     @classmethod
     def of_drawn(cls, machine: Mapping[str, Any]) -> StateRoles:
@@ -64,6 +99,7 @@ class StateRoles:
                 for s in machine["states"]
             },
             {},
+            labels={s["id"]: s["name"] for s in machine["states"] if s.get("name")},
         )
 
     def wire(self) -> dict[str, str | list[str] | None]:

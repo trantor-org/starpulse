@@ -15,20 +15,35 @@ from starpulse.contracts.tiers import DEFAULT_TIER
 from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY
 from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import pull_requests, task_links
-from starpulse.machine_engine.model.board_lanes import done_lanes
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
 Shape = tuple[tuple[str, str, "Shape | None"], ...]
 
 _T = f'"{tasks.name}"'
-_LANE = "lower(replace({}, ' ', '_'))"
-_DONE = "(:done, :completed)"
+_STATES = f'"{machine_states.name}"'
+
+
+def _state_id(key: str) -> str:
+    """The id of the Board machine's state whose key the parameter `key` binds, null when it names none."""
+    return (
+        f'(SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id" '
+        f'WHERE m."name" = :machine AND s."key" = :{key})'
+    )
+
+
+def _key_of(column: str) -> str:
+    """The key of the state whose id `column` holds, null when it holds none."""
+    return f'(SELECT s."key" FROM {_STATES} AS s WHERE s."id" = {column})'
+
+
+_DONE = _state_id("done")
 
 
 def done_params(done: str) -> dict[str, str]:
-    """The parameters of the SQL that names the done lanes."""
-    return dict(zip(("done", "completed"), done_lanes(done), strict=True))
+    """The parameters of the SQL that names the done state (`_DONE`)."""
+    return {"done": done, "machine": TASK_MACHINE}
 
 
 def _column(field: str, table: str = _T) -> str:
@@ -40,6 +55,8 @@ def _named(field: str) -> str:
     """`_column`, selected under the field's name; a milestone as the key its id names, empty when the Task names none."""
     if field == "milestone":
         return f"coalesce({_milestone_key()}, '') AS \"milestone\""
+    if field in ("state_key", "previous_key"):
+        return f'{_key_of(_column(field.replace("_key", "_id")))} AS "{field}"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -52,13 +69,13 @@ def _q(text: str) -> str:
 _UNBLOCKED = (
     f'NOT (EXISTS (SELECT 1 FROM json_each({_T}."dependencies") AS dependency '
     f"LEFT OUTER JOIN {_T} AS target ON {_column('id', 'target')} = dependency.value "
-    f'WHERE {_column("id", "target")} IS NULL OR target."archived" = 0 AND ({_LANE.format("target.state")} NOT IN {_DONE})))'
+    f'WHERE {_column("id", "target")} IS NULL OR target."archived" = 0 AND (target."state_id" IS NOT {_DONE})))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
-#: index `ix_tasks_live_set` on `(archived, state, updated_at)` serves it.
-_LIVE = f'{_T}."archived" = 0 AND (({_LANE.format(_T + ".state")} NOT IN {_DONE}) OR {_T}."updated_at" >= :since)'
+#: index `ix_tasks_live_set` on `(archived, state_id, updated_at)` serves it.
+_LIVE = f'{_T}."archived" = 0 AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_at" >= :since)'
 
-_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state" = :state AND {_UNBLOCKED}'
+_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
 _READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
 _READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
@@ -78,7 +95,7 @@ LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WH
 def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
     """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek: the SQL and its parameters."""
     params: dict[str, Any] = done_params(done)
-    settled = f"{_column('archived')} = 1 OR {_LANE.format(_column('state'))} IN {_DONE}"
+    settled = f"{_column('archived')} = 1 OR {_column('state_id')} = {_DONE}"
     return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
 
 
@@ -216,7 +233,7 @@ _PLAIN: dict[str, str] = {
     "uuid": _column("uuid"),
     "key": _column("id"),
     "title": _column("title"),
-    "state": _LANE.format(_column("state")),
+    "state": _key_of(_column("state_id")),
     "impact": _text("impact"),
     "urgency": _text("urgency"),
     "source": _text("source"),
@@ -231,9 +248,7 @@ _PLAIN: dict[str, str] = {
     "created": _float(_column("created_at")),
     "entered": _float(_column("entered_at")),
     "description": f"coalesce({_column('description')}, '')",
-    "previousLane": (
-        f"CASE WHEN (coalesce({_column('previous')}, '') = '') THEN NULL ELSE {_LANE.format(_column('previous'))} END"
-    ),
+    "previousLane": _key_of(_column("previous_id")),
     "phase": _column("phase"),
     "substate": _column("substate"),
     "aliases": f"json({_column('aliases')})",
@@ -279,8 +294,8 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
     columns = [_column("id")]
     if parts:
         columns += [
-            _LANE.format(_column("state")),
-            f"CASE WHEN ({_LANE.format(_column('state'))} = :attention) THEN nullif({_column('ask')}, '{{}}') END",
+            _key_of(_column("state_id")),
+            f"CASE WHEN ({_column('state_id')} = {_state_id('attention')}) THEN nullif({_column('ask')}, '{{}}') END",
             _column("assignee"),
             _column("kind"),
             _column("size"),
@@ -326,8 +341,8 @@ def listed(
     holding only `columns`, whether it is `ready` when `workable` and its `criteria` when asked: the SQL and the
     parameters it binds besides `since` and `done_params`."""
     chosen = [column for column in (*CARD, tasks.c.prs) if column.key in columns]
-    selected = [_named(column.key) for column in chosen]
-    fields = [f"{_q(column.key)}, {_json_value(column)}" for column in chosen]
+    selected = [_named(str(column.key)) for column in chosen]
+    fields = [f"{_q(str(column.key))}, {_json_value(column)}" for column in chosen]
     if workable:
         selected.append(f"({_UNBLOCKED}) AS ready")
         fields.append("'ready', json(CASE WHEN anon_2.ready THEN 'true' ELSE 'false' END)")
@@ -381,7 +396,7 @@ def archived(
         order += f", {_column('id')}"
     else:
         params["limit"], params["offset"] = limit, offset
-    selected = ", ".join(_named(column.key) for column in SUMMARY)
+    selected = ", ".join(_named(str(column.key)) for column in SUMMARY)
     page = "" if limit is None else " LIMIT :limit OFFSET :offset"
     rows = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}{page}"
     members = ", ".join(f"'{column.key}', {_json_value(column)}" for column in SUMMARY)

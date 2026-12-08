@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -44,7 +44,6 @@ from starpulse.board.adapters.native_scan import (
     _split,
     _strings,
     canonical_key,
-    lane_id,
     project_board,
     read_config,
 )
@@ -87,9 +86,8 @@ from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
-lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
+lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:
@@ -333,21 +331,55 @@ def _warn_actors(settings: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(name.strip() for name in declared)
 
 
+class _Spelled(dict[str, str]):
+    """Each State key of a board by the status its files spell it as, and the key a status names.
+
+    `swept` is the retired name of the done State that a status of the board also spells, where a completed task enters."""
+
+    def __init__(self, roles: StateRoles, statuses: Iterable[str]) -> None:
+        listed = list(statuses)
+        super().__init__({key: status for status in listed if (key := roles.named_key(status))})
+        self.key_of = roles.key_of
+        self.swept = next(
+            (
+                alias
+                for alias, key in roles.aliases.items()
+                if roles.done is not None
+                and key == roles.done
+                and any(status.casefold() == alias.casefold() for status in listed)
+            ),
+            None,
+        )
+
+    @classmethod
+    def verbatim(cls, status: str) -> _Spelled:
+        """The spelling of one status as it is."""
+        spelled = cls(StateRoles({}, {}), ())
+        spelled[status] = status
+
+        def verbatim(label: object) -> str | None:
+            return str(label or "").strip() or None
+
+        spelled.key_of = verbatim  # ty: ignore[invalid-assignment]
+        return spelled
+
+
 class _Shelf(NamedTuple):
     """Where a board holds its tasks: their Histories, as `view` replays them. A task's file text is drawn from its row when
     a write is judged and is written nowhere."""
 
     root: Path
     view: TaskView
-    spelled: Mapping[str, str]
+    spelled: _Spelled
     done: str | None
     retired: Callable[[str], bool]
+    final: str | None = None
 
     def row(self, task: str) -> Row | None:
         """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it,
         and a retired one is off it until `restore` returns it."""
         row = self.view.row(task)
-        if row is None or (row["archived"] and lane_id(str(row["state"])) != self.done) or self.retired(str(row["id"])):
+        if row is None or (row["archived"] and row["state_key"] != self.done) or self.retired(str(row["id"])):
             return None
         return row
 
@@ -443,11 +475,19 @@ def _land(
     earlier = None
     if before is not None:
         held, held_body = _split_record(before)
-        earlier = rules.Record(held | _typed(_record_of(before)), held_body)
+        earlier = rules.Record(held | _typed(_record_of(before)), held_body, key_of=guard.key_of)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
     text = f"---\n{yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)}---{body}"
     judged = guard.verdict(
-        shelf.root / "tasks" / f"{task}.md", before, earlier, frontmatter, body, text, actor, audit=audit, typed=_typed(_record_of(text))
+        shelf.root / "tasks" / f"{task}.md",
+        before,
+        earlier,
+        frontmatter,
+        body,
+        text,
+        actor,
+        audit=audit,
+        typed=_typed(_record_of(text)),
     )
     write_steps.step("guard")
     if audit or not judged.ok:
@@ -460,7 +500,7 @@ def _land(
             before,
             members,
             head,
-            lane_id(str(frontmatter.get("status") or "")) not in {shelf.done, COMPLETED},
+            shelf.spelled.key_of(frontmatter.get("status")) != shelf.done,
         )
     except StaleVersion:
         return _STALE
@@ -708,12 +748,15 @@ def _set_text(body: str, field: str, value: Any) -> str:
     name, heading = _TEXT_SECTIONS[field]
     text = _text(field, value)
     if field == "needsAttention" and not text:  # a heading over empty markers still reads as a section
-        return re.sub(
-            rf"\n*^## {heading}[ \t]*\n\s*<!-- SECTION:{name}:BEGIN -->.*?<!-- SECTION:{name}:END -->[ \t]*\n?",
-            "\n",
-            body,
-            flags=re.M | re.S,
-        ).rstrip("\n") + "\n"
+        return (
+            re.sub(
+                rf"\n*^## {heading}[ \t]*\n\s*<!-- SECTION:{name}:BEGIN -->.*?<!-- SECTION:{name}:END -->[ \t]*\n?",
+                "\n",
+                body,
+                flags=re.M | re.S,
+            ).rstrip("\n")
+            + "\n"
+        )
     if field == "description" and not re.search(r"<!-- SECTION:DESCRIPTION:BEGIN -->", body):
         if headed := _HEADED_DESCRIPTION.search(body):  # a description under its heading, with no markers
             marked = f"\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{text}\n<!-- SECTION:DESCRIPTION:END -->\n\n"
@@ -811,9 +854,9 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         if not frontmatter["profile"][0]:
             del frontmatter["profile"]
     elif field == "status":
-        if lane_id(_text(field, value)) not in spelled:
+        if (spelled.key_of(_text(field, value)) or "") not in spelled:
             raise ValueError(f"{value!r} is not a status of this board: {', '.join(spelled.values())}")
-        frontmatter["status"] = spelled[lane_id(_text(field, value))]
+        frontmatter["status"] = spelled[spelled.key_of(_text(field, value)) or ""]
     elif field == "actorMemory":
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
@@ -912,7 +955,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "id": row["id"],
         "title": row["title"],
         "type": row["type"],
-        "status": spelled.get(lane_id(row["state"]), row["state"]),
+        "status": spelled.get(row["state_key"] or "", row["state"]),
         "profile": row["profile"] or "",
         "priority": row["priority"],
         "impact": row["impact"] or "",
@@ -974,7 +1017,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     frontmatter: dict[str, Any] = {"id": record["id"]}
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
-    spelled = {lane_id(record["status"]): record["status"]}
+    spelled = _Spelled.verbatim(record["status"])
     for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", "ask", *_LISTS):
         if record.get(field):
             _set_front(frontmatter, field, record[field], spelled)
@@ -1051,6 +1094,7 @@ def _editor(
     leaves the archive.
     """
     spelled = shelf.spelled
+    key_of = spelled.key_of
 
     def edit(
         task: str, changes: Mapping[str, Any], comment: str | Sequence[str], /, actor: str = OPERATOR, over: str = ""
@@ -1058,7 +1102,7 @@ def _editor(
         texts = [comment] if isinstance(comment, str) else comment
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
-        if attention and reason and lane_id(status) == lane_id(attention):
+        if attention and reason and key_of(status) == attention:
             changes = {**changes, "needsAttention": reason, "ask": _parsed(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
@@ -1066,22 +1110,18 @@ def _editor(
 
         def apply(frontmatter: dict, body: str) -> str:
             if "plan" in changes and not plan_reason:
-                started = str(frontmatter.get("status") or "")
+                started = key_of(frontmatter.get("status")) or ""
                 if revises_plan(started, _section(_PLAN, body), str(changes["plan"] or "").strip(), unstarted):
                     raise ValueError("the plan needs a reason once work has started: pass --reason")
             gated = {item["id"] for item in criteria.waits(frontmatter.get("start_criteria") or [])}
-            held = lane_id(str(frontmatter.get("status") or "")) == guard.waiting and lane_id(status) in {
-                "",
-                guard.waiting,
-            }
-            leaving = lane_id(str(frontmatter.get("status") or "")) == guard.waiting and lane_id(status) not in {
-                "",
-                guard.waiting,
-                lane_id(attention or ""),
-            }
+            now, target = key_of(frontmatter.get("status")), (key_of(status) or status) if status else ""
+            held = guard.has_waiting(now) and target in {"", guard.waiting}
+            leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_question = criteria.questions(frontmatter.get("start_criteria") or [])
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
-            if leaving and "ask" not in changes:  # a wait on a task ends with its question moot: the holder reads the recorded answer
+            if (
+                leaving and "ask" not in changes
+            ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
             # the operator's answer, whose comment records the proven `Operator answer (...)` line that releases the task.
@@ -1115,7 +1155,7 @@ def _editor(
             return Written(False, f"{task}: {refusal}")
         if audit:
             return written
-        return _moved(written, spelled.get(lane_id(status), status)) if status else written
+        return _moved(written, spelled.get(key_of(status) or "", status)) if status else written
 
     return edit
 
@@ -1154,12 +1194,14 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
         if row["archived"]:
             return Written(False, f"{task} is already archived")
         front = _split(shelf.text(row))[0]
-        if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": ARCHIVED}, actor):
+        if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": shelf.final}, actor):
             return Written(False, refusal)
         noted = Written(True, "")
         if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
             comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
-            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=not reason.strip())
+            noted = _update(
+                shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=not reason.strip()
+            )
         if not noted.ok:
             return noted
         names = shelf.names(task)
@@ -1172,7 +1214,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
         held = shelf.view.row(task)
         appended(str(row["id"]), None, actor, head=None if held is None else held["version"])
         unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
-        return _moved(Written(True, f"Archived task {task}{unlinked}"), ARCHIVED)
+        return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
 
     return archive
 
@@ -1261,7 +1303,12 @@ class _Retired:
         if self.engine is None:
             return False
         with self.engine.connect() as db:
-            return db.execute(select(retired_tasks.c.task).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))).first() is not None
+            return (
+                db.execute(
+                    select(retired_tasks.c.task).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
+                ).first()
+                is not None
+            )
 
     def version(self) -> tuple[int, float | None]:
         """The rows' count and newest `retired_at`, which a retire, an import or a restore moves."""
@@ -1345,7 +1392,7 @@ def _retirer(shelf: _Shelf, retired: _Retired, roles: StateRoles, prefix: str) -
         if (row := shelf.view.row(task)) is None:
             return Written(False, f"{task} is not on the board")
         status = str(row["state"] or "")
-        if not row["archived"] and lane_id(status) != roles.done:
+        if not row["archived"] and not roles.has("done", row["state_key"]):
             return Written(False, f"{task} is {status or 'without a status'}, neither Done nor archived")
         key = canonical_key(prefix, str(row["id"]).strip())
         if not row["archived"]:
@@ -1364,7 +1411,12 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
     with no entry refuses the restore. A task on the board, or archived Done, which the board keeps readable, is refused."""
 
     def landing(held: str) -> str | None:
-        return held if lane_id(held) in shelf.spelled else shelf.spelled.get(migrations.get(lane_id(held), ""))
+        key = shelf.spelled.key_of(held)
+        return (
+            shelf.spelled[key]
+            if key in shelf.spelled
+            else shelf.spelled.get(migrations.get(key or held.casefold(), ""))
+        )
 
     def lacked(task: str, held: str) -> Written:
         return Written(
@@ -1391,7 +1443,7 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
             if (row := shelf.view.row(task)) is None:
                 return Written(False, f"{task} has no History and is not retired")
             held = str(row["state"] or "")
-            if not row["archived"] or lane_id(held) == shelf.done:
+            if not row["archived"] or row["state_key"] == shelf.done:
                 return Written(False, f"{task} is already on the board")
             if (lane := landing(held)) is None:
                 return lacked(task, held)
@@ -1415,14 +1467,15 @@ def _writer(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> MoveWri
     archive = _archiver(shelf, guard)
 
     def write(task: str, status: str, actor: str) -> Written:
-        if lane_id(status) == ARCHIVED:
+        key = spelled.key_of(status) or ""
+        if roles.has("final", key):
             return archive(task, "", actor)
 
         def edit(frontmatter: dict, body: str) -> str:
-            frontmatter["status"] = spelled.get(lane_id(status), status)
+            frontmatter["status"] = spelled.get(key, status)
             return body
 
-        return _moved(_update(shelf, task, edit, guard, actor), spelled.get(lane_id(status), status))
+        return _moved(_update(shelf, task, edit, guard, actor), spelled.get(key, status))
 
     return write
 
@@ -1445,7 +1498,7 @@ def _reopener(shelf: _Shelf, roles: StateRoles, retired: _Retired, guard: Guard 
 
         def edit(frontmatter: dict, body: str) -> str:
             held = str(frontmatter.get("status") or "")
-            if lane_id(held) != roles.done:
+            if not roles.has("done", shelf.spelled.key_of(held)):
                 raise _Unheld(f"{task} is {held or 'without a status'}, not Done")
             frontmatter["status"] = landing
             return _comment(body, f"Reopened from Done: {reason.strip()}", actor)
@@ -1469,7 +1522,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
     The move enters the `completed` lane where the board has one; a board without it keeps the task in Done. A task
     with a label that fully matches the regex `keep` stays on the board, Done and writable."""
     kept = re.compile(str(keep)) if keep else None
-    swept = COMPLETED if COMPLETED in shelf.spelled else None
+    swept = shelf.spelled.swept
 
     def complete(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None or shelf.retired(str(row["id"])):
@@ -1478,7 +1531,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
             return Written(False, f"{task} is already completed")
         frontmatter = _split(shelf.text(row))[0]
         status = str(frontmatter.get("status") or "")
-        if lane_id(status) != roles.done:
+        if not roles.has("done", shelf.spelled.key_of(status)):
             return Written(False, f"{task} is {status or 'without a status'}, not Done")
         if swept and (
             refusal := guard.frozen_refusal(rules.Record(frontmatter, ""), frontmatter | {"status": swept}, OPERATOR)
@@ -1756,10 +1809,10 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     )
 
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
-        ready = next((status for status in config.statuses if lane_id(status) == roles.ready), "")
-        spelled = {lane_id(status): status for status in config.statuses}
-        shelf = _Shelf(root, view, spelled, roles.done, retired.holds)
-        gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders)
+        spelled = _Spelled(roles, config.statuses)
+        ready = spelled.get(roles.ready or "", "")
+        shelf = _Shelf(root, view, spelled, roles.done, retired.holds, roles.final)
+        gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders, key_of=roles.key_of)
 
         def assign(task: str, profile: str, /, actor: str = OPERATOR) -> Written:
             def edit(frontmatter: dict, body: str) -> str:
@@ -1813,7 +1866,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         tuple(lane.label or labelled.get(lane.name, lane.name) for lane in lanes if lane.role),
     )
 
-    history = TaskHistory()
+    history = TaskHistory(made.roles.key_of)
     prime = vars(made).pop("prime")  # no part of the Board
 
     def attach(
@@ -1845,7 +1898,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def completing(write: MoveWriter) -> MoveWriter:
         def land(task: str, status: str, actor: str) -> Written:
             written = write(task, status, actor)
-            if written.ok and settings.get("complete_done") and lane_id(status) == made.roles.done:
+            if written.ok and settings.get("complete_done") and made.roles.has("done", made.roles.key_of(status)):
                 complete(task)
             return written
 
@@ -1857,7 +1910,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             if (
                 written.ok
                 and settings.get("complete_done")
-                and lane_id(str(changes.get("status") or "")) == made.roles.done
+                and made.roles.has("done", made.roles.key_of(changes.get("status")))
             ):
                 complete(task)
             return written
@@ -1870,7 +1923,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         def land(task: str, *rest: Any, **named: Any) -> Written:
             written = write(task, *rest, **named)
             row = view.row(task) if written.ok else None
-            if row and not row["archived"] and lane_id(row["state"]) != made.roles.done:
+            if row and not row["archived"] and not made.roles.has("done", row["state_key"]):
                 reopen_milestone(str(row.get("milestone") or ""))  # an open task's milestone is never archived
             return written
 
@@ -1881,7 +1934,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def remember(memories: Mapping[str, Mapping[str, Any]]) -> dict[str, Written]:
         left = history.remembered(memories, TASK_ACTOR)
         return {
-            name: edit_recorded(name, {"actorMemory": memory}, "", actor=TASK_ACTOR) if name in left else Written(True, name)
+            name: edit_recorded(name, {"actorMemory": memory}, "", actor=TASK_ACTOR)
+            if name in left
+            else Written(True, name)
             for name, memory in memories.items()
         }
 
@@ -1902,7 +1957,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             **vars(made),
             "start": start,
             "attach": attach,
-            "standing": _standing(guard, view),
+            "standing": _standing(replace(guard, key_of=made.roles.key_of), view),
             "readable": guard.readable,
             **recorded,
         }
@@ -1950,7 +2005,7 @@ def _state_from(view: TaskView) -> Callable[[str], str | None]:
     """A lookup of the state (its lane id) of a task's History, None for a task with none."""
 
     def state(task: str) -> str | None:
-        return None if (row := view.row(task)) is None else lane_id(str(row["state"]).strip())
+        return None if (row := view.row(task)) is None else row["state_key"]
 
     return state
 
@@ -1970,7 +2025,7 @@ def _served(
     def read(task: str, /) -> dict[str, Any] | None:
         if (row := view.row(task)) is None:
             return None
-        lane = lane_id(str(row["state"]))
+        lane = row["state_key"]
         if not archived and row["archived"] and lane != done:
             return None
         record = _record_from(row, spelled)

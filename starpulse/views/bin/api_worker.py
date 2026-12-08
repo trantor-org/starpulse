@@ -256,7 +256,9 @@ def serve_page(
         # and adds the open alert owners of its own feed
         lane_metrics=lambda: (
             followers()
-            + alert_owner_exposition(feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time())
+            + alert_owner_exposition(
+                feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
+            )
         ),
         autopilot_metrics=lambda: autopilot_exposition(log) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(

@@ -23,15 +23,10 @@ from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
-from starpulse.event_log.store.tables import machine_active, machine_versions
+from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.machine_engine.adapters.machine_loader import validate
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, compile_document
 from starpulse.machine_engine.model.machine_namespace import definition_of
-
-#: The machine that moves Tasks, as the store keys it: the declared `name` of the Board's definition, never its file stem.
-TASK_MACHINE = "Board"
-
 
 _A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
 _JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id"'
@@ -97,14 +92,15 @@ _ANY = object()
 
 @dataclass(frozen=True)
 class LiveTask:
-    """A Task the change must carry across: its id, State as the Task holds it (a State id or a Backlog display name,
-    such as `In Progress`) and the stream head the caller read it at. An archived Task keeps the definition version it
-    was archived under, so activation neither checks nor remaps it."""
+    """A Task the change must carry across: its id, the key of the State it holds (the label it shows when the machine
+    has no State of that name any more, `label`) and the stream head the caller read it at. An archived Task keeps the
+    definition version it was archived under, so activation neither checks nor remaps it."""
 
     id: str
     state: str
     version: int
     archived: bool = False
+    label: str = ""
 
 
 class MachineRegistry:
@@ -154,11 +150,12 @@ class MachineRegistry:
             self._record(db, name, digest, stored, held)
             state_rows.index(db, name, document["states"], state_rows.carried_ids(document))
             for task in live:
-                state = lane_id(task.state)
+                state = task.state
                 if state in mapping and mapping[state] != state:
+                    target = document["states"][mapping[state]] or {}
                     remap = NewEvent(
                         "Remapped",
-                        {"mapping": {task.state: mapping[state]}},
+                        {"mapping": {task.label or task.state: target.get("label", mapping[state])}},
                         "starpulse",
                         "registry",
                         definition_hash=digest,
@@ -217,10 +214,10 @@ class MachineRegistry:
         digest = self.active_hash(machine)
         if digest is None:
             raise MachineDefinitionError(f"{machine}: no definition is active")
-        states = self.definition(digest)["states"]
+        spelled = state_rows.spelled_names(self.definition(digest)["states"])
         for event in events:
             named = event.payload.get(_STATE_FIELD.get(event.type, ""))
-            if named is not None and lane_id(named) not in states:
+            if named is not None and str(named).strip().casefold() not in spelled:
                 raise MachineDefinitionError(
                     f"{machine}: {event.type} names State {named}, which version {digest[:12]} lacks"
                 )
@@ -302,8 +299,7 @@ def _check_mapping(
         raise MachineDefinitionError(f"{machine}: migrations name States the version lacks: {', '.join(missing)}")
     stranded: dict[str, list[str]] = {}
     for task in live:
-        state = lane_id(task.state)
-        if state not in states and state not in mapping:
+        if task.state not in states and task.state not in mapping:
             stranded.setdefault(task.state, []).append(task.id)
     if stranded:
         held = "; ".join(f"{state} ({', '.join(ids)})" for state, ids in stranded.items())

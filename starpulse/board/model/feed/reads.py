@@ -11,7 +11,6 @@ from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.machine_engine.model.board_lanes import done_lanes, lane_id
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
@@ -93,7 +92,7 @@ class ReadMethods:
 
     def _read_model_moves(self, summary: Mapping[str, Any]) -> dict:
         """The moves a read-model Task offers: the Board machine's out of its lane, a done Task's reopen among them."""
-        return self._lane_moves.get(lane_id(summary["state"]), {})
+        return self._lane_moves.get(summary["state_key"], {})
 
     def _guarded(self, task_id: str, moves: Mapping[str, dict]) -> dict[str, dict]:
         """`moves` with each one the board's rules refuse for the task as its file stands now marked refused."""
@@ -105,16 +104,16 @@ class ReadMethods:
 
     def _read_model_readable(self, summary: Mapping[str, Any]) -> dict[str, str]:
         """The verdict of the board's `readable` rules on an open task's description, which a done task never carries."""
-        done = lane_id(summary["state"]) in done_lanes(self._roles.done)
+        done = self._roles.has("done", summary["state_key"])
         return {"readable": "" if done else self._readable(summary, summary["description"])}
 
     def _read_model_agent(
         self, task_id: str, lean: bool = False, row: Mapping[str, Any] | None = None, settled_done: bool = False
     ) -> dict | None:
         row = row or self._read_model.task(task_id)
-        if row is None or (row["archived"] and not (settled_done and lane_id(row["state"]) == self._roles.done)):
+        if row is None or (row["archived"] and not (settled_done and self._roles.has("done", row["state_key"]))):
             return None
-        ready = bool(self._read_model.ready(row["state"], self._roles.done, task_id))
+        ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
         moves = self._read_model_moves(row)
         agent = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         detail = read_model_detail(row, self._roles.attention, self._pull_links([row]).get(task_id, ()))
@@ -159,7 +158,7 @@ class ReadMethods:
 
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
         key, row = self._found(task_id, self._read_model.stub)
-        lacked = row is None or (row["archived"] and lane_id(row["state"]) != self._roles.done)
+        lacked = row is None or (row["archived"] and not self._roles.has("done", row["state_key"]))
         return key, None if lacked else row
 
     def moves_of(self, task_id: str) -> dict[str, dict]:
@@ -237,7 +236,7 @@ class ReadMethods:
         its holder's `session_activity` state differs from the one the page was last sent, so a turn's start or end is
         drawn. The row alone decides that, so a turn that changes nothing builds no task."""
         row = self._found(task_id)[1]
-        if row is None or row["archived"] or lane_id(row["state"]) != self._roles.working or not row["assignee"]:
+        if row is None or row["archived"] or not self._roles.has("working", row["state_key"]) or not row["assignee"]:
             return
         if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
             return
@@ -299,7 +298,7 @@ class ReadMethods:
     def is_done(self, task_id: str) -> bool:
         """Whether the task is done: completed, or in the done lane; a task the Board does not hold is not."""
         row = self._found(task_id)[1]
-        return row is not None and lane_id(row["state"]) in done_lanes(self._roles.done)
+        return row is not None and self._roles.has("done", row["state_key"])
 
     def is_archived(self, task_id: str) -> bool:
         """Whether the Board holds the task as archived: its file left the lanes by archive, so it never reaches Done."""

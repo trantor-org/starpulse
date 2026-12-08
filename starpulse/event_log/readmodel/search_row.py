@@ -6,9 +6,11 @@ from typing import Protocol
 from sqlalchemy import Connection
 
 from starpulse.event_log.readmodel.fold import Row
+from starpulse.event_log.store.board_tables import TASK_MACHINE
+from starpulse.event_log.store.state_rows import StateIndex, state_index
 
-#: The states in which a task has finished, as the search index dates it.
-_FINISHED = frozenset({"done", "archived"})
+#: The roles of the states in which a task has finished, as the search index dates it.
+_FINISHED = frozenset({"done", "final"})
 
 
 class SearchIndex(Protocol):
@@ -31,10 +33,11 @@ class SearchIndex(Protocol):
     ) -> None: ...
 
 
-def index_row(search: SearchIndex, db: Connection, row: Row) -> None:
+def index_row(search: SearchIndex, db: Connection, row: Row, states: StateIndex | None = None) -> None:
     """Make the search index hold the Task's row: an archived Task is found in the archived lane, unless it is Done."""
-    done = row["state"].lower() == "done"
-    finished = row["archived"] or row["state"].lower() in _FINISHED
+    role = (states or state_index(db, TASK_MACHINE)).role_of(row["state_id"])
+    done = role == "done"
+    finished = row["archived"] or role in _FINISHED
     search.index_fields(
         row["uuid"] or row["id"],  # a stream whose id is no UUID is the task's own key
         key=row["id"],

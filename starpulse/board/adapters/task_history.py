@@ -16,6 +16,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
+from starpulse.board.model.entry import keyed
 from starpulse.board.model.seam import OPERATOR, Written, moving_event
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
@@ -25,7 +26,6 @@ from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.readmodel.search_row import SearchIndex
 from starpulse.event_log.readmodel.write_through import RowWriter
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion, StoredEvent
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 WRITER = "native-board"
 KIND = "task"
@@ -55,7 +55,16 @@ ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
 _OWN |= IDENTITY
 #: A task row's field by the name a writer writes it under.
 FIELD_NAMES = {name: key for key, name in _OWN.items()}
-_LISTS = ("labels", "dependencies", "references", "documentation", "modifiedFiles", "startCriteria", "dependencyNeeds", "aliases")
+_LISTS = (
+    "labels",
+    "dependencies",
+    "references",
+    "documentation",
+    "modifiedFiles",
+    "startCriteria",
+    "dependencyNeeds",
+    "aliases",
+)
 _MAPS = ("actorMemory", "members")
 #: The record's criteria lists, by the kind the fold keeps them under.
 _KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
@@ -169,11 +178,11 @@ def _criteria_events(before: Record, after: Record) -> list[Event]:
     return events
 
 
-def revises_plan(status: str, held: str, plan: str, unstarted: Collection[str]) -> bool:
-    """Whether writing `plan` over `held` on a task in `status` changes a plan that work began under (D10).
+def revises_plan(state: str | None, held: str, plan: str, unstarted: Collection[str]) -> bool:
+    """Whether writing `plan` over `held` on a task in the State `state` changes a plan that work began under (D10).
 
     The first plan of a started task is no revision, and neither is a plan written while the task is still unstarted."""
-    return bool(held) and plan != held and lane_id(status) not in unstarted
+    return bool(held) and plan != held and state not in unstarted
 
 
 def _comment_events(before: Record, after: Record) -> list[Event]:
@@ -194,7 +203,9 @@ def _comment_events(before: Record, after: Record) -> list[Event]:
 ARCHIVED_PREFIX = "Archived:"
 
 
-def _events(before: Record, after: Record | None, note: str) -> list[Event]:
+def _events(
+    before: Record, after: Record | None, note: str, key_of: Callable[[object], str | None] = keyed
+) -> list[Event]:
     """The Events that take `before` to `after`; None is a task that left the board."""
     if after is None:
         return ([("CommentAdded", {"text": f"{ARCHIVED_PREFIX} {note}"})] if note else []) + [("Archived", {})]
@@ -204,7 +215,7 @@ def _events(before: Record, after: Record | None, note: str) -> list[Event]:
     events += _freeze_events(before, after)
     if before.get("status") != after.get("status"):
         status = after.get("status")
-        moved = {"from": before.get("status"), "to": status, "state_key": lane_id(status or "")}
+        moved = {"from": before.get("status"), "to": status, "state_key": key_of(status) or ""}
         events.append(("Transitioned", moved | ({"event": event} if (event := moving_event()) else {})))
     events += _criteria_events(before, after)
     events += _comment_events(before, after)
@@ -268,13 +279,13 @@ def appended(
                 **before,
                 "status": _replayed(row)["status"],
             }  # an explicit move is judged against the History, not a file a hand edit already moved
-        held = {
-            "members": row["members"]
-        }  # in the History alone, so no file to diff: a write that names none keeps it
+        held = {"members": row["members"]}  # in the History alone, so no file to diff: a write that names none keeps it
         found = ([("Rehydrated", {})] if rehydrates and row["archived"] else []) + _events(
-            {**base, **held}, {**held, **after}, note
+            {**base, **held}, {**held, **after}, note, history.key_of
         )
-        if write.reason and revises_plan(row["state"], row["plan"], after.get("plan") or "", write.unstarted or ()):
+        if write.reason and revises_plan(
+            history.key_of(row["state"]), row["plan"], after.get("plan") or "", write.unstarted or ()
+        ):
             found.append(("PlanRevised", {"ordinal": revisions() + 1, "reason": write.reason}))
         return found
 
@@ -291,7 +302,9 @@ def appended(
 class TaskHistory:
     """Appends a board write's Events once the log's engine is known; before that, a write records nothing."""
 
-    def __init__(self) -> None:
+    def __init__(self, key_of: Callable[[object], str | None] = keyed) -> None:
+        #: The key of the State a status names.
+        self.key_of = key_of
         self._store: EventStore | None = None
         self._engine: Engine | None = None
         self._writer = RowWriter()
@@ -374,7 +387,9 @@ class TaskHistory:
         if store is None or not head:
             return False
         held = replay(store.read(KIND, task), strict=False)
-        if not (changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}):
+        if not (
+            changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}
+        ):
             return False
         store.append(KIND, task, head, [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
         return True

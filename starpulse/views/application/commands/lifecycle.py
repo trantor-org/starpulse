@@ -23,7 +23,6 @@ from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
 from starpulse.contracts.operator_ask import from_text as ask_fields
 from starpulse.contracts.task_events import StartCriterion
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,
@@ -71,7 +70,7 @@ def _lifecycle_edit(
             moves
             and written.ok
             and (after := read(task)) is not None
-            and lane_id(str(after.get("status") or "")) != column
+            and feed.roles.key_of(after.get("status")) != column
         ):
             still = f"{task} is still {after.get('status')}: the board accepted the write to {changes['status']} "
             raise refusal(409, {"error": f"{still}but did not move it"})

@@ -11,7 +11,6 @@ from starpulse.event_log.conformance_monitor import Conformance, escape_label, s
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept_text import kept_state, kept_text
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.board_lanes import ARCHIVED
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +80,7 @@ def monitor(
     replay keeps the last deadlines, so the gauge stays sampled until it has read up."""
     conformance = Conformance(
         feed.machines,
-        entered=(feed.roles.done, ARCHIVED, feed.roles.working),
+        entered=tuple(lane for lane in (feed.roles.done, feed.roles.final, feed.roles.working) if lane),
         working=feed.roles.working,
         open_tasks=lambda: feed.open_tasks(()),
         review=feed.roles.review,
@@ -120,7 +119,9 @@ def monitor(
     keep()
 
 
-def alert_owner_exposition(tasks: Collection[Mapping[str, Any]], prefix: str | None, done: str, now: float) -> str:
+def alert_owner_exposition(
+    tasks: Collection[Mapping[str, Any]], prefix: str | None, done: str, now: float, final: str | None = None
+) -> str:
     """The age at `now` of each open task, one series per label opening with `prefix`, whose rest names the alert; a
     closed task has none, and no prefix serves nothing."""
     if prefix is None:
@@ -128,7 +129,7 @@ def alert_owner_exposition(tasks: Collection[Mapping[str, Any]], prefix: str | N
     name = "starpulse_alert_owner_task"
     lines = [f"# HELP {name} Seconds since an open alert owner task was created.", f"# TYPE {name} gauge"]
     for card in tasks:
-        if card["state"] in (done, ARCHIVED):
+        if card["state"] in (done, final):
             continue
         for label in card["labels"]:
             if not label.startswith(prefix):

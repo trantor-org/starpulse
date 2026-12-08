@@ -10,8 +10,8 @@ from types import MappingProxyType
 from typing import Any
 
 from starpulse.board.model import entry, rules
+from starpulse.board.model.entry import keyed
 from starpulse.board.model.seam import TASK_ACTOR, Written
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 #: A task write's check: the file's path, its text before (None for a create) and the text about to be written; it
 #: returns why the write is refused, or None to let it land.
@@ -41,15 +41,21 @@ class Guard:
     matrix: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     #: The pull requests a task of a UUID has links to (`rules.Record.linked`), none when the board has no store.
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
+    #: The key of the state a status names, or None when it names none.
+    key_of: Callable[[object], str | None] = keyed
     #: What entering a lane does to the task, whichever writer moves it (`[[board.entry]]`).
     effects: tuple[entry.Effect, ...] = ()
     #: The actors a lane rule they break warns instead of refusing (`warn_actors`); the rules that judge every write still refuse them.
     warn_actors: frozenset[str] = frozenset()
 
+    def has_waiting(self, state: str | None) -> bool:
+        """Whether `state` is the waiting lane; a board with none has no task in it."""
+        return self.waiting is not None and state == self.waiting
+
     def entered(self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> Mapping[str, Any]:
         """`front` once the effects of the lane it enters have run, whichever writer made the move."""
         # a board with no effects never enters `entry`, so the coverage map selects only the tests that declare some
-        return entry.entered(self.effects, front, earlier) if self.effects else front
+        return entry.entered(self.effects, front, earlier, self.key_of) if self.effects else front
 
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
         """The move update of the board rule that refuses moving the task to `lane`, or None when none does.
@@ -60,9 +66,16 @@ class Guard:
 
         def verdict(actor: str) -> dict[str, Any]:
             judged = rules.standing_verdict(
-                self.rules, front, body, lane, actor, lambda moved: self.entered(moved, front), self.warn_actors
+                self.rules,
+                front,
+                body,
+                lane,
+                actor,
+                lambda moved: self.entered(moved, front),
+                self.warn_actors,
+                self.key_of,
             )
-            record = rules.Record(front, body)
+            record = rules.Record(front, body, key_of=self.key_of)
             broken = judged.refused
             found: dict[str, Any] = {
                 "allowed": broken is None,
@@ -84,17 +97,14 @@ class Guard:
         """What the board's `readable` rules find broken in the description of the task, or "" when it reads well."""
         return rules.readable_verdict(self.rules, front, body)
 
-    @staticmethod
-    def frozen_refusal(earlier: rules.Record | None, frontmatter: Mapping[str, Any], actor: str) -> str | None:
+    def frozen_refusal(self, earlier: rules.Record | None, frontmatter: Mapping[str, Any], actor: str) -> str | None:
         """Why a freeze refuses the write, or None. A frozen task keeps its lane against every actor and audit, and only the
         task actor writes `frozen`: the refusal names who froze it and why."""
         was = dict(earlier.front.get("frozen") or {}) if earlier else {}
         task = str(frontmatter.get("id") or "")
         if dict(frontmatter.get("frozen") or {}) != was and actor != TASK_ACTOR:
             return f"{task}: only the task actor writes `frozen`; record `backlog-task freeze` or `unfreeze` and it carries it out."
-        if was and earlier and lane_id(str(earlier.front.get("status") or "")) != lane_id(
-            str(frontmatter.get("status") or "")
-        ):
+        if was and earlier and keyed(earlier.front.get("status")) != keyed(frontmatter.get("status")):
             return f"{task} is frozen by {was.get('by', '')}: {was.get('reason', '')}. Request an unfreeze first."
         return None
 
@@ -119,7 +129,9 @@ class Guard:
         if refusal := self.frozen_refusal(earlier, frontmatter, actor):
             return Written(False, refusal)
         kind = str(frontmatter.get("type") or "")
-        was = str(earlier.front.get("type") or "") if earlier else ""  # a write that leaves the type alone is not refused for it
+        was = (
+            str(earlier.front.get("type") or "") if earlier else ""
+        )  # a write that leaves the type alone is not refused for it
         reasons: list[str] = []
         if self.types and kind and kind != was and kind not in self.types:
             reasons.append(f"type {kind!r} is not one of this board's types: {', '.join(self.types)}")
@@ -137,6 +149,7 @@ class Guard:
                 dependencies_of=self.dependencies_of,
                 matrix=self.matrix,
                 linked=self.linked,
+                key_of=self.key_of,
             )
             verdict = rules.evaluate(self.rules, earlier, after, actor, self.warn_actors)
             if verdict.refused:
@@ -146,10 +159,16 @@ class Guard:
             warnings = tuple(rule.explain(after) for rule in verdict.warned)
         if reasons:
             return Written(False, reasons[0])
-        staying = lane_id(str(frontmatter.get("status") or "")) == self.waiting
+        staying = self.waiting is not None and self.key_of(frontmatter.get("status")) == self.waiting
         if self.waiting and self.ready and staying and actor != TASK_ACTOR:
             released = rules.standing_refusal(
-                self.rules, judged, body, self.ready, TASK_ACTOR, lambda moved: self.entered(moved, frontmatter)
+                self.rules,
+                judged,
+                body,
+                self.ready,
+                TASK_ACTOR,
+                lambda moved: self.entered(moved, frontmatter),
+                self.key_of,
             )
             if released:  # the task actor would never release it: a Waiting task nothing can ready is a stuck one
                 return Written(

@@ -19,6 +19,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import events as log_events
 from starpulse.event_log.tables import latest_events
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry, EventLog
@@ -28,8 +29,6 @@ SETTLED = "SESSION_SETTLED"
 ENDED = "SESSION_ENDED"
 DISPATCHED = "SESSION_DISPATCHED"
 STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says nothing of whether the session is idle
-WORKING = "in_progress"
-PARKED = frozenset({"needs_attention", "waiting", "done"})  # lanes whose holder ended its turn before the move
 logger = logging.getLogger(__name__)
 #: The most closed-lane tasks one catch-up pass settles: each settle's end hook returns at once, so a day with many
 #: tasks closed or archived would otherwise start that many session ends together.
@@ -196,6 +195,8 @@ def follow_holder_idle(
     reviewing: Callable[[], list[str]] = list,
     rebooted: Callable[[str, float], None] = lambda _task, _boot: None,
     booted: Callable[[], float] = psutil.boot_time,
+    *,
+    roles: StateRoles,
 ) -> threading.Thread:
     """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
     moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
@@ -235,9 +236,13 @@ def follow_holder_idle(
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
     started = time.time()  # the lookup stops here; the live tail reads what follows
+    # a machine with no such lane has no move into work from a parked one for the follower to hear
+    attention = roles.attention or ""
+    working_lane = roles.working
+    parked_lanes = {lane for lane in (attention, roles.waiting, roles.done) if lane}
     tail = Tail.live(log, MACHINE_STREAM, streams=[MACHINE_STREAM, LANE_STREAM])
     try:  # after the tail's start, so a move between the two is read from the tail, not lost
-        lanes = dict.fromkeys(parked(), "needs_attention")
+        lanes = dict.fromkeys(parked(), attention) if attention else {}
     except Exception as exc:  # the store is unreachable: `follow` reads the parked tasks once it is back
         logger.warning("holder idle: cannot read the parked tasks at the start: %s", exc)
         lanes = {}
@@ -264,7 +269,7 @@ def follow_holder_idle(
         behind.handled(entry.at)
         if entry.stream == LANE_STREAM:
             task, lane = entry.fields.get("task", ""), entry.fields.get("lane", "")
-            if lane == WORKING and lanes.get(task) in PARKED:
+            if lane == working_lane and lanes.get(task) in parked_lanes:
                 enter(task)
             lanes[task] = lane
             moved(task, lane)
@@ -289,9 +294,9 @@ def follow_holder_idle(
 
         def follow() -> None:
             # a failed pass raises, and `run_on_wake` reads again before any settle is called
-            tasks, shut, ready_tasks, attention = working(), closed(), unstarted(), parked()
-            for task in attention:
-                lanes.setdefault(task, "needs_attention")
+            tasks, shut, ready_tasks, held = working(), closed(), unstarted(), parked()
+            for task in held if attention else ():
+                lanes.setdefault(task, attention)
             delivered = reviewing()  # no settle is judged in Review: only a holder that ended or is gone
             every = [*tasks, *shut, *ready_tasks, *delivered]
             found = _newest_many(log.engine, every, started)
@@ -299,7 +304,7 @@ def follow_holder_idle(
             for task, (event, _data, at) in newest.items():
                 session(task, event, at)  # a session at work before this call reads awake until its next harness event
             # pinned before any settle, so the settle is judged against the holder the dispatch named
-            in_progress = set(tasks) - set(attention)  # a Ready task may be one released with its session alive: no pin
+            in_progress = set(tasks) - set(held)  # a Ready task may be one released with its session alive: no pin
             # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard
             since = parked_since()
             replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
