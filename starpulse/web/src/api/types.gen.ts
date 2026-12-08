@@ -121,7 +121,7 @@ export interface paths {
         delete: operations["delete_api_tasks_id"];
         options?: never;
         head?: never;
-        /** Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, ask for a freeze or unfreeze, or dispatch a session to it */
+        /** Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, or ask for a freeze or unfreeze */
         patch: operations["patch_api_tasks_id"];
         trace?: never;
     };
@@ -4412,8 +4412,6 @@ export interface components {
              * @default null
              */
             reason?: string | null;
-            /** @default null */
-            rebind?: true | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -4438,9 +4436,7 @@ export interface components {
          *     - `retired: true` takes the finished task off the board into the history store's retired tasks;
          *     - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
          *       freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
-         *     - `assignee` alone dispatches that session to the task; the `base` assignee is the holder, found dead, whose lease
-         *       the dispatch ends first, and `rebind: true` leaves a Needs attention task parked (its session resumed under a new
-         *       id).
+         *     - `assignee` is refused: `POST /api/tasks/{id}/start` pins the session it launches.
          *
          *     A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
          *     (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the
@@ -4468,8 +4464,6 @@ export interface components {
              * @default null
              */
             reason?: string | null;
-            /** @default null */
-            rebind?: true | null;
         };
         /**
          * TaskRun

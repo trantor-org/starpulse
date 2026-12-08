@@ -21,7 +21,7 @@ def answer_start(
     """The answer to the start intent `ask` (a `start-requested` entry's fields): the event it is published as, the task
     it is published under and its data, naming the `request`.
 
-    The session is adopted by the dispatch a `task dispatch` publishes, under the same refusals: a session its harness
+    The session is adopted by the dispatch this publishes, under the refusals `dispatch_task` gives: a session its harness
     cannot confirm live, a frozen task or one outside the startable lanes, and a task another live session holds. A
     holder the harness no longer confirms is the dispatch's `replaces`, so a session ended before this one started
     gives way to it.

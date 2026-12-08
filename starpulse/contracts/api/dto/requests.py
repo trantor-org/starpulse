@@ -100,9 +100,7 @@ class TaskPatchRequest(_Writer):
     - `retired: true` takes the finished task off the board into the history store's retired tasks;
     - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
       freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
-    - `assignee` alone dispatches that session to the task; the `base` assignee is the holder, found dead, whose lease
-      the dispatch ends first, and `rebind: true` leaves a Needs attention task parked (its session resumed under a new
-      id).
+    - `assignee` is refused: `POST /api/tasks/{id}/start` pins the session it launches.
 
     A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
     (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the
@@ -124,17 +122,16 @@ class TaskPatchRequest(_Writer):
         description="Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded "
         "on the task as `Closed with a reason: <reason>`, or from Done.",
     )
-    rebind: Literal[True] | None = None
 
     @model_validator(mode="after")
     def _one_write(self) -> TaskPatchRequest:
         changes = self.changes
-        if self.rebind and "assignee" not in changes:
-            raise ValueError("rebind names a dispatch: changes names only the `assignee` to pin")
-        if self.reason is not None and ("status" not in changes or "assignee" in changes):
+        if "assignee" in changes:
             raise ValueError(
-                "a reason goes only with a move to or from Done: name changes.status, and no changes.assignee"
+                "a patch never changes `assignee`: `POST /api/tasks/{id}/start` pins the session it starts"
             )
+        if self.reason is not None and "status" not in changes:
+            raise ValueError("a reason goes only with a move to or from Done: name changes.status")
         alone = [name for name in ("completed", "retired", "frozen", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):

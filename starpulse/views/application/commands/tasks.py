@@ -52,7 +52,6 @@ from starpulse.contracts.api.dto.results import (
     Archived,
     Completed,
     Created,
-    Dispatched,
     Edited,
     FreezeRequested,
     Reopened,
@@ -409,26 +408,6 @@ def _restored(task: str, who: Who, feed: BoardFeed, restore: TaskRestorer) -> Re
     return Restored(task=task)
 
 
-def _dispatched(
-    task: str,
-    request: TaskPatchRequest,
-    feed: BoardFeed,
-    dispatch: Dispatcher | None,
-    started: bool,
-    entrypoint: Entrypoint | None,
-    live: Live | None,
-) -> Dispatched:
-    """The dispatch an `assignee` change names: it stands alone, and names the session to pin."""
-    session = request.changes["assignee"]
-    if set(request.changes) != {"assignee"} or not isinstance(session, str) or not session.strip():
-        raise refusal(400, {"error": "a dispatch changes only `assignee`, to the session to pin"})
-    replaces = request.base.get("assignee")
-    replaces = replaces if isinstance(replaces, str) else ""
-    return dispatch_task(
-        task, session, replaces, feed, dispatch, started, entrypoint, live, rebind=bool(request.rebind)
-    )
-
-
 def _reopened(
     task: str,
     reason: str,
@@ -691,8 +670,6 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
             lanes = f"{feed.roles.working} or {feed.roles.ready}"
             raise refusal(409, {"error": f"only a Done task reopens, into {lanes}: {task} does not"})
         return _restored(task, who, feed, board.restore)
-    if "assignee" in changes:
-        return _dispatched(task, request, feed, onto.dispatch, onto.started(task), onto.entrypoint, onto.live)
     ((field, value), *others) = list(changes.items()) or [("", None)]
     if not others and field in _WAITS and field not in request.base:
         return park_task(task, _WAITS[field], value, comment, who, feed, board.read, board.edit)
