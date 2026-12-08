@@ -196,6 +196,7 @@ END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
 _ENDED = "task-actor.ended"
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 _SETTLED = "SESSION_SETTLED"
+_STOPPED = "SESSION_STOPPED"
 _PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
@@ -572,6 +573,8 @@ class TaskActor:
         #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
         #: the move, whichever came first: the other is the same entry.
         self._entered_end: dict[str, str] = {}
+        #: The closed-lane tasks with a session stop's end waiting to run: the burst of stops of one busy turn queues one.
+        self._stop_ends: set[str] = set()
         #: The failed ends each closed-lane task's `reap:` deadline has run again, cleared by an end that succeeds.
         self._end_retries: dict[str, int] = {}
         #: Per task, how often it left its closed lane: an end queued before one is skipped when it runs.
@@ -2445,6 +2448,14 @@ class TaskActor:
                 return
             if event in QUIETED:
                 self._quiet[name] = max(at, self._quiet.get(name, at))
+            if (
+                event == _STOPPED
+                and self._end is not None
+                and name in self._entered_end
+                and name not in self._stop_ends
+            ):
+                self._stop_ends.add(name)  # the session an end kept busy stopped: the end is its turn's, as a settle is
+                self._queue(name, lambda: self._end_closed(name))
             if event in WOKE and name not in self._awake:
                 self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
             (self._awake.add if event in WOKE else self._awake.discard)(name)
@@ -2579,6 +2590,7 @@ class TaskActor:
         else:
             self._end_retries.pop(name, None)
             self._end_cancelled[name] += 1
+            self._stop_ends.discard(name)
 
     def _end_session(self, name: str, lane: str) -> None:
         """Run the end hook, given the lane the task sits in so a reap that cannot read it ends the session all the same."""
@@ -2595,6 +2607,7 @@ class TaskActor:
 
         def launch() -> None:
             with self._lock:
+                self._stop_ends.discard(name)
                 if self._end_cancelled[name] != cancelled:
                     return  # the task left its closed lane since this end was queued: its session is not the lane's to end
             at = time.time()  # a settle after the launch is the kept session's next one, which ends it then
