@@ -30,7 +30,7 @@ def status_key(status: str) -> str:
     return status.lower().replace(" ", "_")
 
 
-#: The name the packages that still guess a state from its label import; the board, event log, machine engine and flow metrics read none.
+#: The name Trantor's own commands import: StarPulse's engine reads none (`ci/lane_reads.py`).
 lane_id = status_key
 
 

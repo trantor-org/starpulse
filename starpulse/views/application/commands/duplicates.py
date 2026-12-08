@@ -24,7 +24,6 @@ _OPEN_KEEP = 3
 _FINISHED_DAYS = 30
 _OPEN_DAYS = 1
 _CHARS = 2000
-_ARCHIVED = "archived"
 
 
 class Linked(Exception):
@@ -105,7 +104,11 @@ def _semantic(found: Duplicates, text: str) -> list[dict[str, str]]:
     with ThreadPoolExecutor() as readers:
         bodies = list(
             readers.map(
-                lambda hit: None if str(hit["lane"]).casefold() == _ARCHIVED else _description(found, str(hit["task"])),
+                lambda hit: (
+                    None
+                    if found.roles.has("final", found.roles.key_of(hit["lane"]))
+                    else _description(found, str(hit["task"]))
+                ),
                 pool,
             )
         )

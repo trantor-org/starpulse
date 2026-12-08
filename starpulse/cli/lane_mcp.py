@@ -337,11 +337,7 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
         case "board_defer":
             return {"changes": {"needsAttention": arguments["question"]}}
         case _:
-            return {"base": {"status": _status(lane or "")}, "changes": {"status": _status(tool["to"])}}
-
-
-def _status(lane: str) -> str:
-    return lane.replace("_", " ").title()
+            return {"base": {"status": lane or ""}, "changes": {"status": tool["to"]}}
 
 
 def _task_ref(task: str, until: str) -> bool:
@@ -350,6 +346,18 @@ def _task_ref(task: str, until: str) -> bool:
 
 
 _LANE = "query Lane($ids: [ID!]) { tasks(filter: {ids: $ids}) { items { state } } }"
+
+
+_UNWORKED = "{ board { roles { initial final done } } }"
+
+
+def _unworked(base: str) -> set[str]:
+    """The lanes no session works a task in: where it starts, where its work is done and where it is settled."""
+    try:
+        roles = agent_wire.graphql(base, _UNWORKED, {})["board"]["roles"]
+    except agent_wire.CliError:
+        return set()
+    return {roles["initial"], roles["final"], roles["done"]} - {None}
 
 
 def lane_of(base: str, task: str) -> str | None:
@@ -412,7 +420,7 @@ def main(argv: list[str]) -> int:
     def lane_api(lane: str | None) -> list[ApiTool]:
         if not document:
             document.update(agent_wire.get(base, "/api/openapi")[1] or {})
-        return api_tools(document, lane, held=task is not None)
+        return api_tools(document, lane is not None and lane not in _unworked(base), held=task is not None)
 
     writer = {"actor": "agent", **writer_of(os.environ)}
     tools = LaneTools(

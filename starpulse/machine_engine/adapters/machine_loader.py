@@ -20,6 +20,7 @@ from starpulse.machine_engine.model.machine_definition import (
     compile_document,
 )
 from starpulse.machine_engine.model.machine_namespace import Definition, definition_of
+from starpulse.yaml_load import load_yaml
 
 __all__ = ["definition", "load_machine", "validate"]
 
@@ -91,8 +92,7 @@ def read_shared(path: Path) -> Mapping[str, Any]:
 def _parse(path: Path) -> dict[str, Any]:
     try:
         text = path.read_text()
-        # libyaml's loader: a tenth of the pure-Python parse time over the machine files
-        document = yaml.load(text, Loader=yaml.CSafeLoader)
+        document = load_yaml(text)
     except (OSError, yaml.YAMLError) as error:
         mark = getattr(error, "problem_mark", None)
         raise MachineDefinitionError(f"{path}: {error}", path, mark.line + 1 if mark else None) from error

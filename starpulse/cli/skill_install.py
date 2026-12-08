@@ -13,9 +13,8 @@ import json
 import shutil
 from pathlib import Path
 
-lazy import yaml
-
 from starpulse.sessions.harness import ADAPTERS, configured
+lazy from starpulse.yaml_load import load_yaml
 
 SOURCE = Path(__file__).parents[1] / "skills"
 #: Each harness's documented discovery path, relative to a project or the home directory.
@@ -28,7 +27,7 @@ def names(source: Path = SOURCE) -> list[str]:
 
 
 def _front_matter(name: str, source: Path) -> dict:
-    return yaml.safe_load((source / name / "SKILL.md").read_text().split("---")[1])
+    return load_yaml((source / name / "SKILL.md").read_text().split("---")[1])
 
 
 def description(name: str, source: Path = SOURCE) -> str:

@@ -40,6 +40,7 @@ from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coales
 from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime.capacity import follow_room, session_capacity
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
@@ -138,17 +139,19 @@ def _incident_publisher(config: Config) -> Callable[[str, bytes], None] | None:
     return publish
 
 
-def archiving(board: Board) -> tuple[Callable[..., Any], Callable[..., Any]]:
+def archiving(board: Board, roles: StateRoles) -> tuple[Callable[..., Any], Callable[..., Any]]:
     """`board.edit` and `board.judge`, but a status write of `archived` goes through the board's archiver, which the field
     edit refuses, and is judged as no field change."""
 
     def edit(name: str, changes: Any, comment: str = "", /, actor: str = "", over: str = "") -> Any:
-        if changes.get("status") == "archived":
+        if roles.has("final", roles.key_of(changes.get("status"))):
             return board.archive(name, comment, actor)
         return board.edit(name, changes, comment, actor=actor, over=over)
 
     def judge(name: str, changes: Any, comment: str = "", /, *args: Any, **kwargs: Any) -> Any:
-        return board.judge(name, {} if changes.get("status") == "archived" else changes, comment, *args, **kwargs)
+        return board.judge(
+            name, {} if roles.has("final", roles.key_of(changes.get("status"))) else changes, comment, *args, **kwargs
+        )
 
     return edit, judge
 
@@ -261,7 +264,7 @@ def start_delivery(
     if config.task_actor:
         if config.board_type != "native":
             raise ValueError("[board.actor] needs a board that edits tasks")
-        edit, judge = archiving(board)
+        edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
         actor = TaskActor(
             feed,

@@ -18,14 +18,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy.exc import SQLAlchemyError
-
 import yaml
-
-try:  # libyaml's loader: the same safe schema and errors, a tenth of the pure-Python parse time over a whole board
-    from yaml import CSafeLoader as _FrontmatterLoader
-except ImportError:
-    from yaml import SafeLoader as _FrontmatterLoader
+from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native_doc_index import ARCHIVE, DocIndex, Entry
@@ -40,6 +34,7 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.doc_links import doc_id, doc_link, upcast
+from starpulse.yaml_load import load_yaml
 
 _TYPES = ("specification", "guide", "readme", "postmortem", "other")
 _CREATE = {"type", "folder", "body", "extension"}
@@ -74,7 +69,7 @@ def _parsed(path: Path, mtime_ns: int, size: int) -> tuple[str, dict, str] | Non
     if parts is None:
         return None
     try:
-        frontmatter = yaml.load(parts[0], Loader=_FrontmatterLoader)
+        frontmatter = load_yaml(parts[0])
     except yaml.YAMLError:
         return None
     return (

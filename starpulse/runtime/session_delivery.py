@@ -50,7 +50,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
 from starpulse.harness_telemetry.model.harness import SESSION_EVENTS, ended_id
-from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import SessionHarness
@@ -64,7 +64,6 @@ _VALUE_MAX = 120
 _DATA_PAIRS = 20
 #: An incident older than this is no news: a new consumer replays the last one of every key, so it is acked unannounced.
 INCIDENT_FRESH_S = 6 * 3600
-_FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 SELF = "self"
 _SEEN_MAX = 256
 #: The event log state of what each session heard, so a restarted process does not send it again, and how many
@@ -153,11 +152,13 @@ def _moved_fields(event: Event) -> dict | None:
     return fields if isinstance(fields, dict) else None
 
 
-def _quieted(event: Event, quiet: Mapping[str, Collection[str]], own: str, harness: SessionHarness) -> bool:
+def _quieted(
+    event: Event, quiet: Mapping[str, Collection[str]], own: str, harness: SessionHarness, roles: StateRoles
+) -> bool:
     fields = _moved_fields(event)
     if fields is None:
         return False
-    if fields.get("lane") in _FINISHED:
+    if roles.finished(fields.get("lane")):
         return True
     writers = quiet.get(str(fields.get("lane")), ())
     if fields.get("actor") in writers:
@@ -179,11 +180,11 @@ def _passed(event: Event, head: Callable[[str, int], str | None] | None) -> bool
     return bool(stored) and stored != judged
 
 
-def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: Callable[[], str]) -> bool:
+def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: str | None) -> bool:
     parts = event.subject.split(".")
-    if lane_of is None or parts[-1] not in _HOLDER_WAKES or len(parts) < 5:
+    if lane_of is None or working is None or parts[-1] not in _HOLDER_WAKES or len(parts) < 5:
         return False
-    return lane_of(parts[-2]) not in (working(), "unknown")
+    return lane_of(parts[-2]) not in (working, "unknown")
 
 
 def _unasked(event: Event) -> bool:
@@ -250,7 +251,7 @@ def route(
     quiet: Mapping[str, Collection[str]] | None = None,
     head: Callable[[str, int], str | None] | None = None,
     lane_of: Callable[[str], str | None] | None = None,
-    working: Callable[[], str] = lambda: "in_progress",
+    roles: Callable[[], StateRoles] = lambda: StateRoles({}, {}),
     closed: Callable[[str], bool] | None = None,
     frozen: Callable[[str], bool] | None = None,
     log: EventLog | None = None,
@@ -267,7 +268,7 @@ def route(
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
     line. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
     other cause, across a restart too, is put back from that copy while the harness still reports its session on the
-    same socket, else logged once. `working` is the lane the board's machine works a task in, `in_progress` unless it names another. `frozen` is
+    same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. A failing-checks event reporting the head, check and
     failure time the session last heard on that subject is acked with no line too. So is a task's session event
@@ -314,6 +315,7 @@ def route(
 
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(registration.session)
+            stated = roles()
             received = seen[key] = seen.pop(key, {})
             sent = [
                 event
@@ -324,8 +326,8 @@ def route(
                 and not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)
-                and not _parked(event, lane_of, working)
-                and not _quieted(event, quiet or {}, own, harness)
+                and not _parked(event, lane_of, stated.working)
+                and not _quieted(event, quiet or {}, own, harness, stated)
             ]
             held = [event for event in sent if _held(event, frozen)]
             last = failed.setdefault(key, {})

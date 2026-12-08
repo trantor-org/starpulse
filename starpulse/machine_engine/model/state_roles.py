@@ -70,6 +70,15 @@ class StateRoles:
             (state for alias, state in self.aliases.items() if alias.casefold() == spelled), None
         )
 
+    def keyed(self, label: object) -> str:
+        """The key of the State `label` names, else `label` as spelled, in any case: a State the machine does not draw is named as given."""
+        return self.key_of(label) or str(label or "").strip().casefold()
+
+    def finished(self, label: object) -> bool:
+        """Whether `label` names the State where the work is done or the one where a task is settled."""
+        key = self.key_of(label)
+        return key is not None and key in (self.done, self.final)
+
     def has(self, role: str, state: str | None) -> bool:
         """Whether `state` is the State that holds `role`; false when the machine declares none, whatever `state` is."""
         return state is not None and state == getattr(self, role)

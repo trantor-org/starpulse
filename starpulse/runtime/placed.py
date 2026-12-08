@@ -40,7 +40,7 @@ from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active,
 from starpulse.event_log.store.state_rows import index as index_states
 from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, lane_id
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config import Config
@@ -51,7 +51,9 @@ KIND = "task"
 _ROUTED = ("profile", "impact", "urgency", "tier")
 
 
-def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple[str, dict[str, Any]]]:
+def placed_events(
+    task: BoardTask, held: Mapping[str, Any] | None, roles: StateRoles
+) -> list[tuple[str, dict[str, Any]]]:
     """The Events that take the row `held` (None before the task's first Event) to the task `task` records."""
     columns: dict[str, Any] = {
         "title": task.title,
@@ -83,7 +85,12 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
         changes = {name: value for name, value in columns.items() if name != "state" and held[name] != value}
         events = [("FieldsEdited", {"changes": changes})] if changes else []
         if held["state"] != task.lane:
-            events.append(("Transitioned", {"from": held["state"], "to": task.lane, "state_key": lane_id(task.lane)}))
+            events.append(
+                (
+                    "Transitioned",
+                    {"from": held["state"], "to": task.lane, "state_key": roles.keyed(task.lane)},
+                )
+            )
         if held["archived"] and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])
@@ -188,6 +195,7 @@ class Placed:
         self.events = EventStore(self.log.engine)
         drawn = (machines or {}).get("board") or board_machine(DEFAULT_STATUSES)
         known = roles or (StateRoles.of_drawn(drawn) if machines else StateRoles.of_statuses(DEFAULT_STATUSES))
+        self.roles = known
         adopt_board(self.log.engine, drawn, known)
         self.projector = Projector(self.log.engine, self.events, log=self.log, drawn=machines, keys=keys)
         self.read_model = ReadModel(self.log.engine)
@@ -236,7 +244,7 @@ class Placed:
                 )
         with self._appending:
             stream = self.events.read(KIND, task.id)
-            if events := placed_events(task, replay(stream) if stream else None):
+            if events := placed_events(task, replay(stream) if stream else None, self.roles):
                 self.events.append(
                     KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at
                 )

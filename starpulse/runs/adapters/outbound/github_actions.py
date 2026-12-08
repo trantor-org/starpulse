@@ -23,6 +23,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
 from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import run_events
+from starpulse.yaml_load import load_yaml
 
 #: Each status a run, job or step reports before it completes, and the status it becomes.
 #: A run held for a runner, an approval or a protection rule is `queued`; the label itself stays in `raw`.
@@ -76,7 +77,7 @@ def _reported(status: str, conclusion: str | None) -> dict[str, Any]:
 def _definition(transport: Transport, repo: str, path: str) -> dict:
     """The workflow file at `path` on the repository's default branch, parsed; empty when it is not a mapping."""
     content = get(transport, f"/repos/{repo}/contents/{quote(path)}")["content"]
-    document = yaml.safe_load(base64.b64decode(content))
+    document = load_yaml(base64.b64decode(content))
     return document if isinstance(document, dict) else {}
 
 

@@ -89,6 +89,7 @@ class Roles(Protocol):
     working: str
     review: str
     attention: str
+    final: str | None
 
 
 class TaskFacts(Protocol):
@@ -291,7 +292,7 @@ def closed_lane(facts: TaskFacts, name: str, end_lanes: Collection[str]) -> str 
     """The lane `name` sits in when it is one where its holder's session ends once idle (`end_lanes`), else None. An
     archived task has no lean record, so the archive names its lane."""
     agent = facts.task(name)
-    lane = agent["state"] if agent else "archived" if facts.is_archived(name) else None
+    lane = agent["state"] if agent else facts.roles.final if facts.is_archived(name) else None
     return lane if lane in end_lanes else None
 
 
@@ -501,7 +502,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
     if not all(ticks):
         return None
-    ships_pr = "deliver" in facts.sequence(agent)
+    ships_pr = "deliver" in facts.sequence(agent)  # lane-rule: the deliver phase declares no role to find it by
     if any(
         (record := facts.record(url)) is None
         or (record["state"] not in TERMINAL and (ships_pr or not record.get("isDraft")))
@@ -656,7 +657,7 @@ def resumed_at(phase: str, placed: dict[str, Any], entered: float) -> float | No
     # A delivery run that began before the task entered its lane is the holder finishing the run that put it there,
     # so its steps never count: a run ends with its `DELIVER_FINISHED`, and only one that begins after `entered` is
     # work resuming.
-    if phase != "deliver":
+    if phase != "deliver":  # lane-rule: the deliver phase declares no role to find it by
         return placed["active"] if placed["active"] > entered else None
     began: float | None = None
     newest = None

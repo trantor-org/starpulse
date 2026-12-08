@@ -1,13 +1,11 @@
-"""The lane names Trantor's Board spells, which the stored history and the packages outside the board, event log,
-machine engine and flow metrics still read; those four find a state through its machine's roles."""
+"""The lane names Trantor's Board spells, which the stored history still reads; engine code finds a state through its
+machine's roles, and `ci/lane_reads.py` fails on a read of a name here."""
 
 #: The lane an archived task enters.
 ARCHIVED = "archived"
 #: The lane a swept task enters where the Board has it.
 COMPLETED = "completed"
-#: The Board's working and waiting lanes, and the phase of the working lane's machine that reads as the waiting lane.
-WORKING = "in_progress"
-WAITING = "waiting"
+#: The phase of the working lane's machine that reads as the waiting lane, which no role finds.
 PARKED_PHASE = "parked"
 #: The lanes the stored history was written under, which a migration step of that history reads by their spelling.
 DONE = "done"

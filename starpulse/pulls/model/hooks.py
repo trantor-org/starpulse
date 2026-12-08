@@ -3,7 +3,6 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["BOARD", "Edges", "edges_of", "holds", "matches", "task_hooks", "transition"]
@@ -52,6 +51,8 @@ def task_hooks(
     #: The state that archives a task, on a machine whose final state is not where its work is done.
     shelf = roles.final if roles.final != roles.done else None
 
+    key = roles.keyed
+
     def crossing(source: str | None, target: str | None, field: str, value: bool) -> dict[str, Any]:
         if source and target and (source, target) in edges:
             return _move(edges, source, target)
@@ -59,13 +60,13 @@ def task_hooks(
 
     match kind:
         case "TaskCreated":
-            return [crossing(roles.initial, lane_id(after["state"]), "created", True)]
+            return [crossing(roles.initial, key(after["state"]), "created", True)]
         case "Transitioned":
-            return [_move(edges, lane_id(payload["from"]), lane_id(payload["to"]), payload.get("event"))]
+            return [_move(edges, key(payload["from"]), key(payload["to"]), payload.get("event"))]
         case "Archived":
-            return [crossing(lane_id(before["state"]), shelf, "archived", True)]
+            return [crossing(key(before["state"]), shelf, "archived", True)]
         case "Rehydrated":
-            return [crossing(shelf, lane_id(after["state"]), "archived", False)]
+            return [crossing(shelf, key(after["state"]), "archived", False)]
         case "FieldsEdited":
             changes = payload["changes"].items()
             return [_task_change(names.get(field, field), value) for field, value in changes if field != "state"]

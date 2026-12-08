@@ -68,7 +68,8 @@ def phases(held: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     known = [stay for stay in held if stay["spend"] is not None]
     first = next((s for s in held if s["machine"] == "build" and s["state"] == "worktree_ready"), None)
     own = {"setup": [first] if first in known else []} | {
-        name: [s for s in known if s["machine"] == "in-progress" and s["state"] == name] for name in _OWN_PHASES
+        name: [s for s in known if s["machine"] == "in-progress" and s["state"] == name]
+        for name in _OWN_PHASES  # lane-rule: the spend report names Trantor's phase machine
     }
     rest = _totals(s for s in known if s["machine"] == "board")
     sums = {name: _totals(stays) for name, stays in own.items()}

@@ -41,7 +41,6 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "get_api_jobs": ("board_runs", False),
     "post_api_tasks_id_start": ("board_start", True),
 }
-WORKED = frozenset({"ready", "waiting", "in_progress", "review", "needs_attention"})
 _BODY = "body"
 _TIMEOUT_S = 10.0
 #: `board_start` answers only once the session is open.
@@ -71,15 +70,16 @@ class ApiTool:
     whole: bool = False
 
 
-def api_tools(document: Mapping[str, Any], lane: str | None, *, held: bool = True) -> list[ApiTool]:
-    """The tools `lane` allows, in the document's order; every tool for a session that holds no task (`held` false)."""
+def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -> list[ApiTool]:
+    """The tools a task's lane allows, in the document's order: the writes only when `worked`, the lane a session works in;
+    every tool for a session that holds no task (`held` false)."""
     tools = []
     for path, methods in document.get("paths", {}).items():
         for method, operation in methods.items():
             if not isinstance(operation, dict):
                 continue
             name, writes = OPERATIONS.get(operation.get("operationId", ""), ("", False))
-            if name and (not writes or not held or lane in WORKED):
+            if name and (not writes or not held or worked):
                 tools.append(_tool(document, name, method.upper(), path, operation))
     return tools
 
