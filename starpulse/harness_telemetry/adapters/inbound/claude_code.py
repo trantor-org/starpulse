@@ -109,6 +109,11 @@ class ClaudeCodeAdapter:
             "run": None if task else log.session,
             "actor": ACTOR,
             "time": self.clock() if log.time is None else log.time,
+            **(
+                {"data": {"background_tasks": list(log.background_tasks)}}
+                if name is None and log.kind == SETTLED
+                else {}
+            ),
         }
 
 
@@ -144,6 +149,7 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
             run=event["run"],
             now=event["time"],
             event_id=event.get("event_id"),
+            data=event.get("data"),
             log=log,
         )
 

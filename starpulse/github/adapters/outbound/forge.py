@@ -4,10 +4,6 @@ from starpulse.github.adapters.outbound.rest import GitHubError, Transport
 
 __all__ = ["GitHubForge"]
 
-_ENQUEUE = (
-    "mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}"
-)
-
 
 class GitHubForge:
     """Writes to GitHub through a signed-in `Transport`; a refusal raises `GitHubError`."""
@@ -30,11 +26,8 @@ class GitHubForge:
             self._call("POST", f"/repos/{repo}/issues/{number}/comments", {"body": comment})
         self._call("PATCH", f"/repos/{repo}/pulls/{number}", {"state": "closed"})
 
-    def enqueue_pull_request(self, repo: str, number: int) -> None:
-        node = self._call("GET", f"/repos/{repo}/pulls/{number}")["node_id"]
-        answer = self._call("POST", "/graphql", {"query": _ENQUEUE, "variables": {"id": node}})
-        if errors := answer.get("errors"):  # GraphQL answers a refusal with 200
-            raise GitHubError(200, "/graphql", "; ".join(str(each.get("message")) for each in errors))
+    def merge_pull_request(self, repo: str, number: int) -> None:
+        self._call("PUT", f"/repos/{repo}/pulls/{number}/merge", {"merge_method": "squash"})
 
     def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
         default = self._call("GET", f"/repos/{repo}")["default_branch"]

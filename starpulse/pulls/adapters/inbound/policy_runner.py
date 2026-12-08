@@ -194,7 +194,9 @@ class PolicyRunner:
         else those the task delivers."""
         facts: dict[str, list[Mapping[str, Any]]] = {}
         if "task" in subjects:
-            facts["task"] = [{FIELD_NAMES.get(field, field): value for field, value in task.items()}]
+            record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
+            lane = {"status": lane_id(record["status"])} if "status" in record else {}  # a policy names a state by key
+            facts["task"] = [{**record, **lane}]
         if "session" in subjects:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]
@@ -231,19 +233,21 @@ class PolicyRunner:
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
                 return self._post(action["machine"], action["event"], task, event_id, left)
-            case "post_pull_request_status" | "close_pull_requests" | "enqueue_pull_requests":
+            case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
                 return self._session(action, task)
         return f"no {action['kind']} action yet"
 
     def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]]) -> str | None:
-        """Make the forge call `action` names for each open pull request of `pulls`; why any was refused, or None."""
+        """Make the forge call `action` names for each open pull request of `pulls`, a merge for each
+        not a draft; why any was refused, or None."""
         if self._forge is None:
             return "no forge is configured"
         failed = []
         for record in pulls:
-            if record["state"] != "OPEN" or (action.get("drafts_only") and not record["isDraft"]):
+            ready = action["kind"] != "merge_pull_requests" or not record["isDraft"]  # a draft cannot merge
+            if record["state"] != "OPEN" or not ready or (action.get("drafts_only") and not record["isDraft"]):
                 continue
             repo, number = record["repo"], record["number"]
             try:
@@ -254,8 +258,8 @@ class PolicyRunner:
                         )
                     case "close_pull_requests":
                         self._forge.close_pull_request(repo, number, action.get("comment"))
-                    case "enqueue_pull_requests":
-                        self._forge.enqueue_pull_request(repo, number)
+                    case "merge_pull_requests":
+                        self._forge.merge_pull_request(repo, number)
             except OSError as exc:
                 failed.append(f"{repo}#{number}: {exc}")
         return "; ".join(failed)[:_REASON_CAP] or None

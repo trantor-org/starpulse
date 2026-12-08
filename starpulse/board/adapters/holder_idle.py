@@ -154,6 +154,12 @@ def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str
     return found
 
 
+def _waiting(data: dict[str, Any] | None) -> bool:
+    """Whether a settle's background tasks include a running one: its session waits on that task, which is no idle, and the
+    next settle, after the task ends and its notice wakes the session, is the one that judges it."""
+    return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
+
+
 def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, str] | None:
     """The data of the newest dispatch of `task` after `since` and up to `until` whose session no later end names,
     whatever harness events its session sent since: one indexed lookup."""
@@ -268,7 +274,8 @@ def follow_holder_idle(
         if task := _task_of(entry, entry.fields.get("event")):
             session(task, entry.fields["event"], float(entry.fields.get("time") or entry.at))
         if task := _task_of(entry, SETTLED):
-            queue(task, partial(settle, task, entry.at))
+            if not _waiting(entry.fields.get("data")):
+                queue(task, partial(settle, task, entry.at))
         elif task := _task_of(entry, DISPATCHED):
             dispatch(task, entry.fields.get("data") or {})
         elif task := _task_of(entry, ENDED):
@@ -343,7 +350,11 @@ def follow_holder_idle(
             for task in [
                 task
                 for task in tasks
-                if task not in woken and ((newest[task][0] == SETTLED and task not in holders) or task in lost)
+                if task not in woken
+                and (
+                    (newest[task][0] == SETTLED and not _waiting(newest[task][1]) and task not in holders)
+                    or task in lost
+                )
             ]:
                 event, _data, at = newest[task]
                 queue(task, partial(settle, task, at) if event == SETTLED else partial(settled, task))

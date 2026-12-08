@@ -821,7 +821,7 @@ export interface components {
             hook: components["schemas"]["TransitionHook"] | components["schemas"]["TaskChangeHook"];
             /** @default null */
             condition?: components["schemas"]["Condition"] | null;
-            action: components["schemas"]["SendMessageAction"] | components["schemas"]["StartSessionAction"] | components["schemas"]["PostEventAction"] | components["schemas"]["SetTaskFieldAction"] | components["schemas"]["OpenIncidentAction"] | components["schemas"]["PauseSessionAction"] | components["schemas"]["ResumeSessionAction"] | components["schemas"]["StopSessionAction"] | components["schemas"]["PostPullRequestStatusAction"] | components["schemas"]["ClosePullRequestsAction"] | components["schemas"]["EnqueuePullRequestsAction"] | components["schemas"]["RunCommandAction"];
+            action: components["schemas"]["SendMessageAction"] | components["schemas"]["StartSessionAction"] | components["schemas"]["PostEventAction"] | components["schemas"]["SetTaskFieldAction"] | components["schemas"]["OpenIncidentAction"] | components["schemas"]["PauseSessionAction"] | components["schemas"]["ResumeSessionAction"] | components["schemas"]["StopSessionAction"] | components["schemas"]["PostPullRequestStatusAction"] | components["schemas"]["ClosePullRequestsAction"] | components["schemas"]["MergePullRequestsAction"] | components["schemas"]["RunCommandAction"];
         };
         /**
          * BlastRadius
@@ -1457,14 +1457,6 @@ export interface components {
             advice?: string;
             /** @default null */
             warnings?: string[] | null;
-        };
-        /** EnqueuePullRequestsAction */
-        EnqueuePullRequestsAction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "enqueue_pull_requests";
         };
         /**
          * FieldFault
@@ -2438,6 +2430,14 @@ export interface components {
             kind: string;
             size: string;
             split?: string;
+        };
+        /** MergePullRequestsAction */
+        MergePullRequestsAction: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "merge_pull_requests";
         };
         /**
          * MergeStrip
@@ -4837,7 +4837,6 @@ export type DomainDag = components['schemas']['DomainDag'];
 export type DomainProcess = components['schemas']['DomainProcess'];
 export type EditBase = components['schemas']['EditBase'];
 export type Edited = components['schemas']['Edited'];
-export type EnqueuePullRequestsAction = components['schemas']['EnqueuePullRequestsAction'];
 export type FieldFault = components['schemas']['FieldFault'];
 export type FlowSnapshot = components['schemas']['FlowSnapshot'];
 export type Forbidden = components['schemas']['Forbidden'];
@@ -4892,6 +4891,7 @@ export type MachineStep = components['schemas']['MachineStep'];
 export type MachineTask = components['schemas']['MachineTask'];
 export type MachinesBatched = components['schemas']['MachinesBatched'];
 export type MemberKindSize = components['schemas']['MemberKindSize'];
+export type MergePullRequestsAction = components['schemas']['MergePullRequestsAction'];
 export type MergeStrip = components['schemas']['MergeStrip'];
 export type MilestoneBase = components['schemas']['MilestoneBase'];
 export type MilestoneBatchRequest = components['schemas']['MilestoneBatchRequest'];
