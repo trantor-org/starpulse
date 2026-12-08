@@ -134,8 +134,8 @@ def serve(
         server = PageServer(
             app, ("127.0.0.1", port), tls=tls, stopping=lambda: snapshots.announce("restarting", {"at": time.time()})
         )
-        server.caught_up = snapshots.caught_up
-        if not snapshots.caught_up(FOLDED_WITHIN_S):  # the window `page_app` drew is folded, or a stream sends it late
+        server.folded = snapshots.folded
+        if not snapshots.folded(FOLDED_WITHIN_S):  # the window `page_app` drew is folded, or a stream sends it late
             raise TimeoutError(f"the Board writer folded no change in {FOLDED_WITHIN_S} s")
         server.start()
         yield server

@@ -20,7 +20,7 @@ class Snapshots:
         self._store = store
         #: Whether the writer beside this feed has folded what the feed published, within the seconds given; true when
         #: another process writes the snapshot.
-        self.caught_up: Callable[[float], bool] = lambda _timeout: True
+        self.folded: Callable[[float], bool] = lambda _timeout: True
         self._lock = threading.Lock()
         #: The newest delta put on the streams, and the queue of each stream open.
         self._head = store.head()

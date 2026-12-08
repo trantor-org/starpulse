@@ -111,7 +111,7 @@ def monitor(
 
     def progress() -> None:
         nonlocal next_write
-        if conformance.caught_up() or time.monotonic() >= next_write:
+        if conformance.at_head() or time.monotonic() >= next_write:
             next_write = time.monotonic() + PROGRESS_S
             keep()
 

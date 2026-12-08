@@ -26,6 +26,6 @@ def stored_snapshots(feed: BoardFeed, log: EventLog, stop: StopEvent) -> Snapsho
         stop.set()
         writer.join(30)
         raise
-    snapshots.caught_up = held.caught_up
+    snapshots.folded = held.folded
     snapshots.readers.append(writer)
     return snapshots

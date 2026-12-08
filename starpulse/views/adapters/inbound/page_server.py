@@ -160,7 +160,7 @@ class PageServer:
             _survive_cancelled_streams()
             self._sockets = Sockets([self.socket], [], [self._quic])
         #: Whether the Board writer serving this has folded the feed's changes; a serve that holds one sets it.
-        self.caught_up: Callable[[float], bool] = lambda _timeout: True
+        self.folded: Callable[[float], bool] = lambda _timeout: True
         self._stopped = threading.Event()
         self._wake: asyncio.Event | None = None
         self._loop: asyncio.AbstractEventLoop | None = None

@@ -1,12 +1,14 @@
 """The Delivery context's seam with `serve`: the projection out and metrics across.
 
 The Delivery worker (`starpulse worker pulls`) is the one writer of the pull store; `serve`
-keeps the store read-only. What the worker projects, and what `serve` must say back to it, cross the event log:
+keeps the store read-only. What the worker projects, and what `serve` must say back to it, cross JetStream key-value
+buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Buckets):
 
-- the worker keeps its latest projection in the `PROJECTION` worker state; `serve` applies it to its feed (`Projected`)
-  when the state's version moves, so snapshots keep drawing pull request state;
-- the worker announces the records of each save on `SAVED_STREAM` (`announce_saves`); `serve` holds records in memory
-  and takes those from the database again (`refresh_on_save`, at a request), so a pull request read never answers from before a save;
+- the worker keeps its latest projection in the `state` bucket, a key per task and one for the answers; `serve` and the
+  Board writer watch it and apply each change to their feed (`Projected`), so snapshots keep drawing pull request state;
+- the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds records in memory and
+  takes those from the database again as each key arrives (`refresh_on_save`), so a pull request read follows a save by
+  the push latency of the server;
 - the actor's `/metrics` text is kept in the `METRICS` worker state for `serve` to relay.
 
 Nothing here beats: an exit shows in the supervisor.
@@ -20,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import OperationalError
 
+from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
@@ -30,73 +33,95 @@ lazy from starpulse.event_log.event_log import Tail
 
 logger = logging.getLogger(__name__)
 
-PROJECTION = "pulls.projection"
+#: A task's key in the `STATE` bucket is `PULLS` + its id.
+PULLS = "pulls."
+ANSWERS = "pulls.answers"
 METRICS = "pulls.metrics"
-SAVED_STREAM = "pulls:saved"
 #: The worker state holding, by stream, the id of the last entry a replay handed over: the `follow_events` streams.
 CURSOR = "pulls.cursor"
 
 
 class Publisher:
-    """Keeps the feed's pull request projection in the log, announcing each change."""
+    """Keeps the feed's pull request projection in the `state` bucket, a key for each task that has pull requests."""
 
-    def __init__(self, log: EventLog, feed: Any) -> None:
-        self._log = log
+    def __init__(self, bucket: Bucket, feed: Any) -> None:
+        self._bucket = bucket
         self._feed = feed
-        self._last: dict | None = None
+        self._kept: dict[str, str] | None = None
 
     def publish(self) -> None:
-        """Write the feed's projection, unless the log already holds this one. A log that cannot be
-        written is tried again on the next call."""
-        body = {"pulls": self._feed.pulls(), "answers": self._feed.pull_answers()}
-        if body == self._last:
-            return
+        """Put each key whose value changed and delete each that went. A bucket that cannot be written is tried again
+        on the next call, with the keys that did not land."""
+        wanted = {f"{PULLS}{task}": json.dumps(pulls, sort_keys=True) for task, pulls in self._feed.pulls().items()}
+        wanted[ANSWERS] = json.dumps(self._feed.pull_answers(), sort_keys=True)
         try:
-            self._log.put_state(PROJECTION, body)
+            if self._kept is None:  # a restart: keys the last worker put for tasks that have none now are deleted below
+                self._kept = {key: value.decode() for key, value in self._bucket.entries().items() if key.startswith(PULLS)}
+            for key, value in wanted.items():
+                if self._kept.get(key) != value:
+                    self._bucket.put(key, value.encode())
+                    self._kept[key] = value
+            for key in self._kept.keys() - wanted.keys():
+                self._bucket.delete(key)
+                del self._kept[key]
         except Exception:
             logger.warning("pulls: the projection was not kept", exc_info=True)
-            return
-        self._last = body
 
 
 class Projected:
     """Applies the worker's kept projection to the serving feed."""
 
-    def __init__(self, log: EventLog, feed: Any) -> None:
-        self._log = log
+    def __init__(self, bucket: Bucket, feed: Any) -> None:
+        self._bucket = bucket
         self._feed = feed
         self._applying = threading.Lock()
+        self._pulls: dict[str, list[dict]] = {}
+        self._answers: dict | None = None
 
-    def apply(self) -> None:
-        """Take the kept projection; none kept yet, or one unreadable, leaves the feed as it was. Applies run one at a
-        time, so one that read an older projection never sets the feed after one that read a newer.
-
-        A projection kept before a pull carried its `repo` is unreadable: its pulls fail the snapshot
-        contract, so every board read would fail until the worker keeps a new one.
-        """
+    def apply(self, changes: Changes) -> None:
+        """Take the changed keys into the feed; a value unreadable, or a pull that predates its `repo`, leaves its key as it
+        was, since every board read would fail the snapshot contract until the worker keeps a new one. Applies run one at
+        a time, so an older change set never sets the feed after a newer."""
         with self._applying:
-            try:
-                _, body = self._log.state(PROJECTION)
-            except Exception:
-                logger.warning("pulls: the projection was not read", exc_info=True)
-                return
-            if isinstance(body, dict) and isinstance(body.get("pulls"), dict) and isinstance(body.get("answers"), dict):
-                records = [pull for pulls in body["pulls"].values() for pull in pulls]
-                if all(isinstance(pull, dict) and "repo" in pull for pull in records):
-                    self._feed.set_pulls(body["pulls"], body["answers"])
+            for key, value in changes.items():
+                if key == ANSWERS:
+                    self._answers = _read(value, dict, self._answers)
+                elif key.startswith(PULLS):
+                    task = key.removeprefix(PULLS)
+                    if value is None:
+                        self._pulls.pop(task, None)
+                    elif (records := _read(value, list, None)) is not None and all(
+                        isinstance(pull, dict) and "repo" in pull for pull in records
+                    ):
+                        self._pulls[task] = records
+            self._feed.set_pulls(dict(self._pulls), self._answers)
 
-    def follow(self, stop: StopEvent) -> threading.Thread:
-        """Apply the kept projection now, then each one announced after, on a thread until `stop`."""
-        thread = self._log.follow_state(PROJECTION, self.apply, stop, thread_name="pull-projected")
-        self.apply()
-        return thread
+    def restore(self) -> None:
+        """Apply what the bucket holds now, for a process that reads the answers before its watch is running; a bucket that
+        cannot be read leaves the feed as it was."""
+        try:
+            self.apply(self._bucket.entries())
+        except Exception:
+            logger.warning("pulls: the projection was not read", exc_info=True)
+
+    def follow(self, stop: StopEvent) -> None:
+        """Apply the kept projection now, then each change, until `stop`."""
+        self._bucket.watch(self.apply, stop)
 
 
-def announce_saves(store: PullStore, log: EventLog, stop: StopEvent) -> threading.Thread:
-    """Announce the keys of each save `store` makes on `SAVED_STREAM`, for the serving store to refresh, on a thread until
-    `stop`. A save only queues its keys, so a slow announce never holds up the write that follows; the saves made while
-    one announce runs share the next, whose keys keep the order of their saves (`serve` reads each record again, so
-    one announce of a key stands for every save of it before)."""
+def _read(value: bytes | None, kind: type, kept: Any) -> Any:
+    try:
+        body = json.loads(value) if value is not None else None
+    except ValueError:
+        return kept
+    return body if isinstance(body, kind) else kept
+
+
+def announce_saves(store: PullStore, bucket: Bucket, stop: StopEvent) -> threading.Thread:
+    """Put the key of each save `store` makes in `bucket`, for the serving store to refresh, on a thread until `stop`. A
+    save only queues its keys, so a slow put never holds up the write that follows; the saves made while one put runs
+    share the next, whose keys keep the order of their saves (`serve` reads each record again, so one put of a key stands
+    for every save of it before). Keys a put did not land wait for the next save."""
     pending: dict[tuple[str, int], None] = {}
     lock = threading.Lock()
     saved = threading.Event()
@@ -105,6 +130,16 @@ def announce_saves(store: PullStore, log: EventLog, stop: StopEvent) -> threadin
         with lock:
             pending.update(dict.fromkeys(keys))
         saved.set()
+
+    def put(keys: list[tuple[str, int]]) -> None:
+        for index, (repo, number) in enumerate(keys):
+            try:
+                bucket.put(f"{repo}.{number}", b"1")
+            except Exception:
+                logger.warning("pulls: a save was not announced", exc_info=True)
+                with lock:
+                    pending.update(dict.fromkeys(keys[index:]))
+                return
 
     def run() -> None:
         stop.listen(saved.set)
@@ -117,7 +152,7 @@ def announce_saves(store: PullStore, log: EventLog, stop: StopEvent) -> threadin
                     pending.clear()
                 if keys:
                     with store.timings.time("announce"):
-                        log.publish(SAVED_STREAM, {"keys": json.dumps(keys)})
+                        put(keys)
                 if stop.is_set() and not pending:
                     return
         finally:
@@ -129,13 +164,15 @@ def announce_saves(store: PullStore, log: EventLog, stop: StopEvent) -> threadin
     return thread
 
 
-def refresh_on_save(store: PullStore) -> Callable[[Entry], None]:
-    """The handler of each save announced on `SAVED_STREAM`: it refreshes `store` with the records the save made. The
-    cursor it is read from is taken before the store loads, so a save between the load and the read is not missed."""
+def refresh_on_save(store: PullStore) -> Callable[[Changes], None]:
+    """The handler of each change to the `saved` bucket: it refreshes `store` with the records the saves made. Its first
+    change set is every key put within the bucket's TTL, so a save between the store's load and the watch is not missed."""
     store.keep_listings()
 
-    def handle(entry: Entry) -> None:
-        store.refresh([(repo, int(number)) for repo, number in json.loads(entry.fields["keys"])])
+    def handle(changes: Changes) -> None:
+        keys = [key.rpartition(".") for key, value in changes.items() if value is not None]
+        if keys:
+            store.refresh([(repo, int(number)) for repo, _, number in keys])
 
     return handle
 

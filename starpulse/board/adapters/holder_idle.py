@@ -391,7 +391,7 @@ def follow_holder_idle(
                     logger.warning("holder idle: cannot end %s, the gone holder of %s, at the start", holder, task)
                     continue
                 logger.info("holder idle: ended %s, the holder of %s, at the start: its process is gone", holder, task)
-            behind.caught_up()
+            behind.at_head()
             tail.run(handle, stop)
 
         log.run_on_wake(stop, follow, "holder idle: cannot read the settles while the actor was down")

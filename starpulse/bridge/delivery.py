@@ -115,7 +115,7 @@ class Delivery:
         if self._behind and stuck:
             self._behind.since(self._clock())
         elif self._behind:
-            self._behind.caught_up()
+            self._behind.at_head()
 
     def run(self, stop: StopEvent) -> None:
         """Pass over the consumers each time woken, and once at start, until `stop` is set; a pass that failed (the

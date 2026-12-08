@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
@@ -39,11 +40,12 @@ def start(
     load: Callable[[Path | None], RunsConfig],
     adapters: Any,
     worker_board: Callable[..., tuple[object, Any]],
+    state: Bucket,
 ) -> Callable[[], None]:
     """Follow each `(instance, adapter)` of `adapters` over `log`, announce this process for it, and return the
     reload. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    publisher = Publisher(log)
+    publisher = Publisher(state)
     for instance, adapter in adapters:
         adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
         opt_in.announce(log, instance.name)
@@ -63,6 +65,7 @@ def main(
     load: Callable[[Path | None], RunsConfig],
     run_adapters: Callable[[argparse.ArgumentParser, RunsConfig], Any],
     worker_board: Callable[..., tuple[object, Any]],
+    state_bucket: Callable[[RunsConfig], Bucket],
     hold: Callable[[threading.Event, Callable[[], None]], None],
 ) -> None:
     """Run one opt-in Adapter worker; `runtime` passes the collaborators it builds, as no context imports it."""
@@ -77,7 +80,17 @@ def main(
     log = EventLog(database_url(config.database_url, base))
     stop = StopEvent()
     try:
-        reload_config = start(config, path, base, log, stop, load=load, adapters=adapters, worker_board=worker_board)
+        reload_config = start(
+            config,
+            path,
+            base,
+            log,
+            stop,
+            load=load,
+            adapters=adapters,
+            worker_board=worker_board,
+            state=state_bucket(config),
+        )
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
     hold(stop, reload_config)
