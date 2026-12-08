@@ -199,7 +199,8 @@ def _events(before: Record, after: Record | None, note: str) -> list[Event]:
         events.append(("FieldsEdited", {"changes": changes}))
     events += _freeze_events(before, after)
     if before.get("status") != after.get("status"):
-        moved = {"from": before.get("status"), "to": after.get("status")}
+        status = after.get("status")
+        moved = {"from": before.get("status"), "to": status, "state_key": lane_id(status or "")}
         events.append(("Transitioned", moved | ({"event": event} if (event := moving_event()) else {})))
     events += _criteria_events(before, after)
     events += _comment_events(before, after)

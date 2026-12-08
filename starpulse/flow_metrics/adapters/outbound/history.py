@@ -38,6 +38,7 @@ from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import fold, task_uuid
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
+from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import LATEST_ONLY_MACHINES
 from starpulse.event_log.tables import lane_changes as _lane_changes
 from starpulse.event_log.tables import latest_events as _latest_events
@@ -388,6 +389,7 @@ class HistoryStore:
             task_uuid=task_uuid.of(task),
             old_status=last,
             new_status=status,
+            state_id=state_index(db, TASK_MACHINE).resolve(None, status),
             observed_at=at,
             actor=actor,
             machine_version=recorded_version(db, TASK_MACHINE),
@@ -412,6 +414,7 @@ class HistoryStore:
         ids = [change.event_id for change in ordered]
         last: dict[tuple[str, str], str] = {}
         with self.engine.begin() as db:
+            states = state_index(db, TASK_MACHINE)
             held = _held_ids(db, ids)
             for event_id, task, lane, at in ordered:
                 status = lane_id(lane)
@@ -427,6 +430,7 @@ class HistoryStore:
                     "task_uuid": task_uuid.of(task),
                     "old_status": None,
                     "new_status": status,
+                    "state_id": states.resolve(None, status),
                     "observed_at": at,
                 }
                 db.execute(self._insert(_lane_changes).values(row).on_conflict_do_nothing())

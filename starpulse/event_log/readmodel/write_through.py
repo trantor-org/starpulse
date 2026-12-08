@@ -8,6 +8,8 @@ from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, fold_into
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.store import StoredEvent
+from starpulse.event_log.store.machine_registry import TASK_MACHINE
+from starpulse.event_log.store.state_rows import state_index
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 
@@ -25,7 +27,7 @@ class RowWriter:
         loaded with comments is passed on without them: it adds only the ones the Events list."""
         stream = appended[0].subject_id
         held: dict[str, tuple[Row | None, int]] = {} if row is None else {stream: ({**row, "comments": []}, seq)}
-        listed = fold_into(appended, held, lambda _: (None, 0))
+        listed = fold_into(appended, held, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
         rows.save_all(db, held, replaced=listed)
         saved = [folded["id"] for folded, _ in held.values()]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
@@ -36,4 +38,5 @@ class RowWriter:
     def write_memories(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:
         """Fold `appended`, the `actor_memory` edits of many Tasks, onto their rows in `held` (each folded to its `seq`) and save them
         all at once: such an edit moves no card field and changes no search entry, so neither is restated."""
-        rows.save_all(db, held, replaced=fold_into(appended, held, lambda _: (None, 0)))
+        states = state_index(db, TASK_MACHINE)
+        rows.save_all(db, held, replaced=fold_into(appended, held, lambda _: (None, 0), states=states))

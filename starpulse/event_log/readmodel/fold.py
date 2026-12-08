@@ -13,6 +13,7 @@ from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
+from starpulse.event_log.store.state_rows import StateIndex
 
 Row = dict[str, Any]
 
@@ -67,6 +68,7 @@ def _blank(event: StoredEvent) -> Row:
     row |= copy.deepcopy(IDENTITY_FIELDS)
     row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
+        "state_id": None,
         "assignee": "",
         "legacy": "",
         "previous": "",
@@ -224,8 +226,12 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
 }
 
 
-def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
+def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: StateIndex | None = None) -> Row:
     """`row` after `event`, changed in place; `row` is None before a Task's first Event.
+
+    With `states`, a row whose lane an Event changed takes the id of that state: a `Transitioned` Event's `state_key` names
+    it, else the label the row holds is resolved through the legacy mapping, and a lane the machine lacks leaves it None.
+    Without, `state_id` stays as it was.
 
     Not `strict`, a Task field this release does not hold is passed over rather than refused, so a worker a reload is
     replacing serves the History its replacement's release writes. A fold whose row the read model persists stays strict:
@@ -238,6 +244,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
+    lane = row["state"]
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
         applied = _known(event, strict=strict)
@@ -253,6 +260,9 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True) -> Row:
                 row.update(trial)
         else:
             rule(row, applied)
+    if states is not None and row["state"] != lane:
+        key = event.payload.get("state_key")
+        row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at
@@ -271,6 +281,7 @@ def fold_into(
     held: dict[str, tuple[Row | None, int]],
     load: Callable[[str], tuple[Row | None, int]],
     keys: Mapping[str, str] = {},
+    states: StateIndex | None = None,
 ) -> set[str]:
     """Fold each Event onto its Task's row in `held`, loading a row it lacks; the streams an Event folded in set the
     whole comment list of, whose comments replace the stored ones. A row
@@ -290,7 +301,7 @@ def fold_into(
         row, seq = held[task]
         if event.position <= seq:
             continue
-        folded = apply(row, event)
+        folded = apply(row, event, states=states)
         if row is None and task in keys:
             folded["id"] = keys[task]
         held[task] = (folded, event.position)
