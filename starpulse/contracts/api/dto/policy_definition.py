@@ -92,8 +92,8 @@ class ClosePullRequestsAction(_Request):
     comment: str | None = None
 
 
-class EnqueuePullRequestsAction(_Request):
-    kind: Literal["enqueue_pull_requests"]
+class MergePullRequestsAction(_Request):
+    kind: Literal["merge_pull_requests"]
 
 
 class RunCommandAction(_Request):
@@ -112,7 +112,7 @@ Action = Annotated[
     | StopSessionAction
     | PostPullRequestStatusAction
     | ClosePullRequestsAction
-    | EnqueuePullRequestsAction
+    | MergePullRequestsAction
     | RunCommandAction,
     Field(discriminator="kind"),
 ]

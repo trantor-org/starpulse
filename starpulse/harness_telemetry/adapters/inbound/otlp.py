@@ -15,6 +15,10 @@ POST /v1/logs   an OTLP/HTTP logs export as JSON (`http/json`), plain or gzipped
                 whatever the consumer does with it: a consumer fault is logged and the stream stays
                 silent, and a retry would only replay it. A body that is not JSON is 400, a protobuf
                 body 415, a body over 8 MiB 413.
+POST /v1/hooks/stop
+                a Claude Code `Stop` hook's input as JSON, the one source of a settle: the session, the turn
+                (`prompt_id`) and the background tasks it still runs. Answers 200 `{}` like a logs export; a body
+                that is not a JSON object is 400.
 GET  /healthz   200 `ok`
 """
 
@@ -38,6 +42,7 @@ __all__ = [
     "USER_PROMPT",
     "LogEvent",
     "parse",
+    "parse_stop",
     "receiver",
 ]
 
@@ -47,9 +52,12 @@ USER_PROMPT = "user_prompt"
 TOOL_RESULT = "tool_result"
 SKILL_ACTIVATED = "skill_activated"
 ASSISTANT_RESPONSE = "assistant_response"
-#: The session settled: a `Stop` hook finished, the one record the export holds for a turn's end.
+#: The session settled: its `Stop` hook sent its input to `/v1/hooks/stop`.
 SETTLED = "settled"
-HOOK_COMPLETE = "hook_execution_complete"
+LOGS = "/v1/logs"
+STOP = "/v1/hooks/stop"
+#: The fields of a background task the settle keeps.
+BACKGROUND_FIELDS = ("id", "type", "status", "command")
 #: The slash commands whose `user_prompt` ends the session rather than starting a turn, so it reads as a reply: no later
 #: record ends that turn, and a settle would count as the holder going idle again.
 EXIT_COMMANDS = frozenset({"exit", "quit"})
@@ -65,7 +73,8 @@ MAX_BODY = 8 * 1024 * 1024
 
 @dataclass(frozen=True)
 class LogEvent:
-    """One kept log record. `skill` is set for a skill activation; the tool fields for a tool result; `prompt` for a settle, the turn it ended.
+    """One kept log record. `skill` is set for a skill activation; the tool fields for a tool result; `prompt` and
+    `background_tasks` (each task's id, type, status and command) for a settle, the turn it ended and what runs on.
 
     `time` is the record's `event.timestamp` in epoch seconds, None when absent.
     """
@@ -80,6 +89,7 @@ class LogEvent:
     skill: str = ""
     prompt: str = ""
     time: float | None = None
+    background_tasks: tuple[dict[str, str], ...] = ()
 
 
 def _value(wrapped: Any) -> Any:
@@ -134,8 +144,6 @@ def _tool_input(raw: Any) -> dict[str, Any]:
 
 def _kind(record: dict[str, Any], attributes: dict[str, Any]) -> str | None:
     name = str(attributes.get("event.name") or _value(record.get("body")))
-    if name.removeprefix("claude_code.") == HOOK_COMPLETE:
-        return SETTLED if attributes.get("hook_event") == "Stop" else None
     kind = _KINDS.get(name)
     return ASSISTANT_RESPONSE if kind == USER_PROMPT and attributes.get("command_name") in EXIT_COMMANDS else kind
 
@@ -167,6 +175,23 @@ def parse(payload: dict[str, Any]) -> list[LogEvent]:
     return events
 
 
+def parse_stop(payload: dict[str, Any]) -> list[LogEvent]:
+    """The settle a `Stop` hook's input is: none without a session id, else one with the turn and the tasks it lists."""
+    session, tasks = payload.get("session_id"), payload.get("background_tasks")
+    if not (isinstance(session, str) and session):
+        return []
+    kept = tuple(
+        {key: str(task.get(key) or "") for key in BACKGROUND_FIELDS}
+        for task in (tasks if isinstance(tasks, list) else ())
+        if isinstance(task, dict)
+    )
+    return [
+        LogEvent(
+            session=session, sequence=0, kind=SETTLED, prompt=str(payload.get("prompt_id") or ""), background_tasks=kept
+        )
+    ]
+
+
 def receiver(
     ingest: Callable[[list[LogEvent]], None],
     on_export: Callable[[dict[str, Any]], object] | None = None,
@@ -195,7 +220,7 @@ def receiver(
                 self._reply(404)
 
         def do_POST(self) -> None:
-            if self.path != "/v1/logs":
+            if self.path not in (LOGS, STOP):
                 self._reply(404)
                 return
             declared = self.headers.get("Content-Type", "")
@@ -217,11 +242,15 @@ def receiver(
                 if self.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 payload: Any = json.loads(raw)
-                events = parse(payload) if isinstance(payload, dict) else []
             except OSError, EOFError, zlib.error, ValueError:
                 self._reply(400)
                 return
-            if on_export is not None and isinstance(payload, dict):
+            if not isinstance(payload, dict) and self.path == STOP:
+                self._reply(400)
+                return
+            logs = self.path == LOGS
+            events = (parse if logs else parse_stop)(payload) if isinstance(payload, dict) else []
+            if on_export is not None and logs and isinstance(payload, dict):
                 try:
                     on_export(payload)
                 except Exception:

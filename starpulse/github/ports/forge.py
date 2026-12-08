@@ -15,8 +15,8 @@ class Forge(Protocol):
         """Close the pull request, after `comment` when there is one."""
         ...
 
-    def enqueue_pull_request(self, repo: str, number: int) -> None:
-        """Queue the pull request for merge once its required checks pass."""
+    def merge_pull_request(self, repo: str, number: int) -> None:
+        """Squash-merge the pull request now; the forge refuses it while branch protection is unmet."""
         ...
 
 

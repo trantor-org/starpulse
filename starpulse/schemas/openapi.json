@@ -5654,7 +5654,7 @@
             "discriminator": {
               "mapping": {
                 "close_pull_requests": "#/components/schemas/ClosePullRequestsAction",
-                "enqueue_pull_requests": "#/components/schemas/EnqueuePullRequestsAction",
+                "merge_pull_requests": "#/components/schemas/MergePullRequestsAction",
                 "open_incident": "#/components/schemas/OpenIncidentAction",
                 "pause_session": "#/components/schemas/PauseSessionAction",
                 "post_event": "#/components/schemas/PostEventAction",
@@ -5700,7 +5700,7 @@
                 "$ref": "#/components/schemas/ClosePullRequestsAction"
               },
               {
-                "$ref": "#/components/schemas/EnqueuePullRequestsAction"
+                "$ref": "#/components/schemas/MergePullRequestsAction"
               },
               {
                 "$ref": "#/components/schemas/RunCommandAction"
@@ -7707,20 +7707,6 @@
           "changed"
         ],
         "title": "Edited",
-        "type": "object"
-      },
-      "EnqueuePullRequestsAction": {
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "const": "enqueue_pull_requests",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "EnqueuePullRequestsAction",
         "type": "object"
       },
       "FieldFault": {
@@ -10590,6 +10576,20 @@
           "size"
         ],
         "title": "MemberKindSize",
+        "type": "object"
+      },
+      "MergePullRequestsAction": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "merge_pull_requests",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "MergePullRequestsAction",
         "type": "object"
       },
       "MergeStrip": {
