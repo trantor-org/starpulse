@@ -1,6 +1,7 @@
 """The disk the server's own store, archive and Board hold, as a Prometheus metric."""
 
 import os
+import sqlite3
 import stat
 import threading
 import time
@@ -33,15 +34,46 @@ def _tree_bytes(root: Path) -> int:
     return sum(_size(Path(base, name), False) for base, _, names in os.walk(root) for name in names)
 
 
+def _page_counts(database: Path | None) -> tuple[int, int] | None:
+    """The store's `page_count` and `freelist_count`, read through a read-only connection; None when it cannot be read."""
+    if database is None:
+        return None
+    try:
+        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=0)
+        try:
+            pages, free = (
+                connection.execute(f"PRAGMA {name}").fetchone()[0] for name in ("page_count", "freelist_count")
+            )
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    return pages, free
+
+
 def storage_exposition(*, database: Path | None, archive: Path, board: Path) -> str:
     """`starpulse_storage_bytes` per store: the database file with its WAL and shared memory, the archive and the Board;
-    and `starpulse_history_wal_bytes`, the database's WAL alone, which `event_log.WAL_SIZE_LIMIT` bounds."""
+    `starpulse_history_wal_bytes`, the database's WAL alone, which `event_log.WAL_SIZE_LIMIT` bounds; and
+    `starpulse_history_pages` and `starpulse_history_free_pages`, left out when the store cannot be read."""
     sizes_of = {suffix: _size(Path(f"{database}{suffix}"), True) if database else 0 for suffix in ("", "-wal", "-shm")}
     sizes = {
         "database": sum(sizes_of.values()),
         "archive": _tree_bytes(archive),
         "board": _tree_bytes(board),
     }
+    counts = _page_counts(database)
+    page_gauges = (
+        [
+            "# HELP starpulse_history_pages Pages in the history store's file.",
+            "# TYPE starpulse_history_pages gauge",
+            f"starpulse_history_pages {counts[0]}",
+            "# HELP starpulse_history_free_pages Pages in the history store's file that hold no data.",
+            "# TYPE starpulse_history_free_pages gauge",
+            f"starpulse_history_free_pages {counts[1]}",
+        ]
+        if counts
+        else []
+    )
     return "\n".join(
         [
             "# HELP starpulse_storage_bytes Bytes on disk under the server's own database, event archive and Board.",
@@ -50,6 +82,7 @@ def storage_exposition(*, database: Path | None, archive: Path, board: Path) -> 
             "# HELP starpulse_history_wal_bytes Bytes in the history store's write-ahead log.",
             "# TYPE starpulse_history_wal_bytes gauge",
             f"starpulse_history_wal_bytes {sizes_of['-wal']}",
+            *page_gauges,
             "",
         ]
     )
