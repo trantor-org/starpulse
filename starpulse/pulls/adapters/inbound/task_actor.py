@@ -2173,6 +2173,8 @@ class TaskActor:
         waits = self._waits.get(agent["state"], {})
         if frozen:  # a frozen task keeps its lane: only a request to freeze it again or to lift the freeze is read
             waits = {fact: event for fact, event in waits.items() if fact in _FREEZES}
+        # An archive request outranks every release: a dependent stripped of an archived dependency still archives.
+        waits = dict(sorted(waits.items(), key=lambda wait: wait[0] != "archive_requested"))
         if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
         if "archive_requested" in waits and (dropped := derivation.archive_dropped(self._port, agent)):
@@ -2400,7 +2402,7 @@ class TaskActor:
         heard since that move was never woken by it when the move landed while the server restarted, since no lane event
         is read again after one. `follow_holder_idle` reads them once its actor is indexed."""
         roles = self._feed.roles
-        from_lanes = {lane_id(roles.attention), lane_id(roles.done)}
+        from_lanes = {lane_id(role) for role in (roles.attention, roles.done) if role}
         with self._lock:
             return {
                 agent["id"]: agent["entered"]
