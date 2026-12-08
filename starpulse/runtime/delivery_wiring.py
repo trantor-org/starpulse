@@ -23,13 +23,13 @@ from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_waiting
 from starpulse.event_log.store import EventStore
+from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
-from starpulse.pulls.adapters.inbound.policy_runner import PolicyRunner
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
@@ -54,6 +54,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
+    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
@@ -208,6 +209,32 @@ def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
     )
 
 
+def policy_actions(
+    config: Config,
+    feed: BoardFeed,
+    edit: Any,
+    log: EventLog | None,
+    pulls: PullStore,
+    harness: SessionHarness,
+    base: Path,
+) -> PolicyActions | None:
+    """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
+    if log is None:
+        return None
+    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions  # it opens the database stack
+
+    return PolicyActions(
+        log,
+        feed,
+        edit,
+        machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
+        pulls=pulls,
+        cwd=base,
+        forge=_forge(),
+        sessions=_host(config, harness, base),
+    )
+
+
 def start_delivery(
     config: Config,
     board: Board,
@@ -220,7 +247,7 @@ def start_delivery(
     after_project: Callable[[], None] | None = None,
     base: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
-    """Start the Delivery context: the task actor, the policy runner, the projection of the pull store to the Board,
+    """Start the Delivery context: the task actor, the projection of the pull store to the Board,
     and the unblock of dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store
     changed), each None when not started.
 
@@ -322,6 +349,7 @@ def start_delivery(
             ),
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
+            policy=policy_actions(config, feed, edit, log, pulls, harness, base or Path.cwd()),
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
@@ -353,23 +381,11 @@ def start_delivery(
         follow_waiting(actor.capacity_changed, log, stop)
         follow_room(actor.capacity_changed, log, stop)
         follow_failed(actor.start_failed, log, stop)
+        follow_limits(actor.limit_stopped, log, stop)
         follow_requested(actor.incidents_requested, log, stop)
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)
     lane_events.follow_entered(board.entered, log, stop)
-    if log is not None:  # policies live in the log's database
-        harness = config.session_harness()
-        PolicyRunner(
-            log,
-            feed,
-            archiving(board)[0] if board.edit else None,
-            machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
-            pulls=pulls,
-            cwd=base or Path.cwd(),
-            forge=_forge(),
-            sessions=_host(config, harness, base or Path.cwd()),
-            starts=actor.policy_start if actor is not None else None,
-        ).follow(stop)
     projected = None
     if config.pull_requests:
         pull_requests = PullRequests(

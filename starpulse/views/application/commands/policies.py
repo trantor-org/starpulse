@@ -17,9 +17,19 @@ from starpulse.contracts.api.dto.requests import PolicyListRequest
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
+from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import known_machines, stored_name
 from starpulse.views.model.machine_shape import Documents
+
+#: The machines the GitHub bridge publishes beside the board's, in the shape of a declared document.
+_GITHUB: Documents = {
+    name: {
+        "events": {move["event"]: None for move in drawn["transitions"]},
+        "states": {state["id"]: None for state in drawn["states"]},
+    }
+    for name, drawn in GITHUB_MACHINES.items()
+}
 
 
 def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
@@ -97,7 +107,7 @@ def put_policy(
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
         raise refusal(422, {"error": f"binding {twice} is listed twice"})
-    states = _resolved(request.bindings, known_machines(documents, machines), machines)
+    states = _resolved(request.bindings, {**_GITHUB, **known_machines(documents, machines)}, machines)
     return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states))
 
 

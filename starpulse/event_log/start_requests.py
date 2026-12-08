@@ -16,7 +16,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack, wh
 WAITING = "starts.waiting"
 FAILED = "starts.failed"
 #: The starts that can wait for room, by the verb each carries.
-VERBS = ("resume", "revive", "restart", "launch", "policy", "pick")
+VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit")
 
 _TRANSIENT = re.compile(
     r"did not answer|timed out|no Claude account has room|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
@@ -28,7 +28,8 @@ _TRANSIENT = re.compile(
 def waiting(log: EventLog) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
     session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
-    `start_session` asked for, or `pick` for a task the scheduler picked), the `at` it was first refused,
+    `start_session` asked for, `pick` for a task the scheduler picked, or `limit` for the resume of a session that
+    stopped on its account's usage limit), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
     _, kept = log.state(WAITING)
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}

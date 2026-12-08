@@ -24,7 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from starpulse.event_log import fixed_sql
+from starpulse.event_log import fixed_sql, moments
 from starpulse.event_log.store.tables import NEWEST_EVENT, stream_events
 
 _EVENTS = f'"{stream_events.name}"'
@@ -299,12 +299,20 @@ class EventStore:
         try:
             if connection is None:
                 with self._engine.begin() as db:
-                    rows, positions = self._insert(db, subject_kind, subject_id, expected_version, rows)
+                    rows, positions = self._write(db, subject_kind, subject_id, expected_version, rows)
             else:
-                rows, positions = self._insert(connection, subject_kind, subject_id, expected_version, rows)
+                rows, positions = self._write(connection, subject_kind, subject_id, expected_version, rows)
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_kind} {subject_id} moved past version {expected_version}") from exc
         return [self._upcasters.apply(_stored(row | {"id": positions[row["event_id"]]})) for row in rows]
+
+    def _write(
+        self, db: Connection, subject_kind: str, subject_id: str, expected_version: int, rows: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        rows, positions = self._insert(db, subject_kind, subject_id, expected_version, rows)
+        if subject_kind == "task":
+            moments.raise_events(db, rows)  # the Events and the moments they raise land together, or neither does
+        return rows, positions
 
     def _insert(
         self, db: Connection, subject_kind: str, subject_id: str, expected_version: int, rows: list[dict[str, Any]]
@@ -385,11 +393,6 @@ class EventStore:
         )
         with self._engine.connect() as db:
             return [self._upcasters.apply(_stored(row)) for row in db.execute(query).mappings()]
-
-    def last_position(self) -> int:
-        """The position of the newest Event of any stream, where a reader of new Events starts; 0 with none."""
-        with self._engine.connect() as db:
-            return db.execute(select(func.max(stream_events.c.id))).scalar() or 0
 
     def legacy(self, subject_kind: str, subject_id: str) -> str:
         """Why the stream reads legacy, empty when it does not: the reason of the newest Event no upcast reaches, unless a

@@ -1,6 +1,6 @@
 """What a policy's session actions ask of the host a task's session runs on: send, pause, resume and stop; a start is the task actor's.
 
-A host that cannot do what is asked raises `SessionRefused` and does nothing else: the policy runner records the
+A host that cannot do what is asked raises `SessionRefused` and does nothing else: the task actor records the
 refusal as a failed action, and the session is left as it was (a pause that cannot run never ends the session).
 """
 

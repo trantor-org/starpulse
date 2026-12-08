@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from typing import Any, NamedTuple
 
-from sqlalchemy import Engine, delete, insert, select, update
+from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.store.tables import policies, policy_states, policy_writes
@@ -50,6 +50,13 @@ class PolicyRegistry:
             if states:
                 db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
         return PolicyVersion(held, digest, document)
+
+    @staticmethod
+    def running(db: Connection) -> bool:
+        """Whether a governing policy is on, read in the open transaction `db`."""
+        return any(
+            document.get("on") for (document,) in db.execute(_GOVERNING.with_only_columns(policy_writes.c.document))
+        )
 
     def governing(self, name: str | None = None) -> list[PolicyVersion]:
         """The governing version of every policy not archived, by name; only `name`'s when one is given."""
