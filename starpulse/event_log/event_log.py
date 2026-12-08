@@ -68,7 +68,7 @@ from starpulse.event_log.follower_wakes import samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
-from starpulse.event_log.tables import events, settings, worker_state
+from starpulse.event_log.tables import event_outbox, events, settings, worker_state
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
 
@@ -1136,6 +1136,11 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     if (cursor := db.execute(known).scalar()) is not None:
         return cursor, False
     if (cursor := db.execute(statement).scalar()) is not None:
+        db.execute(
+            sqlite.insert(event_outbox)
+            .values(stream=stream, event_id=key, fields=dict(fields))
+            .on_conflict_do_nothing()
+        )
         return cursor, True
     return db.execute(known).scalar(), False  # another process appended this event_id between the look and the insert
 

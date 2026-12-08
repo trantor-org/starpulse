@@ -19,7 +19,8 @@ from pydantic import ValidationError
 from starpulse.bridge import down_incidents, ingest
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.delivery import Delivery, JetStreamMailbox, Route
-from starpulse.bridge.metrics import Published
+from starpulse.bridge.durable import JetStreamStream
+from starpulse.bridge.metrics import ConsumerLag, Published
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.reach import Reach
 from starpulse.bridge.requests import serve
@@ -34,8 +35,10 @@ from starpulse.bridge.subjects import (
 )
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
+from starpulse.event_log import outbox
 from starpulse.event_log.event_log import Entry, EventLog, Tail
 from starpulse.event_log.follower_lag import DELIVERY, Behind
+from starpulse.event_log.stream import SUBJECT_PREFIX
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
@@ -185,12 +188,24 @@ def start(
         ).start()
     wake = delivery.wake if delivery else lambda: None
     published = Published()
+    events_name = f"starpulse-events-{board}"
+    events_stream = JetStreamStream(url, events_name, [f"{SUBJECT_PREFIX}>"])
+    consumer_lag = ConsumerLag(events_name, events_stream)
+    threading.Thread(
+        target=outbox.follow, args=(log, events_stream, stop), name="bridge-event-outbox", daemon=True
+    ).start()
     threading.Thread(
         target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True
     ).start()
     threading.Thread(
         target=serve,
-        args=(url, board, subscriber, stop, lambda: published.exposition() + wake_metrics()),
+        args=(
+            url,
+            board,
+            subscriber,
+            stop,
+            lambda: published.exposition() + consumer_lag.exposition() + wake_metrics(),
+        ),
         name="bridge-requests",
         daemon=True,
     ).start()

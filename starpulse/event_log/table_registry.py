@@ -77,7 +77,7 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys((t for family in FAMILIES.values() for t in family.tables), "derived"),
-    **dict.fromkeys(("worker_state",), "ephemeral"),
+    **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
     **dict.fromkeys(("leases",), "dead"),
 }
 
@@ -108,6 +108,7 @@ READERS: dict[str, str] = {
     "policies": "the policy registry",
     "policy_writes": "the policy registry",
     "policy_states": "the policy registry, by the state ids its Transition hooks named",
+    "event_outbox": "the event log's publish to JetStream",
     "action_runs": "the task actor, and the record of what each binding did to a task",
     "policy_versions": "the policy store",
     "policy_active": "the policy store",

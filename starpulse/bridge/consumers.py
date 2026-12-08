@@ -9,9 +9,10 @@ given the latest state, except a holder's resume or a move published before the 
 import json
 import logging
 
-from nats.js.api import AckPolicy, ConsumerConfig, ConsumerInfo, DeliverPolicy
+from nats.js.api import ConsumerInfo, DeliverPolicy
 from nats.js.errors import NotFoundError
 
+from starpulse.bridge.durable import consumer_config
 from starpulse.bridge.publisher import Publisher
 from starpulse.bridge.subscriptions import Subscription
 
@@ -63,12 +64,8 @@ class Consumers:
     def put(self, session: str, subscription: Subscription) -> None:
         """Make the consumer's filter the subscription's subjects; the consumer is gone when there are none."""
         filters = subscription.filters
-        config = ConsumerConfig(
-            durable_name=session,
-            filter_subjects=filters,
-            deliver_policy=DeliverPolicy.LAST_PER_SUBJECT,
-            ack_policy=AckPolicy.EXPLICIT,
-            metadata={_KEY: subscription.dumps()},
+        config = consumer_config(
+            session, filters, deliver_policy=DeliverPolicy.LAST_PER_SUBJECT, metadata={_KEY: subscription.dumps()}
         )
 
         async def write(js):  # noqa: ANN001, ANN202
