@@ -61,7 +61,13 @@ class UnheldField(BrokenHistory):
 
 
 def _blank(event: StoredEvent) -> Row:
-    row: Row = {"id": event.subject_id, "version": 0, "created_at": event.at, "entered_at": event.at, "updated_at": event.at}
+    row: Row = {
+        "id": event.subject_id,
+        "version": 0,
+        "created_at": event.at,
+        "entered_at": event.at,
+        "updated_at": event.at,
+    }
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
     row |= dict.fromkeys(VALUE_FIELDS)
@@ -69,6 +75,9 @@ def _blank(event: StoredEvent) -> Row:
     row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
         "state_id": None,
+        "previous_id": None,
+        "state_key": None,
+        "previous_key": None,
         "assignee": "",
         "legacy": "",
         "previous": "",
@@ -183,12 +192,9 @@ def _released(row: Row, event: StoredEvent) -> None:
 
 def _moved(row: Row, event: StoredEvent) -> None:
     """Enter the lane `event` names at its time; a move into the lane the Task holds leaves `previous`, the lane before
-    the last change, and `entered_at`, when the Task entered its lane, as they were. Leaving Needs attention clears the
-    `ask`: its question is answered or moot, and the description and comments keep the record."""
+    the last change, and `entered_at`, when the Task entered its lane, as they were."""
     lane = event.payload["to"]
     if lane != row["state"]:
-        if row["state"] == "Needs attention":
-            row["ask"] = None
         row.update(previous=row["state"], state=lane, entered_at=event.at)
 
 
@@ -244,7 +250,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
-    lane = row["state"]
+    lane, held, was = row["state"], row["state_id"], row["previous"]
     row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
     if not event.legacy:
         applied = _known(event, strict=strict)
@@ -263,6 +269,13 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     if states is not None and row["state"] != lane:
         key = event.payload.get("state_key")
         row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
+        row["state_key"] = states.key_of_id(row["state_id"])
+        if row["previous"] != was:
+            row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
+            if (
+                states.role_of(held) == "attention"
+            ):  # its question is answered or moot; the description and comments keep the record
+                row["ask"] = None
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at
@@ -323,9 +336,9 @@ class _Replayed(Row):
         return {"uuid": self["uuid"]} if key == "meta" else super().get(key, default)
 
 
-def replay(events: Iterable[StoredEvent], *, strict: bool = True) -> Row:
-    """The row a Task's whole History folds into; empty for no Events. `strict` as `apply` takes it."""
+def replay(events: Iterable[StoredEvent], *, strict: bool = True, states: StateIndex | None = None) -> Row:
+    """The row a Task's whole History folds into; empty for no Events. `strict` and `states` as `apply` takes them."""
     row: Row | None = None
     for event in events:
-        row = apply(row, event, strict=strict)
+        row = apply(row, event, strict=strict, states=states)
     return _Replayed(row) if row else {}

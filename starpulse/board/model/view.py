@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.legacy_lanes import ARCHIVED, PARKED_PHASE, WAITING, WORKING
 from starpulse.github.model.pulls import pull_url
-from starpulse.machine_engine.model.board_lanes import ARCHIVED
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
 
@@ -17,6 +17,11 @@ AGENT = "agent"
 
 def board_flow(snapshot: dict[str, Any]) -> dict[str, Any]:
     return next(flow for flow in snapshot["flows"] if flow["name"] == "board")
+
+
+def _at(state: str | None, point: str | None) -> bool:
+    """Whether `state` is the State a role points at; a role the machine does not declare is no State."""
+    return point is not None and state == point
 
 
 def roles_of(snapshot: dict[str, Any]) -> SimpleNamespace:
@@ -52,10 +57,11 @@ def _review_held(
 
 def done_ids(snapshot: dict[str, Any]) -> set[str]:
     """The tasks a dependency no longer waits on: those in the done lane, those past their hot day (`cold_done`, held
-    by a feed's own snapshot, never the stored one) and those settled as completed."""
-    done = {task["id"] for task in board_flow(snapshot)["agents"] if task["state"] == roles_of(snapshot).done}
+    by a feed's own snapshot, never the stored one) and those settled in the done state."""
+    roles = roles_of(snapshot)
+    done = {task["id"] for task in board_flow(snapshot)["agents"] if _at(task["state"], roles.done)}
     done |= set(snapshot.get("cold_done", ()))
-    return done | {task_id for task_id, entry in snapshot["settled"].items() if entry["state"] == "completed"}
+    return done | {task_id for task_id, entry in snapshot["settled"].items() if _at(entry["state"], roles.done)}
 
 
 def _stored_pull(pull: dict[str, Any]) -> dict[str, Any] | None:
@@ -110,12 +116,22 @@ def skill_of(substate: str | None, flow: dict[str, Any] | None) -> dict[str, Any
     }
 
 
-def read_lane(state: str, phase: str | None = None, *, archived: bool = False, done: str | None = None) -> str:
-    """The lane a task in the `state` column reads in: `archived` for an archived one outside the `done` column, else
-    `waiting` while its In Progress phase is `parked`, whatever lane the board still holds."""
-    if archived and state != done:
-        return ARCHIVED
-    return "waiting" if state == "in_progress" and phase == "parked" else state
+def read_lane(
+    state: str,
+    phase: str | None = None,
+    *,
+    archived: bool = False,
+    done: str | None = None,
+    working: str | None = WORKING,
+    waiting: str | None = WAITING,
+    final: str | None = ARCHIVED,
+) -> str:
+    """The lane a task in the `state` column reads in: the `final` one for an archived one outside the `done` column,
+    else the `waiting` one while its `working` lane's phase is parked, whatever lane the board still holds. A board
+    with none of those lanes reads the state as it is."""
+    if archived and state != done and final:
+        return final
+    return waiting if waiting and working is not None and state == working and phase == PARKED_PHASE else state
 
 
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
@@ -144,7 +160,8 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
     if done is None:
         done = done_ids(snapshot)
     phase, substate, skill = None, None, None
-    if agent["state"] == roles_of(snapshot).working:
+    roles = roles_of(snapshot)
+    if _at(agent["state"], roles.working):
         if "phase" in agent:  # a one-task read carries the board's own answer, and its snapshot no machine rows
             phase, substate, skill = agent["phase"], agent["substate"], agent["skill"]
         else:
@@ -155,12 +172,12 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
     return {
         "id": agent["id"],
         "title": agent["title"],
-        "lane": read_lane(agent["state"], phase),
+        "lane": read_lane(agent["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final),
         "phase": phase,
         "substate": substate,
         "skill": skill,
         "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
-        if agent["state"] == roles_of(snapshot).done and entered
+        if _at(agent["state"], roles.done) and entered
         else None,
         "profile": agent["model"],
         "assignee": agent.get("assignee", ""),

@@ -25,7 +25,6 @@ from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_ties import derive
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -41,6 +40,8 @@ _UNREAD: dict[str, Any] = {
     "title": "",
     "type": "",
     "state": "",
+    "state_key": None,
+    "previous_key": None,
     "priority": None,
     "milestone": "",
     "assignee": None,
@@ -144,7 +145,7 @@ def summary_agent(
         "uuid": "" if summary["uuid"] == summary["id"] else summary["uuid"],
         "aliases": list(summary["aliases"]),
         "title": summary["title"],
-        "state": lane_id(summary["state"]),
+        "state": summary.get("state_key") or summary["state"],
         "model": profile or "",
         "profile": profile,
         "impact": summary.get("impact") or "",
@@ -157,7 +158,7 @@ def summary_agent(
         "follows": summary.get("follows") or "",
         "frozen": dict(summary["frozen"]) if summary.get("frozen") else None,
         "assignee": summary["assignee"],
-        "previous": lane_id(summary["previous"]) if summary.get("previous") else None,
+        "previous": summary.get("previous_key"),
         "released": summary["released"],
         "labels": list(summary["labels"]),
         "milestone": summary["milestone"],
@@ -211,7 +212,7 @@ def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str
     keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
     profile = summary["profile"] or (default_profile(summary, defaults) if defaults else None)
     return {
-        "state": lane_id(summary["state"]),
+        "state": summary["state"],
         "at": summary["updated_at"],
         "created": None,
         "title": summary["title"],
@@ -228,7 +229,7 @@ def read_model_detail(
     Definition of Done items and, in the `attention` lane, the first line of its stored ask."""
     acceptance = [item for item in row["criteria"] if item["kind"] == "ac"]
     done = [item for item in row["criteria"] if item["kind"] == "dod"]
-    waits_on_person = attention is not None and lane_id(row["state"]) == lane_id(attention)
+    waits_on_person = attention is not None and row["state_key"] == attention
     return {
         "prs": list(dict.fromkeys(url for _, url in links)),
         "delivered": list(dict.fromkeys(url for role, url in links if role in DELIVERS)),
@@ -303,11 +304,25 @@ class ViewMethods:
         with `since`, a Done Task counts when changed at or after it, not after the longest keep."""
         since = self.done_since() if since is None else since
         columns = (
-            set(_UNREAD) if "readable" in reads else {"id", "state", *reads, *(["uuid"] if "links" in reads else [])}
+            set(_UNREAD)
+            if "readable" in reads
+            else {
+                "id",
+                "state",
+                "state_key",
+                *reads,
+                *(["uuid"] if "links" in reads else []),
+                *(["previous_key"] if "previous" in reads else []),
+            }
         )
         if _VERBATIM.issuperset(reads):
             rows = self._read_model.listed(self._roles.done, since, columns, only=only)
-            return [{**row, "state": lane_id(row["state"])} for row in rows]
+            return [
+                {key: value for key, value in row.items() if key not in ("state_key", "previous_key") or key in reads}
+                | {"state": row["state_key"] or row["state"]}
+                | ({"previous": row["previous_key"]} if "previous" in row else {})
+                for row in rows
+            ]
         summaries = [
             _UNREAD | summary
             for summary in self._read_model.listed(
@@ -342,7 +357,7 @@ class ViewMethods:
         added = [field for field in shape if field[1] not in CARD_JSON]
         drawn = [field for field in added if field[0] not in listed]
         roles = self._roles
-        attention = lane_id(roles.attention or "")
+        attention = roles.attention or ""
         rows = self._read_model.cards(
             roles.done, self.done_since(), written, parts=bool(added), attention=attention, only=only
         )
@@ -417,7 +432,7 @@ class ViewMethods:
         found = self._read_model.snapshot(done, since, task_id)
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
-        ready = bool(self._read_model.ready(found[0]["state"], done, task_id))
+        ready = bool(self._read_model.ready(found[0]["state_key"], done, task_id))
         agent = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
         return (done_dot(agent) if agent["state"] == done else agent), None
 

@@ -128,3 +128,7 @@ action_runs = Table(
 
 #: The newest Task Event id, as a statement for `EventLog.run_on_wake`'s `signal`.
 NEWEST_EVENT = f"SELECT max(id) FROM {stream_events.name}"
+
+
+#: The machine that moves Tasks, as the store keys it: the declared `name` of the Board's definition, never its file stem.
+TASK_MACHINE = "Board"

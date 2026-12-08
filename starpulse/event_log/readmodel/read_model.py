@@ -15,7 +15,10 @@ from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
-_STUB = "SELECT key AS id, id AS uuid, archived, state, updated_at FROM tasks WHERE key = ? OR id = ?"
+_STUB = (
+    "SELECT key AS id, id AS uuid, archived, state, updated_at, "
+    "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
+)
 
 
 _mt = machine_tasks.c
@@ -131,7 +134,9 @@ class ReadModel:
         with self._reading() as db:
             params = {**named, "since": since, "attention": attention, **hot_sql.done_params(done)}
             texts, held = db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).one()
-        found = sorted(zip(from_json(held), texts.split("\x1e") if texts else [], strict=True), key=lambda row: row[0][0])
+        found = sorted(
+            zip(from_json(held), texts.split("\x1e") if texts else [], strict=True), key=lambda row: row[0][0]
+        )
         if not parts:
             return [hot_sql.CardText(card) for _, card in found]
         return [hot_sql.CardRow(card, *item) for item, card in found]
@@ -159,17 +164,12 @@ class ReadModel:
         """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""
         wanted = {name for task in ids for name in (task, task.upper())}
         return {
-            item["id"]: list(item["dependencies"] or [])
-            for item in self._summaries(queries.dependencies_of(wanted))
+            item["id"]: list(item["dependencies"] or []) for item in self._summaries(queries.dependencies_of(wanted))
         }
 
     def aliased(self) -> dict[str, str]:
         """The Task id behind each alias a Task lists, archived Tasks included."""
-        return {
-            alias: item["id"]
-            for item in self._summaries(queries.titled())
-            for alias in item["aliases"]
-        }
+        return {alias: item["id"] for item in self._summaries(queries.titled()) for alias in item["aliases"]}
 
     def alias_names(self) -> list[str]:
         """Every alias a Task lists, archived Tasks included, from the narrow key table: reading them off the wide
@@ -409,7 +409,9 @@ class ReadModel:
         if part is not None:
             # a UUID ends in random digits, so a task keeps its part and the parts hold about as many rows each
             at, parts = part
-            tail = func.coalesce(func.unicode(func.substr(mt.task_id, -2, 1)), 0) * 31 + func.unicode(func.substr(mt.task_id, -1))
+            tail = func.coalesce(func.unicode(func.substr(mt.task_id, -2, 1)), 0) * 31 + func.unicode(
+                func.substr(mt.task_id, -1)
+            )
             statement = statement.where(tail % parts == at)
         if since is None:
             return statement

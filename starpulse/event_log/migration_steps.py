@@ -13,10 +13,10 @@ from typing import Any
 import yaml
 
 from starpulse.contracts.classification import from_labels, shape_of
+from starpulse.contracts.legacy_lanes import DONE, NEEDS_ATTENTION, spelled
 from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 Step = Callable[[Row], Sequence[NewEvent]]
 
@@ -105,10 +105,14 @@ def stripped(row: Row) -> list[NewEvent]:
     (`kind-size-mode-fields` runs first); a legacy Task stays legacy."""
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
-    if row["archived"] or lane_id(row["state"]) == "done":
+    if row["archived"] or spelled(row["state"]) == DONE:
         return []
     labels = [label for label in row["labels"] if shape_of(label) is None]
-    return [NewEvent("FieldsEdited", {"changes": {"labels": labels}}, MIGRATION, MIGRATION)] if labels != row["labels"] else []
+    return (
+        [NewEvent("FieldsEdited", {"changes": {"labels": labels}}, MIGRATION, MIGRATION)]
+        if labels != row["labels"]
+        else []
+    )
 
 
 @step("start-criteria-field")
@@ -137,7 +141,7 @@ def asked(row: Row) -> list[NewEvent]:
 
     if row["legacy"]:
         raise CannotUpcast(row["legacy"])
-    if row["ask"] or lane_id(row["state"]) != "needs_attention":
+    if row["ask"] or spelled(row["state"]) != NEEDS_ATTENTION:
         return []
     found = _ATTENTION.search(row["description"])
     paragraph = found["paragraph"].strip() if found else ""
@@ -162,7 +166,13 @@ def _declared(description: str, *, strict: bool = False) -> list[dict[str, Any]]
             raise CannotUpcast("its Start Criteria block is not valid YAML") from exc
         return []
     listed = parsed.get("start_criteria") if isinstance(parsed, dict) else None
-    if strict and (fenced and parsed is not None and not isinstance(parsed, dict) or listed is not None and not isinstance(listed, list)):
+    if strict and (
+        fenced
+        and parsed is not None
+        and not isinstance(parsed, dict)
+        or listed is not None
+        and not isinstance(listed, list)
+    ):
         raise CannotUpcast("its Start Criteria block holds no start_criteria list")
     entries = listed if isinstance(listed, list) else []
     declared = [raw for raw in entries if isinstance(raw, dict) and raw.get("id")]

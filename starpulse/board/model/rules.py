@@ -24,9 +24,9 @@ from functools import lru_cache
 from typing import Any, NamedTuple
 
 from starpulse.board.model import entry, readable
+from starpulse.board.model.entry import keyed
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 __all__ = ["Record", "Rule", "Verdict", "evaluate", "load", "readable_verdict", "refusal", "standing_refusal"]
 
@@ -37,7 +37,7 @@ class Record:
 
     front: Mapping[str, Any]
     body: str = ""
-    #: The state of another task, as `lane_id` spells it, or None when the board has no such task.
+    #: The key of the state of another task, or None when the board has no such task.
     state_of: Callable[[str], str | None] = lambda _: None
     #: The task as it was before the write, None for a create; the `before` primitive reads it.
     earlier: Record | None = None
@@ -55,9 +55,16 @@ class Record:
     #: through, `cites` any other it names. The `pull_proof` and `pulls_*` primitives find a task's pull requests only here.
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
 
+    #: The key of the state a status names, or None when it names none.
+    key_of: Callable[[object], str | None] = keyed
+
     @property
     def state(self) -> str:
-        return lane_id(str(self.front.get("status") or "").strip())
+        return self.key_of(self.front.get("status")) or keyed(self.front.get("status"))
+
+    def keys(self, names: frozenset[str]) -> frozenset[str]:
+        """The keys of the states `names` spell, which a rule names by label, alias or key."""
+        return frozenset(self.key_of(name) or keyed(name) for name in names)
 
 
 #: A primitive: whether the record satisfies it.
@@ -92,9 +99,9 @@ class Rule:
             return True
         if self.created:
             return before is None
-        if self.to and after.state not in self.to:
+        if self.to and after.state not in after.keys(self.to):
             return False
-        if self.origin and (before is None or before.state not in self.origin):
+        if self.origin and (before is None or before.state not in before.keys(self.origin)):
             return False
         return self.staying or before is None or before.state != after.state
 
@@ -118,7 +125,7 @@ def _states(spec: object, where: str) -> frozenset[str]:
     names = [spec] if isinstance(spec, str) else spec
     if not isinstance(names, list) or not names or not all(isinstance(name, str) and name.strip() for name in names):
         raise ValueError(f"{where}: expected a state name or a list of them")
-    return frozenset(lane_id(name.strip()) for name in names)
+    return frozenset(name.strip() for name in names)
 
 
 def _actors(spec: object, where: str) -> frozenset[str]:
@@ -162,7 +169,7 @@ def _not_matching(spec: Mapping[str, Any], kind: str, label: str, where: str) ->
             text = re.sub(rf"(?<![\w-]){re.escape(own)}(?![\w-])", "", text, flags=re.I)
         if not settled:
             return not unwanted.search(text)
-        return all(record.state_of(found.group()) in settled for found in unwanted.finditer(text))
+        return all(record.state_of(found.group()) in record.keys(settled) for found in unwanted.finditer(text))
 
     return clean
 
@@ -228,7 +235,9 @@ def _label(spec: Mapping[str, Any], where: str) -> Primitive:
 def _dependencies(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, {"all_in"}, where, "dependencies")
     states = _states(spec.get("all_in"), f"{where}.all_in")
-    return lambda record: all(record.state_of(task) in states for task in _values(record.front.get("dependencies")))
+    return lambda record: all(
+        record.state_of(task) in record.keys(states) for task in _values(record.front.get("dependencies"))
+    )
 
 
 def _unique(spec: Mapping[str, Any], where: str) -> Primitive:
@@ -835,6 +844,7 @@ def standing_verdict(
     actor: str = "",
     enter: Callable[[Mapping[str, Any]], Mapping[str, Any]] = lambda moved: moved,
     warned_actors: frozenset[str] = frozenset(),
+    key_of: Callable[[object], str | None] = keyed,
 ) -> Verdict:
     """What the rules say of moving the task to `lane` by `actor` whatever other tasks hold: `evaluate`'s verdict on the
     move, naming every rule an `actor` in `warned_actors` is warned of. `enter` runs the lane's entry effects on the
@@ -854,8 +864,10 @@ def standing_verdict(
         read.append(uuid)
         return []
 
-    before = Record(front, body, unread, pull_of=unread_pull, linked=unread_links)
-    after = Record(enter({**front, "status": lane}), body, unread, before, unread_pull, linked=unread_links)
+    before = Record(front, body, unread, pull_of=unread_pull, linked=unread_links, key_of=key_of)
+    after = Record(
+        enter({**front, "status": lane}), body, unread, before, unread_pull, linked=unread_links, key_of=key_of
+    )
     broken = []
     for rule in rules:
         read.clear()
@@ -871,9 +883,10 @@ def standing_refusal(
     lane: str,
     actor: str = "",
     enter: Callable[[Mapping[str, Any]], Mapping[str, Any]] = lambda moved: moved,
+    key_of: Callable[[object], str | None] = keyed,
 ) -> Rule | None:
     """The first rule that refuses moving the task to `lane` by `actor` whatever other tasks hold, or None."""
-    return standing_verdict(rules, front, body, lane, actor, enter).refused
+    return standing_verdict(rules, front, body, lane, actor, enter, key_of=key_of).refused
 
 
 def readable_verdict(rules: tuple[Rule, ...], front: Mapping[str, Any], body: str) -> str:

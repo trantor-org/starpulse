@@ -14,6 +14,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.tables import board_keys, comments, criteria, tasks
+from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
 
@@ -26,6 +27,10 @@ log = logging.getLogger(__name__)
 _COLUMNS = (
     f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone"'
+    + "".join(
+        f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key"'
+        for column in ("state", "previous")
+    )
 )
 _TASK = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
@@ -119,7 +124,11 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     replacing = {_uuid(row, stream) for stream, (row, _) in folded.items() if stream in replaced}
     named = _milestone_ids(db, [row["milestone"] for row, _, _ in items])
     values = [
-        {key: value for key, value in row.items() if key not in ("criteria", "comments", "milestone")}
+        {
+            key: value
+            for key, value in row.items()
+            if key not in ("criteria", "comments", "milestone", "state_key", "previous_key")
+        }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items
     ]

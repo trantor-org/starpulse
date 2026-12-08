@@ -10,8 +10,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from starpulse.machine_engine.model.board_lanes import lane_id
-
 __all__ = ["Effect", "default_profile", "entered", "load"]
 
 _ENTRY_KEYS = {"lane", "set"}
@@ -43,6 +41,11 @@ def _matrix(defaults: Mapping[str, Mapping[str, str]]) -> Callable[[Mapping[str,
     return fill
 
 
+def keyed(label: object) -> str:
+    """The key a board with no machine reads from a state name: the name in any case."""
+    return str(label or "").strip().casefold()
+
+
 def load(declared: object, defaults: Mapping[str, Mapping[str, str]]) -> tuple[Effect, ...]:
     """The effects a `[board] entry` setting declares, in order; one the board cannot read is a ValueError naming it."""
     if not isinstance(declared, list):
@@ -62,19 +65,24 @@ def load(declared: object, defaults: Mapping[str, Mapping[str, str]]) -> tuple[E
                 raise ValueError(f"{where}: an entry fills `{_PROFILE}`, not `{field}`")
             if value != {"matrix": True}:
                 raise ValueError(f"{where}: {field} takes `{{matrix = true}}`")
-            effects.append(Effect(lane_id(lane.strip()), _PROFILE, _matrix(defaults)))
+            effects.append(Effect(lane.strip(), _PROFILE, _matrix(defaults)))
     return tuple(effects)
 
 
-def entered(effects: Sequence[Effect], front: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> Mapping[str, Any]:
+def entered(
+    effects: Sequence[Effect],
+    front: Mapping[str, Any],
+    earlier: Mapping[str, Any] | None,
+    key_of: Callable[[object], str | None] = keyed,
+) -> Mapping[str, Any]:
     """`front` with the fields the effects of the lane it now holds fill, when the write moved the task into it from
-    `earlier` (None for a create); `front` itself when it fills none."""
-    lane = lane_id(str(front.get("status") or ""))
-    if earlier is not None and lane_id(str(earlier.get("status") or "")) == lane:
+    `earlier` (None for a create); `front` itself when it fills none. `key_of` reads the key a status or an effect's lane names."""
+    lane = key_of(front.get("status")) or keyed(front.get("status"))
+    if earlier is not None and (key_of(earlier.get("status")) or keyed(earlier.get("status"))) == lane:
         return front
     filled = dict(front)
     for effect in effects:
-        if effect.lane == lane and not filled.get(effect.field):
+        if (key_of(effect.lane) or keyed(effect.lane)) == lane and not filled.get(effect.field):
             value = effect.fill(filled)
             if value is not None:
                 filled[effect.field] = value

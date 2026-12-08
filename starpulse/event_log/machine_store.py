@@ -84,4 +84,8 @@ class MachineStore:
         """Every Task with a State, archived ones included (a Task that only ever archived has none to carry)."""
         Projector(self._engine, self._store).catch_up()
         rows = ReadModel(self._engine).since(0, _EVERY_TASK)
-        return [LiveTask(row["id"], row["state"], row["version"], row["archived"]) for row in rows if row["state"]]
+        return [
+            LiveTask(row["id"], row["state_key"] or row["state"], row["version"], row["archived"], row["state"])
+            for row in rows
+            if row["state"]
+        ]

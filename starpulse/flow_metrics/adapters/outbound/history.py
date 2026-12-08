@@ -49,7 +49,6 @@ from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stay
 from starpulse.flow_metrics.adapters.outbound.stays import stay_of
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
 from starpulse.flow_metrics.adapters.outbound.traces import of_task as task_traces
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
@@ -377,19 +376,21 @@ class HistoryStore:
     def _fold_lane(
         self, db: Connection, event_id: str, task: str, status: str, at: float, actor: str | None = None
     ) -> bool:
-        status = lane_id(status)
+        states = state_index(db, TASK_MACHINE)
+        status = states.key_of(status) or status
         name, slash, _ = event_id.partition("/")
         source = name if slash and name else None
         previous = _last_lane(db, task, source)
         last = None if previous is None else previous[0]
-        if (last is not None and lane_id(last) == status) or _holds_move(db, task, source, status, at):
+        left = None if last is None else states.key_of(last) or last
+        if left == status or _holds_move(db, task, source, status, at):
             return False
         change = self._insert(_lane_changes).values(
             event_id=event_id,
             task_uuid=task_uuid.of(task),
             old_status=last,
             new_status=status,
-            state_id=state_index(db, TASK_MACHINE).resolve(None, status),
+            state_id=states.resolve(None, status),
             observed_at=at,
             actor=actor,
             machine_version=recorded_version(db, TASK_MACHINE),
@@ -397,10 +398,8 @@ class HistoryStore:
         if db.execute(change.on_conflict_do_nothing().returning(_lane_changes.c.id)).first() is None:
             return False
         seconds = 0.0 if previous is None else at - previous[1]
-        daily_report.add(db, _BOARD_FLOW, at, "" if last is None else lane_id(last), status, seconds)
-        stays.enter(
-            db, task, _BOARD_FLOW, status, at, None if previous is None else (previous[1], lane_id(previous[0]))
-        )
+        daily_report.add(db, _BOARD_FLOW, at, left or "", status, seconds)
+        stays.enter(db, task, _BOARD_FLOW, status, at, None if previous is None else (previous[1], left or ""))
         return True
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
@@ -417,7 +416,7 @@ class HistoryStore:
             states = state_index(db, TASK_MACHINE)
             held = _held_ids(db, ids)
             for event_id, task, lane, at in ordered:
-                status = lane_id(lane)
+                status = states.key_of(lane) or lane
                 name, slash, _ = event_id.partition("/")
                 source = name if slash else ""
                 if last.get((source, task)) == status:

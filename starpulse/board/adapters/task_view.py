@@ -14,6 +14,8 @@ from starpulse.board.adapters.task_history import KIND
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row, apply
 from starpulse.event_log.store import EventStore, StoredEvent
+lazy from starpulse.event_log.store.board_tables import TASK_MACHINE
+lazy from starpulse.event_log.store.state_rows import engine_index
 
 if TYPE_CHECKING:
     from starpulse.event_log.readmodel.read_model import ReadModel
@@ -142,8 +144,9 @@ class TaskView:
         if not events and not stored:
             return held
         row = held if stored else copy.deepcopy(held) if held else None
+        states = engine_index(self._engine, TASK_MACHINE) if events and self._engine is not None else None
         for event in events:
-            row = apply(row, event, strict=False)  # a row held in this process alone
+            row = apply(row, event, strict=False, states=states)  # a row held in this process alone
         assert row is not None  # a stored row, or at least one event was folded
         with self._lock:
             self._rows.pop(key, None)

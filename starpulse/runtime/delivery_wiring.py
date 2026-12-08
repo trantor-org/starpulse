@@ -374,6 +374,7 @@ def start_delivery(
             session=actor.session_moved,
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),
+            roles=feed.roles,
             queue=actor.queued,
             reviewing=actor.reviewing,
             rebooted=actor.rebooted,

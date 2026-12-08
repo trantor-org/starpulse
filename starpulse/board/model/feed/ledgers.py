@@ -3,6 +3,7 @@
 import queue
 from typing import TYPE_CHECKING
 
+from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.board.model.ledger import (
     MERGE_EVENT,
     NEXT,
@@ -15,9 +16,7 @@ from starpulse.board.model.ledger import (
     reruns,
     strip,
 )
-from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.contracts.adapters import TaskKeys
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     pass
@@ -48,7 +47,7 @@ class LedgerMethods:
         if moves and self._lane_rows is not None:
             for task, at, old, to in self._lane_rows(since):
                 for event, made in moves.items():
-                    if old is not None and (lane_id(old), lane_id(to)) in made:
+                    if old is not None and (self._roles.key_of(old), self._roles.key_of(to)) in made:
                         events.setdefault(event, []).append(Occurrence(f"{task}@{at}", at, (task,)))
         return build(
             events,

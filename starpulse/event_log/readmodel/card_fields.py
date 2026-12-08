@@ -6,9 +6,8 @@ from typing import Any
 
 from sqlalchemy import Connection, bindparam, select, update
 
-from starpulse.event_log.readmodel.queries import ID, UUID
+from starpulse.event_log.readmodel.queries import ID, STATE_KEY, UUID
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -24,12 +23,10 @@ def restate_phase(
     if not touched or drawn is None or roles is None:
         return
     touched = list(touched)
-    found = db.execute(
-        select(ID, UUID, tasks.c.state).where(tasks.c.id.in_(touched))
-    ).all()
+    found = db.execute(select(ID, UUID, STATE_KEY).where(tasks.c.id.in_(touched))).all()
     if not found:
         return
-    held = {row.id: row.state for row in found}
+    held = {row.id: row.state_key for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
     mt = machine_tasks.c
     keys = {row.uuid: row.id for row in found}
@@ -41,9 +38,7 @@ def restate_phase(
     }
     values = []
     for task, state in held.items():
-        phase, substate, flow = (
-            phase_of({"id": task}, snapshot) if lane_id(state) == roles.working else (None, None, None)
-        )
+        phase, substate, flow = phase_of({"id": task}, snapshot) if state == roles.working else (None, None, None)
         values.append({"task": task, "b_phase": phase, "b_substate": substate, "b_skill": flow and flow["name"]})
     db.execute(
         update(tasks)

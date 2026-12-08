@@ -51,6 +51,8 @@ tasks = Table(
     Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
     Column("previous", String, nullable=False, server_default=""),
+    #: The id of the `machine_states` row `previous` is, null for none or a lane the Board machine lacks.
+    Column("previous_id", String(36), nullable=True),
     #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
     Column("kind", String, nullable=True),
     Column("size", Integer, nullable=True),
@@ -103,11 +105,11 @@ tasks = Table(
     Index("ix_tasks_seq", "seq"),
     Index("ix_tasks_lower_id", text("lower(key)")),
     Index("ix_tasks_live_id", "id", sqlite_where=text("archived = 0")),
-    Index("ix_tasks_live_state", "state", "id", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived = 0")),
     Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived = 0")),
     Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived = 0")),
     Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
-    Index("ix_tasks_live_set", "archived", "state", "updated_at", sqlite_where=text("archived = 0")),
+    Index("ix_tasks_live_set", "archived", "state_id", "updated_at", sqlite_where=text("archived = 0")),
     #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
     Index("ix_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
     #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.

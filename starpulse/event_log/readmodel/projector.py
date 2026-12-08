@@ -15,7 +15,7 @@ from starpulse.event_log.readmodel.machine_fold import Placer, agent_of, columns
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore
-from starpulse.event_log.store.machine_registry import TASK_MACHINE
+from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import events
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -102,7 +102,7 @@ class Projector:
             if self._search is not None:  # a replayed row folds to no later position, so the search checkpoint skips it
                 for row, _ in held.values():
                     if row is not None:
-                        index_row(self._search, db, row)
+                        index_row(self._search, db, row, states)
         return sorted(replaced)
 
     def restate_all(self) -> None:
@@ -136,7 +136,9 @@ class Projector:
         while batch := self._store.read_after("task", position, BATCH):
             folded_rows: dict[str, tuple[Row | None, int]] = {}
             with self._engine.begin() as db:
-                db.exec_driver_sql("BEGIN IMMEDIATE")  # a second folder waits here, so the comparison below holds through the write
+                db.exec_driver_sql(
+                    "BEGIN IMMEDIATE"
+                )  # a second folder waits here, so the comparison below holds through the write
                 if (self._checkpoints.load(CHECKPOINT, conn=db)[0] or 0) != position:
                     break  # another folder took this batch: the next pass folds from its cursor
                 keys = self._store.keys_of(db, {event.subject_id for event in batch})
@@ -194,7 +196,11 @@ class Projector:
             or_(fields["task"].as_string() == key, fields["run"].as_string() == key),
         )
         placed: dict[tuple[str, str], tuple[dict, int]] = {}
-        self._place([(row.id, row.fields) for row in db.execute(unplaced.order_by(events.c.id))], placed, lambda *at: self._load_machine(db, *at))
+        self._place(
+            [(row.id, row.fields) for row in db.execute(unplaced.order_by(events.c.id))],
+            placed,
+            lambda *at: self._load_machine(db, *at),
+        )
         self._save_machines(db, placed)
         card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
 
@@ -239,7 +245,12 @@ class Projector:
             for (flow, task), (agent, seq) in placed.items()
         ]
         named = task_uuid.of(bindparam("task"))
-        db.execute(delete(machine_tasks).where(machine_tasks.c.machine == bindparam("machine"), machine_tasks.c.task_id == named), values)
+        db.execute(
+            delete(machine_tasks).where(
+                machine_tasks.c.machine == bindparam("machine"), machine_tasks.c.task_id == named
+            ),
+            values,
+        )
         db.execute(insert(machine_tasks).values(task_id=named), values)
 
     @staticmethod
@@ -258,8 +269,9 @@ class Projector:
         while batch := self._read_after(position or 0):
             position = batch[-1][1]
             with self._engine.begin() as db:
+                states = state_index(db, TASK_MACHINE)
                 for row, _ in batch:
-                    index_row(self._search, db, row)
+                    index_row(self._search, db, row, states)
                 self._checkpoints.save(SEARCH_CHECKPOINT, position, conn=db)
 
     def _read_after(self, position: int) -> list[tuple[dict, int]]:

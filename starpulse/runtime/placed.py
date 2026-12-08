@@ -3,9 +3,13 @@
 The adapter kit and the tests draw a `BoardFeed` from it: a record becomes the History Events the Board writer's files
 become in a served board, and the Projector folds them into the rows the feed reads."""
 
+import contextlib
+import hashlib
+import json
 import os
 import shutil
 import threading
+import time
 import uuid
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -13,7 +17,9 @@ from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
 
+from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
@@ -30,9 +36,12 @@ from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import EVENTS
 from starpulse.event_log.store import EventStore, NewEvent
+from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
+from starpulse.event_log.store.state_rows import index as index_states
 from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.board_lanes import lane_id
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, lane_id
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config import Config
 
@@ -61,10 +70,14 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
     if criteria := block_criteria(task.description)[0]:
         columns["start_criteria"] = criteria
     columns |= {
-        name: value for name, value in routing.held({key: getattr(task, key) for key in _ROUTED}).items() if name in _ROUTED
+        name: value
+        for name, value in routing.held({key: getattr(task, key) for key in _ROUTED}).items()
+        if name in _ROUTED
     }
     if held is None:
-        stamp = str(uuid.uuid5(uuid.NAMESPACE_URL, f"starpulse:placed:{task.id.upper()}"))  # the board stamps each task it creates
+        stamp = str(
+            uuid.uuid5(uuid.NAMESPACE_URL, f"starpulse:placed:{task.id.upper()}")
+        )  # the board stamps each task it creates
         events = [("TaskCreated", {**columns, "uuid": stamp, "assignee": task.assignee})]
     else:
         changes = {name: value for name, value in columns.items() if name != "state" and held[name] != value}
@@ -91,6 +104,68 @@ def _criteria(task: BoardTask, held: list[dict[str, Any]]) -> list[tuple[str, di
     return events
 
 
+def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, Any]:
+    """The Board machine as a definition document: the drawn states with the role, label and retired names `roles` gives
+    each, and each drawn event with its moves."""
+    retired: dict[str, list[str]] = {}
+    for alias, key in roles.aliases.items():
+        retired.setdefault(key, []).append(alias)
+    states: dict[str, Any] = {}
+    for key in dict.fromkeys([*(state["id"] for state in drawn["states"]), *roles.roles]):
+        role = roles.roles.get(key)
+        body: dict[str, Any] = {"label": roles.labels.get(key, key)}
+        if role in ("initial", "final"):
+            body[role] = True
+        elif role:
+            body["role"] = role
+        if key in retired:
+            body["aliases"] = retired[key]
+        states[key] = body
+    events: dict[str, list[dict[str, str]]] = {}
+    for move in drawn["transitions"]:
+        events.setdefault(move["event"], []).append({"from": move["source"], "to": move["target"]})
+    return {"name": TASK_MACHINE, "states": states, "events": events}
+
+
+def adopt_board(engine: Engine, drawn: Mapping[str, Any], roles: StateRoles) -> None:
+    """Make the drawn Board machine the active version of the Board machine in the store of `engine`, unchecked: a drawn
+    machine has the states and events the adapter placed tasks by, and need not be one a lifecycle could run. Its states
+    are what the tasks the store folds point at."""
+    document = _board_document(drawn, roles)
+    digest = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
+    now = time.time()
+    with contextlib.suppress(IntegrityError):  # another process of this store adopted it first
+        _record_board(engine, document, digest, now)
+
+
+def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: float) -> None:
+    with engine.begin() as db:
+        held = db.execute(
+            select(machine_versions.c.document, machine_versions.c.id)
+            .join(machine_active, machine_active.c.machine_version_id == machine_versions.c.id)
+            .where(machine_active.c.machine == TASK_MACHINE)
+        ).first()
+        if held is not None and held.document == document:
+            return
+        version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
+        if version is None:
+            added = insert(machine_versions).values(
+                hash=digest, machine=TASK_MACHINE, document=document, created_at=now
+            )
+            version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
+        if held is None:
+            db.execute(
+                insert(machine_active).values(machine=TASK_MACHINE, machine_version_id=version, activated_at=now)
+            )
+        else:
+            db.execute(
+                update(machine_active)
+                .where(machine_active.c.machine == TASK_MACHINE)
+                .values(machine_version_id=version, activated_at=now)
+            )
+        index_states(db, TASK_MACHINE, document["states"], {})
+
+
 class Placed:
     """The Events and read model of one temporary database; `put` and `retract` place a record as the board's files would
     and fold it, so a `BoardFeed` over `read_model` draws it."""
@@ -100,6 +175,7 @@ class Placed:
         machines: Mapping[str, dict] | None = None,
         keys: TaskKeys | None = None,
         directory: Path | None = None,
+        roles: StateRoles | None = None,
     ) -> None:
         """A temporary database, or `events.sqlite` in `directory` when a test shares its store with other readers."""
         kept = directory is not None
@@ -110,13 +186,18 @@ class Placed:
         self.keys = keys
         self.log = EventLog(url, engine=engine)
         self.events = EventStore(self.log.engine)
+        drawn = (machines or {}).get("board") or board_machine(DEFAULT_STATUSES)
+        known = roles or (StateRoles.of_drawn(drawn) if machines else StateRoles.of_statuses(DEFAULT_STATUSES))
+        adopt_board(self.log.engine, drawn, known)
         self.projector = Projector(self.log.engine, self.events, log=self.log, drawn=machines, keys=keys)
         self.read_model = ReadModel(self.log.engine)
         #: Closes the log and removes the files: when the feed that reads the read model is collected, or on `close`.
         self.close = weakref.finalize(self.read_model, _discard, self.log, None if kept else directory)
         self.feed: BoardFeed | None = None
         self._folding = threading.RLock()
-        self._appending = threading.Lock()  # a placer reads the History's head, then appends over it: two at once would race it
+        self._appending = (
+            threading.Lock()
+        )  # a placer reads the History's head, then appends over it: two at once would race it
 
     def draw(self, **settings: Any) -> BoardFeed:
         """A `BoardFeed` over the read model, told of each fold; `settings` are its keyword arguments."""
@@ -156,7 +237,9 @@ class Placed:
         with self._appending:
             stream = self.events.read(KIND, task.id)
             if events := placed_events(task, replay(stream) if stream else None):
-                self.events.append(KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at)
+                self.events.append(
+                    KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at
+                )
         if self.feed is not None:
             for alias in task.aliases:  # a scanned task names them: the read model holds them as `aliases`
                 self.feed.alias(alias, task.id)

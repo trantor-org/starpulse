@@ -8,13 +8,15 @@ from typing import TYPE_CHECKING
 
 from starpulse.board.model import lane_writes, write_steps
 from starpulse.event_log import lane_events
-from starpulse.machine_engine.model.board_lanes import lane_id
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from sqlalchemy import Connection
 
     from starpulse.board.model.seam import Written
+    from starpulse.contracts.adapters import TaskKeys
     from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.readmodel.read_model import ReadModel
+    from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.board.model.feed.shared import LaneRecorder, logger
 
 #: A lane change as the history keeps it: `(task, at, from, to)`, `at` in epoch seconds.
@@ -22,6 +24,10 @@ LaneRow = tuple[str, float, str | None, str]
 
 
 class RecordsMixin:
+    _keys: TaskKeys | None
+    _roles: StateRoles
+    _read_model: ReadModel
+
     def pulls(self) -> dict[str, list[dict]]:
         """Each task's pull request state as `set_pulls` last took it."""
         with self._lock:
@@ -95,7 +101,7 @@ class RecordsMixin:
     ) -> Callable[[Connection | None], bool]:
         """The record of `task_id`'s move to `lane` at `at` by `who`, run in a connection's transaction or its own; True
         when it logged a `lane_events` entry."""
-        task_id, lane = self._keys.canonical(task_id) if self._keys else task_id, lane_id(lane)
+        task_id, lane = self._keys.canonical(task_id) if self._keys else task_id, self._roles.key_of(lane) or lane
         kind = "" if self._lane_log is None else str((self._read_model.task(task_id) or {}).get("type") or "")
         event = None if self._lane_log is None else lane_events.change(task_id, lane, at, *who, kind=kind)
         lanes = self._lanes

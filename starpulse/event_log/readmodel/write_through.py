@@ -8,7 +8,7 @@ from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, fold_into
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.store import StoredEvent
-from starpulse.event_log.store.machine_registry import TASK_MACHINE
+from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.machine_engine.model.state_roles import StateRoles
 
