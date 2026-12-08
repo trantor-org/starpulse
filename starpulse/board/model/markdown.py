@@ -66,6 +66,8 @@ ARCHIVE_REQUEST = "Archive requested:"
 MOVE_REQUEST = "Move requested:"
 FREEZE_REQUEST = "Freeze requested:"
 UNFREEZE_REQUEST = "Unfreeze requested:"
+#: The opener of the note an archive writes on each dependent it unlinks: a note, never a request, so a request stays the newest.
+DEPENDENCY_REMOVED = "Removed dependency on"
 #: The line a freeze or unfreeze request ends on: who asked, written by the server, so the task actor records and checks it.
 REQUESTED_BY = "Requested by:"
 NO_MERGE = "No merge needed:"

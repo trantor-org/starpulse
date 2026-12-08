@@ -55,7 +55,7 @@ from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard, Validate
-from starpulse.board.model.markdown import ARCHIVE_REQUEST
+from starpulse.board.model.markdown import ARCHIVE_REQUEST, DEPENDENCY_REMOVED
 from starpulse.board.model.policy import Policy, guards_of, profile_matrix
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
@@ -1163,7 +1163,7 @@ def _editor(
 def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[dict, str], str]:
     """An edit that drops `task` from a task's dependencies and says why. It moves no lane: the task actor derives the
     edited task again and releases a Waiting one left with nothing to wait on, to In Progress when it was started."""
-    note = f"Removed dependency on {task}: archived" + (f" ({reason.strip()})" if reason.strip() else "")
+    note = f"{DEPENDENCY_REMOVED} {task}: archived" + (f" ({reason.strip()})" if reason.strip() else "")
 
     def edit(frontmatter: dict, body: str) -> str:
         frontmatter["dependencies"] = [

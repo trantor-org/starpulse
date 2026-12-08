@@ -18,6 +18,7 @@ from starpulse.board.model.markdown import (
     ARCHIVE_ANSWER,
     ARCHIVE_REQUEST,
     ASK_REQUEST,
+    DEPENDENCY_REMOVED,
     FREEZE_REQUEST,
     MOVE_REQUEST,
     NO_MERGE,
@@ -50,7 +51,7 @@ ANSWERED_NOTE = "Answered:"
 #: The opening of the comment the actor writes when an agent's own answer leaves a task in Needs attention.
 UNPROVEN_NOTE = "Answer not accepted:"
 #: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
-ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE)
+ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE, DEPENDENCY_REMOVED)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
