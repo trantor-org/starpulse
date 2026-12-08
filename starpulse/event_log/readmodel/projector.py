@@ -15,6 +15,8 @@ from starpulse.event_log.readmodel.machine_fold import Placer, agent_of, columns
 from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore
+from starpulse.event_log.store.machine_registry import TASK_MACHINE
+from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import events
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -91,8 +93,9 @@ class Projector:
         held: dict[str, tuple[Row | None, int]] = {}
         with self._engine.begin() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")
+            states = state_index(db, TASK_MACHINE)
             for task in tasks:
-                fold_into(self._store.read_in(db, "task", task), held, lambda _: (None, 0))
+                fold_into(self._store.read_in(db, "task", task), held, lambda _: (None, 0), states=states)
             rows.save_all(db, held, replaced=held)
             replaced = _keys(held)
             self._restate(db, replaced)
@@ -144,7 +147,7 @@ class Projector:
                     stored.add(found[1])
                     return found
 
-                listed = fold_into(batch, folded_rows, load, keys)
+                listed = fold_into(batch, folded_rows, load, keys, states=state_index(db, TASK_MACHINE))
                 # a write saves its row beside its Events, so rewriting it here would only hold the lock longer
                 changed = {task: held for task, held in folded_rows.items() if held[1] not in stored}
                 rows.save_all(db, changed, replaced=listed)

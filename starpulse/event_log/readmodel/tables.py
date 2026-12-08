@@ -41,6 +41,9 @@ tasks = Table(
     Column("title", Text, nullable=False),
     Column("type", String, nullable=False),
     Column("state", String, nullable=False),
+    #: The id of the `machine_states` row the Task's lane is, null for a lane the Board machine lacks. It names no foreign
+    #: key: a machine write replaces the rows under the same ids. `state` stays the label the Task shows.
+    Column("state_id", String(36), nullable=True),
     Column("priority", String, nullable=False),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, nullable=True),

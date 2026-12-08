@@ -472,6 +472,8 @@ lane_changes = Table(
     Column("event_id", String, nullable=False, unique=True),
     Column("old_status", String),
     Column("new_status", String, nullable=False),
+    #: The id of the `machine_states` row `new_status` is, null for a lane the Board machine lacks.
+    Column("state_id", String(36), nullable=True),
     Column("observed_at", Float, nullable=False),
     Column("actor", String),
     Column("task_uuid", String, nullable=False),

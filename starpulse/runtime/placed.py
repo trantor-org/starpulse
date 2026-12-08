@@ -32,6 +32,7 @@ from starpulse.event_log.readmodel.signals import EVENTS
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config import Config
 
@@ -69,7 +70,7 @@ def placed_events(task: BoardTask, held: Mapping[str, Any] | None) -> list[tuple
         changes = {name: value for name, value in columns.items() if name != "state" and held[name] != value}
         events = [("FieldsEdited", {"changes": changes})] if changes else []
         if held["state"] != task.lane:
-            events.append(("Transitioned", {"from": held["state"], "to": task.lane}))
+            events.append(("Transitioned", {"from": held["state"], "to": task.lane, "state_key": lane_id(task.lane)}))
         if held["archived"] and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])

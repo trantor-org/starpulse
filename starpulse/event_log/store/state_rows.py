@@ -5,12 +5,13 @@ a hash that ignores them, never holds one.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select
 
-from starpulse.event_log.store.tables import machine_states, machines
+from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
+from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, declared_role
 
 
@@ -81,3 +82,43 @@ def keyed_ids(db: Connection) -> list[tuple[str, str]]:
     """Every state row's id and key: what a record answered with ids is stale against."""
     found = db.execute(select(machine_states.c.id, machine_states.c.key).order_by(machine_states.c.id))
     return [(row.id, row.key) for row in found]
+
+
+class StateIndex:
+    """The ids of one machine's states, loaded on the first resolve: what the fold stores a Task's state as.
+
+    `load` answers each state's id by key and the key each alias names. An Event written with the state's key resolves by
+    it; one stored with a label resolves through the legacy mapping, which only the fold reads: the label as `lane_id`
+    spells a key, or an alias as written or so spelled."""
+
+    def __init__(self, load: Callable[[], tuple[Mapping[str, str], Mapping[str, str]]]) -> None:
+        self._load = load
+        self._ids: Mapping[str, str] | None = None
+        self._names: dict[str, str] = {}
+
+    def resolve(self, key: str | None, label: str) -> str | None:
+        """The id of the state `key` names, else of the one `label` spells (a writer derives `key` from the label, so an
+        alias spells none); None for a state the machine lacks."""
+        if self._ids is None:
+            self._ids, aliases = self._load()
+            spelled = {lane_id(alias): target for alias, target in aliases.items()}
+            self._names = {**spelled, **aliases, **{state: state for state in self._ids}}
+        if key and (found := self._ids.get(key)):
+            return found
+        return self._ids.get(self._names.get(label) or self._names.get(lane_id(label)) or "")
+
+
+def state_index(db: Connection, machine: str) -> StateIndex:
+    """The `StateIndex` of `machine`'s active version, read on `db` when first asked."""
+
+    def load() -> tuple[dict[str, str], dict[str, str]]:
+        ids = {row.key: row.id for row in rows_of(db, machine)}
+        document = db.execute(
+            select(machine_versions.c.document)
+            .join(machine_active, machine_active.c.machine_version_id == machine_versions.c.id)
+            .where(machine_active.c.machine == machine)
+        ).scalar()
+        states = (document or {}).get("states", {})
+        return ids, {alias: key for key, body in states.items() for alias in (body or {}).get("aliases", ())}
+
+    return StateIndex(load)
