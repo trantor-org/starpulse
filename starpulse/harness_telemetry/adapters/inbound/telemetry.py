@@ -18,6 +18,7 @@ import importlib
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -317,10 +318,12 @@ class TelemetryLog:
         self._events = log
 
     def publish(self, found: Iterable[Signal]) -> None:
-
+        found = list(found)
         try:
             step_seconds.unassigned(self._ledger().apply(found))
         except SQLAlchemyError:
+            for harness, count in Counter(signal.harness for signal in found).items():
+                step_seconds.dropped(harness, count)
             log.warning("session folds unwritable; dropping signals", exc_info=True)
 
     def close(self, harness: str, session: str) -> None:
@@ -328,6 +331,7 @@ class TelemetryLog:
         try:
             self._ledger().close(harness, session)
         except SQLAlchemyError:
+            step_seconds.dropped(harness)
             log.warning("session ledger unwritable; its open case is not stored", exc_info=True)
 
     def _ledger(self):
