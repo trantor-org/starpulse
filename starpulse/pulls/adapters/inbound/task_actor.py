@@ -3428,7 +3428,8 @@ class TaskActor:
 
     def _send_limit(self, name: str) -> None:
         """Answer `name`'s usage-limit stop: while an account has room, one resume, which the session-start service moves
-        to that account; with none, the task waits for room (`capacity_changed` sends it again once an account frees),
+        to that account; with none, the task waits for room (`capacity_changed` sends it again once an account frees or the
+        harness is switched, as a start off Claude needs no account),
         commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
         the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
         if self._idle is None or (log := self._log) is None:
@@ -3440,7 +3441,7 @@ class TaskActor:
             self._end_limit(name, log)
             return
         waited = name in start_requests.waiting(log)  # a second stop while it waits says nothing new
-        wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])})."
+        wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
         if not self._room(name, _LIMIT, slot=False, keep=True):
             if not waited:
                 self._apply(name, {}, wait)
