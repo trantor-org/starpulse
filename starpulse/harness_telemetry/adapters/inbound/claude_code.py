@@ -29,6 +29,7 @@ The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.m
 
 import argparse
 import logging
+import os
 import socket
 import threading
 from collections.abc import Callable
@@ -42,13 +43,23 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.signals import CLAUDE_CODE, Signal
+from starpulse.contracts.task_keys import native_keys
 from starpulse.event_log import claude_sessions, session_tasks, usage_limits
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import open_event_log
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.adapters.inbound.otlp import SETTLED, TOOL_RESULT, LogEvent, receiver
-from starpulse.harness_telemetry.adapters.inbound.telemetry import redactor, signals, telemetry_log
+from starpulse.harness_telemetry.adapters.inbound.otlp import (
+    SETTLED,
+    TOOL_RESULT,
+    LogEvent,
+    receiver,
+)
+from starpulse.harness_telemetry.adapters.inbound.telemetry import (
+    redactor,
+    signals,
+    telemetry_log,
+)
 from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
 from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
@@ -59,6 +70,7 @@ logger = logging.getLogger(__name__)
 ACTOR = "claude-code"
 CLAUDE = ClaudeHarness()
 DEFAULT_PORT = 4318
+TASKS = native_keys("TASK")
 
 
 @dataclass(frozen=True)
@@ -92,7 +104,11 @@ class ClaudeCodeAdapter:
         first = self.settled.get(log.session) != log.prompt
         self.settled[log.session] = log.prompt
         if not first:
-            logger.info("settle of session %s dropped: prompt %s already settled", log.session, log.prompt)
+            logger.info(
+                "settle of session %s dropped: prompt %s already settled",
+                log.session,
+                log.prompt,
+            )
         return first
 
     def _ended(self, log: LogEvent, at: float) -> dict:
@@ -164,25 +180,39 @@ def limit_reporter(log: EventLog) -> Callable[[dict[str, Any]], None]:
     the session moves to another account or waits; a report naming no task, session or reset is dropped."""
 
     def report(payload: dict[str, Any]) -> None:
-        task, session, until = payload.get("task"), payload.get("session"), payload.get("until")
+        task, session, until = (
+            payload.get("task"),
+            payload.get("session"),
+            payload.get("until"),
+        )
         if isinstance(task, str) and isinstance(session, str) and isinstance(until, int | float):
             usage_limits.report(log, task, session, float(until))
 
     return report
 
 
-def _bound_task(log: EventLog, session: str) -> str | None:
-    """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again."""
+def _bound_task(log: EventLog, sessions: Path, session: str) -> str | None:
+    """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
+    A session the board never dispatched, as one the task actor resumed on a parked task, binds to the task its running
+    record is named for."""
     try:
         with log.engine.connect() as db:
-            return session_tasks.bound(db, CLAUDE_CODE, session)[0]
+            task = session_tasks.bound(db, CLAUDE_CODE, session)[0]
+        record = claude_sessions.record_of(sessions, session) if task is None else None
+        if record and TASKS.matches(name := str(record.get("name", ""))):
+            task = TASKS.canonical(name)
+            session_tasks.bind(log.engine, CLAUDE_CODE, session, task)
+        return task
     except SQLAlchemyError:
         logger.warning("session map unreadable; event keyed by its session", exc_info=True)
         return None
 
 
 def bind(
-    settings: ClaudeCode, config: Any, log: EventLog, listening: socket.socket | None = None
+    settings: ClaudeCode,
+    config: Any,
+    log: EventLog,
+    listening: socket.socket | None = None,
 ) -> ThreadingHTTPServer:
     """The receiver listening on `listening`, the socket `serve` keeps open across a worker replacement, else on
     `settings`' address, appending to `log`. Raises
@@ -191,8 +221,9 @@ def bind(
     telemetry = telemetry_log(log)
 
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
+    sessions = claude_sessions.sessions_dir(os.environ)
     adapter = ClaudeCodeAdapter(
-        partial(_bound_task, log),
+        partial(_bound_task, log, sessions),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
 
