@@ -149,6 +149,8 @@ class Compiled:
     drawing: Mapping[str, Any] = field(default_factory=dict)
     waits: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     roles: Mapping[str, str | None] = field(default_factory=dict)
+    hidden: frozenset[str] = frozenset()
+    """The states that declare `hidden`: no lane, count or scheduler sees a task in one."""
     labels: Mapping[str, str] = field(default_factory=dict)
     aliases: Mapping[str, str] = field(default_factory=dict)
     """Each retired name a state declares in `aliases`, by the state id it became."""
@@ -192,6 +194,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.source = document.get("source")
     roles = {name: declared_role(state) for name, state in document["states"].items()}
     machine.roles = roles
+    machine.hidden = frozenset(name for name, state in document["states"].items() if state.get("hidden"))
     labels = {name: state.get("label", name) for name, state in document["states"].items()}
     aliases = {old: name for name, state in document["states"].items() for old in state.get("aliases", ())}
     priorities = {name: state.get("priority", 0) for name, state in document["states"].items()}
@@ -205,6 +208,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
         cues,
         drawing,
         roles=roles,
+        hidden=machine.hidden,
         labels=labels,
         aliases=aliases,
         priorities=priorities,

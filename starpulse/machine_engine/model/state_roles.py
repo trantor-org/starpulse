@@ -35,6 +35,7 @@ class StateRoles:
     roles: Mapping[str, str | None]
     waits: Mapping[str, Mapping[str, str]]
     rests: Sequence[str] = ()
+    hidden: frozenset[str] = frozenset()
     start_is_lane: bool = False
     priorities: Mapping[str, int] = field(default_factory=dict)
     policy: Mapping[str, Any] = field(default_factory=dict)
@@ -48,6 +49,7 @@ class StateRoles:
             compiled.roles,
             compiled.waits,
             tuple(compiled.drawing.get("rests", ())),
+            compiled.hidden,
             priorities=compiled.priorities,
             policy=compiled.policy,
             labels=compiled.labels,
@@ -118,19 +120,25 @@ class StateRoles:
         return {**named, "startable": sorted(self.startable), "lanes": list(self.lanes)}
 
     def _first(self, role: str) -> str | None:
-        return next((state for state, declared in self.roles.items() if declared == role), None)
+        return next(
+            (state for state, declared in self.roles.items() if declared == role and state not in self.hidden), None
+        )
 
     def _waiting_on(self, fact: str) -> str | None:
         return next((state for state, facts in self.waits.items() if fact in facts), None)
 
     @property
     def lanes(self) -> tuple[str, ...]:
-        """The open lanes a view draws, in the order the machine lists them: every State but the done, the final, the `rests` and, on a machine, the initial.
+        """The open lanes a view draws, in the order the machine lists them: every State but the done, the final, the `rests`, the hidden and, on a machine, the initial.
 
         A board of statuses alone starts in its first status, which is a lane.
         """
         off = ("done",) if self.start_is_lane else ("initial", "final", "done")
-        return tuple(state for state, role in self.roles.items() if role not in off and state not in self.rests)
+        return tuple(
+            state
+            for state, role in self.roles.items()
+            if role not in off and state not in self.rests and state not in self.hidden
+        )
 
     @property
     def initial(self) -> str | None:
@@ -155,7 +163,11 @@ class StateRoles:
     @property
     def verifying(self) -> str | None:
         """Where a merged task rests while its post-merge QA runs: the working State after the first that `rests` omits."""
-        working = [state for state, role in self.roles.items() if role == "working" and state not in self.rests]
+        working = [
+            state
+            for state, role in self.roles.items()
+            if role == "working" and state not in self.rests and state not in self.hidden
+        ]
         return working[1] if len(working) > 1 else None
 
     @property

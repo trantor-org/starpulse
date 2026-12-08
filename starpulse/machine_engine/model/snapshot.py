@@ -39,6 +39,7 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
                 "role": roles.get(s.id),
                 "priority": priorities.get(s.id, 0),
             }
+            | ({"hidden": True} if s.id in getattr(machine, "hidden", ()) else {})
             for s in machine.states
         ],
         "transitions": [

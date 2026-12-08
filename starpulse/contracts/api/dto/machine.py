@@ -22,6 +22,10 @@ class MachineState(_Api):
         description="Which state wins when a task's dependencies would put it in more than one: the higher number "
         "wins, a tie keeps the task where it is.",
     )
+    hidden: bool = Field(
+        default=False,
+        description="Whether no lane, count or scheduler sees the state: the board draws no column for it.",
+    )
 
 
 class Cite(_Api):

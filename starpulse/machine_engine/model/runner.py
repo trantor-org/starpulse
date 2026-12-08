@@ -68,6 +68,7 @@ class Machine:
     source: str | None = None
     roles: Mapping[str, str | None] = {}
     priorities: Mapping[str, int] = {}
+    hidden: frozenset[str] = frozenset()
 
     def __init__(self, model: Any = None, start_value: str | None = None) -> None:
         self.model = SimpleNamespace() if model is None else model
