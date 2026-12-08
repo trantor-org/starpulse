@@ -7,6 +7,7 @@ seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. E
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.
 The tokens of a Model step taken before its session named any task, so no task's Stay takes it, go to
 `starpulse_unassigned_*_tokens_total{harness}`.
+Signals an unwritable fold drops are counted in `starpulse_signals_dropped_total{harness}`.
 """
 
 from collections.abc import Iterable
@@ -16,7 +17,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, H
 
 from starpulse.contracts.signals import Signal
 
-__all__ = ["CONTENT_TYPE", "exposition", "observe", "unassigned"]
+__all__ = ["CONTENT_TYPE", "dropped", "exposition", "observe", "unassigned"]
 
 CONTENT_TYPE = CONTENT_TYPE_LATEST
 STEP_KINDS = frozenset({"request", "tool", "hook"})
@@ -62,6 +63,17 @@ _unassigned = {
     )
     for field in ("input", "output", "cache_read", "cache_write")
 }
+_dropped = Counter(
+    "starpulse_signals_dropped_total",
+    "Signals of exports whose session folds could not be written, by harness",
+    ["harness"],
+    registry=_registry,
+)
+
+
+def dropped(harness: str, count: int = 1) -> None:
+    """Count `count` signals of `harness` that an unwritable fold dropped."""
+    _dropped.labels(harness).inc(count)
 
 
 def observe(found: Iterable[Signal]) -> None:
