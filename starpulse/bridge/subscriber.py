@@ -23,9 +23,6 @@ from starpulse.bridge.reach import Reach
 from starpulse.bridge.subjects import CLAIMS, INCIDENT, INCIDENTS, LANES, MACHINE, pull_number, pull_of, token
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, expand
 from starpulse.event_log.event_log import Entry
-from starpulse.machine_engine.model.board_lanes import ARCHIVED, COMPLETED, lane_id
-
-FINISHED = frozenset({"done", COMPLETED, ARCHIVED})
 
 OPENED = "PR_OPENED"
 
@@ -126,7 +123,7 @@ class Subscriber:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
         holder), its kind's rules (else the `default` table's), and the subjects of the incident types whose reach the task
         is in: a working task matching a type's kinds and areas."""
-        if not agent or agent.get("state") in FINISHED:
+        if not agent or self._feed().roles.finished(agent.get("state")):
             return "", Rules(), []
         working = self._feed().roles.working if self._reach else ""
         incidents = [f"{INCIDENT}{kind}.>" for kind, reach in self._reach.items() if reach.covers(agent, working)]
@@ -155,7 +152,7 @@ class Subscriber:
                     if (row := self._feed().task(origin, lean=True)) is None:
                         continue
                     holder, rules, incidents = self._holder(row)
-                    if not holder and row.get("state") not in FINISHED:
+                    if not holder and not self._feed().roles.finished(row.get("state")):
                         continue  # may not have folded the claim: a move drops it, never a restart
                     if holder != session:
                         if holder and origin not in unheld and origin not in sessions.get(holder, Subscription()).origins:
@@ -178,11 +175,15 @@ class Subscriber:
         """`claimant` is a landed claim's session: the holder, though the read model may not have folded the claim. A
         lane move whose lane the read model's open row does not show yet drops no session, so a lagging row never
         drops the holder."""
-        row = None if lane in FINISHED else self._feed().task(task, lean=True)
+        row = None if self._feed().roles.finished(lane) else self._feed().task(task, lean=True)
         holder, rules, incidents = self._holder(row)
         holder = token(claimant) if claimant else holder
-        state = lane_id(str((row or {}).get("state") or ""))
-        behind = bool(lane) and lane not in FINISHED and (row is None or bool(state) and state != lane_id(lane))
+        state = str((row or {}).get("state") or "")
+        behind = (
+            bool(lane)
+            and not self._feed().roles.finished(lane)
+            and (row is None or bool(state) and state != self._feed().roles.keyed(lane))
+        )
         held = [] if behind else self._store.holding(token(task))
         dropping = [session for session in held if session != holder]
         for session in dropping:

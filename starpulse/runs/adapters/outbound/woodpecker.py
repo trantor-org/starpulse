@@ -30,6 +30,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model.run_events import PIPELINES, RESYNC
+from starpulse.yaml_load import load_yaml
 
 logger = logging.getLogger(__name__)
 
@@ -174,8 +175,7 @@ class Poller:
         if number not in self.needs:
             files = self._api(f"{self._id()}/pipelines/{number}/config")
             loaded = {
-                f["name"]: yaml.safe_load(base64.b64decode(f["data"], validate=True)).get("depends_on") or []
-                for f in files
+                f["name"]: load_yaml(base64.b64decode(f["data"], validate=True)).get("depends_on") or [] for f in files
             }
             self.needs[number] = {n: [d] if isinstance(d, str) else d for n, d in loaded.items()}
         return self.needs[number]

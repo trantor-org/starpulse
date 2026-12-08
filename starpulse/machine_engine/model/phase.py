@@ -1,6 +1,19 @@
 """A working task's phase, substate and flow, read from the machine rows it holds in a snapshot of the machines."""
 
+from collections.abc import Mapping
 from typing import Any
+
+
+def phase_machine(machines: Mapping[str, Mapping[str, Any]], board: str, state: str | None) -> str | None:
+    """The machine that `board`'s `state` links with exits: the phases of the work done in it, none when `state` links none."""
+    return next(
+        (
+            link["machine"]
+            for link in machines.get(board, {}).get("submachines", ())
+            if link["state"] == state and link.get("exits")
+        ),
+        None,
+    )
 
 
 def _newest(snapshot: dict[str, Any], flow: str, task: str) -> dict[str, Any] | None:

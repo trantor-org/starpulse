@@ -1,9 +1,10 @@
 """The task builder the kit's tests seed a board with, which `adapter_kit` exports."""
 
 from starpulse.contracts.adapters import BoardTask
+from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 
 
-def task(task_id: str, status: str = "To Do", **fields) -> BoardTask:
+def task(task_id: str, status: str = DEFAULT_STATUSES[0], **fields) -> BoardTask:
     """A task in the lane `status` names, its title derived from its key and its team `demo` unless given."""
     return BoardTask(
         id=task_id,

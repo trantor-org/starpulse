@@ -17,6 +17,7 @@ from starpulse.contracts.legacy_lanes import DONE, NEEDS_ATTENTION, spelled
 from starpulse.event_log.readmodel.fold import Row, replay
 from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
+from starpulse.yaml_load import load_yaml
 
 Step = Callable[[Row], Sequence[NewEvent]]
 
@@ -160,7 +161,7 @@ def _declared(description: str, *, strict: bool = False) -> list[dict[str, Any]]
     section = _SECTION.search(description)
     fenced = _FENCE.search(section.group(1)) if section else None
     try:
-        parsed = yaml.safe_load(fenced.group(1)) if fenced else None
+        parsed = load_yaml(fenced.group(1)) if fenced else None
     except yaml.YAMLError as exc:
         if strict:
             raise CannotUpcast("its Start Criteria block is not valid YAML") from exc

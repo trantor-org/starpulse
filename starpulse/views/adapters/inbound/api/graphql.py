@@ -93,7 +93,6 @@ from starpulse.contracts.task_graphql import SDL
 from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.github.model.pulls import cited_pull, pull_url
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.graphql_types import Types, default_resolver
 from starpulse.views.adapters.inbound.api.streams import scheduler_change
@@ -288,24 +287,27 @@ class TaskFilter:
     )
 
 
-def _named(narrowing: Any) -> dict[str, Any]:
-    """The `TaskFilter` fields a filter names, a null one naming nothing, with `machineState` as a state id."""
+def _named(narrowing: Any, roles: Any) -> dict[str, Any]:
+    """The `TaskFilter` fields a filter names, a null one naming nothing, with `status` and `machineState` as state ids
+    where the board's roles know the label."""
     fields = narrowing if isinstance(narrowing, Mapping) else vars(narrowing) if narrowing is not None else {}
     named = {name: value for name, value in fields.items() if value is not None}
     if "machineState" in named:
-        named["machineState"] = lane_id(named["machineState"])
+        named["machineState"] = roles.keyed(named["machineState"])
+    if "status" in named:
+        named["status"] = [roles.keyed(status) for status in named["status"]]
     return named
 
 
 def _keeps(
-    agent: dict, narrowing: Mapping[str, Any], placed: Mapping[str, str] | None, finished: tuple[str, float]
+    agent: dict, narrowing: Mapping[str, Any], placed: Mapping[str, str] | None, finished: tuple[str | None, float]
 ) -> bool:
     """Whether `agent` holds every field `narrowing` names: `placed` is each task's state on the filter's machine, and
     `finished` the done lane and the time a task must have entered it at or after."""
     state = placed.get(agent["id"]) if placed is not None else None
     return (
         ("ids" not in narrowing or agent["id"] in narrowing["ids"])
-        and ("status" not in narrowing or agent["state"] in {lane_id(status) for status in narrowing["status"]})
+        and ("status" not in narrowing or agent["state"] in narrowing["status"])
         and ("q" not in narrowing or _holds(agent, narrowing["q"]))
         and ("label" not in narrowing or narrowing["label"] in agent["labels"])
         and all(
@@ -333,7 +335,7 @@ def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], 
         return feed.archived_cards(ids, since, label=narrowing.get("label"))
     board = feed.listed(*reads, only=ids)
     if archived is False:
-        done = lane_id(feed.roles.done)
+        done = feed.roles.done
         settled = {card["id"] for card in feed.archived_cards([a["id"] for a in board if a["state"] == done])}
         return [agent for agent in board if agent["id"] not in settled]
     if ids is None and since is None:
@@ -350,7 +352,7 @@ def _placed(feed: Any, narrowing: Mapping[str, Any], cards: list[dict]) -> dict[
     if machine not in feed.machines:
         raise GraphQLError(f"unknown machine {machine}")
     placed = cards if machine == "board" else [agent for name, agent in feed.machine_agents() if name == machine]
-    return {agent["id"]: lane_id(agent["state"]) for agent in placed}
+    return {agent["id"]: agent["state"] for agent in placed}
 
 
 def _linked(feed: Any, pull: str) -> list[str]:
@@ -417,7 +419,7 @@ def _written(api: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str,
     feed, only = api.feed, None
     if narrowing:
         reads = {read for name in narrowing for read in _FILTER_READS.get(name, ())}
-        finished = (lane_id(feed.roles.done), 0.0)
+        finished = (feed.roles.done, 0.0)
         only = [agent["id"] for agent in feed.listed(reads) if _keeps(agent, narrowing, None, finished)]
     listed = {key: partial(_history_list, api, name, sub or ()) for key, name, sub in shape if name in _HISTORY_LISTS}
     return feed.cards(shape, only, listed)
@@ -433,7 +435,7 @@ async def _tasks(
     info.context.setdefault("asked", set()).update(asked)
     # read before the cards: a change after it is replayed, none is missed. Only when selected: it is SQL on the loop.
     position = info.context["api"].snapshots.position() if "position" in asked else 0
-    narrowing = _named(filter)
+    narrowing = _named(filter, info.context["feed"].roles)
     if not narrowing and asked.isdisjoint({"items", "total"}):
         return {"position": position}  # nothing asked of the tasks, so none is listed; a filter is still checked
     spliced = info.context.get("spliced")
@@ -464,7 +466,7 @@ async def _tasks(
         return {"position": position, "items": items, "total": total}
     agents = await _worker(info, _candidates, feed, _card_reads(info._raw_info, narrowing), narrowing, since)
     placed = await _worker(info, _placed, feed, narrowing, agents) if "machine" in narrowing else None
-    finished = (lane_id(feed.roles.done), since or 0.0)
+    finished = (feed.roles.done, since or 0.0)
     found = [agent for agent in agents if _keeps(agent, narrowing, placed, finished)]
     if ranked is not None:
         found.sort(key=lambda agent: ranked.index(agent["id"]))
@@ -1533,7 +1535,7 @@ async def _follow(
     name = selected.name.value
     args = get_argument_values(SCHEMA.subscription_type.fields[name], selected, variables)  # type: ignore[union-attr,arg-type]
 
-    narrowing = _named(args.get("filter"))
+    narrowing = _named(args.get("filter"), context["feed"].roles)
     if unfollowed := [field for field in _UNFOLLOWED if field in narrowing]:
         message = f"a tasks subscription filters on what a change carries, not {', '.join(unfollowed)}"
         return _failed(request, 400, message)
@@ -1563,7 +1565,7 @@ def _kept(feed: Any, change: dict, narrowing: Mapping[str, Any]) -> dict:
         return change
     machine, moved = narrowing.get("machine"), change.get("machineTask")
     if machine == change["machine"] != "board":
-        placed: dict[str, str] | None = {} if moved is None else {change["id"]: lane_id(moved["state"])}
+        placed: dict[str, str] | None = {} if moved is None else {change["id"]: moved["state"]}
     else:
         placed = _placed(feed, narrowing, [card] if card else [])
     kept = card is not None and _keeps(card, narrowing, placed, ("", 0.0))

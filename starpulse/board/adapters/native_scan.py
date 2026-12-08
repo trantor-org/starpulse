@@ -12,23 +12,18 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
-lazy from starpulse.contracts.adapters import BoardTask
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
-lazy from starpulse.machine_engine.model.snapshot import describe
-
-try:  # libyaml's loader: the same safe schema and errors, a tenth of the pure-Python parse time over a whole board
-    from yaml import CSafeLoader as _FrontmatterLoader
-except ImportError:
-    from yaml import SafeLoader as _FrontmatterLoader
-
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.policy import waits_of
-lazy from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.yaml_load import load_yaml
+lazy from starpulse.contracts.adapters import BoardTask
+lazy from starpulse.contracts.operator_ask import pause_reason
+lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
+lazy from starpulse.machine_engine.model.snapshot import describe
 
 if TYPE_CHECKING:
     from starpulse.contracts.adapters import Move
@@ -71,7 +66,7 @@ def read_config(root: Path, statuses: tuple[str, ...] = ()) -> BacklogConfig:
     It has no default project: a project the config does not name is refused by `require_project`, never given a team.
     """
     try:
-        raw = yaml.safe_load((root / "config.yml").read_text())
+        raw = load_yaml((root / "config.yml").read_text())
     except OSError, yaml.YAMLError:
         raw = None
     raw = raw if isinstance(raw, dict) else {}
@@ -169,7 +164,7 @@ def _split(text: str) -> tuple[Any, str]:
     if not text.startswith("---\n") or end == -1:
         return None, ""
     try:
-        return yaml.load(text[4:end], Loader=_FrontmatterLoader), text[end + 4 :]
+        return load_yaml(text[4:end]), text[end + 4 :]
     except yaml.YAMLError:
         return None, ""
 

@@ -90,7 +90,7 @@ from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, de
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
-from starpulse.machine_engine.model.board_lanes import lane_id
+from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge, head_moved
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
@@ -130,8 +130,6 @@ __all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "moves_of
 ACTOR = "starpulse/task-actor"
 #: The machine whose phase is a task's lane.
 BOARD = "board"
-#: The machine whose phase is the work an In Progress task is in; a refusal wake is its event.
-IN_PROGRESS = "in-progress"
 MILESTONE = "milestone"
 #: What the task actor comments when the board refuses a task's release to Ready, before the refusal.
 LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
@@ -166,7 +164,7 @@ _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 _ONE_TRY = 1
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
 #: refused one.
-_REVIEW_RESUME = "review"
+_OPERATOR_RESUME = "operator"
 RESTART_CHECKPOINT = (
     "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
 )
@@ -2402,7 +2400,7 @@ class TaskActor:
         heard since that move was never woken by it when the move landed while the server restarted, since no lane event
         is read again after one. `follow_holder_idle` reads them once its actor is indexed."""
         roles = self._feed.roles
-        from_lanes = {lane_id(role) for role in (roles.attention, roles.done) if role}
+        from_lanes = {role for role in (roles.attention, roles.done) if role}
         with self._lock:
             return {
                 agent["id"]: agent["entered"]
@@ -2421,7 +2419,9 @@ class TaskActor:
                 for agent in self._feed.open_tasks(())
                 if agent["state"] in self._end_lanes and agent["state"] != ready
             ]
-            return open_ + (sorted(self._feed.archived_today_ids()) if "archived" in self._end_lanes else [])
+            return open_ + (
+                sorted(self._feed.archived_today_ids()) if self._feed.roles.final in self._end_lanes else []
+            )
 
     def unstarted(self) -> list[str]:
         """The open tasks in the ready lane, whose dispatch `follow_holder_idle` replays when the actor was down for it."""
@@ -2719,7 +2719,7 @@ class TaskActor:
             if wait_ended and name in self._awake:
                 return
             reentered = parked and entered
-            if not operators and self._memory.of(name).get("resumed") == _REVIEW_RESUME:
+            if not operators and self._memory.of(name).get("resumed") == _OPERATOR_RESUME:
                 self._memory.keep(name, resumed=None)  # Review's try, not the working lane's
             owed = not operators and self._memory.has(name, "release_due")
             if owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
@@ -2751,7 +2751,9 @@ class TaskActor:
                     unreached = True if unreachable else None
                     self._memory.keep(name, awaited=awaited, resume_held=True, unreachable=unreached)
                     return
-            lane = "parked" if parked else "review"  # each of the operator's lanes counts its one resume apart
+            lane = (
+                self._feed.roles.attention if parked else self._feed.roles.review
+            )  # each of the operator's lanes counts its one resume apart
             key = (
                 (lane, self._progress(agent))
                 if operators
@@ -2782,7 +2784,7 @@ class TaskActor:
                 )
             return
         with self._lock:
-            flag = _REVIEW_RESUME if operators and not parked else True
+            flag = _OPERATOR_RESUME if operators and not parked else True
             self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
             if parked:
                 self._memory.keep(name, resume_sent=self._wall())
@@ -3594,7 +3596,7 @@ class TaskActor:
         """What the board observed of a task that went idle with no progress, for the ask that names it."""
         if self._own_prs(agent):
             return "its linked pull request has not changed since the nudge, so nothing moved it"
-        phase = self._feed.machine_task("deliver", name)
+        phase = self._feed.machine_task("deliver", name)  # lane-rule: the deliver phase declares no role to find it by
         shipped = f"its deliver is at {phase['state']}" if phase else "no deliver ran"
         return f"{shipped} and no pull request has its branch, so nothing shipped"
 
@@ -3886,7 +3888,9 @@ class TaskActor:
                 found = PULL_URL.fullmatch(url)
                 event = "pull request record" if not state else "mergeable" if unjudged else "checks"
                 return {"event": event, **({"pr": int(found[2])} if found else {})}
-        delivery = self._feed.machine_task("deliver", name)
+        delivery = self._feed.machine_task(
+            "deliver", name
+        )  # lane-rule: the deliver phase declares no role to find it by
         if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
             return {"event": "deliver machine"}
         for machine in self._awaiting:
@@ -4175,11 +4179,13 @@ class TaskActor:
     def _wake_holder(self, name: str, event: str, reason: str, **data: str) -> bool:
         """Publish `event` on the task's topic, which the holder's consumer carries (`task.<id>.review_refused`); False
         when the log refused it."""
+        # a board whose working state links no phase machine still wakes its holder, on the board's own
+        working = phase_machine(self._feed.machines, BOARD, self._feed.roles.working) or BOARD
         if self._log is None:
             return True
         return (
             machine_events.publish(
-                IN_PROGRESS, event, actor=ACTOR, task=name, data={"reason": reason, **data}, log=self._log
+                working, event, actor=ACTOR, task=name, data={"reason": reason, **data}, log=self._log
             )
             is not None
         )

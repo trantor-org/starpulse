@@ -33,8 +33,10 @@ def _criteria(item: str) -> list[dict[str, Any]]:
     if item.lstrip()[:1] in "{[" or "\n" in item.strip() or ": " in item:
         import yaml  # deferred: a read verb loads this module
 
+        from starpulse.yaml_load import load_yaml
+
         with contextlib.suppress(yaml.YAMLError):
-            parsed = yaml.safe_load(item)
+            parsed = load_yaml(item)
     found: list[Any] = parsed if isinstance(parsed, list) else [parsed]
     if not (
         found

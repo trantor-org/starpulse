@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.legacy_lanes import ARCHIVED, PARKED_PHASE, WAITING, WORKING
+from starpulse.contracts.legacy_lanes import PARKED_PHASE
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
@@ -122,9 +122,9 @@ def read_lane(
     *,
     archived: bool = False,
     done: str | None = None,
-    working: str | None = WORKING,
-    waiting: str | None = WAITING,
-    final: str | None = ARCHIVED,
+    working: str | None = None,
+    waiting: str | None = None,
+    final: str | None = None,
 ) -> str:
     """The lane a task in the `state` column reads in: the `final` one for an archived one outside the `done` column,
     else the `waiting` one while its `working` lane's phase is parked, whatever lane the board still holds. A board
@@ -140,7 +140,9 @@ _OPENED = ("pr_opened", "ci_green", "pr_ready")
 
 def ran_deliver(phase: str | None, substate: str | None) -> bool:
     """Whether the holder's deliver run is at or past an open pull request, so the task owes a `delivers` link."""
-    return phase == "review_fix" or (phase == "deliver" and substate in _OPENED)
+    return phase == "review_fix" or (
+        phase == "deliver" and substate in _OPENED
+    )  # lane-rule: the deliver phase declares no role to find it by
 
 
 def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) -> str:

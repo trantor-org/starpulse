@@ -27,7 +27,6 @@ from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.action_runs import ActionRun, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.github.ports.forge import Forge
-from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
@@ -168,7 +167,9 @@ class PolicyActions:
         facts: dict[str, list[Mapping[str, Any]]] = {}
         if "task" in subjects:
             record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
-            lane = {"status": lane_id(record["status"])} if "status" in record else {}  # a policy names a state by key
+            lane = (
+                {"status": self._feed.roles.keyed(record["status"])} if "status" in record else {}
+            )  # a policy names a state by key
             facts["task"] = [{**record, **lane}]
         if "session" in subjects:
             held = self._read_model.machine_task("harness", task["uuid"])
@@ -296,7 +297,7 @@ class PolicyActions:
         if drawn is None:
             return f"no machine {machine}"
         if machine == BOARD:
-            state = lane_id(self._row(task["uuid"])["state"])  # an earlier binding may have moved it
+            state = self._feed.roles.keyed(self._row(task["uuid"])["state"])  # an earlier binding may have moved it
         elif machine in left:
             state = left[machine]
         elif held := self._read_model.machine_task(machine, task["uuid"]):

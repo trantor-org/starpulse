@@ -61,6 +61,7 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenEdit
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -159,9 +160,9 @@ _APPEND_NOTES = "appendNotes"
 _PLAN_REASON = "planReason"
 
 
-def _spelled(field: str, value: Any) -> Any:
-    """`value` as the edit compares it: a status is its lane, however the page or the board spells it."""
-    return value.strip().casefold() if field == "status" and isinstance(value, str) else value
+def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
+    """`value` as the edit compares it: a status is its State's key, however the page or the board spells it."""
+    return roles.keyed(value) if field == "status" and isinstance(value, str) else value
 
 
 # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
@@ -223,14 +224,16 @@ def _expanded_brief(changes: Mapping[str, Any], current: Mapping[str, Any]) -> d
 
 
 def _field_refusal(
-    task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any]
+    task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any], roles: StateRoles
 ) -> Refusal | None:
     for field in fields:
         if field not in current:
             return refusal(400, {"error": f"{field} is not an editable field of {task}"})
         if field not in base:
             return refusal(400, {"error": f"the edit has no base for {field}"})
-    if stale := [field for field in fields if _spelled(field, current[field]) != _spelled(field, base[field])]:
+    if stale := [
+        field for field in fields if _spelled(field, current[field], roles) != _spelled(field, base[field], roles)
+    ]:
         changed = f"{task} changed since it was opened: {', '.join(stale)}"
         return refusal(409, {"error": changed, "stale": stale, "current": {field: current[field] for field in stale}})
     return None
@@ -324,7 +327,7 @@ def _edited(
             changes = _expanded_brief(changes, current)
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON)}
-        if refused := _field_refusal(task, fields, current, base):
+        if refused := _field_refusal(task, fields, current, base, feed.roles):
             raise refused
         todo = _changed(
             fields,

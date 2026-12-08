@@ -39,7 +39,7 @@ MACHINE_STREAM = "machine:events"
 GITHUB_MACHINE = "github-pull-request"
 JOB_MACHINE = "ci-job"
 CHECKS_MACHINE = "pr-checks"
-TASK_MACHINES = ("deliver", "in-progress")  # `in-progress` keeps replayed history that predates the deliver machine
+TASK_MACHINES = ("deliver", "in-progress")  # lane-rule: no role finds deliver; `in-progress` predates the deliver machine
 JOB_RESULTS = {"succeeded": "pass", "failed": "failing"}  # a canceled or unknown job says nothing of its check
 JOB_EVENTS = {"JOB_SUCCEEDED": "succeeded", "JOB_FAILED": "failed"}  # a `ci-job` event as the result `ci:jobs` names
 CLOSING = {(GITHUB_MACHINE, "PR_MERGED"), (GITHUB_MACHINE, "PR_CLOSED")}
@@ -168,6 +168,7 @@ _DELTAS: dict[tuple[str, str], Callable[[Record, Mapping[str, Any], float], Reco
     (GITHUB_MACHINE, "PR_MERGED"): _closed("MERGED"),
     (GITHUB_MACHINE, "PR_CLOSED"): _closed("CLOSED"),
 }
+
 
 def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     data = fields.get("data")

@@ -31,10 +31,13 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.legacy_lanes import PARKED_PHASE
 from starpulse.event_log import start_requests
+from starpulse.event_log.conformance_monitor import BOARD
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import HARNESS
+from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.scheduler.model.admission import (
     REGRESSION,
     Decision,
@@ -597,9 +600,10 @@ class Loop:
         for task, run in list(self._running.items()):
             agent = agents.get(task)
             state = agent["state"] if agent else None
-            phase = self._feed.machine_task("in-progress", task)
-            if phase and phase["state"] == "parked":  # a parked phase waits whatever lane the board still holds
-                state = "waiting"
+            machine = phase_machine(self._feed.machines, BOARD, self._working)
+            phase = self._feed.machine_task(machine, task) if machine else None
+            if phase and phase["state"] == PARKED_PHASE:  # a parked phase waits whatever lane the board still holds
+                state = self._feed.roles.waiting
             if state not in (*self._lanes(), self._working):
                 self._close(task, run, state or "closed", now)
                 continue

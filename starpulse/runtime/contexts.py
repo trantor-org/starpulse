@@ -278,7 +278,6 @@ def default_starters(
 
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
-        from starpulse.machine_engine.model.board_lanes import lane_id
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime.session_delivery import exit_watcher, forget_ended, route, running
         from starpulse.sessions.adapters.outbound.registry import Registry, directory
@@ -290,7 +289,7 @@ def default_starters(
             if built is None:
                 return "unknown"
             row = built[1].task(task, lean=True)
-            return lane_id(str(row.get("state") or "")) if row else None
+            return str(row.get("state") or "") if row else None
 
         def closed(task: str) -> bool:
             built = shared.peek()
@@ -347,7 +346,7 @@ def default_starters(
                 config.bridge.quiet_moves,
                 lambda repo, number: stored_head(log.engine, repo, number),
                 lane_of,
-                lambda: shared()[1].roles.working,
+                lambda: shared()[1].roles,
                 closed,
                 frozen=frozen,
                 log=log,
