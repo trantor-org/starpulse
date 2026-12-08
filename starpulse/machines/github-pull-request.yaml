@@ -5,7 +5,7 @@ states:
   checks_failed: {}
   checks_passed: {}
   merged: {final: true}
-  closed: {role: resting}  # a reopen leaves it, so it is no final state
+  closed: {}  # a reopen leaves it, so it is no final state
 events:
   PR_OPENED:
     - {from: start, to: open}

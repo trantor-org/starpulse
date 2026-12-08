@@ -55,7 +55,7 @@ export interface HudState {
   /** How many tasks reached Done in the window the Star Map's Done count uses, which the Kanban header shows in place of a Done lane. */
   doneCount: number;
   names: Record<string, string>;
-  /** Each Board state's declared type (initial, final, resting, waiting_on_fact, waiting_on_person), null when the machine declares none. */
+  /** Each Board state's declared type (initial, final, ready, working, review, attention, done), null when the machine declares none. */
   types?: Record<string, string | null>;
   /** Which of those States plays which part: the Kanban draws and gates by these, never by a State's name. */
   roles: Roles;

@@ -16,7 +16,7 @@ class Roles(_Api):
 
     initial: str | None = Field(default=None, description="Where a task starts.")
     final: str | None = Field(default=None, description="Where a task is settled for good.")
-    done: str | None = Field(default=None, description="Where the work is done: a resting State, else the final one.")
+    done: str | None = Field(default=None, description="Where the work is done: the State that declares `done`.")
     working: str | None = Field(default=None, description="Where a session works a task.")
     ready: str | None = Field(default=None, description="Where a task waits to be picked up.")
     waiting: str | None = Field(default=None, description="Where a task waits on its Start Criteria or dependencies.")

@@ -4,7 +4,7 @@
     starpulse init --dir demo --harness claude-code
 
 Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
-entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine with every role declared; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
+entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
 machine's States), an empty `tasks/` and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
 and link to the Tasks they claim). It writes nothing when any of them exists, says which on stderr and exits 1; it
 never writes a token.
@@ -35,10 +35,10 @@ MACHINE = """\
 name: Board
 states:
   new: {initial: true}
-  backlog: {role: waiting_on_person}
-  in_progress: {role: resting}
-  review: {role: waiting_on_person}
-  done: {final: true}
+  backlog: {role: ready}
+  in_progress: {role: working}
+  review: {role: review}
+  done: {final: true, role: done}
 events:
   CREATE: [{from: new, to: backlog}]
   START: [{from: backlog, to: in_progress}]

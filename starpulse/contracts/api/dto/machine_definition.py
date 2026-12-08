@@ -71,7 +71,7 @@ class MachineState(_Request):
     label: Text | None = None
     aliases: list[Text] | None = None
     priority: Annotated[StrictInt, Field(ge=0)] | None = None
-    role: Literal["resting", "waiting_on_fact", "waiting_on_person"] | None = None
+    role: Literal["ready", "working", "review", "attention", "done"] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 

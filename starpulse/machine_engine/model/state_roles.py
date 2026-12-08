@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from starpulse.machine_engine.model.board_lanes import lane_id
@@ -12,20 +11,18 @@ if TYPE_CHECKING:
 
 __all__ = ["StateRoles"]
 
-#: The fact kind each point of the task lifecycle waits on: the first State to wait on dependencies, and Start Criteria met.
-_UNMET, _MET = "deps_unresolved", "criteria_met"
-#: The facts a lane watches only to leave or enter on its own Start Criteria, which no Review lane watches.
-_START = (_MET, "criteria_unmet")
-#: The facts a pull request's end can be: every cited one ended, or also at least one merged.
-_PULL_REQUEST = ("pr_terminal", "pr_merged")
+#: The fact the waiting point of the task lifecycle waits on: its Start Criteria met.
+_MET = "criteria_met"
 
 
 @dataclass(frozen=True)
 class StateRoles:
     """The States of one machine by role, in the order the machine lists them.
 
-    A State is told apart by what it does: `waits` names the facts it waits on, `rests` the resting States where a
-    lifecycle ends without being final.
+    The five engine roles (`ready`, `working`, `review`, `attention`, `done`) are the `role` a machine declares on a
+    State, and a role no State declares answers none. The points beyond them are found by what a State waits on and
+    its place in the machine: `waits` names the facts a State waits on, `rests` the States where a lifecycle ends
+    without being final.
     """
 
     roles: Mapping[str, str | None]
@@ -52,10 +49,10 @@ class StateRoles:
 
     @classmethod
     def of_statuses(cls, statuses: Sequence[str]) -> StateRoles:
-        """The roles of a board that only lists statuses: the first is initial, the last final, the rest resting."""
+        """The roles of a board that only lists statuses: the first is initial, the last done, the rest working."""
         ids = [lane_id(status) for status in statuses]
         last = len(ids) - 1
-        roles = {s: "initial" if i == 0 else "final" if i == last else "resting" for i, s in enumerate(ids)}
+        roles = {s: "initial" if i == 0 else "done" if i == last else "working" for i, s in enumerate(ids)}
         return cls(roles, {}, start_is_lane=True)
 
     @classmethod
@@ -83,11 +80,11 @@ class StateRoles:
 
     @property
     def lanes(self) -> tuple[str, ...]:
-        """The open lanes a view draws, in the order the machine lists them: every State but the final, the `rests` and, on a machine, the initial.
+        """The open lanes a view draws, in the order the machine lists them: every State but the done, the final, the `rests` and, on a machine, the initial.
 
         A board of statuses alone starts in its first status, which is a lane.
         """
-        off = ("final",) if self.start_is_lane else ("initial", "final")
+        off = ("done",) if self.start_is_lane else ("initial", "final", "done")
         return tuple(state for state, role in self.roles.items() if role not in off and state not in self.rests)
 
     @property
@@ -102,35 +99,24 @@ class StateRoles:
 
     @property
     def done(self) -> str | None:
-        """Where the work is done: the resting State `rests` names, else the final one."""
-        return self.rests[0] if self.rests else self.final
+        """Where the work is done."""
+        return self._first("done")
 
-    @cached_property
-    def _resting(self) -> list[str]:
-        return [state for state, role in self.roles.items() if role == "resting" and state not in self.rests]
-
-    @cached_property
+    @property
     def working(self) -> str | None:
-        """Where a session works a task: the first resting State that is not where the lifecycle ends."""
-        return next(iter(self._resting), None)
+        """Where a session works a task."""
+        return self._first("working")
 
     @property
     def verifying(self) -> str | None:
-        """Where a merged task rests while its post-merge QA runs: the resting State after the working one that `rests` omits."""
-        resting = [state for state, role in self.roles.items() if role == "resting" and state not in self.rests]
-        return resting[1] if len(resting) > 1 else None
+        """Where a merged task rests while its post-merge QA runs: the working State after the first that `rests` omits."""
+        working = [state for state, role in self.roles.items() if role == "working" and state not in self.rests]
+        return working[1] if len(working) > 1 else None
 
     @property
     def ready(self) -> str | None:
-        """Where a task waits to be picked up: the State that waits on dependencies to turn unresolved and on no pull request."""
-        return next(
-            (
-                state
-                for state, facts in self.waits.items()
-                if _UNMET in facts and self.roles.get(state) == "waiting_on_fact" and not self._waits_on_pull_request(state)
-            ),
-            None,
-        )
+        """Where a task waits to be picked up."""
+        return self._first("ready")
 
     @property
     def waiting(self) -> str | None:
@@ -140,27 +126,14 @@ class StateRoles:
     @property
     def review(self) -> str | None:
         """Where a task waits on its pull request."""
-        return next((state for state in self.waits if self._waits_on_pull_request(state)), None)
+        return self._first("review")
 
     @property
     def attention(self) -> str | None:
         """Where a task waits on a person."""
-        return self._first("waiting_on_person")
+        return self._first("attention")
 
     @property
     def startable(self) -> frozenset[str]:
-        """The States a session starts a task from: those waiting on a person or on a fact other than a pull request."""
-        waiting = {"waiting_on_fact", "waiting_on_person"}
-        return frozenset(
-            state for state, role in self.roles.items() if role in waiting and not self._waits_on_pull_request(state)
-        )
-
-    def _waits_on_pull_request(self, state: str) -> bool:
-        """Whether `state` waits on a pull request's end; a person waiting on a merge is no review, nor is a State
-        that watches its own Start Criteria (Ready or Waiting), which a merge only closes."""
-        waits = self.waits.get(state, {})
-        return (
-            self.roles.get(state) == "waiting_on_fact"
-            and not any(fact in waits for fact in _START)
-            and any(fact in waits for fact in _PULL_REQUEST)
-        )
+        """The States a session starts a task from: the lanes that are not where a task is created, worked, verified or reviewed."""
+        return frozenset(self.lanes) - {self.initial, self.working, self.verifying, self.review}

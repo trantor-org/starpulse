@@ -5,7 +5,7 @@ it wrote, so a later install can tell a copy the bundle has outgrown (`outdated`
 
 A skill names its coupled phase machine with a `machine:` key in its front matter; the machine file sits in the skill
 directory, so the copy carries it and the plugin path finds it there too. An install refuses, before it writes
-anything, a named machine that is missing or a machine with a State that declares no role.
+anything, a named machine that is missing or one the compiler refuses.
 """
 
 import hashlib
@@ -41,10 +41,9 @@ def machine_of(name: str, source: Path = SOURCE) -> str | None:
 
 
 def _check_machines(source: Path) -> None:
-    """Refuse the bundle when a skill names a missing machine or a machine has a State that declares no role."""
+    """Refuse the bundle when a skill names a missing machine or a machine the compiler refuses."""
     # imported here: a read verb loads this module and must not pull in the machine compiler
     from starpulse.machine_engine.adapters.machine_loader import load_machine
-    from starpulse.machine_engine.model.machine_definition import role_of
 
     for name in names(source):
         file = machine_of(name, source)
@@ -53,10 +52,7 @@ def _check_machines(source: Path) -> None:
         path = source / name / file
         if not path.is_file():
             raise ValueError(f"{name} names machine {file}, which is missing")
-        compiled = load_machine(path)
-        for state in compiled.roles:
-            if role_of(compiled, state) is None:
-                raise ValueError(f"{path}: state {state} declares no role")
+        load_machine(path)
 
 
 def _digest(directory: Path) -> str:

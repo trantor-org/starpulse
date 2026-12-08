@@ -4,10 +4,10 @@
 name: Mitigate
 states:
   start: {initial: true}
-  assessed: {role: resting}
-  mitigated: {role: resting}
-  healthy: {role: resting}
-  diagnosed: {role: resting}
+  assessed: {}
+  mitigated: {}
+  healthy: {}
+  diagnosed: {}
   followed_up: {final: true}
   escalated: {final: true}
 events:

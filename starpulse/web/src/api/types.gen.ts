@@ -2384,7 +2384,7 @@ export interface components {
             initial: boolean;
             final: boolean;
             /**
-             * @description The type the machine declares the state: `initial`, `final`, `resting`, `waiting_on_fact` or `waiting_on_person`; null when it declares none.
+             * @description The type the machine declares the state: `initial`, `final`, `ready`, `working`, `review`, `attention` or `done`; null when it declares none.
              * @default null
              */
             role?: string | null;
@@ -3390,7 +3390,7 @@ export interface components {
              */
             final?: string | null;
             /**
-             * @description Where the work is done: a resting State, else the final one.
+             * @description Where the work is done: the State that declares `done`.
              * @default null
              */
             done?: string | null;
