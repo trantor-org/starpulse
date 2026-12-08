@@ -619,6 +619,15 @@ class StartIntent(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
+class TaskMoment(_Contract):
+    """A task Event raised for the policies bound to it; the `task:moments` entry's fields."""
+
+    task: str = Field(min_length=1, description="The id of the task stream the Event belongs to: its key, or the minted id of a minted task.")
+    type: str = Field(min_length=1, description="The Event's type, such as `TaskKeyed`.")
+    payload: dict[str, Any] = Field(description="The Event's payload.")
+    version: int = Field(ge=1, description="The Event's version in its task's stream.")
+
+
 class _Ref(_Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
@@ -703,6 +712,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "verdict-events": VerdictEvent,
     "link-requests": LinkRequest,
     "start-intents": StartIntent,
+    "task-moments": TaskMoment,
     "bridge-messages": BridgeMessage,
     "runs": Dag,
     "pools": Pool,
@@ -721,6 +731,7 @@ EVENT_STREAMS: dict[str, str] = {
     "task:verdicts": "verdict-events",
     "task:link-requests": "link-requests",
     "task:intents": "start-intents",
+    "task:moments": "task-moments",
 }
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}
