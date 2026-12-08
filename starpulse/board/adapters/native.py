@@ -52,7 +52,7 @@ from starpulse.board.adapters.native_scan import (
 from starpulse.board.adapters.native_scan import (
     _profile as _profile_of,
 )
-from starpulse.board.adapters.task_history import TaskHistory, appended, revises_plan
+from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, revises_plan
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.claims import assignee_of
@@ -1159,7 +1159,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
             return Written(False, refusal)
         noted = Written(True, "")
         if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
-            comment = f"Archived: {reason.strip()}"
+            comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
             noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=not reason.strip())
         if not noted.ok:
             return noted
