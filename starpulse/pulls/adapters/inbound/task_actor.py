@@ -67,11 +67,8 @@ from starpulse.board.model.markdown import (
     UNFREEZE_REQUEST,
     answer_session,
     attention_reason,
-    needs_attention_text,
-    operator_answered,
     request_reason,
     requested_by,
-    section_set,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
@@ -266,7 +263,7 @@ PARK_RELEASE_BUCKETS_S = (1.0, 10.0, 60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.
 #: Seconds to wait before each retry of a write that found the board database locked.
 LOCK_BACKOFF_S = (0.1, 0.4, 1.6)
 
-#: The facts whose event parks a task in Needs attention: the comment is also its `## Needs attention` reason, a question.
+#: The facts whose event parks a task in Needs attention: the comment is also its stored ask, a question.
 _ASKS = (
     "overdue",
     "pr_failing",
@@ -1444,7 +1441,7 @@ class TaskActor:
         attention = self._feed.roles.attention
         for other in [other for other, (lane, *_) in self._seen.items() if lane == attention]:
             agent = self._feed.task(other, lean=True)
-            if not (agent and cited.search(needs_attention_text(agent["description"]))):
+            if not (agent and cited.search(derivation.question(agent))):
                 continue
             why = (
                 f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
@@ -2171,7 +2168,7 @@ class TaskActor:
                 fact == "deps_unresolved"
                 and target
                 and self._feed.roles.outranks(agent["state"], target)
-                and needs_attention_text(agent["description"])
+                and derivation.question(agent)
             ):
                 continue  # the lane outranks the one the dependency leads to and its question is pending: a park drops the question
             evidence, comment = held
@@ -2192,8 +2189,6 @@ class TaskActor:
                 continue
             self._tried[name] = sent
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
-            if fact in _ASKS:
-                changes = {"description": section_set(agent["description"], "Needs attention", comment)}
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
                 if fact in _FREEZES:
                     self._freeze(agent, fact, evidence)
@@ -2512,8 +2507,10 @@ class TaskActor:
                 return  # the lane facts moved the task (a ready pull request to Review): there is nothing to resume
             if (self._feed.task(name, lean=True) or {}).get("frozen"):
                 return  # frozen while `touch` ran: its session is halted now, never idle
-            answered = agent.get("kind") == "decide" and operator_answered(
-                (self._feed.task(name) or {}).get("description", "")
+            answered = (
+                agent.get("kind") == "decide"
+                and (fresh := self._feed.task(name, lean=True)) is not None
+                and derivation.answer_key(fresh) is not None
             )
             # a lifecycle rule takes a task whose own pull requests all ended, and a merge GitHub has not timed yet settles
             # on its next read; a reopened task's earlier merge leaves its holder the reopened work to deliver anew
@@ -2865,10 +2862,9 @@ class TaskActor:
             )  # its session runs on under a new id: the task stays where it is, no start to bound
             answered = False
             if parked and not rebound:
-                description = (self._feed.task(name) or {}).get("description", "")
-                text = needs_attention_text(description)
-                answered = operator_answered(description) and not same_session(session, answer_session(text))
-                if not answered and _unstarted_why(session) in text:
+                key = derivation.answer_key(agent)
+                answered = key is not None and not same_session(session, answer_session(key))
+                if not answered and _unstarted_why(session) in derivation.question(agent):
                     logger.info(
                         "task actor: a dispatch of %s to %s was not acted on: the replay of the dispatch it is parked for"
                         " (holder %s)",
@@ -2877,7 +2873,7 @@ class TaskActor:
                         holder or "none",
                     )
                     return  # the replay of the dispatch the task is parked for, which never started; an answer ends it
-                if holder and not operator_answered(description):
+                if holder and key is None:
                     logger.info(
                         "task actor: %s stays parked on its unanswered ask, dispatched again to %s", name, session
                     )
@@ -3656,7 +3652,7 @@ class TaskActor:
         )
         written = self._apply(
             name,
-            {"status": attention, "description": section_set(agent["description"], "Needs attention", reason)},
+            {"status": attention},
             reason,
             again=again,
         )
@@ -3957,24 +3953,20 @@ class TaskActor:
 
     def _write_fault(self, agent: dict[str, Any], fault: str) -> bool:
         """Move the task to Needs attention through `ACTOR_FAULT` with `fault` as its reason, and say whether it moved. A
-        task already there keeps its lane and gets the reason ahead of its earlier text."""
+        task already there keeps its lane and its stored ask, and gets the reason as a comment."""
         name, lane = agent["id"], agent["state"]
         reason = f"{FAULT} {fault}"
         dependencies = tuple(agent.get("dependencies", ()))
         if dependencies:  # a fault drops the wait: the reason names them
             reason += f" (was waiting on {', '.join(dependencies)})"
         target = self._moves[(lane, "ACTOR_FAULT")]
-        kept = needs_attention_text(agent["description"])
-        if kept.startswith(FAULT):  # an earlier fault and its next step are replaced, the operator's ask under it stays
-            kept = kept.partition("\n")[2].partition("\n")[2].strip()
-        text = "\n\n".join(filter(None, (f"{reason}\n{FAULT_NEXT}", kept)))
-        changes: dict[str, Any] = {"description": section_set(agent["description"], "Needs attention", text)}
+        changes: dict[str, Any] = {}
         if target != lane:
             changes["status"] = target
             if dependencies:
                 changes["dependencies"] = []
         with moved_by("ACTOR_FAULT"):
-            written = self._apply(name, changes, reason)
+            written = self._apply(name, changes, f"{reason}\n{FAULT_NEXT}")
         if not written.ok:
             logger.warning("task actor: the fault of %s was not written: %s", name, written.output)
             self._refused_by(written)

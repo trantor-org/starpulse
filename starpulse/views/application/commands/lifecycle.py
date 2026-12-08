@@ -1,7 +1,6 @@
 """Park a task for a typed reason as a request the task actor carries out."""
 
 import logging
-import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -13,8 +12,6 @@ from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
     ASK_REQUEST,
     WAIT_REQUEST,
-    section_drop,
-    section_set,
 )
 from starpulse.board.model.seam import (
     TaskEditor,
@@ -43,10 +40,6 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     pass
 
 logger = logging.getLogger(__name__)
-
-
-_START_CRITERIA = re.compile(r"^## Start Criteria[ \t]*$", re.MULTILINE)
-_FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 
 
 def _lifecycle_edit(
@@ -214,47 +207,14 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     }
 
 
-def _outside_fences(description: str, edit: Callable[[str], str]) -> str:
-    """`description` with `edit` applied to all but its fenced code blocks, which a quoted heading must not reach."""
-    fenced: list[str] = []
-
-    def hold(found: re.Match[str]) -> str:
-        fenced.append(found.group())
-        return f"\0{len(fenced) - 1}\0"
-
-    text = edit(_FENCE.sub(hold, description))
-    return re.sub(r"\0(\d+)\0", lambda found: fenced[int(found.group(1))], text)
-
-
 def _waiting_on_task(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit a task makes when it parks on a task: its question is moot, its Start Criteria field clears and a legacy block in its description retires."""
-
-    def retire(text: str) -> str:
-        text = section_drop(text, "Needs attention")
-        if re.search(_START_CRITERIA, text):
-            text = re.sub(_START_CRITERIA, "## Retired Start Criteria", section_drop(text, "Retired Start Criteria"))
-        return text
-
-    text = _outside_fences(current["description"], retire)
-    return (
-        ({"description": text} if text != current["description"].strip() else {})
-        | ({"startCriteria": []} if current.get("startCriteria") else {})
-        | _without_reason(current)
-    )
-
-
-def _without_question(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit that drops a Needs attention task's question when the task parks on the task or event that makes it moot."""
-    dropped = _outside_fences(current["description"], lambda text: section_drop(text, "Needs attention"))
-    return {
-        **({"description": dropped} if dropped != current["description"].strip() else {}),
-        **_without_reason(current),
-    }
+    """The edit a task makes when it parks on a task: its question is moot and its Start Criteria field clears."""
+    return ({"startCriteria": []} if current.get("startCriteria") else {}) | _without_reason(current)
 
 
 def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit that empties the `## Needs attention` section the actor wrote, so a request that leaves the task in that
-    lane for the actor to move does not leave a reason the board's question rule reads and refuses."""
+    """The edit that empties the stored ask the actor wrote, so a request that leaves the task in that lane for the
+    actor to move does not leave a reason the board's question rule reads and refuses."""
     return {"needsAttention": "", "ask": None} if str(current.get("needsAttention") or "").strip() else {}
 
 
@@ -307,13 +267,11 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
         raise refusal(409, {"error": f"this ask is already recorded on the task; act on its answer: {answers[-1]}"})
 
 
-def _operators_ask(current: dict[str, Any], ask: OperatorAsk, parked: bool) -> dict[str, Any]:
-    """The edit that stores the holder's own ask, and makes it the `## Needs attention` question of a task the actor
-    already parked: a park the actor's no-progress park beat replaces its generic reason, so the operator reads the
-    holder's. The board's rules judge the ask first."""
+def _operators_ask(current: dict[str, Any], ask: OperatorAsk) -> dict[str, Any]:
+    """The edit that stores the holder's own ask, which replaces the generic one of a task the actor already parked: a
+    park the actor's no-progress park beat, so the operator reads the holder's. The board's rules judge the ask first."""
     _refused_ask(ask, current)
-    shown = {"description": section_set(current["description"], "Needs attention", render(ask))} if parked else {}
-    return {"ask": ask} | shown
+    return {"ask": ask}
 
 
 def _nonblank(value: Any) -> bool:
@@ -385,7 +343,7 @@ def park_task(
         )
     plans = {
         "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_on_task(current),
-        "until": lambda current: _without_question(current) | _wait_on_events(feed, task, current, value),
-        "operator": lambda current: _operators_ask(current, ask, parked),
+        "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
+        "operator": lambda current: _operators_ask(current, ask),
     }
     return _lifecycle_edit(feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready)

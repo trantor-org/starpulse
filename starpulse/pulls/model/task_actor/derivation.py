@@ -26,14 +26,11 @@ from starpulse.board.model.markdown import (
     UNFREEZE_REQUEST,
     WAIT_ANSWER,
     WAIT_REQUEST,
-    agent_answered,
     attention_reason,
-    needs_attention_reason,
-    needs_attention_text,
-    operator_answered,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE
+from starpulse.contracts.operator_ask import render
 from starpulse.github.model.pulls import cited_pull, pull_url
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
@@ -521,16 +518,21 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     return len(ticks), f"{shown} and the task ships no pull request."
 
 
+def question(agent: Agent) -> str:
+    """The question a task's stored ask puts to the operator, empty with none."""
+    return render(ask) if (ask := agent.get("ask")) else ""
+
+
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task sent back from Review
     stays put until its holder records the feedback addressed (`ADDRESSED`) and a head other than the rejected one is pushed or the reply says `UNCHANGED`: a new head alone is no reply, and a green rollup of the rejected head is no proof. An open pull request is ready only when it does not conflict with its base and the rollup of
     its current head says every required check passed (`checks_verdict`): a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
-    request is not a draft. A task in Needs attention whose `## Needs attention` ask stays there, answered or not (the
+    request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
     unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
-    reason = needs_attention_reason(agent["description"])
+    reason = question(agent)
     if (
         agent["state"] == facts.roles.attention
         and reason
@@ -803,10 +805,8 @@ _UNPROVEN_WHY = (
 
 
 def answer_key(agent: Agent) -> str | None:
-    """What identifies the answer a Needs attention task carries: its `## Needs attention` section once that holds an
-    `Operator answer` line, else the evidence of a met `operator_answer` criterion; None with no answer."""
-    if operator_answered(agent["description"]):
-        return needs_attention_text(agent["description"])
+    """What identifies the answer a Needs attention task carries: the evidence of its met `operator_answer` criterion;
+    None with no answer."""
     return next((each.get("evidence") or "" for each in agent["start_criteria"] if criteria.answered([each])), None)
 
 
@@ -816,7 +816,7 @@ def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     comments are unread, so an answer choosing to archive or wait is read first."""
     section = answer_key(agent)
     texts = facts.comments(agent)
-    if section is None and (agent_answered(agent["description"]) or (texts and texts[-1].startswith(AGENT_CITED))):
+    if section is None and texts and texts[-1].startswith(AGENT_CITED):
         facts.note_hold(agent, (_UNPROVEN_WHY,), UNPROVEN_NOTE)  # the note is then the newest comment: said once
     if section is None or facts.memory(agent["id"]).get("spent_answer") == section:
         return None
@@ -829,7 +829,7 @@ def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
 def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
     """`deps_done` for a Needs attention task with dependencies and no question pending, once one reached Done after the
     task entered the lane: one already Done then, as on an operator's move there, never held it."""
-    if not agent["dependencies"] or needs_attention_text(agent["description"]):
+    if not agent["dependencies"] or question(agent):
         return None
     since = entered(agent)
     if not any((dep := facts.task(name)) and entered(dep) > since for name in agent["dependencies"]):

@@ -48,27 +48,6 @@ def render(record: Record) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def section_set(description: str, heading: str, content: str) -> str:
-    """`description` with its `## <heading>` section replaced by `content`, or ending with it when it had none."""
-    return f"{section_drop(description, heading)}\n\n## {heading}\n\n{content.strip()}".strip()
-
-
-def section_drop(description: str, heading: str) -> str:
-    """`description` without its `## <heading>` section."""
-    return re.sub(rf"^## {re.escape(heading)}\s*$.*?(?=^## |\Z)", "", description, flags=re.MULTILINE | re.DOTALL).strip()
-
-
-_NEEDS_ATTENTION = re.compile(
-    r"^## Needs attention[ \t]*\n(.*?)(?=^## |<!-- SECTION:DESCRIPTION:END -->|\Z)", re.DOTALL | re.MULTILINE
-)
-
-
-def needs_attention_text(text: str) -> str:
-    """The body of `text`'s `## Needs attention` section, else empty."""
-    found = _NEEDS_ATTENTION.search(text)
-    return found.group(1).strip() if found else ""
-
-
 def requested_by(request: str) -> str:
     """Who a freeze or unfreeze `request` comment names as its requester, else empty."""
     found = re.search(rf"(?m)^{re.escape(REQUESTED_BY)} (.+)$", request)
@@ -78,11 +57,6 @@ def requested_by(request: str) -> str:
 def request_reason(request: str, marker: str) -> str:
     """The words a `marker` request comment gives, without its `Requested by:` line."""
     return request.removeprefix(marker).partition(f"\n{REQUESTED_BY}")[0].strip(" :\n")
-
-
-def needs_attention_reason(text: str) -> str:
-    """The first line of `text`'s `## Needs attention` section, else empty."""
-    return needs_attention_text(text).partition("\n")[0].strip()
 
 
 #: The openers of the comments a park writes: the task actor reads the newest one as a request to move the task.
@@ -114,24 +88,11 @@ WAIT_ANSWER = re.compile(_CHOICE + r"wait\b", re.IGNORECASE | re.DOTALL)
 #: A transcript-proven citation, `{harness}:{session}#{uuid}` with the session captured: an `agent:` one is an agent's own words.
 PROVEN_CITATION = r"(?!agent:)\w+:([\w-]+)#[\w-]+"
 _OPERATOR_ANSWER = re.compile(rf"(?m)^Operator answer \({PROVEN_CITATION}\): ")
-_AGENT_ANSWERED = re.compile(r"(?m)^Operator answer \(agent:")
 
 
-def operator_answered(text: str) -> bool:
-    """Whether `text`'s `## Needs attention` section carries a proven `Operator answer` line, never an `agent:` one."""
-    found = _NEEDS_ATTENTION.search(text)
-    return bool(found and _OPERATOR_ANSWER.search(found.group(1)))
-
-
-def agent_answered(text: str) -> bool:
-    """Whether `text`'s `## Needs attention` section carries an `agent:` answer line and no proven one."""
-    found = _NEEDS_ATTENTION.search(text)
-    return bool(found and _AGENT_ANSWERED.search(found.group(1)) and not _OPERATOR_ANSWER.search(found.group(1)))
-
-
-def answer_session(section: str) -> str:
-    """The session the last `Operator answer` line of a `## Needs attention` section cites, else empty."""
-    cited = _OPERATOR_ANSWER.findall(section)
+def answer_session(answer: str) -> str:
+    """The session the last `Operator answer` line of an answer comment cites, else empty."""
+    cited = _OPERATOR_ANSWER.findall(answer)
     return cited[-1] if cited else ""
 
 
