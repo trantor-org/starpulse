@@ -73,8 +73,7 @@ its sample count, p50, p95 and budget, marks a row over budget `OVER`, and lists
 that no row times. It exits 1 on either, so a new page request is measured before it can pass. A row that needs a
 record reads the first one the task query (`POST /graphql`) lists. Each named query of each shipped view, as
 `GET /api/views/<name>` stores it, is timed as a `/graphql view <operation>` row; the task detail and its record as
-`/graphql task` and `/graphql task record` rows. The pull request staging run and the nightly gate both judge the view
-rows.
+`/graphql task` and `/graphql task record` rows. `--no-requests` leaves every request and stream row out and times the page alone: the live server's request spans and the `StarPulse Request p95 Slow` alert judge a request.
 `ci/view_fields.py` (a static check) fails a shipped view selecting a field whose name no page source reads. A route the server does not
 serve reports its status in the row's note. Wall-clock times on a busy host carry its load: run it more than once
 before reading one slow row as a regression.
@@ -96,8 +95,8 @@ interaction rows but can hold its routes and stream deliveries. An untimed reque
 Trantor's nightly `starpulse-latency` Temporal command job runs `ci/latency_gate.sh` against main; pull requests do not, because on the shared `validate` lane it was the slowest job and
 red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
 request handler, a month of lane history for about 160 tasks, a level, 16 milestones and 24 docs on a native board,
-and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --fail-non-2xx` against it with two ceilings (the board's first paint at 450 ms, and the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
-and fails on a row over budget, a non-2xx request row, or an untimed request. `ci/seeded_server.py` runs the same server by hand:
+and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with two ceilings (the board's first paint at 450 ms, and the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
+and fails on a row over budget. `ci/seeded_server.py` runs the same server by hand:
 
 ```sh
 uv run python -m ci.seeded_server --port 8766 --dir .tmp/gate

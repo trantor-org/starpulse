@@ -569,8 +569,8 @@ folds the History into the read tables on each commit to the store: `Projector.f
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
 pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` (the ids its `record` depends on that no longer wait: each archived or Done) reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
-`ci/test_read_model_latency.py` (nightly) serves 20,000 Tasks with 18,000 archived and holds every read surface to the page
-budget and the board to its soft memory limit.
+`ci/test_read_model_surfaces.py` (nightly) serves 20,000 Tasks with 18,000 archived, reads every surface and holds the board
+to its soft memory limit.
 
 ## Task History
 
