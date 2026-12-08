@@ -240,7 +240,7 @@ class Attacher(Protocol):
     ) -> None: ...
 
 
-NOTICES = ("parked", "released", "returned", "enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
+NOTICES = ("parked", "enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
 """The names of the board's notice hooks (`Board.notices`), each run by the config command of the same name."""
 
 
@@ -329,10 +329,6 @@ class Board:
     `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.
 
     - `parked`: moved it from the working lane to Waiting, telling whoever works it.
-    - `released`: moved it from Waiting to Ready, given also the lane it entered, so whoever held a task parked mid-work
-      is resumed whatever admits Ready tasks.
-    - `returned`: sent it from Review back to the working lane, so the session that delivered it fixes the pull request
-      that turned draft or conflicting.
     - `enqueued`: read its ready pull request in Review, to put it in the merge queue; the task stays in Review.
     - `closed`: moved it to Done, so the board can file what follows the close.
     - `archived`: archived it, so the board can close the pull requests the task leaves open.
@@ -340,10 +336,6 @@ class Board:
       requests the task references.
     - `halted`: wrote or cleared its `frozen` fact, given also `freeze` or `thaw`, so the holder session is halted in
       place or resumed."""
-    idle: Callable[[str, str], None] | None
-    """Tells the session holding a task In Progress that it went idle, given the task's id and `checkpoint` (the first
-    idle: resume the holder to checkpoint) or `confirm` (the second); a raise says the holder is busy or was not reached,
-    and that idle is not counted. None when the config sets no idle command, so the task actor tracks no idle."""
     entered: Callable[[str], None]
     """Tells the board that a task entered a lane, given its id, for every lane change `board:lanes` records whoever
     wrote it; a raise is logged and the move stands."""

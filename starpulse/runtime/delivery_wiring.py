@@ -30,7 +30,7 @@ from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.pulls.adapters.inbound.policy_runner import PolicyRunner
-from starpulse.pulls.adapters.inbound.task_actor import ACTOR, TaskActor, moves_of
+from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
@@ -44,9 +44,10 @@ from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
 from starpulse.scheduler.model.harness_setting import HarnessSetting
-from starpulse.sessions.adapters.outbound.builtin_start import scheduler_starter
+from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions.adapters.outbound.session_start import starter
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from sqlalchemy import Engine
@@ -167,6 +168,17 @@ def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Cal
     return lambda task: start(task, harness=selected())
 
 
+def _resumer(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], None]:
+    """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
+    on the task's profile and takes a dead holder's claim. No `by` marker: the board resumes it, no scheduler pick."""
+    start = starter(config.session_start_url) or builtin_starter(base, harness)
+
+    def resume(task: str) -> None:
+        start(task, harness=selected(), verb="Resume")
+
+    return resume
+
+
 def _policy_session(
     config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
 ) -> Callable[..., None]:
@@ -265,7 +277,8 @@ def start_delivery(
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             notices=board.notices,
-            idle=board.idle,
+            idle=IN_PROCESS,
+            resume=_resumer(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             end=harness.end_with(config.bridge.end),
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
