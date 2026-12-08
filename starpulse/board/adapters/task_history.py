@@ -190,10 +190,14 @@ def _comment_events(before: Record, after: Record) -> list[Event]:
     return events
 
 
+#: What an archive comment opens with, ahead of the reason.
+ARCHIVED_PREFIX = "Archived:"
+
+
 def _events(before: Record, after: Record | None, note: str) -> list[Event]:
     """The Events that take `before` to `after`; None is a task that left the board."""
     if after is None:
-        return ([("CommentAdded", {"text": f"Archived: {note}"})] if note else []) + [("Archived", {})]
+        return ([("CommentAdded", {"text": f"{ARCHIVED_PREFIX} {note}"})] if note else []) + [("Archived", {})]
     events: list[Event] = []
     if changes := _field_changes(before, after) | _routed_changes(before, after):
         events.append(("FieldsEdited", {"changes": changes}))

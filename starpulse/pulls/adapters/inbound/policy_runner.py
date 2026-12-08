@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from starpulse.board.adapters.task_history import FIELD_NAMES
+from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import POLICY_RUNNER, TaskEditor, Written, moved_by
@@ -49,6 +49,21 @@ _MOVES = "policy-runner:moves"
 _COMMAND_S = 60.0
 #: How much of a failed command's output a recorded reason keeps.
 _REASON_CAP = 2000
+
+
+def _archive_reason(history: Sequence[StoredEvent], archived: StoredEvent) -> str:
+    """The reason the `archived` Event records: the comment written just before it, empty when it gave none."""
+    before = [each for each in history if each.version < archived.version]
+    last = before[-1] if before else None
+    text = str(last.payload.get("text", "")) if last and last.type == "CommentAdded" else ""
+    return text.removeprefix(ARCHIVED_PREFIX).strip() if text.startswith(ARCHIVED_PREFIX) else ""
+
+
+def _commented(comment: str | None, reason: str) -> str | None:
+    """`comment` with each `{reason}` the archive reason, or "no reason given" when it gave none."""
+    return comment and comment.replace("{reason}", reason or "no reason given")
+
+
 #: A machine run that names a pull request.
 _PULL_RUN = re.compile(r"([^\s#]+/[^\s#]+)#(\d+)")
 
@@ -132,6 +147,8 @@ class PolicyRunner:
         before = replay((each for each in history if each.version < stored.version), strict=False)
         after = replay((each for each in history if each.version <= stored.version), strict=False)
         task = {**replay(history, strict=False), "uuid": stored.subject_id}
+        if stored.type == "Archived":
+            task["archive_reason"] = _archive_reason(history, stored)
         board = self._feed.machines.get(BOARD, {})
         raised = task_hooks(stored.type, stored.payload, before, after, edges_of(board), self._feed.roles, FIELD_NAMES)
         for index, hook in enumerate(raised):
@@ -234,12 +251,12 @@ class PolicyRunner:
             case "post_event":
                 return self._post(action["machine"], action["event"], task, event_id, left)
             case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
-                return self._on_pulls(action, self._pulls_of(task, pull))
+                return self._on_pulls(action, self._pulls_of(task, pull), task.get("archive_reason", ""))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
                 return self._session(action, task)
         return f"no {action['kind']} action yet"
 
-    def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]]) -> str | None:
+    def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]], reason: str) -> str | None:
         """Make the forge call `action` names for each open pull request of `pulls`, a merge for each
         not a draft; why any was refused, or None."""
         if self._forge is None:
@@ -257,7 +274,7 @@ class PolicyRunner:
                             repo, record["headRefOid"], action["context"], action["state"], action.get("description")
                         )
                     case "close_pull_requests":
-                        self._forge.close_pull_request(repo, number, action.get("comment"))
+                        self._forge.close_pull_request(repo, number, _commented(action.get("comment"), reason))
                     case "merge_pull_requests":
                         self._forge.merge_pull_request(repo, number)
             except OSError as exc:
