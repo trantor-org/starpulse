@@ -91,6 +91,16 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
     return found
 
 
+def bound(request: PolicyDocument, known: Documents, machines: MachineStore | None = None) -> list[StateRef]:
+    """The state ids the bindings of `request` name among the machines `known` draws beside the GitHub bridge's; 422
+    for a binding listed twice or naming a machine, event or state key they lack. What `put_policy` checks before it
+    stores, so a caller holding the declared machine files can check a policy with no server."""
+    names = [binding.name for binding in request.bindings]
+    if twice := next((given for given in names if names.count(given) > 1), None):
+        raise refusal(422, {"error": f"binding {twice} is listed twice"})
+    return _resolved(request.bindings, {**_GITHUB, **known}, machines)
+
+
 def put_policy(
     request: PolicyDocument,
     name: str,
@@ -104,10 +114,7 @@ def put_policy(
     registry = _held(registry)
     if request.name != name:
         raise refusal(422, {"error": f"the body names {request.name}, the path {name}"})
-    names = [binding.name for binding in request.bindings]
-    if twice := next((given for given in names if names.count(given) > 1), None):
-        raise refusal(422, {"error": f"binding {twice} is listed twice"})
-    states = _resolved(request.bindings, {**_GITHUB, **known_machines(documents, machines)}, machines)
+    states = bound(request, known_machines(documents, machines), machines)
     return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states))
 
 
