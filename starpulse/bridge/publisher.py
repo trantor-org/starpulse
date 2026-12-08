@@ -8,14 +8,16 @@ a deleted store. It publishes, and `run` hands any other JetStream operation (th
 import asyncio
 import logging
 import threading
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, TypeVar
 
 import nats
 from nats.errors import Error as NatsError
 from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
-from nats.js.api import RetentionPolicy, StorageType, StreamConfig
+from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import BadRequestError
+
+from starpulse.event_log.stream import Unavailable
 
 #: Messages kept per subject: the newest events of a task or pull request, which is what a late subscriber starts from.
 PER_SUBJECT = 100
@@ -35,10 +37,6 @@ async def log_nats_error(exc: Exception) -> None:
         logger.error("nats: encountered error", exc_info=exc)
 
 
-class Unavailable(Exception):
-    """The server or the stream did not take the message; the entry is not lost, the bridge retries it."""
-
-
 def _calling(callback: Callable[[], None]) -> Callable[[Any], Awaitable[None]]:
     async def receive(_message: Any) -> None:
         callback()
@@ -47,11 +45,25 @@ def _calling(callback: Callable[[], None]) -> Callable[[Any], Awaitable[None]]:
 
 
 class Publisher:
-    def __init__(self, url: str, stream: str, subjects: list[str], *, work_queue: bool = False) -> None:
-        """A `work_queue` stream keeps each message until a consumer acknowledges it, instead of the newest `PER_SUBJECT`."""
+    def __init__(
+        self,
+        url: str,
+        stream: str,
+        subjects: list[str],
+        *,
+        work_queue: bool = False,
+        config: StreamConfig | None = None,
+        consumers: Sequence[ConsumerConfig] = (),
+    ) -> None:
+        """A `work_queue` stream keeps each message until a consumer acknowledges it, instead of the newest `PER_SUBJECT`.
+
+        A `config` (`bridge.durable.stream_config`) replaces both, and its `consumers` are created each time the stream is
+        declared, so they exist before the first publish.
+        """
         self._url = url
         kept = {"retention": RetentionPolicy.WORK_QUEUE} if work_queue else {"max_msgs_per_subject": PER_SUBJECT}
-        self._config = StreamConfig(name=stream, subjects=subjects, storage=StorageType.FILE, **kept)
+        self._config = config or StreamConfig(name=stream, subjects=subjects, storage=StorageType.FILE, **kept)
+        self._consumers = consumers
         self._loop = asyncio.new_event_loop()
         self._client: Any = None
         self._js: Any = None
@@ -116,6 +128,8 @@ class Publisher:
             await self._js.add_stream(self._config)
         except BadRequestError:
             await self._js.update_stream(self._config)
+        for consumer in self._consumers:
+            await self._js.add_consumer(self._config.name, config=consumer)
 
     async def _drop(self) -> None:
         client, self._client, self._js = self._client, None, None

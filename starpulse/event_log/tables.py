@@ -61,6 +61,18 @@ events = Table(
     sqlite_autoincrement=True,
 )
 
+#: Events not yet acked by JetStream: a row is written in the transaction of the state change that raised the event
+#: and deleted once the stream acked its publish, so it holds only what is in flight.
+event_outbox = Table(
+    "event_outbox",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("stream", String, nullable=False),
+    Column("event_id", String, nullable=False, unique=True),
+    Column("fields", JSON, nullable=False),
+    sqlite_autoincrement=True,
+)
+
 #: How far each reader of the log got: an integer position and, for a reader that rebuilds state, the snapshot it
 #: rebuilds from. A snapshot the model cannot validate is not read; the reader replays from the log.
 checkpoints = Table(

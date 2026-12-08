@@ -6,6 +6,9 @@ reads that as a counter reset.
 """
 
 from prometheus_client import CollectorRegistry, Counter, generate_latest
+from prometheus_client.core import GaugeMetricFamily
+
+from starpulse.event_log.stream import Stream, Unavailable
 
 
 class Published:
@@ -26,3 +29,37 @@ class Published:
 
     def exposition(self) -> str:
         return generate_latest(self._registry).decode()
+
+
+class ConsumerLag:
+    """`starpulse_jetstream_consumer_pending{stream,consumer}` and `..._oldest_pending_seconds`: what each consumer of `stream` has not acked.
+
+    Read from the server at each scrape; a server that does not answer leaves the series out of that scrape.
+    """
+
+    def __init__(self, name: str, stream: Stream) -> None:
+        self._name, self._stream = name, stream
+
+    def exposition(self) -> str:
+        registry = CollectorRegistry()
+        registry.register(self)
+        return generate_latest(registry).decode()
+
+    def collect(self) -> list[GaugeMetricFamily]:
+        labels = ["stream", "consumer"]
+        pending = GaugeMetricFamily(
+            "starpulse_jetstream_consumer_pending", "Messages the consumer has not acked", labels=labels
+        )
+        oldest = GaugeMetricFamily(
+            "starpulse_jetstream_consumer_oldest_pending_seconds",
+            "Age of the oldest message the consumer has not acked",
+            labels=labels,
+        )
+        try:
+            for consumer in self._stream.consumers():
+                lag = self._stream.lag(consumer)
+                pending.add_metric([self._name, consumer], lag.pending)
+                oldest.add_metric([self._name, consumer], lag.oldest_age)
+        except Unavailable:
+            return []
+        return [pending, oldest]
