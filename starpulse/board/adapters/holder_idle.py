@@ -31,11 +31,9 @@ STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says noth
 WORKING = "in_progress"
 PARKED = frozenset({"needs_attention", "waiting", "done"})  # lanes whose holder ended its turn before the move
 logger = logging.getLogger(__name__)
-UNREACHABLE_EXIT = 3  # the `[board] idle` resume found no session subscribed to the task's resume topic
 #: The most closed-lane tasks one catch-up pass settles: each settle's end hook returns at once, so a day with many
 #: tasks closed or archived would otherwise start that many session ends together.
 CATCH_UP_ENDS = 25
-GRACE_EXIT = 4  # the `[board] idle` confirm is to be asked again: busy only for now, or no answer
 
 
 class HolderUnreachable(ValueError):

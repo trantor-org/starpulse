@@ -51,7 +51,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import contextmanager
 from datetime import datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, HolderInGrace, HolderUnreachable
@@ -149,6 +149,10 @@ IDLE_SINCE_METRIC = "starpulse_task_actor_idle_holder_since_timestamp_seconds"
 READY_METRIC = "starpulse_task_actor_ready_tasks"
 HOOK_SINCE_METRIC = "starpulse_task_actor_hook_since_timestamp_seconds"
 HOLDER_RESUME = "HOLDER_RESUME"
+#: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
+IN_PROCESS = "in-process"
+_REFUSAL_CHARS = 300
+_CRITERION_CHARS = 200
 #: The wake of a holder whose answered task has a ready pull request the answer's hold keeps out of Review: the replies
 #: that release it, short enough that the wake is not cut.
 _RELEASE_REPLY = (
@@ -465,7 +469,8 @@ class TaskActor:
         advance: Callable[[str, str, str], None] | None = None,
         read: TaskReader = lambda _task: None,
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
-        idle: Callable[[str, str], None] | None = None,
+        idle: Callable[[str, str], None] | Literal["in-process"] | None = None,
+        resume: Callable[[str], None] | None = None,
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
         session_gone: Callable[[str], bool] = lambda _session: False,
@@ -547,7 +552,9 @@ class TaskActor:
         self._hold = hold
         self._owner_source = owner_source
         self._read = read
-        self._idle = idle
+        #: Starts, or reuses, the session a task resumes on; the actor's own resume and release wake call it.
+        self._resumer = resume
+        self._idle = self._holder_wake if idle == IN_PROCESS else idle
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
         self._end = end
         self._end_lanes = end_lanes
@@ -624,13 +631,13 @@ class TaskActor:
         self._reader: threading.Thread | None = None
         #: The board's notice hooks (`Board.notices`); a name `notices` lacks tells no one.
         self._tell = notices.get("parked", _ignore)
-        self._released = notices.get("released", _ignore)
+        self._released = notices.get("released") or (self._wake_released if idle == IN_PROCESS else _ignore)
         self._closed = notices.get("closed", _ignore)
         self._milestone_closed = notices.get("milestone_closed", _ignore)
         self._halted = notices.get("halted", _ignore)
         self._archived = notices.get("archived", _ignore)
         self._frozen = notices.get("frozen", _ignore)
-        self._returned = notices.get("returned", _ignore)
+        self._returned = notices.get("returned") or (self._wake_nudge if idle == IN_PROCESS else _ignore)
         self._link = link
         self._answer_link = answer_link
         self._answer_start = answer_start
@@ -2357,7 +2364,7 @@ class TaskActor:
         """The tasks the feed holds in the attention or done lane, and the Done tasks archived in the last day (the board
         archives a task as it completes, so none sits open in Done), which `follow_holder_idle` reads as parked when a
         move into the working lane is the first it hears of them: a reopen from Done after a restart resumes its holder.
-        A release from Waiting resumes through the actor's own `released` hook."""
+        A release from Waiting resumes through the actor's own release wake."""
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
         return open_ + self._feed.settled_ids()
@@ -2461,7 +2468,7 @@ class TaskActor:
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
         """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by
         `_nudge`, pull request or not. Any other In Progress task, a no-pull-request one included, whose holder is not busy
-        (`confirm`) and that no event is awaited on has work left, so the `idle` hook nudges the same session with its
+        (`confirm`) and that no event is awaited on has work left, so the actor nudges the same session with its
         phase machine's next step; the task stays In Progress and no clock runs. A settle an awaited event held runs again
         from the derivation that finds the wait ended, as the session that settled may never settle again, unless its holder
         is at work by then (a lens's end woke it): that holder settles anew. So does a settle the board could not read the
@@ -2648,7 +2655,7 @@ class TaskActor:
         """A task has no live session. A task in Needs attention, whose session the operator's answer waits on, or in
         Review, whose session review-fix keeps, is resumed once whatever work is left, and stays there, a failed resume
         included. A holder whose task still has work (an open
-        criterion, or a pull request of its own not yet ended) is resumed once by the `idle` hook's `resume` verdict,
+        criterion, or a pull request of its own not yet ended) is resumed once by the actor's `resume` verdict,
         the session-start service's one start (a transcript to reopen is resumed, none starts fresh), which moves the
         claim to the session; the task stays In Progress. The next loss with no progress (a criterion checked, a phase or
         head change) moves the task to Needs attention with its session kept, as does a resume that fails, naming why.
@@ -2754,7 +2761,7 @@ class TaskActor:
         return latest if latest.startswith(RESTART_CHECKPOINT) and latest != spent else None
 
     def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
-        """Run the `idle` hook's `resume`, the session-start service's one start, and arm the bound on its start. A resume
+        """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
         the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
         task parks nothing; False then. Any other failure moves a task still In Progress
@@ -3521,6 +3528,61 @@ class TaskActor:
             # a deferred settle (busy, grace, admission, an ended wait) run after the session woke again: its next settle comes
             return name not in self._awake
 
+    def _holder_wake(self, name: str, verdict: str) -> None:
+        """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is the
+        settle's own list, never asked here), `nudge` wakes the holder with its next step, `resume` starts its session."""
+        if verdict == "confirm":
+            with self._lock:
+                agent = self._feed.task(name, lean=True)
+                if agent is not None and self._awaits(agent):
+                    raise ValueError(f"{name} has a delivery or lens running")
+        elif verdict == "nudge":
+            self._wake_nudge(name)
+        else:
+            self._start_session_of(name)
+
+    def _start_session_of(self, name: str) -> None:
+        """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, which takes
+        a dead holder's claim and leaves the task in its lane."""
+        if self._resumer is None:
+            raise ValueError("no session-start service is configured")
+        self._resumer(name)
+
+    def _wake_released(self, name: str, lane: str | None) -> None:
+        """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
+        if lane in (self._feed.roles.review, self._feed.roles.working):
+            self._start_session_of(name)
+
+    def _wake_nudge(self, name: str) -> None:
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return  # parked meanwhile: no wake
+            text = self._next_step(name, agent)
+        if not self._holder(name) or self._port.alive(name) is False:
+            raise HolderUnreachable(f"{name} is In Progress with no live session to receive its wake")
+        if not self._wake_holder(name, HOLDER_RESUME, text):
+            raise ValueError("the log refused the wake")
+
+    def _next_step(self, name: str, agent: dict[str, Any]) -> str:
+        """What a holder is woken with: the recorded Review refusal, else its open phase and state, then each open
+        criterion by number and text."""
+        refusal = self._refused.get(name)
+        step = f"{refusal[:_REFUSAL_CHARS]}; fix it and push" if refusal else self._phase_step(name)
+        if opened := open_criteria(agent.get("criteria", ())):
+            step += "; open criteria: " + "; ".join(f"#{n} {text[:_CRITERION_CHARS]}" for n, text in opened)
+        return step
+
+    def _phase_step(self, name: str) -> str:
+        for parent, links in self._links.items():
+            if not (phase := self._phase(parent, name)):
+                continue
+            for link in links:
+                if link["state"] == phase["state"]:
+                    placed = self._feed.machine_task(link["machine"], name)
+                    return f"continue the {link['machine']} phase" + (f" at {placed['state']}" if placed else "")
+        return "continue the task's work"
+
     def _send_nudge(self, name: str, count: Callable[[], None]) -> None:
         """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
         holder whose nudge was lost settles no more and no later settle comes; a timeout is sent again, not lost."""
@@ -3538,7 +3600,7 @@ class TaskActor:
             count()
 
     def _nudge(self, name: str, opened: list[tuple[int, str]], key: tuple[Any, ...], wait_ended: bool) -> None:
-        """Nudge an idle holder whose criteria are open; its hook's message names them. The next idle with no progress
+        """Nudge an idle holder whose criteria are open; its message names them. The next idle with no progress
         (`_nudge_key`) moves the task to Needs attention with them as the question. A holder still busy (`confirm` raises)
         settles again and costs no nudge, and the wake of an ended wait restarts the count."""
         if not self._confirmed(name):
@@ -4084,7 +4146,7 @@ class TaskActor:
     def _notice(
         self, hook: Callable[[str], None], name: str, missed: str, on_failure: Callable[[], None] | None = None
     ) -> None:
-        """Queue the board's `parked`, `released` or `closed` hook for a task the actor just moved, to run after the
+        """Queue the board's `parked` or `closed` hook for a task the actor just moved, to run after the
         move releases the actor's lock; a failure is logged, then `on_failure` runs."""
         self._hooked = True
 

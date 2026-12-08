@@ -32,7 +32,6 @@ from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
-from starpulse.board.adapters.holder_idle import GRACE_EXIT, UNREACHABLE_EXIT, HolderInGrace, HolderUnreachable
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
     _HEADED_DESCRIPTION,
@@ -126,9 +125,9 @@ _SETTINGS = {
     "holds",
     "holds_labels",
     "parked",
-    "released",
-    "idle",
-    "returned",
+    "released",  # retired: the task actor wakes a released task itself; a config that sets it loads, nothing runs
+    "idle",  # retired, as released: the task actor nudges and resumes a holder itself
+    "returned",  # retired, as released: the task actor wakes a sent-back holder itself
     "enqueued",
     "closed",
     "milestone_closed",
@@ -1667,12 +1666,11 @@ def _holds(
     return holds
 
 
-def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[..., None]:
-    """The `parked`, `released`, `idle`, `returned`, `enqueued`, `closed`, `milestone_closed`, `archived`, `frozen`, `halted` or `entered` command
+def _notice(command: object, base: Path) -> Callable[..., None]:
+    """The `parked`, `enqueued`, `closed`, `milestone_closed`, `archived`, `frozen`, `halted` or `entered` command
     (the last on any lane entry the board records, by whoever moves the task), run in `base` with `{id}` replaced by the
-    task's id, after the task actor moves a task from the working lane to Waiting, from Waiting to Ready, sees its holder
-    go idle (with `{verdict}` replaced by the idle step; on `released`, by the lane it entered) or writes or clears its `frozen` fact (`freeze` or `thaw`), sends it from Review
-    back to the working lane, reads its pull request ready in Review, moves it to Done, or archives it. A nonzero exit raises with what
+    task's id, after the task actor moves a task from the working lane to Waiting, writes or clears its `frozen` fact
+    (`freeze` or `thaw`), reads its pull request ready in Review, moves it to Done, or archives it. A nonzero exit raises with what
     the command said. With no command it tells no one."""
     if not command:
         return lambda _task, _verdict="": None
@@ -1683,12 +1681,7 @@ def _notice(command: object, base: Path, unreachable: bool = False) -> Callable[
         done = subprocess.run(argv, cwd=base, capture_output=True, text=True, timeout=HOOK_TIMEOUT, check=False)
         if done.returncode:
             said = done.stderr.strip() or done.stdout.strip() or "printed nothing"
-            error = ValueError
-            if unreachable and done.returncode == UNREACHABLE_EXIT:
-                error = HolderUnreachable
-            elif unreachable and done.returncode == GRACE_EXIT:
-                error = HolderInGrace
-            raise error(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
+            raise ValueError(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
         for line in done.stdout.splitlines():
             logger.info("board hook %s said: %s", shlex.join(argv), line)
 
@@ -1788,7 +1781,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "reading": view.reading,
             "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
             "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
-            "idle": _notice(idle, base, unreachable=True) if (idle := settings.get("idle")) else None,
             "faulted": _owner(settings.get("faulted"), base),
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),

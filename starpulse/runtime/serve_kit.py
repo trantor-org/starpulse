@@ -81,7 +81,6 @@ def refusing(**fields: Any) -> Board:
         "move_doc": _refused,
         "holds": lambda *_: (),
         "notices": dict.fromkeys(NOTICES, _nothing),
-        "idle": None,
         "faulted": None,
         "entered": _nothing,
         "attach": _nothing,
