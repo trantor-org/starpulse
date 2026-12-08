@@ -952,6 +952,9 @@ arrived), and `starpulse.caught_up_s` when the request waited for the workers' w
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 an `embed` for a search's vector, and a `sql` for each statement the request ran, with the statement's first 500
 characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/graphql" && duration > 1s }`.
+A `/graphql` span also carries `graphql.operation.name` and `graphql.operation.type` (`query` or `subscription`), bounded as the
+request metric's `operation` label is: a name a view declares, else the `root.child` fields selected, else `other`, never a
+client-chosen name. One operation's slow traces are `{ span.graphql.operation.name = "task.spend" && duration > 1s }`.
 
 ## Scheduler
 

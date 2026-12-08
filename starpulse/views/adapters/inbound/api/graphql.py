@@ -1701,6 +1701,13 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
         except GraphQLError as error:  # a parse error, answered as a validation one
             errors = [error]
         labels[:] = _label(payload, document, api.services.views)
+        operation = get_operation_ast(document, payload.get("operationName")) if document else None
+        trace.get_current_span().set_attributes(
+            {
+                "graphql.operation.name": labels[0],
+                **({"graphql.operation.type": operation.operation.value} if operation else {}),
+            }
+        )
     context = {"feed": api.feed, "api": api, "pulls": api.services.pulls, "workers": request.app.state.resolvers}
     if document is not None and (subscribed := _subscription(payload, document)) is not None:
         return await _follow(request, payload, document, subscribed, [*errors], context)

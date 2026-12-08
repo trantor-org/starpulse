@@ -2674,7 +2674,7 @@ class TaskActor:
         for each boot."""
         with self._lock:
             if float(self._memory.of(name).get("rebooted") or 0) < boot:
-                self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
+                self._memory.keep(name, resumed=None, resumes=None, resume_sent=None, rebooted=self._wall())
 
     def holder_ended(
         self, name: str, wait_ended: bool = False, unreachable: bool = False, entered: bool = False
@@ -2722,7 +2722,14 @@ class TaskActor:
             owed = not operators and self._memory.has(name, "release_due")
             if owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
                 self._memory.keep(name, release_due=None, resumed=None)
-            if self._memory.has(name, "resumed") and not reentered:
+            if parked and not reentered:  # the operator's answer needs a session: each end of one is a loss to resume
+                holder = str((self._read(name) or {}).get("assignee") or "")
+                if holder and not self._session_gone(holder):
+                    return  # an earlier session's end heard again: another holds the task
+                if self._wall() < float(self._memory.of(name).get("resume_sent") or 0) + _START_BOUND_S:
+                    self._retry_later(name, lambda: self.holder_ended(name, unreachable=unreachable))
+                    return  # a resume sent not a start bound ago may yet start; none sends more often than that
+            elif self._memory.has(name, "resumed") and not reentered:
                 if unreachable and not operators:
                     logger.warning("task actor: %s holder unreachable after its one resume", name)
                     self._park_on_fault(name, "its holder is unreachable after its one resume", "has no holder route")
@@ -2751,7 +2758,7 @@ class TaskActor:
                 else self._progress(agent)
             )
             _, count = self._memory.resumes(name, key)
-            if count >= _ONE_TRY and not reentered:
+            if count >= _ONE_TRY and not (reentered or parked):
                 if operators:
                     return
                 self._memory.keep(name, resumes=None)
@@ -2775,6 +2782,8 @@ class TaskActor:
         with self._lock:
             flag = _REVIEW_RESUME if operators and not parked else True
             self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
+            if parked:
+                self._memory.keep(name, resume_sent=self._wall())
         if self._resume(name, lambda: self.holder_ended(name, unreachable=unreachable, entered=entered)):
             with self._lock:
                 self._memory.count(name, key, count + 1)
