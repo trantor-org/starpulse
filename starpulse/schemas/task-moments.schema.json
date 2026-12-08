@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "description": "A task Event raised for the policies bound to it; the `task:moments` entry's fields.",
+  "properties": {
+    "task": {
+      "description": "The id of the task stream the Event belongs to: its key, or the minted id of a minted task.",
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "type": {
+      "description": "The Event's type, such as `TaskKeyed`.",
+      "minLength": 1,
+      "title": "Type",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "description": "The Event's payload.",
+      "title": "Payload",
+      "type": "object"
+    },
+    "version": {
+      "description": "The Event's version in its task's stream.",
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "task",
+    "type",
+    "payload",
+    "version"
+  ],
+  "title": "TaskMoment",
+  "type": "object"
+}
