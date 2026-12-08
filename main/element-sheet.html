@@ -260,8 +260,8 @@ body.drilling #crumb { visibility: hidden; }
 
 #kb .rg { --rc: var(--faint); flex: none; width: calc(10px * var(--fs)); height: calc(10px * var(--fs)); align-self: center; fill: none; stroke: var(--rc); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 #kb .rg .f { fill: var(--rc); stroke: none; }
-#kb .rg[data-type=initial] { --rc: var(--ready); } #kb .rg[data-type=resting] { --rc: var(--run); } #kb .rg[data-type=waiting_on_fact] { --rc: var(--slate); }
-#kb .rg[data-type=waiting_on_person] { --rc: var(--fail); } #kb .rg[data-type=final] { --rc: var(--ok); }
+#kb .rg[data-type=initial] { --rc: var(--ready); } #kb .rg[data-type=working] { --rc: var(--run); } #kb .rg[data-type=ready], #kb .rg[data-type=review] { --rc: var(--slate); }
+#kb .rg[data-type=attention] { --rc: var(--fail); } #kb .rg[data-type=done], #kb .rg[data-type=final] { --rc: var(--ok); }
 
 
 #kb #cols { --lane-gap: 10px; --lane-min: calc(380px * var(--fs)); flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(var(--lane-min), 1fr)); gap: var(--lane-gap); padding-bottom: 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--slate) 25%, transparent) transparent; }
