@@ -49,6 +49,7 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "machines": _lazy("starpulse.runtime.machine_files"),
     "reload": _lazy("starpulse.runtime.control"),
     "backup": _lazy("starpulse.runtime.backup"),
+    "compact": _lazy("starpulse.runtime.compact"),
     "mcp": _lazy("starpulse.cli.lane_mcp"),
 }
 
