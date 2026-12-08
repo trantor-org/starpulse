@@ -32,7 +32,7 @@ from starpulse.cli import agent_wire
 if TYPE_CHECKING:
     from starpulse.runtime.config import Config
 lazy from starpulse.board.adapters import project_machines
-lazy from starpulse.board.model.seam import POLICY_RUNNER
+lazy from starpulse.board.model.seam import ENGINE_WRITERS
 lazy from starpulse.cli import doctor, skill_install
 lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
 lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, refuse_unlisted
@@ -157,7 +157,7 @@ def _unlisted_writers(config: Config, base: Path) -> list[str]:
             refuse_unlisted(
                 name,
                 compiled.writers,
-                [*listed, SCHEDULER_ACTOR, POLICY_RUNNER, *([ACTOR] if config.task_actor else [])],
+                [*listed, SCHEDULER_ACTOR, *([ACTOR, ENGINE_WRITERS] if config.task_actor else [])],
             )
         except MachineDefinitionError as exc:
             refused.append(str(exc))

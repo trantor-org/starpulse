@@ -74,8 +74,9 @@ AGENT = "agent"
 ANONYMOUS = "anonymous"
 #: The task actor, who writes the moves no agent or operator makes (`pulls.adapters.inbound.task_actor.ACTOR`).
 TASK_ACTOR = "starpulse/task-actor"
-#: The policy runner, who makes the writes of a policy's actions (`pulls.adapters.inbound.policy_runner`).
-POLICY_RUNNER = "starpulse/policy-runner"
+#: Every component of an engine that runs the task actor: a store written before one was retired names it as a writer, so
+#: the machine that does is warned about when it boots, not refused, until the policy chain's next migration drops it.
+ENGINE_WRITERS = "starpulse/*"
 
 
 _MOVING: ContextVar[str] = ContextVar("moving_event", default="")

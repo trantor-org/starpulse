@@ -42,7 +42,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.signals import CLAUDE_CODE, Signal
-from starpulse.event_log import claude_sessions, session_tasks
+from starpulse.event_log import claude_sessions, session_tasks, usage_limits
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import open_event_log
@@ -126,15 +126,16 @@ def handler(
     publish: Callable[[dict], object],
     telemetry: Callable[[dict], object] | None = None,
     metrics: tuple[str, Callable[[], bytes]] | None = None,
+    limited: Callable[[dict[str, Any]], object] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
-    """An OTLP/HTTP logs handler that publishes each event an export maps to, hands `telemetry` each export and
-    serves `metrics` (a content type and a renderer) at `GET /metrics`."""
+    """An OTLP/HTTP logs handler that publishes each event an export maps to, hands `telemetry` each export, hands
+    `limited` each usage-limit report and serves `metrics` (a content type and a renderer) at `GET /metrics`."""
 
     def ingest(logs: list[LogEvent]) -> None:
         for event in adapter.events(logs):
             publish(event)
 
-    return receiver(ingest, telemetry, metrics)
+    return receiver(ingest, telemetry, metrics, limited)
 
 
 def publisher(log: EventLog) -> Callable[[dict], int | None]:
@@ -154,6 +155,18 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
         )
 
     return publish
+
+
+def limit_reporter(log: EventLog) -> Callable[[dict[str, Any]], None]:
+    """Keeps each usage-limit report of a session's `StopFailure` hook for the task actor, which alone decides whether
+    the session moves to another account or waits; a report naming no task, session or reset is dropped."""
+
+    def report(payload: dict[str, Any]) -> None:
+        task, session, until = payload.get("task"), payload.get("session"), payload.get("until")
+        if isinstance(task, str) and isinstance(session, str) and isinstance(until, int | float):
+            usage_limits.report(log, task, session, float(until))
+
+    return report
 
 
 def _bound_task(log: EventLog, session: str) -> str | None:
@@ -197,6 +210,7 @@ def bind(
         publish_event,
         lambda payload: publish_signals(signals(payload, redact, analytics=config.analytics)),
         (step_seconds.CONTENT_TYPE, step_seconds.exposition),
+        limit_reporter(log),
     )
     if listening is None:
         return ThreadingHTTPServer((settings.host, settings.port), receiver)

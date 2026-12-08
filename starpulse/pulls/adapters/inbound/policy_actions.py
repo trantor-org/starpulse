@@ -1,13 +1,13 @@
-"""Raise each moment once from the stored logs and run the bindings of the policies that are on.
+"""What the task actor does for a moment a policy binds to: the bindings of the policies that are on that it matches, and
+the actions they name, each recorded as an action run.
 
-A task Event is read from its History and a machine's move from the `machine:moves` stream, each past the runner's own
-checkpoint, which starts at the head: nothing before the first run is raised. Every action run is recorded, and one
-already recorded for a raise is not run again.
+A moment arrives as an entry the engine raised (`event_log.moments`): a task Event or a machine's move. The task's facts
+are read from its row as it stands when the action runs, so no History is read and a moment already run for a binding is
+not run again. Every write is made as the task actor.
 """
 
 import re
 import subprocess
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -17,45 +17,35 @@ from sqlalchemy import select
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import POLICY_RUNNER, TaskEditor, Written, moved_by
-from starpulse.event_log import events
-from starpulse.event_log.checkpoints import Checkpoints
+from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, moved_by
+from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore, StoredEvent
+from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.action_runs import ActionRun, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
-from starpulse.event_log.wake import StopEvent
 from starpulse.github.ports.forge import Forge
 from starpulse.machine_engine.model.board_lanes import lane_id
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.hooks import (
-    BOARD,
-    edges_of,
-    holds,
-    matches,
-    task_hooks,
-    transition,
-)
+from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
-__all__ = ["PolicyRunner"]
+__all__ = ["Moment", "PolicyActions"]
 
-_TASKS = "policy-runner:task"
-_MOVES = "policy-runner:moves"
+#: A moment's task as its row stands, the hook points it raises and the pull request it names.
+Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
+
 #: How long a binding's command may run.
 _COMMAND_S = 60.0
 #: How much of a failed command's output a recorded reason keeps.
 _REASON_CAP = 2000
 
 
-def _archive_reason(history: Sequence[StoredEvent], archived: StoredEvent) -> str:
-    """The reason the `archived` Event records: the comment written just before it, empty when it gave none."""
-    before = [each for each in history if each.version < archived.version]
-    last = before[-1] if before else None
-    text = str(last.payload.get("text", "")) if last and last.type == "CommentAdded" else ""
+def _archive_reason(comments: Sequence[Mapping[str, Any]]) -> str:
+    """The reason an archive records: the comment written just before it, empty when it gave none."""
+    text = str(comments[-1].get("text", "")) if comments else ""
     return text.removeprefix(ARCHIVED_PREFIX).strip() if text.startswith(ARCHIVED_PREFIX) else ""
 
 
@@ -68,7 +58,7 @@ def _commented(comment: str | None, reason: str) -> str | None:
 _PULL_RUN = re.compile(r"([^\s#]+/[^\s#]+)#(\d+)")
 
 
-class PolicyRunner:
+class PolicyActions:
     def __init__(
         self,
         log: EventLog,
@@ -80,10 +70,7 @@ class PolicyRunner:
         cwd: Path | None = None,
         forge: Forge | None = None,
         sessions: SessionHost | None = None,
-        starts: Callable[[str, str, str], None] | None = None,
     ) -> None:
-        self._sessions = sessions
-        self._starts = starts
         self._log = log
         self._feed = feed
         self._editor = edit
@@ -92,90 +79,58 @@ class PolicyRunner:
         self._pulls = pulls if pulls is not None else PullStore(log.engine)
         self._cwd = cwd
         self._forge = forge
-        self._events = EventStore(log.engine)
-        self._checkpoints = Checkpoints(log.engine)
+        self._sessions = sessions
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActionRuns(log.engine)
+        self._events = EventStore(log.engine)
 
-    def follow(self, stop: StopEvent) -> threading.Thread:
-        """Raise on a thread, after each append, every moment stored from this call until `stop`."""
-        self._seed()
-        thread = threading.Thread(
-            target=self._log.run_on_wake,
-            args=(stop, self.catch_up, "StarPulse: the policy runner pass failed"),
-            name="policy-runner",
-            daemon=True,
-        )
-        thread.start()
-        return thread
-
-    def catch_up(self) -> None:
-        """Raise every moment stored since the last call."""
-        self._seed()
-        self._catch_up_tasks()
-        self._catch_up_moves()
-
-    def _seed(self) -> None:
-        for name, head in ((_TASKS, self._events.last_position), (_MOVES, lambda: self._log.head() or 0)):
-            if self._checkpoints.load(name)[0] is None:
-                self._checkpoints.save(name, head())
-
-    def _on(self) -> list[PolicyVersion]:
-        return [each for each in self._policies.governing() if each.document.get("on")]
-
-    def _catch_up_tasks(self) -> None:
-        position = self._checkpoints.load(_TASKS)[0] or 0  # `_seed` saved it
-        while batch := self._events.read_after("task", position):
-            if policies := self._on():
-                for stored in batch:
-                    self._task_event(stored, policies)
-            position = batch[-1].position
-            self._checkpoints.save(_TASKS, position)
-
-    def _catch_up_moves(self) -> None:
-        position = self._checkpoints.load(_MOVES)[0] or 0
-        tail = self._log.tail(events.MOVES_STREAM, after=position)
-        while batch := tail.poll():
-            if policies := self._on():
-                for entry in batch:
-                    self._move(entry, policies)
-            self._checkpoints.save(_MOVES, batch[-1].id)
-
-    def _task_event(self, stored: StoredEvent, policies: Sequence[PolicyVersion]) -> None:
-        history = self._events.read("task", stored.subject_id)
-        before = replay((each for each in history if each.version < stored.version), strict=False)
-        after = replay((each for each in history if each.version <= stored.version), strict=False)
-        task = {**replay(history, strict=False), "uuid": stored.subject_id}
-        if stored.type == "Archived":
-            task["archive_reason"] = _archive_reason(history, stored)
-        board = self._feed.machines.get(BOARD, {})
-        raised = task_hooks(stored.type, stored.payload, before, after, edges_of(board), self._feed.roles, FIELD_NAMES)
+    def run(self, entry: Entry, moment: Moment, starts: Callable[[str, str, str], None]) -> None:
+        """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
+        start is handed on."""
+        if not (policies := [each for each in self._policies.governing() if each.document.get("on")]):
+            return
+        task, raised, pull = moment
         for index, hook in enumerate(raised):
-            self._raise(f"{stored.event_id}:{index}", hook, task, policies)
+            source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
+            self._raise(source, hook, task, policies, pull, starts)
 
-    def _move(self, entry: Entry, policies: Sequence[PolicyVersion]) -> None:
-        """A machine's move on the task it names, or on the one task that delivers the pull request it names."""
-        move = entry.fields
-        if move["machine"] == BOARD:  # a lane move is raised from the task's Events
-            return
-        task, pull = move.get("task"), None
-        if run := _PULL_RUN.fullmatch(move.get("run") or ""):
-            pull = (run[1], int(run[2]))
-            task = task or self._links.delivering(f"change:github:{pull[0]}:{pull[1]}")
-        if not task or not (row := self._row(self._stream(task))):
-            return
-        hook = transition(move["machine"], move["event"], move["from"], move["to"])
-        self._raise(entry.event_id, hook, row, policies, pull)
+    def resolve(self, entry: Entry) -> Moment | None:
+        """The task a moment names as its row stands, the hook points it raises and the pull request it names."""
+        fields = entry.fields
+        if entry.stream == moments.STREAM:
+            archived = fields["type"] == "Archived"
+            if not (row := self._row(fields["task"], fields["version"], comments=archived)):
+                return None
+            if archived:
+                row["archive_reason"] = _archive_reason(row["comments"])
+            board = self._feed.machines.get(BOARD, {})
+            hooks = task_hooks(
+                fields["type"], fields["payload"], row, row, edges_of(board), self._feed.roles, FIELD_NAMES
+            )
+            return row, hooks, None
+        if fields["machine"] == BOARD:  # a lane move is raised from the task's Event
+            return None
+        pull = _pull_of_run(fields)
+        name = fields.get("task") or (self._links.delivering(f"change:github:{pull[0]}:{pull[1]}") if pull else None)
+        if not name or not (row := self._row(self._stream(name))):
+            return None
+        return row, [transition(fields["machine"], fields["event"], fields["from"], fields["to"])], pull
 
     def _stream(self, task: str) -> str:
         """The id of the stream holding the History of the task `task` names."""
         with self._log.engine.connect() as db:
             return db.execute(select(task_uuid.of(task))).scalar_one()
 
-    def _row(self, stream: str) -> dict[str, Any]:
-        """The task as its History replays, its `uuid` the stream's id; empty for a stream with no History."""
-        row = replay(self._events.read("task", stream), strict=False)
+    def _row(self, stream: str, version: int = 0, *, comments: bool = False) -> dict[str, Any]:
+        """The task as its row stands, its `uuid` the stream's id; empty for a stream with no row. A row the read model
+        has not yet folded up to `version`, the Event that raised the moment, is read from that task's History instead,
+        the one read of it a lagging fold costs."""
+        with self._log.engine.connect() as db:
+            row, _ = rows.load_at(db, stream, with_comments=comments)
+        if row is None or row["version"] < version:
+            held = [each for each in self._events.read("task", stream) if each.version <= version or not version]
+            row = replay(held, strict=False) if held else None
         return {**row, "uuid": stream} if row else {}
 
     def _raise(
@@ -184,7 +139,8 @@ class PolicyRunner:
         hook: Mapping[str, Any],
         task: Mapping[str, Any],
         policies: Sequence[PolicyVersion],
-        pull: tuple[str, int] | None = None,
+        pull: tuple[str, int] | None,
+        starts: Callable[[str, str, str], None],
     ) -> None:
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         for policy in policies:
@@ -196,7 +152,7 @@ class PolicyRunner:
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 action = binding["action"]
-                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left)
+                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
                 result = "ok" if failed is None else "failed"
                 self._runs.record(
                     ActionRun(
@@ -239,6 +195,7 @@ class PolicyRunner:
         event_id: str,
         pull: tuple[str, int] | None,
         left: dict[str, str],
+        starts: Callable[[str, str, str], None],
     ) -> str | None:
         """Run `action` on `task`; why it failed, or None."""
         match action["kind"]:
@@ -253,7 +210,7 @@ class PolicyRunner:
             case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull), task.get("archive_reason", ""))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
-                return self._session(action, task)
+                return self._session(action, task, starts)
         return f"no {action['kind']} action yet"
 
     def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]], reason: str) -> str | None:
@@ -281,9 +238,11 @@ class PolicyRunner:
                 failed.append(f"{repo}#{number}: {exc}")
         return "; ".join(failed)[:_REASON_CAP] or None
 
-    def _session(self, action: Mapping[str, Any], task: Mapping[str, Any]) -> str | None:
+    def _session(
+        self, action: Mapping[str, Any], task: Mapping[str, Any], starts: Callable[[str, str, str], None]
+    ) -> str | None:
         """Ask the session host what `action` names; why it refused, or None. A start messages a live holder and otherwise
-        hands the task, its prompt and the dead holder to the task actor, which waits for room, starts and pins."""
+        hands the task, its prompt and the dead holder to `starts`, which waits for room, starts and pins."""
         host, name = self._sessions, task["id"]
         if host is None:
             return "no session host is configured"
@@ -304,10 +263,8 @@ class PolicyRunner:
                     verb = action.get("prompt") or "Start"
                     if holder and host.running(holder):
                         host.message(holder, f"{verb} {name}")
-                    elif self._starts is None:
-                        return "no task actor is configured to start a session"
                     else:
-                        self._starts(name, verb, holder)
+                        starts(name, verb, holder)
         except SessionRefused as exc:
             return str(exc)[:_REASON_CAP]
         return None
@@ -327,7 +284,7 @@ class PolicyRunner:
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:
         if self._editor is None:
             return "the board takes no edit"
-        written: Written = self._editor(task, changes, "", actor=POLICY_RUNNER)
+        written: Written = self._editor(task, changes, "", actor=TASK_ACTOR)
         return None if written.ok else written.output
 
     def _post(
@@ -354,8 +311,13 @@ class PolicyRunner:
         if machine == BOARD:
             with moved_by(event):
                 return self._edit(task["id"], {"status": target})
-        posted = events.publish(machine, event, actor=POLICY_RUNNER, task=task["id"], event_id=event_id, log=self._log)
+        posted = events.publish(machine, event, actor=TASK_ACTOR, task=task["id"], event_id=event_id, log=self._log)
         if posted is None:
             return "the log refused the event"
         left[machine] = target
         return None
+
+
+def _pull_of_run(move: Mapping[str, Any]) -> tuple[str, int] | None:
+    """The pull request a machine run names, as (repository, number)."""
+    return (run[1], int(run[2])) if (run := _PULL_RUN.fullmatch(move.get("run") or "")) else None

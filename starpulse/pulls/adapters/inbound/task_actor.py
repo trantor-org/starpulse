@@ -84,7 +84,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import incident_requests, link_events, start_intents, start_requests
+from starpulse.event_log import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
 from starpulse.event_log.kept_text import kept
@@ -115,7 +115,8 @@ from starpulse.pulls.model.task_actor.derivation import (
 )
 
 if TYPE_CHECKING:  # annotation only: the pull store and the event log open the database stack
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
 lazy from starpulse.sessions.capacity import HEADROOM
@@ -298,10 +299,15 @@ _OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
-_KEPT = (_LAUNCH, _POLICY, _PICK)  # the starts that wait in the log until sent
+_LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
+_KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT)  # the starts that wait in the log until sent
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = ZoneInfo("America/Phoenix")
+
+
+def _clock_label(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M %Z")
 
 
 def _later(delay: float, fn: Callable[..., None], *args: Any) -> None:
@@ -496,7 +502,10 @@ class TaskActor:
         incidents: Mapping[str, Reach] = MappingProxyType({}),
         create: Callable[[str, str], str | None] | None = None,
         remember: TaskRememberer | None = None,
+        policy: PolicyActions | None = None,
     ) -> None:
+        #: Carries out the actions of the policy bindings a moment matches; None carries out none.
+        self._policy = policy
         #: Files the owner task of an incident from its title and source and answers its id; None files none.
         self._create = create
         #: The owner this actor filed for each incident source, until the feed reports it: a second open in that gap joins it.
@@ -907,7 +916,7 @@ class TaskActor:
         ]
 
     def start(self, stop: StopEvent) -> threading.Thread:
-        """Follow the feed on a daemon thread until `stop` is set."""
+        """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         threading.Thread(target=self._follow_store, args=(stop,), name="task-actor-store", daemon=True).start()
@@ -915,6 +924,10 @@ class TaskActor:
             threading.Thread(
                 target=self._keep_checkpoint, args=(stop,), name="task-actor-checkpoint", daemon=True
             ).start()
+        if self._policy is not None and self._log is not None:
+            from starpulse.event_log import moments  # the server imports no database stack until a store opens
+
+            moments.follow(self.policy_moment, self._log, stop)  # a moment raised from here on touches the actor
         if self._timed_lanes or self._idle is not None or self._end is not None:
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
         if self._end is not None:
@@ -2543,7 +2556,8 @@ class TaskActor:
         the session is idle; a session busy now is ended by `holder_settled` when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
-            unheld = lane == self._feed.roles.attention and not (self._read(name) or {}).get("assignee")
+            holder = str((self._read(name) or {}).get("assignee") or "")
+            unheld = lane == self._feed.roles.attention and (not holder or self._session_gone(holder))
         if unheld:  # whatever moved it there, an operator's answer needs a session to land in
             self._queue(name, lambda: self.holder_ended(name, entered=True))
 
@@ -2839,8 +2853,7 @@ class TaskActor:
         the operator answered, to In Progress, whoever relayed the answer: it takes no session slot, so the cap never holds
         it. An unanswered Needs attention task its holder is dispatched to again stays parked; one no session holds moves,
         that dispatch being a fresh start. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention or Review task where it is.
-        A task another session holds keeps that holder, since its lease ends only with its own session
-        (`session_ended`). An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
+        A task another live session holds keeps that holder; an ended one (`session_ended` keeps it) gives way. An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
         own, which its bridge quiets, and the answering command found the task still in Needs attention."""
 
         with self._lock:
@@ -2857,6 +2870,8 @@ class TaskActor:
             if agent["state"] == roles.review and not rebind:
                 return
             holder = str((self._read(name) or {}).get("assignee") or "")
+            if holder and not same_session(holder, session) and self._session_gone(holder):
+                holder = ""  # an ended holder keeps the task until a session takes it: this one does
             if holder and not same_session(holder, session):
                 logger.info(
                     "task actor: %s stays with %s, which a dispatch of %s did not displace", name, holder, session
@@ -2992,8 +3007,9 @@ class TaskActor:
         return holder if holder and self._session_gone(holder) else ""
 
     def session_ended(self, name: str, session: str) -> None:
-        """The harness ended `session`: the lease of `name` it holds ends, and the task keeps its lane, since started work
-        never returns to Ready. The stop of a restart (`_restart_checkpoint`) keeps the lease and starts nothing: the client
+        """The harness ended `session`: the task keeps its lane, since started work never returns to Ready, and keeps its
+        holder too, which names the thread a resume reopens; only the reap of a task in a closed lane (`end_lanes`)
+        clears it. The stop of a restart (`_restart_checkpoint`) keeps the lease and starts nothing: the client
         resumes the same session itself, so its end, sent twice included, is dropped until that session starts, and the
         session has its one resume anew. One not started within the start bound loses the lease (`_restart_unstarted`)."""
 
@@ -3010,7 +3026,10 @@ class TaskActor:
                 self._memory.keep(name, resumes=None, resumed=True, restarting=session, restart_spent=checkpoint)
                 self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
                 return
-            written = self._apply(name, {"assignee": ""}, "", again=lambda: self.session_ended(name, session))
+            if derivation.closed_lane(self._port, name, self._end_lanes) is None:
+                written = Written(True, name)  # a hibernated or lost session's task still names it
+            else:
+                written = self._apply(name, {"assignee": ""}, "", again=lambda: self.session_ended(name, session))
         if written.ok:
             self._hold(name, None)
         else:
@@ -3336,6 +3355,8 @@ class TaskActor:
             self._send_policy(name)
         elif verb == _PICK:
             self._send_pick(name)
+        elif verb == _LIMIT:
+            self._send_limit(name)
         else:
             self.holder_ended(name)
 
@@ -3352,6 +3373,13 @@ class TaskActor:
             return
         if self._attempt(name, lambda: launch(name), lambda: self._send_launch(name)):
             self._stop_waiting(name)
+
+    def policy_moment(self, entry: Entry) -> None:
+        """A hook point's event touched a task: carry out the actions of the policy bindings it matches, in the task's
+        own turn. Nothing is read to find it, and one raised while the actor is down is not run."""
+        if self._policy is not None and (moment := self._policy.resolve(entry)):
+            policy = self._policy
+            self.queued(moment[0]["id"], lambda: policy.run(entry, moment, self.policy_start))
 
     def policy_start(self, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
@@ -3377,6 +3405,43 @@ class TaskActor:
             name, lambda: session_start(name, asked["prompt"], asked["holder"]), lambda: self._send_policy(name)
         ):
             self._policy_done(name)
+
+    def limit_stopped(self) -> None:
+        """A session stopped on its account's usage limit (`usage_limits`): answer each stop once."""
+        if self._log is None:
+            return
+        for name in sorted(usage_limits.stopped(self._log)):
+            self._queue(name, lambda name=name: self._send_limit(name))
+
+    def _send_limit(self, name: str) -> None:
+        """Answer `name`'s usage-limit stop: while an account has room, one resume, which the session-start service moves
+        to that account; with none, the task waits for room (`capacity_changed` sends it again once an account frees),
+        commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
+        the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
+        if self._idle is None or (log := self._log) is None:
+            return
+        row = usage_limits.stopped(log).get(name)
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        if row is None or now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+            self._end_limit(name, log)
+            return
+        waited = name in start_requests.waiting(log)  # a second stop while it waits says nothing new
+        wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])})."
+        if not self._room(name, _LIMIT, slot=False, keep=True):
+            if not waited:
+                self._apply(name, {}, wait)
+            return
+        resumed = self._resume(name, lambda: self._send_limit(name))
+        if resumed is None:  # refused or unanswered: tried again once the start bound passes
+            if not waited:
+                self._apply(name, {}, wait)
+        else:
+            self._end_limit(name, log)
+
+    def _end_limit(self, name: str, log: EventLog) -> None:
+        self._stop_waiting(name)
+        usage_limits.settle(log, name)
 
     def _send_pick(self, name: str) -> None:
         """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the

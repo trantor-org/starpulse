@@ -19,6 +19,10 @@ POST /v1/hooks/stop
                 a Claude Code `Stop` hook's input as JSON, the one source of a settle: the session, the turn
                 (`prompt_id`) and the background tasks it still runs. Answers 200 `{}` like a logs export; a body
                 that is not a JSON object is 400.
+POST /v1/hooks/limit
+                a Claude Code `StopFailure` hook's report that a session stopped on its account's usage limit, as JSON:
+                the `task`, `session` and the epoch `until` the account is full to. Answers 200 `{}`; a body that is
+                not a JSON object is 400.
 GET  /healthz   200 `ok`
 """
 
@@ -56,6 +60,7 @@ ASSISTANT_RESPONSE = "assistant_response"
 SETTLED = "settled"
 LOGS = "/v1/logs"
 STOP = "/v1/hooks/stop"
+LIMIT = "/v1/hooks/limit"
 #: The fields of a background task the settle keeps.
 BACKGROUND_FIELDS = ("id", "type", "status", "command")
 #: The slash commands whose `user_prompt` ends the session rather than starting a turn, so it reads as a reply: no later
@@ -196,8 +201,10 @@ def receiver(
     ingest: Callable[[list[LogEvent]], None],
     on_export: Callable[[dict[str, Any]], object] | None = None,
     metrics: tuple[str, Callable[[], bytes]] | None = None,
+    limited: Callable[[dict[str, Any]], object] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
-    """A request handler that parses each logs export and hands its events to `ingest`, one call per POST.
+    """A request handler that parses each logs export and hands its events to `ingest`, one call per POST, and each
+    usage-limit report to `limited`.
 
     `on_export`, when given, is called with the decoded export itself, for a consumer that reads more than `ingest`'s
     events; one that raises is logged and the export is still ingested, and answered 200 all the same. `metrics`, when given, is the
@@ -220,7 +227,7 @@ def receiver(
                 self._reply(404)
 
         def do_POST(self) -> None:
-            if self.path not in (LOGS, STOP):
+            if self.path not in (LOGS, STOP, LIMIT):
                 self._reply(404)
                 return
             declared = self.headers.get("Content-Type", "")
@@ -245,8 +252,16 @@ def receiver(
             except OSError, EOFError, zlib.error, ValueError:
                 self._reply(400)
                 return
-            if not isinstance(payload, dict) and self.path == STOP:
+            if not isinstance(payload, dict) and self.path != LOGS:
                 self._reply(400)
+                return
+            if self.path == LIMIT:
+                try:
+                    if limited is not None:
+                        limited(payload)
+                except Exception:
+                    log.exception("consumer failed on a usage-limit report")
+                self._reply(200)
                 return
             logs = self.path == LOGS
             events = (parse if logs else parse_stop)(payload) if isinstance(payload, dict) else []

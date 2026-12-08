@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.policy import Policy, profile_matrix
-from starpulse.board.model.seam import POLICY_RUNNER, TASK_ACTOR, Board
+from starpulse.board.model.seam import ENGINE_WRITERS, TASK_ACTOR, Board
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
@@ -115,7 +115,7 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
         *(f"{name}/*" for name in live_instances(config)),
     ]
     drawn = board.machines(
-        qualify, [*listed, SCHEDULER_ACTOR, POLICY_RUNNER, *([TASK_ACTOR] if config.task_actor else [])]
+        qualify, [*listed, SCHEDULER_ACTOR, *([TASK_ACTOR, ENGINE_WRITERS] if config.task_actor else [])]
     )
     # Every harness adapter writes this one machine, so the page draws it unless the board declares a machine of that name.
     machines = {**drawn, **{name: m for name, m in SESSION_MACHINES.items() if name not in drawn}}
