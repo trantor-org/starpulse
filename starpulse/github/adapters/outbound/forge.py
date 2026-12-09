@@ -1,18 +1,22 @@
 """The GitHub adapter of the forge write port."""
 
+from collections.abc import Callable
+
 from starpulse.github.adapters.outbound.rest import GitHubError, Transport
 
 __all__ = ["GitHubForge"]
 
 
 class GitHubForge:
-    """Writes to GitHub through a signed-in `Transport`; a refusal raises `GitHubError`."""
+    """Writes to GitHub through a signed-in `Transport`; a refusal raises `GitHubError`. A merge is signed in as the App
+    instead, since `merger` gives the transport for a repository: the install's own token may be an organization owner's,
+    which bypasses a required check still pending. With no `merger` a merge is refused."""
 
-    def __init__(self, transport: Transport) -> None:
-        self._send = transport
+    def __init__(self, transport: Transport, merger: Callable[[str], Transport] | None = None) -> None:
+        self._send, self._merger = transport, merger
 
-    def _call(self, method: str, path: str, body: dict | None = None) -> dict:
-        status, answer = self._send(method, path, body)
+    def _call(self, method: str, path: str, body: dict | None = None, send: Transport | None = None) -> dict:
+        status, answer = (send or self._send)(method, path, body)
         if status not in (200, 201):
             raise GitHubError(status, path)
         return answer
@@ -27,7 +31,10 @@ class GitHubForge:
         self._call("PATCH", f"/repos/{repo}/pulls/{number}", {"state": "closed"})
 
     def merge_pull_request(self, repo: str, number: int) -> None:
-        self._call("PUT", f"/repos/{repo}/pulls/{number}/merge", {"merge_method": "squash"})
+        path = f"/repos/{repo}/pulls/{number}/merge"
+        if self._merger is None:
+            raise GitHubError(401, path, "no GitHub App is configured to sign a merge")
+        self._call("PUT", path, {"merge_method": "squash"}, self._merger(repo))
 
     def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
         default = self._call("GET", f"/repos/{repo}")["default_branch"]
