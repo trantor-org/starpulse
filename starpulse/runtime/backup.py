@@ -1,8 +1,8 @@
 """`starpulse backup --to <dir> --accept-wal-cost [--keep N]`: a verified, vacuumed copy of the history store, written into `--to`.
 
-`VACUUM INTO` writes the copy under a read lock held only for the copy, so the WAL-mode store keeps serving. The copy
-is proven with `PRAGMA integrity_check` before it counts, and only the newest `--keep` copies stay in the directory.
-On the live store the copy takes 9 to 30 minutes and pins the WAL checkpoint, so a run needs `--accept-wal-cost`.
+The read lock on the WAL-mode store is held only while its file and `-wal` are copied raw; `VACUUM INTO` runs on that
+copy. The vacuumed copy is proven with `PRAGMA integrity_check` before it counts, and only the newest `--keep` copies
+stay in the directory. The lock pins the WAL checkpoint, so a run needs `--accept-wal-cost`; its length is logged.
 A store that is not SQLite exits 2: its own backup tool owns that. The summary is one JSON line on stdout.
 """
 
@@ -17,8 +17,8 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
-from starpulse.runtime.config import discover, load
 from starpulse.event_log.opening import database_url
+from starpulse.runtime.config import discover, load
 
 PREFIX = "starpulse-"
 SUFFIX = ".db"
@@ -32,14 +32,17 @@ def positive_int(text: str) -> int:
     return value
 
 
-def snapshot(db: Path, out: Path) -> None:
-    """Write a verified copy of `db` at `out`, or raise leaving nothing at `out`.
+def snapshot(db: Path, out: Path) -> float:
+    """Write a verified copy of `db` at `out`, or raise leaving nothing at `out`. Returns the read lock's seconds.
 
-    The copy is vacuumed and checked beside the store, then copied to `out` in one sequential write: on a network
-    share, `integrity_check`'s reads of the copy outlasted the job's timeout. One run holds the store's backup lock, so
-    an overlapping run raises `OSError` at once rather than delete the staged copy under it; a killed run's lock dies
-    with it.
+    A read transaction is held only while the store file and its `-wal` are copied beside the store; `VACUUM INTO` and
+    `integrity_check` then run on that raw copy, so the live store is not read at random for minutes. The vacuumed
+    copy is copied to `out` in one sequential write: on a network share, `integrity_check`'s reads outlasted the job's
+    timeout. One run holds the store's backup lock, so an overlapping run raises `OSError` at once rather than delete
+    the staged copy under it; a killed run's lock dies with it.
     """
+    raw = db.with_name(f".{db.name}.raw")
+    raw_files = [raw, *(raw.with_name(f"{raw.name}{suffix}") for suffix in ("-wal", "-shm"))]
     staged = db.with_name(f".{db.name}.backup")
     partial = out.with_name(f".{out.name}.partial")
     with db.with_name(f".{db.name}.backup.lock").open("w") as lock:
@@ -48,12 +51,24 @@ def snapshot(db: Path, out: Path) -> None:
         except BlockingIOError:
             raise OSError(f"another backup of {db} is running") from None
         try:
-            staged.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
+            for stale in (staged, *raw_files):
+                stale.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
             source = sqlite3.connect(f"file:{quote(str(db))}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_S)
             try:
-                source.execute("VACUUM INTO ?", (str(staged),))
+                source.execute("BEGIN")
+                source.execute("SELECT count(*) FROM sqlite_master").fetchone()  # takes the read mark
+                locked = time.monotonic()
+                shutil.copyfile(db, raw)
+                wal = db.with_name(f"{db.name}-wal")
+                if wal.exists():
+                    shutil.copyfile(wal, raw_files[1])
+                lock_s = time.monotonic() - locked
             finally:
                 source.close()
+            with closing(sqlite3.connect(raw)) as copy:
+                copy.execute("VACUUM INTO ?", (str(staged),))
+            for stale in raw_files:
+                stale.unlink(missing_ok=True)
             # A corrupt file that exists reads as success; prove the copy before it counts.
             with closing(sqlite3.connect(staged)) as check:
                 verdict = check.execute("PRAGMA integrity_check").fetchone()[0]
@@ -61,9 +76,10 @@ def snapshot(db: Path, out: Path) -> None:
                 raise sqlite3.DatabaseError(f"integrity_check failed on the copy: {verdict}")
             shutil.copyfile(staged, partial)
             partial.replace(out)
+            return lock_s
         finally:
-            staged.unlink(missing_ok=True)
-            partial.unlink(missing_ok=True)
+            for stale in (staged, partial, *raw_files):
+                stale.unlink(missing_ok=True)
 
 
 def prune(dest: Path, keep: int) -> None:
@@ -79,13 +95,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--accept-wal-cost",
         action="store_true",
-        help="required: the copy of the live store holds a read lock for 9-30 minutes, the WAL grows and board writes slow",
+        help="required: the raw copy of the live store holds a read lock while the WAL grows and board writes slow",
     )
     p.add_argument("--config", type=Path, help="the starpulse.toml that names the store, as `serve` reads it")
     args = p.parse_args(argv)
     if not args.accept_wal_cost:
         print(
-            "backup: on the live store this holds a read lock for 9-30 minutes, the WAL grows about 1.4 MB/s and "
+            "backup: on the live store this holds a read lock while the file is copied, the WAL grows about 1.4 MB/s and "
             "StarPulse History WAL Over Bound fires; prefer the newest snapshot, or pass --accept-wal-cost",
             file=sys.stderr,
         )
@@ -104,11 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     args.to.mkdir(parents=True, exist_ok=True)
     out = args.to / f"{PREFIX}{time.strftime('%Y%m%dT%H%M%S')}{SUFFIX}"
     try:
-        snapshot(Path(url.removeprefix("sqlite:///")), out)
+        lock_s = snapshot(Path(url.removeprefix("sqlite:///")), out)
     except (OSError, sqlite3.Error) as exc:
         print(f"backup failed: {exc}", file=sys.stderr)
         return 1
     prune(args.to, args.keep)
     kept = len(list(args.to.glob(f"{PREFIX}*{SUFFIX}")))
+    print(f"backup: read lock held {lock_s:.1f} s", file=sys.stderr)
     print(json.dumps({"copy": str(out), "integrity": "ok", "kept": kept}))
     return 0
