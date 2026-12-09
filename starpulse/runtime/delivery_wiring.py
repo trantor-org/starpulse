@@ -28,6 +28,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
+from starpulse.github.adapters.outbound.installation_token import installation_token
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
@@ -58,6 +59,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
+lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
@@ -93,9 +95,16 @@ def _main_green(config: Config, pins: GitHub, engine: Engine | None) -> MainGree
 
 
 def _forge() -> GitHubForge | None:
-    """The forge the policies write to: GitHub as the token the install holds signs in; none without one."""
+    """The forge the policies write to: GitHub as the token the install holds signs in, a merge as the App; none without
+    a token."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    return GitHubForge(connect(token, caller="policy_forge")) if token else None
+    if not token:
+        return None
+    as_app = lambda: connect(app_jwt(), caller="policy_forge")  # noqa: E731
+    return GitHubForge(
+        connect(token, caller="policy_forge"),
+        lambda repo: connect(installation_token(as_app, repo), caller="policy_merge"),
+    )
 
 
 def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[str, Any]], None] | None:
