@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, HolderInGrace, HolderUnreachable
+from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.board_feed import BoardFeed
@@ -61,13 +62,8 @@ from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
-    ASK_REQUEST,
-    FREEZE_REQUEST,
-    UNFREEZE_REQUEST,
     answer_session,
     attention_reason,
-    request_reason,
-    requested_by,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
@@ -75,11 +71,13 @@ from starpulse.board.model.seam import (
     FLAGGED,
     HELD,
     OPERATOR,
+    LaneRequest,
     TaskEditor,
     TaskReader,
     TaskRememberer,
     Written,
     moved_by,
+    settling,
 )
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
@@ -472,6 +470,7 @@ class TaskActor:
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
         submodules: Callable[[], Sequence[tuple[str, str]]] | None = None,
         log: EventLog | None = None,
+        requests: LaneRequests | None = None,
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
         session_start: Callable[..., None] | None = None,
@@ -658,6 +657,8 @@ class TaskActor:
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
+        #: The request each task asks the actor to carry out, read from its History.
+        self._requests = requests or (LaneRequests.over(log.engine) if log is not None else None)
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
@@ -2099,7 +2100,7 @@ class TaskActor:
         if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
         if "archive_requested" in waits and (dropped := derivation.archive_dropped(self._port, agent)):
-            self._answer_archive(name, dropped, digest)
+            self._answer_archive(agent, dropped, digest)
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             try:
@@ -2119,9 +2120,7 @@ class TaskActor:
                 continue  # the lane outranks the one the dependency leads to and its question is pending: a park drops the question
             evidence, comment = held
             if fact == "move_requested":
-                event = (
-                    f"{event}:{derivation.requested_lane(evidence)}"  # the edge's own id, in the lookup and the History
-                )
+                event = f"{event}:{derivation.requested_lane(self._port, agent)}"  # the edge's own id, in the lookup and the History
                 target = self._moves.get((agent["state"], event))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
@@ -2137,7 +2136,7 @@ class TaskActor:
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
                 if fact in _FREEZES:
-                    self._freeze(agent, fact, evidence)
+                    self._freeze(agent, fact)
                 if fact == "pr_ready":
                     self._notice(
                         self._enqueued,
@@ -2198,13 +2197,15 @@ class TaskActor:
                 self._tried.pop(name, None)  # tried again on the next derivation
         return written.ok
 
-    def _answer_archive(self, name: str, text: str, digest: str) -> None:
+    def _answer_archive(self, agent: dict[str, Any], text: str, digest: str) -> None:
         """Answer an archive request the task's merged pull request dropped with one comment, once per facts `digest`."""
+        name, asked = agent["id"], self._request(agent)
         sent = ("archive_dropped", text, digest)
-        if self._tried.get(name) == sent:
+        if asked is None or self._tried.get(name) == sent:
             return
         self._tried[name] = sent
-        written = self._apply(name, {}, text)
+        with settling(asked.version):
+            written = self._apply(name, {}, text)
         if not written.ok:
             logger.warning("task actor: the dropped archive request of %s was not answered: %s", name, written.output)
             if written.transient:
@@ -2213,14 +2214,15 @@ class TaskActor:
             else:
                 self._refused_by(written)
 
-    def _freeze(self, agent: dict[str, Any], fact: str, request: str) -> None:
+    def _freeze(self, agent: dict[str, Any], fact: str) -> None:
         """Carry out a request to freeze the task or to lift its freeze, or answer it with one comment when the freeze or
         its requester forbids it. Freezing is open to the operator and to an agent on a task a session started; lifting it
         to the operator and the requester the freeze names."""
         name, frozen = agent["id"], agent.get("frozen") or {}
         freezing = fact == "freeze_requested"
-        who = requested_by(request) or "unknown"
-        reason = request_reason(request, FREEZE_REQUEST if freezing else UNFREEZE_REQUEST)
+        if (asked := self._request(agent)) is None:
+            return
+        who, reason = asked.by or "unknown", asked.reason
         changes: dict[str, Any] = {}
         if freezing and frozen:
             text = f"Freeze refused: {name} is already frozen by {frozen['by']}: {frozen['reason']}."
@@ -2242,7 +2244,8 @@ class TaskActor:
         else:
             changes = {"frozen": {}}
             text = f"Unfrozen by {who}: lifted the freeze by {frozen['by']}: {frozen['reason']}"
-        written = self._apply(name, changes, text)
+        with settling(asked.version):  # the freeze keeps the lane, so the answer is the request's own end
+            written = self._apply(name, changes, text)
         if not written.ok:
             logger.warning("task actor: the %s of %s was not written: %s", fact, name, written.output)
             if written.transient:  # not a refusal: the next pass carries the request out
@@ -3504,9 +3507,21 @@ class TaskActor:
         return f"{shipped} and no pull request has its branch, so nothing shipped"
 
     def _asking(self, name: str) -> bool:
-        """Whether the holder's own park is in flight: its newest comment not the actor's is an ask request whose move
-        the derivation has yet to make, carrying the holder's question."""
-        return derivation.newest_note(self._comments({"id": name}) or []).startswith(ASK_REQUEST)
+        """Whether the holder's own park is in flight: the task's pending request is an ask whose move the derivation has
+        yet to make, carrying the holder's question."""
+        agent = self._feed.task(name, lean=True)
+        return agent is not None and getattr(self._request(agent), "kind", "") == "ask"
+
+    def _request(self, agent: dict[str, Any]) -> LaneRequest | None:
+        """The request the task's History holds for the actor to carry out, None when it holds none or cannot be read."""
+        if self._requests is None:
+            return None
+        try:
+            return self._requests.pending(agent["id"], agent.get("entered") or 0.0)
+        except Exception as error:
+            logger.warning("task actor: cannot read the requests of %s: %s", agent["id"], error)
+            self._unsettled = True
+            return None
 
     def _confirmed(self, name: str) -> bool:
         try:

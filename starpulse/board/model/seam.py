@@ -54,8 +54,13 @@ __all__ = [
     "TaskRestorer",
     "TaskRetirer",
     "Written",
+    "LaneRequest",
     "moved_by",
     "moving_event",
+    "request_settled",
+    "requesting",
+    "lane_request",
+    "settling",
 ]
 
 #: Who the page acts for, which it names on every write it makes.
@@ -95,6 +100,51 @@ def moved_by(event: str) -> Generator[None]:
 def moving_event() -> str:
     """The event `moved_by` names, empty outside one."""
     return _MOVING.get()
+
+
+class LaneRequest(NamedTuple):
+    """A request for the task actor to move or freeze the task, which the write made inside `requesting` records as one
+    `LaneRequested` Event of the task's History, and which the actor reads back with the stream `version` that records it."""
+
+    kind: str
+    by: str
+    reason: str
+    lane: str = ""
+    version: int = 0
+
+
+_REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default=None)
+_SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
+
+
+@contextmanager
+def requesting(request: LaneRequest) -> Generator[None]:
+    """Make the write inside the `request` it records."""
+    token = _REQUESTING.set(request)
+    try:
+        yield
+    finally:
+        _REQUESTING.reset(token)
+
+
+def lane_request() -> LaneRequest | None:
+    """The request `requesting` names, None outside one."""
+    return _REQUESTING.get()
+
+
+@contextmanager
+def settling(version: int) -> Generator[None]:
+    """Make the write inside answer the request of stream version `version` without a lane move, which the History records."""
+    token = _SETTLING.set(version)
+    try:
+        yield
+    finally:
+        _SETTLING.reset(token)
+
+
+def request_settled() -> int | None:
+    """The request version `settling` names, None outside one."""
+    return _SETTLING.get()
 
 
 class Written(NamedTuple):

@@ -78,7 +78,9 @@ class StartCriterion(TypedDict):
     evidence: NotRequired[str]
     ask: NotRequired[str]
     #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
-    commit: NotRequired[Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]]
+    commit: NotRequired[
+        Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]
+    ]
     #: Whether an event already heard when the task parks meets the criterion.
     acceptMet: NotRequired[StrictBool]
     #: When the event is expected, as ISO 8601 text.
@@ -191,6 +193,23 @@ class CommentAdded(TypedDict):
     text: str
 
 
+@with_config(_STRICT)
+class LaneRequested(TypedDict):
+    """A request the task actor carries out: `by` who made it, `reason` the words it gives and, for a move, its `lane`."""
+
+    kind: Literal["wait", "ask", "archive", "move", "freeze", "unfreeze"]
+    by: str
+    reason: str
+    lane: NotRequired[str]
+
+
+@with_config(_STRICT)
+class LaneRequestSettled(TypedDict):
+    """The task actor answered the request of the stream version `request` and left the lane as it was."""
+
+    request: int
+
+
 class Claimed(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     assignee: str
@@ -268,6 +287,8 @@ PAYLOADS: dict[str, Any] = {
     "PlanRevised": PlanRevised,
     "TaskFrozen": FrozenEdit,
     "TaskUnfrozen": FrozenEdit,
+    "LaneRequested": LaneRequested,
+    "LaneRequestSettled": LaneRequestSettled,
     "Transitioned": Transitioned,
     "Remapped": Remapped,
     "Archived": Empty,

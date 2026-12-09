@@ -32,7 +32,7 @@ _Entries = Sequence[dict[str, Any]]
 #: A comment that opens as an answer, alone or after the move it requests: one that only quotes the line is none.
 #: Group 1 is the opening of the citation, without which the comment records no answer; group 2 is a proven one
 #: (`PROVEN_CITATION`), never an `agent:` one, which is an agent's own words and meets nothing.
-_ANSWER = re.compile(rf"(?:Move requested: [^.\n]+\. )?Operator answer\b( \()?({PROVEN_CITATION}\):)?")
+_ANSWER = re.compile(rf"Operator answer\b( \()?({PROVEN_CITATION}\):)?")
 
 
 def expect_dates(entries: _Entries) -> list[str]:

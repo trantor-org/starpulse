@@ -12,19 +12,13 @@ from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model import criteria, write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
-from starpulse.board.model.markdown import (
-    ARCHIVE_REQUEST,
-    CLOSE_REASON,
-    FREEZE_REQUEST,
-    MOVE_REQUEST,
-    REQUESTED_BY,
-    UNFREEZE_REQUEST,
-)
+from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
 from starpulse.board.model.seam import (
     AGENT,
     OPERATOR,
     TASK_ACTOR,
     Board,
+    LaneRequest,
     TaskArchiver,
     TaskCompleter,
     TaskCreator,
@@ -34,6 +28,7 @@ from starpulse.board.model.seam import (
     TaskRestorer,
     TaskRetirer,
     Written,
+    requesting,
 )
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
@@ -257,11 +252,24 @@ def _changed(
     return todo
 
 
-def _request_move(todo: dict[str, Any], comment: str, lane: str, who: Who, *, moved: bool, resume: bool) -> str:
+def _request_move(
+    todo: dict[str, Any], comment: str, lane: str, who: Who, *, moved: bool, resume: bool
+) -> tuple[str, LaneRequest | None]:
     if not (moved and (who.actor == OPERATOR or resume)):
-        return comment
+        return comment, None
     todo.pop("status", None)  # the task actor makes the operator's move from the request
-    return f"{MOVE_REQUEST} {lane}. {comment.strip()}".strip()
+    by = OPERATOR if who.actor == OPERATOR else who.created_by
+    return f"Asked to move to {lane}.", LaneRequest("move", by, comment.strip(), lane)
+
+
+def _edited_as(
+    request: LaneRequest | None, edit: TaskEditor, task: str, todo: Mapping[str, Any], comment: str, actor: str
+) -> Written:
+    """`edit`, recording `request` as a typed event beside the comment when the edit makes one."""
+    if request is None:
+        return edit(task, todo, comment, actor=actor)
+    with requesting(request):
+        return edit(task, todo, comment, actor=actor)
 
 
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
@@ -308,7 +316,14 @@ def _edited(
         else agent["state"]
     )
     resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
+    request_to = (
+        None if request.move_to is None else (feed.roles.key_of(request.move_to) or request.move_to.strip().casefold())
+    )
     reasoned = request.reason is not None
+    if request_to is not None and not (
+        who.actor == OPERATOR or (request_to == feed.roles.ready and agent["state"] == feed.roles.waiting)
+    ):
+        raise refusal(403, {"error": "a session asks for a move only to hand a Waiting task back to Ready"})
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
     if reasoned and agent["state"] != lane:
@@ -335,11 +350,13 @@ def _edited(
             current,
             brief=brief,
         )
-        comment = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
+        comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
+        if asked is None and request_to is not None:
+            asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
         if not todo and not comment.strip():
             return Edited(task=task, changed=[])
         write_steps.step("load")
-        written = record_written(feed, task, who, lambda: edit(task, todo, comment, actor=who.actor))
+        written = record_written(feed, task, who, lambda: _edited_as(asked, edit, task, todo, comment, who.actor))
     return _edit_reply(task, todo, written)
 
 
@@ -359,8 +376,13 @@ def _archive_one(
         raise not_held(feed, task)
     requested = who.actor == AGENT and agent["state"] != feed.roles.done
     if requested:
+        # the comment opens as an archive's does, so the board's archive rule asks the same reason of the request
+        asked = LaneRequest("archive", who.created_by, reason.strip())
         written = record_written(
-            feed, task, who, lambda: edit(task, {}, f"{ARCHIVE_REQUEST} {reason.strip()}".strip(), actor=who.actor)
+            feed,
+            task,
+            who,
+            lambda: _edited_as(asked, edit, task, {}, f"{ARCHIVED_PREFIX} {reason.strip()}".strip(), who.actor),
         )
     else:
         written = record_written(feed, task, who, lambda: archive(task, reason, actor=who.actor))
@@ -394,7 +416,6 @@ def _freeze_requested(
     if (agent := held_task(feed, task)) is None:
         raise not_held(feed, task)
     freezing = freeze is not None
-    first = f"{FREEZE_REQUEST} {freeze['reason']}" if freezing else UNFREEZE_REQUEST
     by = OPERATOR if who.actor == OPERATOR else who.created_by
     frozen = agent.get("frozen")
     if (
@@ -403,8 +424,10 @@ def _freeze_requested(
         and (why := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
     ):
         raise refusal(409, {"error": why})
-    comment = f"{first}\n{REQUESTED_BY} {by}"
-    written = record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor))
+    reason = freeze["reason"] if freezing else ""
+    request = LaneRequest("freeze" if freezing else "unfreeze", by, str(reason or ""))
+    comment = f"Asked to freeze, by {by}: {reason}" if freezing else f"Asked to lift the freeze, by {by}."
+    written = record_written(feed, task, who, lambda: _edited_as(request, edit, task, {}, comment, who.actor))
     taken(written)
     return FreezeRequested(task=task, request="freeze" if freezing else "unfreeze")
 

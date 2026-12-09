@@ -222,6 +222,8 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "Released": _released,
     "ClaimRefused": _nothing,
     "PlanRevised": _nothing,
+    "LaneRequested": _nothing,
+    "LaneRequestSettled": _nothing,
     "TaskFrozen": _frozen,
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,

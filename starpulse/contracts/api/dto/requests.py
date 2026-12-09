@@ -122,10 +122,17 @@ class TaskPatchRequest(_Writer):
         description="Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded "
         "on the task as `Closed with a reason: <reason>`, or from Done.",
     )
+    move_to: NonBlank | None = Field(
+        None,
+        description="The lane the task actor is asked to move the task to, as the operator's relayed answer asks: it "
+        "goes with a `comment` that is the answer, and with no `changes.status`.",
+    )
 
     @model_validator(mode="after")
     def _one_write(self) -> TaskPatchRequest:
         changes = self.changes
+        if self.move_to is not None and ("status" in changes or not (self.comment or "").strip()):
+            raise ValueError("a move request names a comment and no changes.status: the task actor makes the move")
         if "assignee" in changes:
             raise ValueError(
                 "a patch never changes `assignee`: `POST /api/tasks/{id}/start` pins the session it starts"
