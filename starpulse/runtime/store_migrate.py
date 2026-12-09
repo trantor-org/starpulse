@@ -51,8 +51,8 @@ logger = logging.getLogger(__name__)
 
 #: What an imported file is renamed to, so the value it held can still be read by hand.
 RETIRED_SUFFIX = ".imported"
-#: The setting that records the old inbox file carried into the store, so a second run copies nothing.
-INBOX_CARRIED = "github_inbox_carried"
+#: The checkpoint that records the old inbox file carried into the store, so a second run copies nothing.
+INBOX_CARRIED = "github-inbox-carried"
 #: How long a migrate waits on the live server's write lock, in seconds: far past the server's own 30 s wait, as a
 #: refold that gave up mid-release left the store at a revision the live release lacked (2026-11-28). The release's
 #: migrate budget bounds the whole run.
@@ -239,13 +239,13 @@ def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
 
 def _carry_inbox(log: EventLog, pattern: str) -> None:
 
-    if log.setting(INBOX_CARRIED) is not None:
+    if log.checkpoints.load(INBOX_CARRIED)[0] is not None:
         return
     files = sorted(glob.glob(pattern))
     for file in files:
         logger.info("migrate: carried the GitHub inbox from %s: %s", file, carry_over(log.engine, Path(file)))
     if files:
-        log.set_setting(INBOX_CARRIED, pattern)
+        log.checkpoints.save(INBOX_CARRIED, 0, pattern)
 
 
 def _import_setting(log: EventLog, key: str, file: Path, field: str) -> None:

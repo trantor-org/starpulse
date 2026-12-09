@@ -12,7 +12,7 @@ from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
-from starpulse.event_log.readmodel.tables import board_keys, machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
@@ -20,6 +20,10 @@ _STUB = (
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
 )
 
+
+#: Each alias a Task lists beside the Task, in the rows `ix_tasks_aliased` holds.
+_ALIASES = func.json_each(tasks.c.aliases).table_valued("value")
+_ALIASED = tasks.c.aliases != literal_column("'[]'")
 
 _mt = machine_tasks.c
 #: A machine row's columns as read: its machine and its task's key first, which order the rows.
@@ -68,9 +72,11 @@ class ReadModel:
         with self._reading() as db:
             if found := rows.load(db, task_id) or rows.load_any_case(db, task_id):
                 return found
-            named = db.execute(
-                select(board_keys.c.task_id).where(board_keys.c.token.in_((task_id, task_id.lower())))
-            ).scalar()
+            named = db.execute(select(tasks.c.id).where(tasks.c.uuid == task_id)).scalar()
+            if named is None:
+                named = db.execute(
+                    select(tasks.c.id).where(_ALIASED, _ALIASES.c.value.in_((task_id, task_id.lower())))
+                ).scalar()
             return None if named is None else rows.load(db, named)
 
     def tasks(self, ids: Collection[str]) -> dict[str, Row]:
@@ -177,10 +183,10 @@ class ReadModel:
         return {alias: item["id"] for item in self._summaries(queries.titled()) for alias in item["aliases"]}
 
     def alias_names(self) -> list[str]:
-        """Every alias a Task lists, archived Tasks included, from the narrow key table: reading them off the wide
+        """Every alias a Task lists, archived Tasks included, from `ix_tasks_aliased`: reading them off the wide
         task rows scanned every one of them, minutes when the pages were not cached. They come back as one row: sqlite3
         retakes the GIL for each row it hands over."""
-        joined = select(func.group_concat(board_keys.c.token, "\n")).where(board_keys.c.kind == "alias")
+        joined = select(func.group_concat(_ALIASES.c.value, "\n")).where(_ALIASED)
         with self._reading() as db:
             return str(db.execute(joined).scalar() or "").splitlines()
 

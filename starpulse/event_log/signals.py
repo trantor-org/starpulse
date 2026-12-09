@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.tables import events, settings, worker_state
+from starpulse.event_log.tables import checkpoints, events, settings, worker_state
 from starpulse.event_log.wake import StopEvent
 
 def read_value(connection: sqlite3.Connection, sql: str) -> Any:
@@ -84,6 +84,12 @@ HEAD = f"SELECT max(id) FROM {events.name}"
 def setting(key: str) -> str:
     """The value kept under settings `key`: what a follower of another process's revision reads."""
     return f"SELECT value FROM {settings.name} WHERE key = '{key}'"
+
+
+def checkpoint(name: str) -> str:
+    """The position of the checkpoint `name`: what a follower of another process's revision reads."""
+    quoted = name.replace("'", "''")
+    return f"SELECT position FROM {checkpoints.name} WHERE name = '{quoted}'"
 
 
 def state_version(name: str) -> str:

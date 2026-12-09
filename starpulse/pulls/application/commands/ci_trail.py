@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 MACHINE = "ci"
 ACTOR = "github"
+#: The pull request's own machine, which the events consumer drops suite passes from; a pass in this trail is its pass.
+PULL_MACHINE = "github-pull-request"
 #: Conclusions of a finished check suite that fail a push; cancelled, skipped, neutral and stale suites decide nothing.
 _FAILED = frozenset({"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"})
 _DECIDING = _FAILED | {"SUCCESS"}
@@ -181,6 +183,11 @@ def steps(pull: PullHistory, *, seen_at: float, floor: float = 0.0) -> list[Step
     return out
 
 
+def _targets(step: Step) -> tuple[tuple[str, str], ...]:
+    """The machines `step` moves, with the suffix that keeps its event id apart on each."""
+    return ((MACHINE, ""), (PULL_MACHINE, ":pull")) if step.event == "CHECKS_PASSED" else ((MACHINE, ""),)
+
+
 class CiTrail:
     """Publishes each task's pull request steps to `machine:events`, once each, for the Board child's projector to fold."""
 
@@ -208,19 +215,21 @@ class CiTrail:
                     floor = step.at
                     if step.event_id in self._published:
                         continue
-                    if (
+                    refused = any(
                         events.publish(
-                            MACHINE,
+                            machine,
                             step.event,
                             actor=ACTOR,
                             task=task,
                             now=step.at,
-                            event_id=step.event_id,
+                            event_id=step.event_id + suffix,
                             data=step.data,
                             log=self._log,
                         )
                         is None
-                    ):
+                        for machine, suffix in _targets(step)
+                    )
+                    if refused:
                         logger.warning("ci trail: the log refused %s; %s resumes at the next poll", step.event_id, task)
                         break
                     self._published.add(step.event_id)

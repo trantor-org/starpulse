@@ -12,7 +12,7 @@ from collections.abc import Iterable
 
 from sqlalchemy import Connection, delete, insert, select
 
-from starpulse.event_log.tables import settings
+from starpulse.event_log.tables import checkpoints
 
 KINDS = ("durable", "derived", "ephemeral", "dead")
 _DURABLE = (
@@ -22,7 +22,6 @@ _DURABLE = (
     "tasks",
     "task_criteria",
     "task_comments",
-    "board_keys",
     "machine_tasks",
     "lane_changes",
     "signal_folds",
@@ -63,7 +62,7 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("leases",), "dead"),
+    **dict.fromkeys(("leases", "board_keys"), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
@@ -80,8 +79,8 @@ READERS: dict[str, str] = {
     "lane_changes": "lane history, conformance replay and the board import",
     "learned_steps": "run graphs drawn from the steps seen",
     "stream_events": "the event store's optimistic-concurrency writes and projections",
-    "checkpoints": "each log reader's resume position",
-    "settings": "operator settings and reader cursors",
+    "checkpoints": "each log reader's resume position and each derived family's stamp",
+    "settings": "operator settings",
     "worker_state": "worker status and the series `/metrics` relays",
     "scheduler_runs": "scheduler admission and its run metrics",
     "retired_tasks": "task reads of a retired task",
@@ -112,7 +111,6 @@ READERS: dict[str, str] = {
     "tasks": "the Board and task views",
     "task_criteria": "the task view and the task actor",
     "task_comments": "the task view",
-    "board_keys": "task lookup by any of its names",
     "machine_tasks": "the Board's lanes",
     "milestones": "the milestone views",
     "github_inbox": "the GitHub webhook consumer",
@@ -136,20 +134,20 @@ def stamp_of(*inputs: str) -> str:
 
 
 def _key(family: str) -> str:
-    return f"derived_stamp:{family}"
+    return f"derived-stamp:{family}"
 
 
 def is_stamped(db: Connection, family: str, stamp: str) -> bool:
     """Whether the family's tables were folded under `stamp`: a store with no stamp row was not."""
-    return db.execute(select(settings.c.value).where(settings.c.key == _key(family))).scalar() == stamp
+    return db.execute(select(checkpoints.c.state).where(checkpoints.c.name == _key(family))).scalar() == stamp
 
 
 def clear_stamp(db: Connection, family: str) -> None:
     """Drop the family's stamp: the first write of a refold, which takes the write lock and opens the transaction its
     DDL then runs in, so the tables are swapped in whole or not at all."""
-    db.execute(delete(settings).where(settings.c.key == _key(family)))
+    db.execute(delete(checkpoints).where(checkpoints.c.name == _key(family)))
 
 
 def write_stamp(db: Connection, family: str, stamp: str) -> None:
     """Record `stamp` as the one the family was folded under, in the transaction that swaps its tables in."""
-    db.execute(insert(settings).values(key=_key(family), value=stamp, updated_at=time.time()))
+    db.execute(insert(checkpoints).values(name=_key(family), position=0, state=stamp, saved_at=time.time()))

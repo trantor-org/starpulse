@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, Engine, delete, insert, select
 from sqlalchemy.exc import IntegrityError
 
+from starpulse.event_log.pull_links import pull_id
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
 from starpulse.event_log.tables import task_links
@@ -80,7 +81,13 @@ class TaskLinks:
             )[0]
             db.execute(
                 insert(task_links).values(
-                    task_id=task, role=role, ref=ref, requested_by=requested_by, at=stored.at, event_id=stored.event_id
+                    task_id=task,
+                    role=role,
+                    ref=ref,
+                    requested_by=requested_by,
+                    at=stored.at,
+                    event_id=stored.event_id,
+                    pull_request_id=pull_id(ref),
                 )
             )
             return StoredLink(task, role, ref, requested_by, stored.at, stored.event_id), True

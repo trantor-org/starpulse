@@ -1706,7 +1706,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
-            "notices": {},
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
             "archive": _archiver(shelf, gate),

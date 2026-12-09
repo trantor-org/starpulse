@@ -41,7 +41,6 @@ __all__ = [
     "MilestoneLister",
     "MilestoneReader",
     "MoveWriter",
-    "NOTICES",
     "OPERATOR",
     "RETRO_MARKER",
     "TaskArchiver",
@@ -291,10 +290,6 @@ class Attacher(Protocol):
     ) -> None: ...
 
 
-NOTICES = ("enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
-"""The names of the board's notice hooks (`Board.notices`), each run by the config command of the same name."""
-
-
 @dataclass(frozen=True)
 class Board:
     """What the server reads and writes of a board."""
@@ -372,17 +367,6 @@ class Board:
     """Returns an archived doc to the board's docs."""
     move_doc: DocMover
     """Moves an open doc to another folder under the board's docs."""
-    notices: Mapping[str, Callable[..., None]]
-    """The hooks that tell the board what the task actor did to a task, each given the task's id, one for every name in
-    `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.
-
-    - `enqueued`: read its ready pull request in Review, to put it in the merge queue; the task stays in Review.
-    - `closed`: moved it to Done, so the board can file what follows the close.
-    - `archived`: archived it, so the board can close the pull requests the task leaves open.
-    - `frozen`: froze or unfroze it, or stored a link on a frozen task, so the board can post the freeze on the pull
-      requests the task references.
-    - `halted`: wrote or cleared its `frozen` fact, given also `freeze` or `thaw`, so the holder session is halted in
-      place or resumed."""
     attach: Attacher
     """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index, docs=True)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction. `docs` imports the doc files on disk into the index and warms the parsed-doc cache, so only the child that serves doc reads sets it."""
     reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext

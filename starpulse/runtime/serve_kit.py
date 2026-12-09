@@ -11,7 +11,7 @@ from typing import Any
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import NOTICES, Board, Written
+from starpulse.board.model.seam import Board, Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
@@ -79,7 +79,6 @@ def refusing(**fields: Any) -> Board:
         "archive_doc": _refused,
         "restore_doc": _refused,
         "move_doc": _refused,
-        "notices": dict.fromkeys(NOTICES, _nothing),
         "attach": _nothing,
         **fields,
     }

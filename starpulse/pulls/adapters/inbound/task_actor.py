@@ -31,7 +31,7 @@ lane or checked criteria, a pull request, an event it waits on, or its deadline.
 waits on `deps_done` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
 holds no such task). A dependency Done or Archived is met. The start derivation reads every open
 task not unchanged since the actor's checkpoint once as recovery and logs each move it makes as a defect: a move the
-events should have made before it. The checkpoint (`CHECKPOINT` worker state) keeps the digest of the facts each task was
+events should have made before it. The checkpoint (`CHECKPOINT`) keeps the digest of the facts each task was
 last derived on, saved while the actor runs and again on a clean stop; a start derives only the tasks whose digest
 differs, and every open task when no checkpoint is readable or the lanes' waits and moves changed since it.
 """
@@ -238,7 +238,7 @@ _YIELD_S = 2.0
 _MERGE_YIELD_S = 30.0
 #: The worker state holding the digest of the facts each task was last derived on, and of the waits and moves it was
 #: derived under, so a start derives only the tasks that changed since.
-CHECKPOINT = "pulls.task_actor_checkpoint"
+CHECKPOINT = "pulls:task-actor"
 #: Bumped when a fact function reads something new or reads it differently: a checkpoint of another revision is unread.
 _FACTS_REVISION = 8
 #: Seconds between two saves of the checkpoint while the actor runs.
@@ -451,7 +451,6 @@ class TaskActor:
         wall: Callable[[], float] = time.time,
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
-        notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         link: Callable[[str, str], None] = lambda _task, _url: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
@@ -614,14 +613,9 @@ class TaskActor:
         self._accepts: dict[
             str, frozenset[str]
         ] = {}  # a task -> the subjects whose park accepts an event recorded before it
-        #: The board's notice hooks (`Board.notices`); a name `notices` lacks tells no one.
-        self._released = notices.get("released") or (self._wake_released if idle == IN_PROCESS else _ignore)
-        self._closed = notices.get("closed", _ignore)
-        self._milestone_closed = notices.get("milestone_closed", _ignore)
-        self._halted = notices.get("halted", _ignore)
-        self._archived = notices.get("archived", _ignore)
-        self._frozen = notices.get("frozen", _ignore)
-        self._returned = notices.get("returned") or (self._wake_nudge if idle == IN_PROCESS else _ignore)
+        #: The in-process wakes of a release and a send-back; any other `idle` wakes no one.
+        self._released = self._wake_released if idle == IN_PROCESS else _ignore
+        self._returned = self._wake_nudge if idle == IN_PROCESS else _ignore
         self._link = link
         self._answer_link = answer_link
         self._answer_start = answer_start
@@ -629,7 +623,6 @@ class TaskActor:
         #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
         self._titles_linked: set[str] = set()
         self._alive = alive
-        self._enqueued = notices.get("enqueued", _ignore)
         #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
         self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
         #: The lanes that wait on a task's Start Criteria.
@@ -1507,7 +1500,7 @@ class TaskActor:
         if self._log is None:
             return {}
         try:
-            _, kept = self._log.state(CHECKPOINT)
+            kept = self._log.checkpoints.held(CHECKPOINT)
         except Exception:  # the actor runs without the checkpoint a read cannot give: a notice, never a refused start
             logger.exception("task actor: cannot read the checkpoint")
             return {}
@@ -1524,7 +1517,7 @@ class TaskActor:
         if facts == self._kept:
             return
         try:
-            self._log.put_state(CHECKPOINT, {"rules": self._rules, "facts": facts})
+            self._log.checkpoints.save(CHECKPOINT, 0, {"rules": self._rules, "facts": facts})
         except Exception:  # the next save keeps it; a database error is a notice, not part of the derivation
             logger.exception("task actor: cannot keep the checkpoint")
             self._derived_moved.set()
@@ -2137,13 +2130,6 @@ class TaskActor:
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
                 if fact in _FREEZES:
                     self._freeze(agent, fact)
-                if fact == "pr_ready":
-                    self._notice(
-                        self._enqueued,
-                        name,
-                        "was ready but its pull request was not enqueued",
-                        on_failure=lambda: self._tried.pop(name, None),  # tried again on the next derivation
-                    )
                 return False
             merged = derivation.merged_at(self._port, agent) if fact in _MERGE_FACTS else None
             roles = self._feed.roles
@@ -2253,10 +2239,6 @@ class TaskActor:
                 self._tried.pop(name, None)
             else:
                 self._refused_by(written)
-        elif changes:
-            self._notice(self._frozen, name, "was written but the board was not told")
-            verdict = "freeze" if changes["frozen"] else "thaw"
-            self._notice(lambda task: self._halted(task, verdict), name, f"had its session {verdict} notice fail")
 
     def _log_unready(self, agent: dict[str, Any]) -> None:
         """Log once per change the condition that keeps a working task's open pull request from being ready."""
@@ -3857,10 +3839,7 @@ class TaskActor:
                     on_failure=lambda: self.holder_ended(name, unreachable=True),
                 )
             if target == roles.done:
-                self._notice(self._closed, name, "was closed but the board was not told")
                 self._close_milestone(name)
-            if self._is_closed(target):
-                self._notice(self._archived, name, "was archived but the board was not told")
             return True
         logger.warning("task actor: %s was not moved to %s: %s", name, target, written.output)
         moved = False
@@ -3901,7 +3880,7 @@ class TaskActor:
             self._refusals[written.rule or OTHER_REFUSAL] += 1
 
     def _close_milestone(self, name: str) -> None:
-        """Publish `MILESTONE_CLOSED` and queue the board's archive hook when the move of `name` to Done left its milestone
+        """Publish `MILESTONE_CLOSED` when the move of `name` to Done left its milestone
         no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open."""
         roles = self._feed.roles
         agent = self._feed.task(name, lean=True)
@@ -3913,11 +3892,6 @@ class TaskActor:
                 return
         if self._log is not None:
             machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
-        self._notice(
-            lambda _task: self._milestone_closed(milestone),
-            name,
-            f"closed milestone {milestone} but the board was not told",
-        )
 
     def _is_closed(self, target: str) -> bool:
         roles = self._feed.roles
@@ -4093,14 +4067,14 @@ class TaskActor:
     def _notice(
         self, hook: Callable[[str], None], name: str, missed: str, on_failure: Callable[[], None] | None = None
     ) -> None:
-        """Queue the board's `parked` or `closed` hook for a task the actor just moved, to run after the
-        move releases the actor's lock; a failure is logged, then `on_failure` runs."""
+        """Queue the in-process wake of a task the actor just moved, to run after the move releases the actor's lock; a
+        failure is logged, then `on_failure` runs."""
         self._hooked = True
 
         def run() -> None:
             try:
                 hook(name)
-            except Exception:  # the move stands; a board hook is a notice, not part of the write
+            except Exception:  # the move stands; a wake is not part of the write
                 logger.exception("task actor: %s %s", name, missed)
                 if on_failure is not None:
                     on_failure()

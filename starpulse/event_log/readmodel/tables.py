@@ -11,7 +11,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    MetaData,
     String,
     Table,
     Text,
@@ -19,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 
-metadata = MetaData()
+from starpulse.event_log.tables import metadata  # the read model keys tasks to milestones, so it shares their metadata
 
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
 #: last Event folded in, which is the cursor a delta read resumes from.
@@ -46,7 +45,7 @@ tasks = Table(
     Column("state_id", String(36), nullable=True),
     Column("priority", String, nullable=False),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
-    Column("milestone_id", String, nullable=True),
+    Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     Column("assignee", String, nullable=False),
     Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
@@ -114,6 +113,8 @@ tasks = Table(
     Index("ix_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
     #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.
     Index("ix_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
+    #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
+    Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
@@ -134,8 +135,8 @@ Index(
     sqlite_where=text("archived = 1"),
 )
 
-#: One row per name besides its key that a Task answers to: its stored UUID (`kind` uuid) and each alias it lists.
-#: `task_id` is the Task's `id`.
+#: Dead: the names each Task answered to besides its key, which `tasks.id` and `tasks.aliases` now give. Nothing writes or
+#: reads it; a later release drops it.
 board_keys = Table(
     "board_keys",
     metadata,

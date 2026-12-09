@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import cache
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
@@ -15,7 +15,7 @@ from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.tables import board_keys, comments, criteria, tasks
+from starpulse.event_log.readmodel.tables import comments, criteria, tasks
 from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
@@ -59,15 +59,6 @@ _DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid
 _DROP_CRITERIA = delete(criteria).where(criteria.c.task_id == bindparam("task"))
 _DROP_COMMENTS = delete(comments).where(comments.c.task_id == bindparam("task"))
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
-_KEPT = func.json_each(bindparam("keep")).table_valued("value")
-_DROP_NAMES = delete(board_keys).where(
-    or_(board_keys.c.task_id == bindparam("task"), board_keys.c.task_id == bindparam("key")),
-    board_keys.c.token.not_in(select(_KEPT.c.value)),
-)
-_KEYS = sqlite.insert(board_keys)
-_NAME = _KEYS.on_conflict_do_update(
-    index_elements=["token"], set_={"task_id": _KEYS.excluded.task_id, "kind": _KEYS.excluded.kind}
-)
 _INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
@@ -175,7 +166,6 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     if replacing:
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in replacing])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
-    _name(db, items)
     task_uuid.move(db, moved)
 
 
@@ -196,20 +186,6 @@ def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     for key in sorted(wanted - found.keys()):
         log.warning("a Task names milestone %s, which no milestone has: it folds to no milestone", key)
     return found
-
-
-def _name(db: Connection, items: list[tuple[Row, int, str]]) -> None:
-    """Keep in `board_keys` the names each Task answers to besides its key; a name it still has keeps its row's id."""
-    names, dropped = [], []
-    for row, _, uuid in items:
-        held = [("uuid", row["uuid"]), *(("alias", alias) for alias in row["aliases"])]
-        names += [{"token": token, "task_id": uuid, "kind": kind} for kind, token in held if token]
-        dropped.append({"task": uuid, "key": row["id"], "keep": json.dumps([token for _, token in held])})
-    db.execute(
-        _DROP_NAMES, dropped
-    )  # a row folded under the key before its Task gave a UUID named the Task by that key
-    if names:
-        db.execute(_NAME, names)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:

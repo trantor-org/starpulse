@@ -82,7 +82,7 @@ OTHER_TYPE = "other"
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
 NO_EVENT_HELP = "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active or whose settled holder a running shell keeps busy, never one only waiting for an event or the admission gate; no series when none."
 
-#: The setting the counts and states are saved under, with the last entry of each stream they cover.
+#: The checkpoint the counts and states are saved under, with the last entry of each stream they cover.
 CHECKPOINT = "conformance:checkpoint"
 #: Raised when what a checkpoint holds, or how an entry is counted, changes, so an older one is replayed over.
 CHECKPOINT_VERSION = 8
@@ -538,7 +538,7 @@ class Conformance:
         if held["cursors"] == self._saved:
             return
         try:
-            log.set_setting(CHECKPOINT, held)
+            log.checkpoints.save(CHECKPOINT, max(held["cursors"].values(), default=0), held)
         except Exception:
             logger.warning("conformance: cannot save the checkpoint", exc_info=True)
             self._moved.set()
@@ -567,7 +567,7 @@ class Conformance:
                 exc_info=True,
             )
         try:
-            held = log.setting(CHECKPOINT)
+            held = log.checkpoints.held(CHECKPOINT)
             first = {stream: log.first(stream) for stream in _STREAMS}
         except Exception:
             logger.warning("conformance: cannot read the checkpoint; replaying the retained log", exc_info=True)
