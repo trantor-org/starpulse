@@ -4413,6 +4413,11 @@ export interface components {
              */
             reason?: string | null;
             /**
+             * @description The lane the task actor is asked to move the task to, as the operator's relayed answer asks: it goes with a `comment` that is the answer, and with no `changes.status`.
+             * @default null
+             */
+            move_to?: string | null;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
@@ -4464,6 +4469,11 @@ export interface components {
              * @default null
              */
             reason?: string | null;
+            /**
+             * @description The lane the task actor is asked to move the task to, as the operator's relayed answer asks: it goes with a `comment` that is the answer, and with no `changes.status`.
+             * @default null
+             */
+            move_to?: string | null;
         };
         /**
          * TaskRun

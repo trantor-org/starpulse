@@ -5,7 +5,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.seam import HELD
+from starpulse.board.model.seam import HELD, LaneRequest
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
 from starpulse.pulls.model.task_actor.derivation import Roles
@@ -53,6 +53,9 @@ class ActorFacts:
 
     def comments(self, agent: dict[str, Any]) -> list[str] | None:
         return self._actor._comments(agent)
+
+    def request(self, agent: dict[str, Any]) -> LaneRequest | None:
+        return self._actor._request(agent)
 
     def dependency_needs(self, name: str) -> Sequence[str]:
         try:

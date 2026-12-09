@@ -52,7 +52,7 @@ from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
-from starpulse.board.model.markdown import ARCHIVE_REQUEST, DEPENDENCY_REMOVED
+from starpulse.board.model.markdown import DEPENDENCY_REMOVED
 from starpulse.board.model.policy import Policy, guards_of, profile_matrix
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
@@ -73,6 +73,7 @@ from starpulse.board.model.seam import (
     TaskRestorer,
     TaskRetirer,
     Written,
+    lane_request,
 )
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.doc_links import upcast
@@ -1110,7 +1111,7 @@ def _editor(
 
         # A comment changes no field a rule judges, and the comment that names a refusal must land;
         # an archive request is judged, as the archive it asks for is.
-        asked = any(text.strip().startswith(ARCHIVE_REQUEST) for text in texts)
+        asked = (request := lane_request()) is not None and request.kind == "archive"
         judged = guard if changes or asked else replace(guard, rules=())
         if audit:
             judged, actor = replace(judged, types=()), TASK_ACTOR

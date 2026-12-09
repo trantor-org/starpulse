@@ -17,7 +17,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
 from starpulse.board.model.entry import keyed
-from starpulse.board.model.seam import OPERATOR, Written, moving_event
+from starpulse.board.model.markdown import ARCHIVED_PREFIX
+from starpulse.board.model.seam import OPERATOR, Written, lane_request, moving_event, request_settled
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel import rows
@@ -199,10 +200,6 @@ def _comment_events(before: Record, after: Record) -> list[Event]:
     return events
 
 
-#: What an archive comment opens with, ahead of the reason.
-ARCHIVED_PREFIX = "Archived:"
-
-
 def _events(
     before: Record, after: Record | None, note: str, key_of: Callable[[object], str | None] = keyed
 ) -> list[Event]:
@@ -222,6 +219,17 @@ def _events(
     if (before.get("assignee") or "") != (after.get("assignee") or ""):
         held = after.get("assignee")
         events.append(("Claimed", {"assignee": held}) if held else ("Released", {}))
+    return events
+
+
+def _request_events() -> list[Event]:
+    """The `LaneRequested` of the request the write is made for, and the `LaneRequestSettled` of the one it answers."""
+    events: list[Event] = []
+    if request := lane_request():
+        payload = {"kind": request.kind, "by": request.by, "reason": request.reason}
+        events.append(("LaneRequested", payload | ({"lane": request.lane} if request.lane else {})))
+    if (version := request_settled()) is not None:
+        events.append(("LaneRequestSettled", {"request": version}))
     return events
 
 
@@ -287,6 +295,8 @@ def appended(
             history.key_of(row["state"]), row["plan"], after.get("plan") or "", write.unstarted or ()
         ):
             found.append(("PlanRevised", {"ordinal": revisions() + 1, "reason": write.reason}))
+        if task.casefold() == write.task.casefold():  # last, so a move in the same write is older than its request
+            found += _request_events()
         return found
 
     history.append(

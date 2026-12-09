@@ -584,6 +584,11 @@ Scheduler and the task actor, which all call those verbs.
 - A plan rewrite on a started task also appends `PlanRevised` (`ordinal`, `reason`, counted per task from 1), after the
   `FieldsEdited` it accompanies. The `PATCH /api/tasks/{id}` change `planReason` carries the reason; the edit is refused without it.
   The fold ignores the Event; a Task's `planRevisions` field reports the count.
+- A request the task actor carries out (`wait`, `ask`, `archive`, `move`, `freeze` or `unfreeze`) appends `LaneRequested` (`kind`,
+  `by`, `reason` and a move's `lane`) last in the write that makes it, beside a plain comment; the actor answers a request that
+  leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
+  until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/tasks/{id}` takes a `move_to` lane
+  with a `comment` to ask for a move on an operator's relayed answer. The fold ignores both Events.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
   History is refused: `starpulse import-board` and `starpulse parity --import` give a file its `TaskImported`.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails

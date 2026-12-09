@@ -2,20 +2,19 @@
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
 from starpulse.board.model.ask_rules import refusal as ask_refusal
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.markdown import (
-    ANSWER_COMMENT,
-    ASK_REQUEST,
-    WAIT_REQUEST,
-)
+from starpulse.board.model.markdown import ANSWER_COMMENT
 from starpulse.board.model.seam import (
+    LaneRequest,
     TaskEditor,
     TaskReader,
+    requesting,
 )
 from starpulse.bridge.last_event import readable
 from starpulse.contracts.api.dto.errors import Refusal, refusal
@@ -52,10 +51,12 @@ def _lifecycle_edit(
     plan: Callable[[dict[str, Any]], dict[str, Any]],
     *,
     moves: bool = True,
+    request: LaneRequest | None = None,
 ) -> Parked:
     """Move `task` to `column` in one `edit` of the fields `plan` draws from its current record, as `who`.
 
     With `moves` false the edit writes no lane: it is a request, and `column` is the lane the task actor is asked for.
+    The `request` an edit makes is recorded with it as one typed event.
 
     The board's rules judge the record the edit makes, so a refusal raises their reason and skill with nothing written;
     a `plan` that refuses raises its own. An edit the board accepts that leaves the task out of `column` is a 409
@@ -65,7 +66,8 @@ def _lifecycle_edit(
         if (current := read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
         changes = {**({"status": column_status(column)} if moves else {}), **plan(current)}
-        written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
+        with requesting(request) if request else nullcontext():
+            written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
         if (
             moves
             and written.ok
@@ -217,12 +219,9 @@ def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
     return {"needsAttention": "", "ask": None} if str(current.get("needsAttention") or "").strip() else {}
 
 
-def _wait_on_operator(reason: Any, *, parked: bool) -> tuple[str, OperatorAsk]:
-    """The request comment that asks the task actor to put the task in front of the operator with `reason` as the question,
-    and the four-field ask `reason` is; one outside the ask's shape is refused naming the field it lacks.
-
-    A task already `parked` in Needs attention takes the bare question, as the actor's move would have written it: a
-    request left standing would park the task again once the operator returns it to work."""
+def _wait_on_operator(reason: Any) -> tuple[str, OperatorAsk]:
+    """The question that asks the task actor to put the task in front of the operator, and the four-field ask `reason` is;
+    one outside the ask's shape is refused naming the field it lacks."""
     if not _nonblank(reason):
         raise refusal(400, {"error": "operator needs the reason, in text, that only the operator can clear"})
     try:
@@ -234,7 +233,7 @@ def _wait_on_operator(reason: Any, *, parked: bool) -> tuple[str, OperatorAsk]:
             400, {"error": f"invalid request: {where}: {fault['msg']}", "schema": ASK.json_schema()}
         ) from error
     text = render(ask)
-    return (text if parked else f"{ASK_REQUEST} {text}"), ask
+    return text, ask
 
 
 def _ask_key(ask: OperatorAsk) -> tuple[str, tuple[str, ...]]:
@@ -298,9 +297,9 @@ def park_task(
     """Request that the task actor park the In Progress `task` for `reason` (`untilTask`, `until` or `operator`), whose
     wait `value` names.
 
-    The reason picks the request and writes its gate and request comment in one edit, and no lane: `untilTask` adds
+    The reason picks the request and writes its gate and a comment in one edit, and no lane: `untilTask` adds
     dependencies (a `TASK-N#K` entry also records the criterion needed), `until` writes the Start Criteria field and a
-    `Wait requested:` comment, and `operator` writes an `Ask requested:` comment holding the question. The task actor
+    typed wait request, and `operator` writes a typed ask request holding the question. The task actor
     moves the task to Waiting or Needs attention, and the board's rules judge that move.
 
     A Review or Needs attention task is parked on a task or an event the same way, as a request. Its holder's own
@@ -333,16 +332,21 @@ def park_task(
     requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
     ask: OperatorAsk | None = None
     if reason == "operator":
-        asked, ask = _wait_on_operator(value, parked=parked)
+        asked, ask = _wait_on_operator(value)
     else:
-        asked = (
-            comment
-            if reason == "untilTask"
-            else (f"{WAIT_REQUEST} {comment or 'its start criteria'}" if requested else comment)
-        )
+        asked = comment if reason == "untilTask" or not requested else comment or "its start criteria"
+    # a task already parked in Needs attention takes the bare question: a request left standing would park it again once
+    # the operator returns it to work
+    request = None
+    if reason == "operator" and not parked:
+        request, asked = LaneRequest("ask", who.created_by, asked), "Asked to put this in front of the operator."
+    elif reason == "until" and requested:
+        request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
     plans = {
         "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_on_task(current),
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _operators_ask(current, ask),
     }
-    return _lifecycle_edit(feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready)
+    return _lifecycle_edit(
+        feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready, request=request
+    )

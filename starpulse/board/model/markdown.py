@@ -48,27 +48,11 @@ def render(record: Record) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def requested_by(request: str) -> str:
-    """Who a freeze or unfreeze `request` comment names as its requester, else empty."""
-    found = re.search(rf"(?m)^{re.escape(REQUESTED_BY)} (.+)$", request)
-    return found.group(1).strip() if found else ""
-
-
-def request_reason(request: str, marker: str) -> str:
-    """The words a `marker` request comment gives, without its `Requested by:` line."""
-    return request.removeprefix(marker).partition(f"\n{REQUESTED_BY}")[0].strip(" :\n")
-
-
-#: The openers of the comments a park writes: the task actor reads the newest one as a request to move the task.
-WAIT_REQUEST = "Wait requested:"
-ASK_REQUEST = "Ask requested:"
-ARCHIVE_REQUEST = "Archive requested:"
-MOVE_REQUEST = "Move requested:"
-FREEZE_REQUEST = "Freeze requested:"
-UNFREEZE_REQUEST = "Unfreeze requested:"
+#: What an archive comment, and an agent's request to archive, opens with ahead of the reason.
+ARCHIVED_PREFIX = "Archived:"
 #: The opener of the note an archive writes on each dependent it unlinks: a note, never a request, so a request stays the newest.
 DEPENDENCY_REMOVED = "Removed dependency on"
-#: The line a freeze or unfreeze request ends on: who asked, written by the server, so the task actor records and checks it.
+#: The line a close with a reason ends on: who asked, written by the server.
 REQUESTED_BY = "Requested by:"
 NO_MERGE = "No merge needed:"
 #: A comment the reopening check writes once its failure clears without a change: the earlier merge is the delivery again.

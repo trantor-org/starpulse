@@ -17,21 +17,15 @@ from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
     ARCHIVE_ANSWER,
-    ARCHIVE_REQUEST,
-    ASK_REQUEST,
     DEPENDENCY_REMOVED,
-    FREEZE_REQUEST,
-    MOVE_REQUEST,
     NO_MERGE,
     REDELIVER_ANSWER,
     REOPEN_CLEARED,
-    UNFREEZE_REQUEST,
     WAIT_ANSWER,
-    WAIT_REQUEST,
     attention_reason,
 )
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.board.model.seam import HELD, MERGE_EVIDENCE
+from starpulse.board.model.seam import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import render
 from starpulse.github.model.pulls import cited_pull, pull_url
 
@@ -51,8 +45,8 @@ ARCHIVE_DROPPED = "Archive request dropped:"
 ANSWERED_NOTE = "Answered:"
 #: The opening of the comment the actor writes when an agent's own answer leaves a task in Needs attention.
 UNPROVEN_NOTE = "Answer not accepted:"
-#: The comment the actor writes beside a request it leaves standing: a request it cannot act on stays the pending one.
-ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE, DEPENDENCY_REMOVED)
+#: The notes the actor writes itself, which a read of the newest comment (`_opens`) passes over.
+_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE, DEPENDENCY_REMOVED)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
@@ -98,6 +92,7 @@ class TaskFacts(Protocol):
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
     def comments(self, agent: Agent) -> list[str] | None: ...
+    def request(self, agent: Agent) -> LaneRequest | None: ...
     def dependency_needs(self, name: str) -> Sequence[str]: ...
     def unfinished(self, name: str) -> tuple[str, ...]: ...
     def started(self, name: str) -> bool: ...
@@ -282,9 +277,9 @@ def nothing_to_fix(facts: TaskFacts, agent: Agent) -> bool:
     `REOPEN_CLEARED`, the reopening check's word that its failure cleared, or the holder's session settles on one that
     opens `NO_MERGE`, the holder finding nothing to fix. The merge alone is no proof, and the holder's statement alone
     none while it may still be at work."""
-    if _requested(REOPEN_CLEARED)(facts, agent) is not None:
+    if _opens(REOPEN_CLEARED)(facts, agent) is not None:
         return True
-    return facts.settling(agent["id"]) and _requested(NO_MERGE)(facts, agent) is not None
+    return facts.settling(agent["id"]) and _opens(NO_MERGE)(facts, agent) is not None
 
 
 def work_floor(facts: TaskFacts, agent: Agent) -> float:
@@ -621,28 +616,33 @@ def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return listed, f"Sent back: open criteria {listed}"
 
 
-def newest_note(texts: list[str]) -> str:
-    """The task's newest comment not written by the actor, which a request opens."""
-    return next((text.strip() for text in reversed(texts) if not text.startswith(ACTOR_NOTES)), "")
+def _opens(marker: str) -> Callable[[TaskFacts, Agent], Held]:
+    """The fact that the task's newest comment, the actor's own notes aside, opens with `marker`: the comment and its words."""
 
-
-def _requested(marker: str) -> Callable[[TaskFacts, Agent], Held]:
-    """The fact that the task's newest comment not written by the actor is a request `marker` opens: its words, the
-    comment a move makes."""
-
-    def requested(facts: TaskFacts, agent: Agent) -> Held:
+    def opens(facts: TaskFacts, agent: Agent) -> Held:
         if (texts := facts.comments(agent)) is None:
             facts.unsettled()
             return None
-        newest = newest_note(texts)
+        newest = next((text.strip() for text in reversed(texts) if not text.startswith(_NOTES)), "")
         return (newest, newest.removeprefix(marker).strip()) if newest.startswith(marker) else None
+
+    return opens
+
+
+def _requested(kind: str) -> Callable[[TaskFacts, Agent], Held]:
+    """The fact that the task's pending request is of `kind`: the request's version, and its words, the comment a move
+    makes."""
+
+    def requested(facts: TaskFacts, agent: Agent) -> Held:
+        request = facts.request(agent)
+        return (f"{kind}:{request.version}", request.reason) if request is not None and request.kind == kind else None
 
     return requested
 
 
-wait_requested = _requested(WAIT_REQUEST)
-ask_requested = _requested(ASK_REQUEST)
-_archive_comment = _requested(ARCHIVE_REQUEST)
+wait_requested = _requested("wait")
+ask_requested = _requested("ask")
+_archive_comment = _requested("archive")
 
 
 def _own_pull_states(facts: TaskFacts, agent: Agent) -> set[str] | None:
@@ -652,7 +652,7 @@ def _own_pull_states(facts: TaskFacts, agent: Agent) -> set[str] | None:
 
 
 def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
-    """The comment that answers the task's newest `ARCHIVE_REQUEST` when an own pull request merged: the request
+    """The comment that answers the task's pending archive request when an own pull request merged: the request
     abandons work that landed, so it is never carried out and its requester is told."""
     if _archive_comment(facts, agent) is None or "MERGED" not in (_own_pull_states(facts, agent) or ()):
         return None
@@ -660,7 +660,7 @@ def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
 
 
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
-    """The task's newest `ARCHIVE_REQUEST` comment, else at its session's settle the answer that chose archive to the
+    """The task's pending archive request, else at its session's settle the answer that chose archive to the
     closed-unmerged ask, so the choice archives whether or not the session wrote the request. An open own pull request
     does not hold it: the `archived` hook closes the pull request. A merged one drops it (`archive_dropped`)."""
     if held := _archive_comment(facts, agent):
@@ -675,27 +675,26 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     if (texts := facts.comments(agent)) is None:
         return None
     answer = closed_answer(texts, closed[1])
-    return (f"{ARCHIVE_REQUEST} {answer}", answer) if answer and ARCHIVE_ANSWER.match(answer) else None
+    return (f"archive:{answer}", answer) if answer and ARCHIVE_ANSWER.match(answer) else None
 
 
-freeze_requested = _requested(FREEZE_REQUEST)
-unfreeze_requested = _requested(UNFREEZE_REQUEST)
+freeze_requested = _requested("freeze")
+unfreeze_requested = _requested("unfreeze")
 
 
-def requested_lane(request: str) -> str:
-    """The lane a `Move requested: <lane>. <words>` comment names."""
-    return request.removeprefix(MOVE_REQUEST).partition(".")[0].strip()
+def requested_lane(facts: TaskFacts, agent: Agent) -> str:
+    """The lane the task's pending move request names."""
+    request = facts.request(agent)
+    return request.lane if request is not None else ""
 
 
 def move_requested(facts: TaskFacts, agent: Agent) -> Held:
-    """The operator's move request when it is the newest comment: the request, and the words after its lane, which the
-    move records (a request with none is recorded as made at the operator's request)."""
-    held = _requested(MOVE_REQUEST)(facts, agent)
+    """The operator's pending move request: the request, and the words it gives, which the move records (a request with
+    none is recorded as made at the operator's request)."""
+    held = _requested("move")(facts, agent)
     if held is None:
         return None
-    return held[0], held[0].partition(".")[
-        2
-    ].strip() or f"Moved to {requested_lane(held[0])} at the operator's request."
+    return held[0], held[1] or f"Moved to {requested_lane(facts, agent)} at the operator's request."
 
 
 def deps_done(facts: TaskFacts, agent: Agent) -> Held:
