@@ -16,7 +16,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.signals import setting
+from starpulse.event_log.signals import checkpoint
 from starpulse.event_log.tables import signal_folds
 from starpulse.event_log.tables import stays as stays_table
 from starpulse.event_log.wake import StopEvent
@@ -31,7 +31,7 @@ __all__ = ["CURSOR", "VIEWS", "SignalFolds", "changed"]
 log = logging.getLogger(__name__)
 
 #: The settings key holding the revision every fold at or below it has been counted into the skill-cost series.
-CURSOR = "skill_cost_cursor"
+CURSOR = "signal-folds:skill-cost"
 _COUNTED = "counted"
 _COUNTED_CALLS = "counted_calls"
 #: The key of each task that entered a board state since `since`.
@@ -48,7 +48,7 @@ def changed(events: EventLog, after: int, views: Iterable[str], since: float = 0
 
     A revision is taken and committed with its fold under one write lock, so a mark taken from this never skips a
     session; a session an export advanced again comes back."""
-    through = events.setting(REVISION) or 0
+    through = events.checkpoints.load(REVISION)[0] or 0
     wanted = tuple(views)
     query = (
         select(signal_folds.c.view, signal_folds.c.result)
@@ -120,8 +120,8 @@ class SignalFolds:
         sessions, so a session an export advanced during the pass is the next pass's. Raises when the database does."""
         if self._titled is None:
             return 0
-        cursor = self._events.setting(CURSOR) or 0
-        through = self._events.setting(REVISION) or 0
+        cursor = self._events.checkpoints.load(CURSOR)[0] or 0
+        through = self._events.checkpoints.load(REVISION)[0] or 0
         if through <= cursor:
             return 0
         columns = ("harness", "session", "first_at", "last_at", "folded_through", "result")
@@ -140,7 +140,7 @@ class SignalFolds:
                     else:
                         skill_cost.add_session(*session_increase(before, row.result))
                     self._keep(db, view, row)
-        self._events.set_setting(CURSOR, through)
+        self._events.checkpoints.save(CURSOR, through)
         self._events.put_state(skill_cost.STATE, skill_cost.exposition())
         return len(rows) + len(calls)
 
@@ -174,4 +174,4 @@ class SignalFolds:
 
     def follow(self, stop: StopEvent) -> None:
         """Run `catch_up` each time another process moves the signal revision, until `stop` is set."""
-        self._events.run_on_wake(stop, self.catch_up, "skill cost catch-up failed", setting(REVISION))
+        self._events.run_on_wake(stop, self.catch_up, "skill cost catch-up failed", checkpoint(REVISION))

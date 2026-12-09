@@ -21,7 +21,7 @@ __all__ = ["CURSOR", "SEEN", "STATE", "SliceMetrics", "metrics_of"]
 
 STATE = "slice_metrics.exposition"
 SEEN = "slice_metrics.observed"
-CURSOR = "slice_metrics_cursor"
+CURSOR = "slice-metrics"
 
 _LABELS = ["profile", "kind", "size"]
 _STEP_BUCKETS = (5, 10, 15, 25, 40, 55, 70, 90, 120, 170, 250, 400, 600, 1_000, 2_000, 5_000, 10_000)
@@ -64,7 +64,7 @@ class SliceMetrics:
         self._seen = set(observed)
         for record in observed.values():
             self._count(*record)
-        after = events.setting(CURSOR)
+        after = events.checkpoints.load(CURSOR)[0]
         if after is None:  # first start: no backfill
             after = events.last(lane_events.STREAM) or 0
         self._tail = events.tail(lane_events.STREAM, after=after)
@@ -112,7 +112,7 @@ class SliceMetrics:
         self._wte.labels(profile, kind, size).observe(wte)
 
     def _keep(self) -> None:
-        self._events.set_setting(CURSOR, self._tail.cursor)
+        self._events.checkpoints.save(CURSOR, self._tail.cursor or 0)
         self._events.put_state(STATE, generate_latest(self._registry).decode())
 
 

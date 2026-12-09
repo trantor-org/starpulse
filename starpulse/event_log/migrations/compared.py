@@ -1,13 +1,12 @@
 """What autogenerate and the drift test compare a store at head against: every declared metadata, and the objects the
 chain and the metadata disagree on left out."""
 
-from starpulse.event_log.readmodel import metadata as readmodel_metadata
 from starpulse.event_log.store import metadata as store_metadata
 from starpulse.event_log.tables import metadata
 from starpulse.github.adapters.outbound import cursors, queue  # noqa: F401 - declare their tables on the inbox's metadata
 from starpulse.github.adapters.outbound.inbox import metadata as github_metadata
 
-METADATA = [metadata, store_metadata, readmodel_metadata, github_metadata]
+METADATA = [metadata, store_metadata, github_metadata]  # the read model's tables are in the first
 #: A column the release before this one still reads, so a later migration drops it (expand/contract).
 _LEGACY_COLUMN = ("tasks", "meta")
 

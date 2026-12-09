@@ -38,7 +38,7 @@ PULLS = "pulls."
 ANSWERS = "pulls.answers"
 METRICS = "pulls.metrics"
 #: The worker state holding, by stream, the id of the last entry a replay handed over: the `follow_events` streams.
-CURSOR = "pulls.cursor"
+CURSOR = "pulls:cursor:"
 
 
 class Publisher:
@@ -193,7 +193,7 @@ def follow_events(
     published meanwhile would wait behind it. So each stream has a second thread on a `Tail.live` taken before the
     replay starts, which reads only what is appended from then on. A lock per stream lets one entry run at a time.
 
-    The replay keeps its cursor in the `CURSOR` worker state before each poll, once the batch before is handed over. A
+    The replay keeps its cursor in the `CURSOR` checkpoint of its stream before each poll, once the batch before is handed over. A
     write that finds the store locked is retried after `RETRY_DELAY` until it lands, so a lock never ends the replay.
     With `resume` (the pull store holds records) it starts after that cursor, so a restart reads only what was
     appended since; without it (a new or wiped store) it reads the whole retention again to rebuild the store."""
@@ -210,7 +210,7 @@ def follow_events(
             cursor = self.cursor
             while cursor != self.kept:
                 try:
-                    log.put_state_entry(CURSOR, self.stream, cursor)
+                    log.checkpoints.save(CURSOR + self.stream, cursor or 0)
                     self.kept = cursor
                 except OperationalError as exc:  # another writer holds the store past its busy wait; a raise ends the replay
                     if "database is locked" not in str(exc):
@@ -229,13 +229,11 @@ def follow_events(
 
         tail.run(locked, stop)
 
-    _, kept = log.state(CURSOR) if resume else (0, None)
-    cursors = kept if isinstance(kept, dict) else {}
     threads = []
     for stream, handle in handlers.items():
         lock = threading.Lock()
         live = Tail.live(log, stream)
-        replay = Kept(log, stream, after=int(cursors.get(stream) or 0))
+        replay = Kept(log, stream, after=(log.checkpoints.load(CURSOR + stream)[0] or 0) if resume else 0)
         for kind, tail in (("replay", replay), ("live", live)):
             name = f"pull-events-{stream}-{kind}"
             threads.append(threading.Thread(target=run, args=(stream, handle, lock, tail), name=name, daemon=True))

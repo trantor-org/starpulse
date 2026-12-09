@@ -7,6 +7,8 @@ its family rebuilds under its own stamp (the read model has none).
 """
 
 import time
+from collections.abc import Mapping
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Connection, Engine, func, or_, select
@@ -39,9 +41,25 @@ class Checkpoints:
         except ValidationError:
             return row.position, None
 
-    def save(self, name: str, position: int, model: BaseModel | None = None, *, conn: Connection | None = None) -> None:
-        """Keep `position` (and `model`, the state a reader built up to it) as `name`'s checkpoint, in place of the last.
-        `conn` joins the caller's transaction; without it the save commits on its own."""
+    def held(self, name: str, *, conn: Connection | None = None) -> Any:
+        """The state last saved for `name` as plain data, None when nothing or no state was saved: for a reader that keeps
+        a mapping or a text, not a model."""
+        if conn is None:
+            with self.engine.connect() as db:
+                return self.held(name, conn=db)
+        return conn.execute(select(checkpoints.c.state).where(checkpoints.c.name == name)).scalar()
+
+    def save(
+        self,
+        name: str,
+        position: int,
+        model: BaseModel | Mapping[str, Any] | str | None = None,
+        *,
+        conn: Connection | None = None,
+    ) -> None:
+        """Keep `position` (and `model`, the state a reader built up to it: a model, or plain data `held` gives back) as
+        `name`'s checkpoint, in place of the last. `conn` joins the caller's transaction; without it the save commits on
+        its own."""
         if conn is None:
             with self.engine.begin() as db:
                 self.save(name, position, model, conn=db)
@@ -49,7 +67,7 @@ class Checkpoints:
         values = {
             "name": name,
             "position": position,
-            "state": None if model is None else model.model_dump(mode="json"),
+            "state": model.model_dump(mode="json") if isinstance(model, BaseModel) else model,
             "saved_at": time.time(),
         }
         insert = sqlite.insert(checkpoints).values(**values)

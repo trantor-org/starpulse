@@ -1290,7 +1290,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request
   merged before the task's latest entry to that lane (a post-merge send back) is the shipped work and does not hold
   the fact. A state may declare `waits: {pr_ready: REVIEW}` to move its tasks to Review once a pull request is ready.
-  A Review state may map it to a route whose target is Review itself: the task stays and the board's `enqueued` command runs once per distinct evidence.
+  A Review state may map it to a route whose target is Review itself: the task stays in Review.
   A task moved from `review` to its working lane holds, for each pull request it cites, the head it was moved on: an open
   pull request still on that head is the reviewed work, so the fact does not hold for it until a push changes the head
   or the lane changes (the actor remembers it in memory only, so a restart clears it).
@@ -1433,7 +1433,7 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   they are half or more of
   `starpulse_board_in_progress_tasks`, and Ready work waits; it never moves a task.
 - `starpulse_task_actor_hook_since_timestamp_seconds`: when the oldest call still queued or running on the actor's hook
-  queue (such as a holder nudge, pin or end, or a park, release or close hook) was queued; 0 when none. A closed-lane end
+  queue (such as a holder nudge, pin or end, or a release or send-back wake) was queued; 0 when none. A closed-lane end
   handed to its own end threads is not counted. The `starpulse-hook-queue-wait` rule notifies when that is over 600
   seconds ago for 5 minutes.
 

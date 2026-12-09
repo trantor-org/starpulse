@@ -1,7 +1,6 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
-import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
@@ -18,8 +17,6 @@ from starpulse.event_log.store import EventStore, StaleVersion
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held
 lazy from starpulse.sessions.identity import same_session
-
-logger = logging.getLogger(__name__)
 
 #: The forge adapters by instance name: the one place a URL turns into a change reference and back.
 type Forges = Mapping[str, GitHubAdapter]
@@ -130,10 +127,8 @@ def write_link(
     forges: Forges,
     read: TaskReader,
     store: EventStore,
-    frozen: Callable[[str], None],
 ) -> dict[str, Any]:
-    """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`. A link written to a frozen task tells `frozen`, so the new pull request gets the freeze's check;
-    a raise is logged."""
+    """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token, read, store)
     ref, who = _text(_target(request, forges)), f"session:{request.harness}:{request.session}"
     try:
@@ -153,11 +148,6 @@ def write_link(
         raise LinkRefused(
             "links-moved", {"error": f"{handle}'s links moved while this was written: send it again"}
         ) from None
-    if written and (read(handle) or {}).get("frozen"):  # the file, not the read model, which lags a committed freeze
-        try:
-            frozen(handle)
-        except Exception:
-            logger.exception("the frozen hook for %s failed after its link %s was stored", handle, ref)
     if written:
         feed.relinked(handle)
     return _link(link, handle, forges)
@@ -171,7 +161,6 @@ def answer_link(
     forges: Forges,
     read: TaskReader,
     store: EventStore,
-    frozen: Callable[[str], None],
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
     is published under and its data, naming the `request`."""
@@ -180,7 +169,7 @@ def answer_link(
         request = LinkAsk.model_validate(
             {key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask}
         )
-        link = write_link(request, token, feed, tasks, links, forges, read, store, frozen)
+        link = write_link(request, token, feed, tasks, links, forges, read, store)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault

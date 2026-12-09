@@ -276,7 +276,8 @@ milestones = Table(
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
-#: written with its `link-written` event on the `task-link` stream of that UUID, in one transaction.
+#: written with its `link-written` event on the `task-link` stream of that UUID, in one transaction. `pull_request_id` is
+#: the `pull_requests` row `ref` names, null until the pull store saves it and once the prune deletes it; `ref` stays.
 task_links = Table(
     "task_links",
     metadata,
@@ -287,8 +288,10 @@ task_links = Table(
     Column("requested_by", String, nullable=False),
     Column("at", Float, nullable=False),
     Column("event_id", String, nullable=False),
+    Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="SET NULL"), nullable=True),
     UniqueConstraint("task_id", "role", "ref"),
     Index("ix_task_links_ref", "ref", "role"),
+    Index("ix_task_links_pull_request", "pull_request_id"),
     Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text("role = 'delivers'")),
 )
 
@@ -312,7 +315,7 @@ doc_index = Table(
 #: One view's fold of one harness session, as plain JSON: the persisted result the analytics views combine, and no
 #: signal behind it. A session has a `ledger` row (the state its next export folds from), the `calls`, `cost` and
 #: `spend` results, and the skill-cost worker's `counted` and `counted_calls` rows. `folded_through` is the revision of the write that made
-#: the row, taken from the `signal_folds_revision` setting. `basis` is dead, written as empty: the baseline squash drops
+#: the row, taken from the `signal-folds:revision` checkpoint. `basis` is dead, written as empty: the baseline squash drops
 #: the column. `first_at` and `last_at` are the times of the session's first and last signal.
 signal_folds = Table(
     "signal_folds",

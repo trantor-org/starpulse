@@ -300,7 +300,6 @@ def start_delivery(
                 {"github": GitHubAdapter()},
                 board.read,
                 EventStore(log.engine),
-                board.notices.get("frozen", lambda _task: None),
             ),
             answer_start=lambda ask: answer_start(
                 ask,
@@ -314,7 +313,6 @@ def start_delivery(
             memories=feed.actor_memories,
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
-            notices=board.notices,
             idle=IN_PROCESS,
             resume=_resumer(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             end=harness.end_with(config.bridge.end),

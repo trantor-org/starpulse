@@ -3,7 +3,7 @@
 A session has three rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads), the
 `cost` result the views combine, and `calls`, the totals the session series count
 (`flow_metrics.model.steps.session_totals`), rewritten together with each export that touches it. No per-step result is
-stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the settings under the write
+stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the checkpoints under the write
 lock, so a reader holding the revision it last saw finds every session an export advanced since.
 
 An export reads its session's fold in one snapshot and folds without the store's write lock, so the store's other writers
@@ -40,7 +40,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.tables import settings, signal_fold_parts, signal_folds
+from starpulse.event_log.tables import checkpoints, signal_fold_parts, signal_folds
 from starpulse.flow_metrics.adapters.outbound import stays, traces
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
@@ -53,8 +53,8 @@ log = logging.getLogger(__name__)
 #: Held by the one export or `close` folding, from the read of its session's fold to the write of it.
 _TURN = threading.Lock()
 
-#: The settings key counting the writes of `signal_folds`; the highest `folded_through` of any row.
-REVISION = "signal_folds_revision"
+#: The checkpoint counting the writes of `signal_folds`, as its position; the highest `folded_through` of any row.
+REVISION = "signal-folds:revision"
 #: The view that holds a session's ledger state, and the views its results are kept under.
 LEDGER = "ledger"
 VIEWS = ("calls", "cost")
@@ -184,12 +184,14 @@ class SessionLedger:
             times = [s.time for s in batch]
             first_at = min([*times, held.first_at] if held else times)
             last_at = max([*times, held.last_at] if held else times)
-            revision = (db.execute(select(settings.c.value).where(settings.c.key == REVISION)).scalar() or 0) + 1
-            counter = sqlite.insert(settings).values(key=REVISION, value=revision, updated_at=time.time())
+            revision = (
+                db.execute(select(checkpoints.c.position).where(checkpoints.c.name == REVISION)).scalar() or 0
+            ) + 1
+            counter = sqlite.insert(checkpoints).values(name=REVISION, position=revision, saved_at=time.time())
             db.execute(
                 counter.on_conflict_do_update(
-                    index_elements=[settings.c.key],
-                    set_={"value": counter.excluded.value, "updated_at": counter.excluded.updated_at},
+                    index_elements=[checkpoints.c.name],
+                    set_={"position": counter.excluded.position, "saved_at": counter.excluded.saved_at},
                 )
             )
             db.execute(

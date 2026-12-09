@@ -173,7 +173,7 @@ absent or fails to start, and the inbox keeps every delivery.
 1. Each consumer keeps its own state per delivery in `github_inbox_state`: `pending`, `done`, `skipped` or `dead`.
 2. `pull_request` opened, reopened, closed and merged give `PR_OPENED`, `PR_REOPENED`, `PR_CLOSED` and `PR_MERGED`, and
    an edit that changed the body gives `PR_EDITED`, which asks the store to read that pull request from GitHub;
-   `check_suite` completed gives `CHECKS_PASSED` or `CHECKS_FAILED`, and a failed `check_run` gives `CHECKS_FAILED`. The
+   a failed `check_suite` or `check_run` gives `CHECKS_FAILED` (a passing suite gives none: the ci trail writes `CHECKS_PASSED`). The
    event id is a SHA-256 over repository, number, event type and the head or merge SHA (the check suite id for
    `CHECKS_*`), so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
    the pull request URL.
