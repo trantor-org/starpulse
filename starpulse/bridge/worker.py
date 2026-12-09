@@ -37,7 +37,6 @@ from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log import outbox
 from starpulse.event_log.event_log import Entry, EventLog, Tail
-from starpulse.event_log.follower_lag import DELIVERY, Behind
 from starpulse.event_log.stream import SUBJECT_PREFIX
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
@@ -172,12 +171,13 @@ def start(
     publisher = Publisher(url, stream, stream_subjects(board))
     subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, reach, running)
     delivery: Delivery | None = None
+    mailbox: JetStreamMailbox | None = None
     if route:
         link = Publisher(url, stream, stream_subjects(board))
+        mailbox = JetStreamMailbox(link, stream)
         delivery = Delivery(
-            JetStreamMailbox(link, stream),
+            mailbox,
             route,
-            behind=Behind(log, DELIVERY),
             **({"running": running} if running else {}),
         )
         link.listen(
@@ -190,7 +190,10 @@ def start(
     published = Published()
     events_name = f"starpulse-events-{board}"
     events_stream = JetStreamStream(url, events_name, [f"{SUBJECT_PREFIX}>"])
-    consumer_lag = ConsumerLag(events_name, events_stream)
+    lagged = [(events_name, events_stream, events_stream.consumers)]
+    if delivery and mailbox:
+        lagged.append((stream, mailbox, delivery.stuck))
+    consumer_lag = ConsumerLag(*lagged)
     threading.Thread(
         target=outbox.follow, args=(log, events_stream, stop), name="bridge-event-outbox", daemon=True
     ).start()

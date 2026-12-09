@@ -312,7 +312,6 @@ def start_delivery(
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(harness, board.read),
-            faulted=board.faulted,
             live=live,
             main_green=_main_green(config, pins, log.engine if log is not None else None),
             owner_source=config.owner_source,

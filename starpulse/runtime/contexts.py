@@ -192,14 +192,14 @@ def default_starters(
 
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
-        from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
+        from starpulse.bridge.board_changes import BoardChanges
         from starpulse.runtime import buckets
         from starpulse.runtime.writer_followers import feed_followers
 
         return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
             followers=feed_followers(adapters, buckets.state(config)), ready=shared.publish,
-            snapshots=SnapshotStore(log.engine), go=go,
+            snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
 
     def scheduler(own: threading.Event) -> Callable[[], None]:

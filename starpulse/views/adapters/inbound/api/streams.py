@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
+from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer
 from starpulse.views.adapters.inbound.api.table import Stream
 from starpulse.views.application.queries.responses import _error
@@ -29,7 +30,7 @@ _ATTACH_READS = 8
 
 
 class Unattachable(Exception):
-    """No stored snapshot's deltas could be attached to: the caller answers 503 and the page retries."""
+    """No Board changes could be attached to: the caller answers 503 and the page retries."""
 
 
 def _attach(attempt: Callable[[], Any]) -> Any:
@@ -99,7 +100,7 @@ class Streams:
 
     def task_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
         """The task changes after stream `position`, each as a `next` event of `render`'s text; a 410 whose error code is
-        `REREAD` when the store no longer holds the deltas after `position`."""
+        `REREAD` when the stream no longer holds the changes after `position`."""
         return self._changes(
             request, position, "the task list", lambda name, data: self._task_change(render, name, data)
         )
@@ -139,7 +140,7 @@ class Streams:
                 except queue.Empty:
                     yield _PING
                     break
-                if change is None:  # the log was renumbered: the page reconnects
+                if change is None:  # the changes connection was lost: the page reconnects at its position
                     changes.task_done()
                     return
                 unmarked = True
@@ -193,7 +194,7 @@ class Streams:
             return answer(request, _error("too many open streams; retry shortly"), 503, retry_after=_STREAM_RETRY_S)
         try:
             stream = open_stream()
-        except Unattachable:
+        except Unattachable, Unavailable:
             request.scope[PLACE].give()
             return answer(request, _error("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S)
         return Events(request, stream) if isinstance(stream, Stream) else stream
@@ -203,7 +204,7 @@ class Streams:
     ) -> Generator[bytes]:
         """The frames of each delta in `missed`, a ping that marks them replayed, then of each that arrives on `changes`,
         pinging once `_PING_S` pass with no byte sent, however many changes this stream draws nothing for; ends when the
-        log was renumbered."""
+        changes connection was lost."""
         for change in missed:
             yield from frames(*change)
         yield _PING
@@ -216,7 +217,7 @@ class Streams:
                 change = changes.get(timeout=max(0.0, due - time.monotonic()))
             except queue.Empty:
                 continue
-            if change is None:  # the log was renumbered: the page reconnects for the body of the new numbering
+            if change is None:  # the changes connection was lost: the page reconnects at its position
                 changes.task_done()
                 return
             try:

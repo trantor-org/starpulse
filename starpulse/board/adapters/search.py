@@ -880,7 +880,10 @@ class SearchIndex:
             "documents": [settings.rerank_document.replace("{document}", document) for document in documents],
         }
         try:
-            with urllib.request.urlopen(self._request(settings.rerank_url, body), timeout=_RERANK_TIMEOUT) as response:
+            with (
+                trace.get_tracer("starpulse").start_as_current_span("rerank", attributes={"documents": len(documents)}),
+                urllib.request.urlopen(self._request(settings.rerank_url, body), timeout=_RERANK_TIMEOUT) as response,
+            ):
                 scored = {item["index"]: float(item["relevance_score"]) for item in json.load(response)["results"]}
             return [scored[index] for index in range(len(documents))]
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:

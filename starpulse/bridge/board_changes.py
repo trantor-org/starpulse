@@ -1,0 +1,141 @@
+"""The Board's live changes on a JetStream stream: the Board writer publishes each card change it folds, and the API
+worker's pages and subscriptions resume from a stream position.
+
+The stream keeps the newest `KEEP` messages. A reader past them is refused (`attach` answers None) and its client reads the
+tasks table again.
+"""
+
+import contextlib
+import json
+import logging
+import queue
+import threading
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, TypeVar
+
+from nats.errors import MaxPayloadError
+from nats.js.api import ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
+
+from starpulse.bridge.publisher import Publisher, Unavailable
+from starpulse.event_log.readmodel.changes import KEEP, Attached, Change
+
+logger = logging.getLogger(__name__)
+
+PREFIX = "changes."
+SUBJECTS = f"{PREFIX}>"
+_PUBLISH_S = 5.0
+_ATTACH_S = 10.0
+T = TypeVar("T")
+
+
+class BoardChanges:
+    def __init__(self, url: str, board: str, keep: int = KEEP) -> None:
+        self._name = f"starpulse-changes-{board}"
+        config = StreamConfig(
+            name=self._name,
+            subjects=[SUBJECTS],
+            retention=RetentionPolicy.LIMITS,
+            storage=StorageType.FILE,
+            max_msgs=keep,
+        )
+        self._link = Publisher(url, self._name, [SUBJECTS], config=config)
+        #: Names each message `<writer>-<n>`: a batch sent again after a failure carries the ids of the ones that did land,
+        #: and the stream drops those.
+        self._writer, self._sent = uuid.uuid4().hex, 0
+        #: The queue of each attachment open. A failed call drops the connection, and every subscription on it with it.
+        self._open: list[queue.Queue] = []
+        self._lock = threading.Lock()
+
+    def _run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
+        """`Publisher.run`, which tells every attachment open (a `None` on its queue) when a call failed: its page
+        reattaches at its position, as nothing more reaches a subscription the dropped connection held."""
+        try:
+            return self._link.run(operation)
+        except Unavailable:
+            with self._lock:
+                lost, self._open = self._open, []
+            for stream in lost:
+                stream.put(None)
+            raise
+
+    def save(self, changes: Sequence[Change]) -> int:
+        """Publish `changes` in order, and return the stream position of the newest. Raises `Unavailable` when the server
+        did not take them all: the caller sends the same changes again. A change over the server's size limit is logged and
+        left out, as it would never land."""
+        batch = [
+            (f"{self._writer}-{self._sent + n}", f"{PREFIX}{kind}", json.dumps(data).encode())
+            for n, (kind, data) in enumerate(changes, 1)
+        ]
+
+        async def publish(js: Any) -> int:
+            head = 0
+            for msg_id, subject, body in batch:
+                try:
+                    head = (await js.publish(subject, body, headers={"Nats-Msg-Id": msg_id}, timeout=_PUBLISH_S)).seq
+                except MaxPayloadError:
+                    logger.error(
+                        "StarPulse: the Board change %s is over the server's size limit and is not published", subject
+                    )
+            return head
+
+        head = self._run(publish)
+        self._sent += len(batch)
+        return head
+
+    def head(self) -> int:
+        """The position of the newest change, 0 while there is none."""
+        return self._run(lambda js: self._last(js))
+
+    async def _last(self, js: Any) -> int:
+        return (await js.stream_info(self._name)).state.last_seq
+
+    def attach(self, after: int) -> Attached | None:
+        """The changes after position `after`, and the queue of each one after those; None when the stream no longer holds
+        the changes after `after`, or never reached it, and the caller reads the tasks table again."""
+        missed: list[Change] = []
+        live: queue.Queue = queue.Queue()
+        caught, cursor = threading.Event(), after
+
+        async def subscribe(js: Any) -> Any:
+            state = (await js.stream_info(self._name)).state
+            last = state.last_seq
+            if after > last or after + 1 < state.first_seq:
+                return None
+            if after == last:
+                caught.set()
+
+            async def receive(message: Any) -> None:
+                nonlocal cursor
+                seq = message.metadata.sequence.stream
+                if seq <= cursor:  # an ordered consumer that reset replays from the stream's first message
+                    return
+                cursor = seq
+                change = (message.subject.removeprefix(PREFIX), json.loads(message.data))
+                if seq <= last:
+                    missed.append(change)
+                else:
+                    live.put(change)
+                if seq >= last:
+                    caught.set()
+
+            config = ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=after + 1)
+            return await js.subscribe(SUBJECTS, stream=self._name, cb=receive, ordered_consumer=True, config=config)
+
+        subscription = self._run(subscribe)
+        if subscription is None:
+            return None
+        with self._lock:
+            self._open.append(live)
+
+        def close() -> None:
+            with self._lock:
+                if live in self._open:
+                    self._open.remove(live)
+            with contextlib.suppress(Unavailable):  # the connection is gone, and its consumer with it
+                self._run(lambda _js: subscription.unsubscribe())
+
+        if not caught.wait(_ATTACH_S):
+            close()
+            raise Unavailable(f"the changes after {after} did not arrive within {_ATTACH_S} s")
+        return missed, live, close

@@ -81,13 +81,13 @@ from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Services
 lazy from starpulse.board.adapters.search import SearchIndex
+lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -281,7 +281,7 @@ def serve_page(
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
         github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
     )
-    snapshots = Snapshots(SnapshotStore(log.engine), log, stop)
+    snapshots = Snapshots(BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board))
     gc.callbacks.append(PAUSES.callback)
     bound_full_collections()
     # a deploy reinstalls the venv under this process, so it serves a copy of the build it started with

@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.feed.keep import Keep, local_midnight
-from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
+from starpulse.event_log.readmodel.changes import Changes
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.machine_ties import derive
 
@@ -60,9 +60,7 @@ RULES: dict[str, tuple[str, ...]] = {
 
 
 class HeldSnapshot:
-    def __init__(
-        self, feed: BoardFeed, clock: Callable[[], float] = time.time, store: SnapshotStore | None = None
-    ) -> None:
+    def __init__(self, feed: BoardFeed, clock: Callable[[], float] = time.time, store: Changes | None = None) -> None:
         self._feed, self._clock, self._store = feed, clock, store
         self._unsaved: list[tuple[str, dict]] = []  # the changes a failed save left
         self._changes = (
@@ -126,13 +124,13 @@ class HeldSnapshot:
             self._folding = False
             self._feed.unsubscribe(self._changes)
 
-    def take_over(self, store: SnapshotStore) -> None:
+    def take_over(self, store: Changes) -> None:
         """Become the writer of `store` from here on: a standby snapshot (built with no store) folds every change the feed
         publishes and stores none, and this stores an empty `snapshot` delta, the first one a started writer stores, then
         each change after it. Safe from any thread: the writer thread does it in order with the folds."""
         self._changes.put((_TAKE_OVER, {"store": store}))  # type: ignore[arg-type]
 
-    def _attach(self, store: SnapshotStore) -> None:
+    def _attach(self, store: Changes) -> None:
         self._store = store
         if self._stale:
             self._rebuilt([_STARTED])

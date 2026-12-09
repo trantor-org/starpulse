@@ -80,8 +80,12 @@ class DocIndex:
 
     def highest(self) -> int:
         """The number of the highest id the index holds, archived docs included."""
-        numbers = (entry.key.removeprefix("doc-") for entry in self._rows())
-        return max((int(number) for number in numbers if number.isdigit()), default=0)
+        if self.engine is None:
+            return 0
+        with self.engine.connect() as db:
+            ids = db.execute(select(doc_index.c.key)).scalars()
+            numbers = (doc.removeprefix("doc-") for doc in ids)
+            return max((int(number) for number in numbers if number.isdigit()), default=0)
 
     def set_names(self, entries: Iterable[Entry]) -> None:
         """Give each entry's path its `names`; a path with no row, its doc moved since the entry was read, gets none."""

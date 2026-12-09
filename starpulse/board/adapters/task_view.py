@@ -66,6 +66,10 @@ class TaskView:
         dependencies and references."""
         return [] if self._model is None else self._model.snapshot(done or "", _FOREVER)
 
+    def open_values(self, done: str | None, column: str) -> list[tuple[str, Any]]:
+        """The open tasks' ids, each with its `column` of `open` alone: a rule that looks across them reads no other."""
+        return [] if self._model is None else self._model.live_values(done or "", _FOREVER, column)
+
     def holding(self, done: str | None, milestone: Collection[str]) -> list[str] | None:
         """The ids of the open tasks whose milestone is one of the names in `milestone`, in any case; None before the view
         is attached, when no task can be read."""

@@ -101,6 +101,11 @@ class ReadModel:
             by_task.get(item.pop("task_id"), []).append(item)
         return [summary | {"criteria": by_task[summary["id"]]} for summary in summaries]
 
+    def live_values(self, done: str, since: float, column: str) -> list[tuple[str, Any]]:
+        """The live Tasks' ids, each with its `column` and nothing else, in id order."""
+        with self._reading() as db:
+            return [(task, value) for task, value in db.execute(queries.live_values(done, since, column))]
+
     def listed(
         self,
         done: str,

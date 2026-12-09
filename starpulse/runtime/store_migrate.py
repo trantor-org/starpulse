@@ -37,8 +37,6 @@ lazy from starpulse.event_log.readmodel.lost_criteria import restore as restore_
 lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteria_restored
 lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.event_log.readmodel.snapshot_store import build as build_snapshots
-lazy from starpulse.event_log.readmodel.snapshot_store import built as snapshots_built
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
 lazy from starpulse.event_log.tables import scheduler_runs
@@ -150,12 +148,11 @@ def _take_back(url: str, to: str) -> None:
 
 
 def settled(url: str) -> bool:
-    """Whether `maintain` has nothing to change: the store is at the chain's head, the stored snapshot holds the stamp
-    of its table definition, the refold of the head revision finished and the lost criteria are restored. It writes
+    """Whether `maintain` has nothing to change: the store is at the chain's head, the refold of the head revision finished and the lost criteria are restored. It writes
     nothing, and reads no stamp of a store behind the head, which may hold none of the tables."""
     engine = store_engine(url)
     try:
-        return at_head(engine) and snapshots_built(engine) and _refolded(engine) and criteria_restored(engine)
+        return at_head(engine) and _refolded(engine) and criteria_restored(engine)
     finally:
         engine.dispose()
 
@@ -182,8 +179,7 @@ def maintain(
     the read model's checkpoints, placing machine tasks with `keys`, then runs the migration steps over the open Tasks
     (and gives an archived `kind-decide` Task its kind) and folds what they append, and once per store gives back the criteria revision 0113 deleted
     (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
-    a migration, and `starpulse replay` repairs a named Task. The stored snapshot is emptied only when its own table
-    definition changed.
+    a migration, and `starpulse replay` repairs a named Task.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
@@ -209,7 +205,6 @@ def maintain(
                 restore_criteria(engine, SearchIndex.open(engine)),
             )
             projector.restate_all()
-            build_snapshots(engine)
             _record_refold(engine)
         if base is not None:
             import_files(log, base, base / (state_dir or ""))

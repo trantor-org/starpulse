@@ -1,9 +1,10 @@
 """How long each log follower has trailed the log, for `/metrics`: `starpulse_follower_lag_seconds{follower}`.
 
 The bridge saves a cursor after each batch of acknowledged entries, so its
-lag is the age of the oldest entry past that cursor. The bridge's delivery and the holder-idle follower keep no cursor: each marks in the log's
+lag is the age of the oldest entry past that cursor. The holder-idle follower keeps no cursor: it marks in the log's
 state the moment it began to trail and clears the mark when it caught up, and the Page API reads the age of the mark. A
-mark is written on a change only, never per entry.
+mark is written on a change only, never per entry. The bridge's delivery is a JetStream consumer: its lag is
+`starpulse_jetstream_consumer_*`, not a mark.
 """
 
 import logging
@@ -19,9 +20,8 @@ from starpulse.event_log.tables import events as log_entries
 
 STATE = "follower.lag"
 BRIDGE = "bridge"
-DELIVERY = "bridge_delivery"
 HOLDER_IDLE = "holder_idle"
-MARKED = (DELIVERY, HOLDER_IDLE)
+MARKED = (HOLDER_IDLE,)
 
 #: How old an entry is when a follower handles it for the follower to count as trailing.
 GRACE = 60.0

@@ -17,11 +17,12 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from starpulse.bridge.consumers import all_consumers, subscription_of
+from starpulse.bridge.durable import lag as backlog
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import INCIDENT
 from starpulse.bridge.subscriptions import covers
 from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.follower_lag import Behind
+from starpulse.event_log.stream import Lag
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
@@ -75,10 +76,10 @@ class Delivery:
         route: Route,
         *,
         clock: Callable[[], float] = time.time,
-        behind: Behind | None = None,
         running: Callable[[str], bool] = lambda _name: False,
     ) -> None:
-        self._mailbox, self._route, self._clock, self._behind = mailbox, route, clock, behind
+        self._mailbox, self._route, self._clock = mailbox, route, clock
+        self._stuck: list[str] = []
         self._running = running
         self._unrouted: set[str] = set()
         self._woken = threading.Event()
@@ -87,17 +88,22 @@ class Delivery:
     def wake(self) -> None:
         self._woken.set()
 
+    def stuck(self) -> list[str]:
+        """The consumers the last pass could not hand their events to: the metrics read each one's backlog."""
+        return self._stuck
+
     def once(self) -> None:
-        """One pass. A consumer with events waiting and no route whose session `running` says runs is behind, on every pass
+        """One pass. A consumer with events waiting and no route whose session `running` says runs is stuck, on every pass
         until it registers: its holder is live and will never be told."""
-        stuck = False
+        stuck: list[str] = []
         for name, ack_wait in self._mailbox.waiting().items():
             handler = self._route(name)
             if handler is None:
                 if name not in self._unrouted:
                     self._unrouted.add(name)
                     logger.warning("delivery: consumer %s has events waiting and no session route", name)
-                stuck = stuck or self._running(name)
+                if self._running(name):
+                    stuck.append(name)
                 continue
             self._unrouted.discard(name)
             try:
@@ -110,12 +116,9 @@ class Delivery:
                 raise
             except Exception:  # noqa: BLE001 — one session's failure never stops delivery to the rest
                 logger.exception("delivery: session %s failed", name)
-            stuck = True
+            stuck.append(name)
             self._deadlines.arm(name, self._clock() + ack_wait)
-        if self._behind and stuck:
-            self._behind.since(self._clock())
-        elif self._behind:
-            self._behind.at_head()
+        self._stuck = stuck
 
     def run(self, stop: StopEvent) -> None:
         """Pass over the consumers each time woken, and once at start, until `stop` is set; a pass that failed (the
@@ -132,8 +135,6 @@ class Delivery:
                 self.once()
             except Unavailable as exc:
                 logger.warning("delivery: the NATS server did not answer: %s", exc)
-                if self._behind:
-                    self._behind.since(self._clock())
             except Exception:  # noqa: BLE001 — a failed pass never ends delivery
                 logger.exception("delivery: a pass failed")
             else:
@@ -156,6 +157,9 @@ class JetStreamMailbox:
         return {
             info.name: info.config.ack_wait for info in self._link.run(read) if info.num_pending or info.num_ack_pending
         }
+
+    def lag(self, consumer: str) -> Lag:
+        return self._link.run(lambda js: backlog(js, self._stream, consumer))
 
     def fetch(self, name: str) -> Fetched:
         held = []
