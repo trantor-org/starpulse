@@ -178,7 +178,6 @@ def summary_agent(
         "updated_at": summary["updated_at"],
         "workable": workable,
         "workable_since": summary["entered_at"] if workable else None,
-        **({"holds": list(holds)} if (holds := summary["actor_memory"].get("holds")) else {}),
         **({"reply_owed": owed} if (owed := summary["actor_memory"].get("reply_owed")) else {}),
         **({"slot_wanted": True} if summary["actor_memory"].get("slot_wanted") else {}),
         **(

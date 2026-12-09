@@ -301,7 +301,6 @@ def start_delivery(
                 identity.current().live,
             ),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
-            holds=board.holds,
             read=board.read,
             memories=feed.actor_memories,
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),

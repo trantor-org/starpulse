@@ -92,9 +92,6 @@ class ActorFacts:
             logger.warning("task actor: the holder of %s was not probed: %s", name, error)
             return None
 
-    def holds(self, name: str) -> tuple[str, ...] | None:
-        return self._actor._holds_of(name)
-
     def owns_failure(self, name: str) -> bool:
         return self._actor._owns_failure(name)
 
@@ -137,17 +134,8 @@ class ActorFacts:
     def unsettled(self) -> None:
         self._actor._unsettled = True
 
-    def hooked(self) -> None:
-        self._actor._hooked = True
-
     def note_hold(self, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         self._actor._note_hold(agent, reasons, prefix)
 
     def pin_held(self, name: str, on: bool) -> None:
         (self._actor._pin_held.add if on else self._actor._pin_held.discard)(name)
-
-    def keep_holds(self, name: str, reasons: tuple[str, ...]) -> None:
-        self._actor._memory.keep(name, holds=list(reasons) or None)
-
-    def held(self, name: str, on: bool) -> None:
-        (self._actor._held.add if on else self._actor._held.discard)(name)

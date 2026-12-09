@@ -128,11 +128,6 @@ class RawTask(_Api):
         default=None,
         description="A card whose start or resume the task actor holds until there is room for its session; null otherwise.",
     )
-    holds: list[str] | None = Field(
-        default=None,
-        description="Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; "
-        "null when it withholds none.",
-    )
     labels: list[str] | None = None
     dependencies: list[str] | None = Field(default=None, description="A task's dependencies, as task ids.")
     references: list[str] | None = Field(default=None, description="A task's references: the links and paths its record names, a pull request among them.")

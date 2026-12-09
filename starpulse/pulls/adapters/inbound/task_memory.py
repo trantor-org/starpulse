@@ -17,7 +17,7 @@ def digest(key: Any) -> str:
 
 
 class TaskMemory:
-    """The `actorMemory` mapping of each task's record: the resumes counted, the flags set and the holds kept.
+    """The `actorMemory` mapping of each task's record: the resumes counted and the flags set.
 
     A task the board holds no record of, or cannot read, has none, and a write the board refuses is logged and leaves the memory as it
     was: the actor then acts on what the record held, as a restart would."""
