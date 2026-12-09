@@ -67,7 +67,7 @@ from starpulse.views.adapters.inbound.api import graphql
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
-from starpulse.views.adapters.outbound import skill_cost, slice_metrics
+from starpulse.views.adapters.outbound import board_flow, skill_cost, slice_metrics
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_collections
 from starpulse.views.adapters.outbound.machine_metrics import latest_only_exposition
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
@@ -218,6 +218,7 @@ def serve_page(
         else None
     )
     followers = lane_metrics_of(log)
+    flow_kept = board_flow.metrics_of(log)
     services = Services(
         machines=MachineStore(log.engine),
         policy_registry=PolicyRegistry(log.engine),
@@ -277,6 +278,12 @@ def serve_page(
         follower_lag_metrics=follower_lag_metrics_of(log, CHECKPOINT, STREAMS),
         skill_cost_metrics=skill_cost.metrics_of(log),
         slice_metrics=slice_metrics.metrics_of(log),
+        board_flow_metrics=lambda: (
+            flow_kept()
+            + board_flow.open_tasks_exposition(
+                feed.scheduled_tasks(), feed.roles, lambda task: (found := feed.placement(task))[1] or found[2] is None
+            )
+        ),
         child_cpu_metrics=child_cpu_metrics_of(log),
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
         github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
