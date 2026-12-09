@@ -15,8 +15,8 @@ The lists of a fold that grow are kept apart, in `signal_fold_parts`, so a fold 
 rather than rewriting them whole: the ledger's signals not yet settled (`tail`) and its settled step rows (`ledger`). A
 part is the slice of such a list one fold added, under that fold's revision; the list is its parts in revision order,
 then what the `signal_folds` row holds. A fold rewrites a part only to change or drop what it holds. The fold that first
-sees the task actor's binding reads the settled rows, names them, bills them and keeps their totals in the `ledger` row,
-and drops the `ledger` parts it read; from then on an export reads and stores no settled `ledger` part.
+settles rows bills them and keeps their totals in the `ledger` row, bound or not, and drops the `ledger` parts it read
+(rows a release before stored); from then on an export reads and stores no settled `ledger` part.
 
 The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
 tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step the
@@ -77,7 +77,7 @@ _PARTS = (
 
 
 def _parts(db: Connection, harness: str, session: str, billed: bool) -> dict[str, dict[int, list[dict[str, Any]]]]:
-    """The parts a fold of the session may change: its settled `ledger` ones only until its binding has `billed` them."""
+    """The parts a fold of the session may change: its settled `ledger` ones only until its fold has `billed` them."""
     held: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(dict)
 
     def read(*views: str) -> None:
@@ -170,7 +170,7 @@ class SessionLedger:
             if ended and not held:
                 return []
             bound = session_tasks.bound(db, harness, session)[0]
-            parts = _parts(db, harness, session, bool(bound and held and "done" in held.result))
+            parts = _parts(db, harness, session, bool(held and "done" in held.result))
             db.rollback()
             # The fold is the costly part, so every other writer of the store goes on while it runs.
             fold = self._fold(held and held.result, parts, bound, batch, ended)

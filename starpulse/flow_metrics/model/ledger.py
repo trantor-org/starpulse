@@ -3,9 +3,9 @@
 A session's folds are pure functions of its signals, and StarPulse keeps no signal past its fold. The ledger is the
 state that lets an export be folded without the signals before it: the raw signals of the stretch not yet settled (the
 tail), the `carry` the settled stretch ends on, and what the settled step rows add up to, so folding the tail from them
-gives what folding the whole session gives. A bound session's settled rows are given out once and not kept in the state: `done`
-holds their `calls` and `cost` totals and the case they leave open. An unbound session keeps the rows themselves, for
-its binding to name.
+gives what folding the whole session gives. A session's settled rows are given out once and not kept in the state, bound
+or not: `done` holds their `calls` and `cost` totals and the case they leave open, so nothing waits for a binding that
+may never land.
 
 `apply` merges an export into the tail, settles a prefix of it, and returns the rows of the whole session. A prefix
 settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, and
@@ -17,11 +17,11 @@ have: the ledger gives up exactness there rather than keep every signal.
 
 A session's task is the one the board's task actor bound it to when it dispatched it (`bound`, None for a session the
 board never dispatched): every step of the session bills to it from its first request, and a session with none bills to
-no task whatever it claims or checks out. A settled row folded before the binding landed takes the task when it does.
+no task whatever it claims or checks out. A row settled before a binding landed keeps billing to no task.
 
 The carry is the skill in force and the last shell command a call ran (the repeat check). A bound session's compaction
-signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound session keeps
-their times in the state until its binding lands.
+signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound session's are
+not kept.
 """
 
 import math
@@ -42,15 +42,13 @@ _CALLS = {"tool", "skill", "decision"}
 class Folded(NamedTuple):
     """`state`, what to store for the session; `rows`, the step rows this fold holds, settled then open, the first
     `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
-    ahead of `rows`, no longer kept; `late`, the keys of the settled rows a binding has just named; `compacted`, the
-    times of the compactions the export brought to a bound session."""
+    ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a bound session."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
     carry: dict[str, Any]
     settled: int
     done: dict[str, Any]
-    late: frozenset[str] = frozenset()
     compacted: tuple[float, ...] = ()
 
 
@@ -94,7 +92,6 @@ def _fold(
             "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
             "wasted": any((c.kind in {"tool", "decision"} and not c.ok) or c.key in repeated for c in o.calls),
             "edits": any(c.kind == "tool" and c.name in _EDITS for c in o.calls),
-            "named": bound is not None,
         }
         for o in owned
     ]
@@ -158,24 +155,18 @@ def apply(
         added, carry = _fold(raw[:p], carry, bound)
         settled, cut = [*settled, *added], raw[p - 1].time
     open_rows, end = _fold(raw[p:], carry, bound)
-    late = []
-    if bound:  # a binding that landed after rows settled bills them too
-        late = [row["step"]["key"] for row in settled if not row["named"]]
-        settled = [{**row, "named": True, "step": {**row["step"], "task": bound}} for row in settled]
     stored = {
-        "rows": [] if bound else settled,
+        "rows": [],
         "tail": [known[s.key] or asdict(s) for s in raw[p:]],
         "cut": cut,
         "carry": carry,
     }
-    after = _done_with(done, settled) if bound and settled else done
+    after = _done_with(done, settled) if settled else done
     if after:
         stored["done"] = after
     before = done or _nothing()
-    compactions = [*held.get("compactions", ()), *(s.time for s in fresh if s.kind == "compaction")]
-    if compactions and not bound:  # kept for the binding that lands later to count
-        stored["compactions"] = compactions
-    return Folded(stored, [*settled, *open_rows], end, len(settled), before, frozenset(late), tuple(compactions) if bound else ())
+    compacted = tuple(s.time for s in fresh if s.kind == "compaction") if bound else ()
+    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted)
 
 
 def _done_with(done: dict[str, Any] | None, rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -233,8 +224,8 @@ def given(
     """The captured, non-auxiliary steps of `folded` that the session's stored `state` (None for its first export) has
     not given out yet: those a task's Stays take, which name a task at or after the session's first naming signal, and
     those none does; then the request keys to store under `given`, of the steps past the settle cut a later export may
-    meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending step,
-    or a settled one in `folded.late`, is taken, once, by the export that names it."""
+    meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending
+    step is taken, once, by the export that names it."""
     cut = state["cut"] if state else None
     held = set(state.get("given", ())) if state else set()
     waiting = set(state.get("pending", ())) if state else set()
@@ -247,8 +238,8 @@ def given(
         if not _spent(row):
             continue
         step = row["step"]
-        named = bool(step["task"] and row["named"])
-        if step["key"] in waiting or step["key"] in folded.late:
+        named = bool(step["task"])
+        if step["key"] in waiting:
             if named:
                 taken.append(step)
         elif (cut is None or step["at"] > cut) and step["key"] not in held:
