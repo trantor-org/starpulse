@@ -3044,11 +3044,6 @@ export interface components {
              * @default null
              */
             slot_held?: boolean | null;
-            /**
-             * @description Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none.
-             * @default null
-             */
-            holds?: string[] | null;
             /** @default null */
             labels?: string[] | null;
             /**

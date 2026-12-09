@@ -57,7 +57,7 @@ internal and can change in any release.
   exposes the declared map as `Compiled.waits` (`{state id: {fact kind: event}}`; a child flow's states carry their
   `<state>_<child state>` id). Declaring `waits` fires nothing by itself: the board hands the Board machine's map
 to the server as `Board.waits`, and the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
-when the fact holds; `Board.holds` withholds `deps_done` with reasons; the actor reads the work a merged task still has (its Modified Files, and the forge's pushed branches under `[board.actor] branches`), which holds `pr_merged_unfinished`. The actor's series on `GET /metrics` are
+when the fact holds; the actor reads the work a merged task still has (its Modified Files, and the forge's pushed branches under `[board.actor] branches`), which holds `pr_merged_unfinished`. The actor's series on `GET /metrics` are
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
 `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`.

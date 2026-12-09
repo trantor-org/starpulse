@@ -111,7 +111,6 @@ class TaskFacts(Protocol):
     def unfinished(self, name: str) -> tuple[str, ...]: ...
     def started(self, name: str) -> bool: ...
     def alive(self, name: str) -> bool | None: ...
-    def holds(self, name: str) -> tuple[str, ...] | None: ...
     def owns_failure(self, name: str) -> bool: ...
     def settling(self, name: str) -> bool: ...
     def main_green(self) -> str | None: ...
@@ -127,11 +126,8 @@ class TaskFacts(Protocol):
     def heard(self, name: str) -> Sequence[str]: ...
 
     def unsettled(self) -> None: ...
-    def hooked(self) -> None: ...
     def note_hold(self, agent: Agent, reasons: tuple[str, ...], prefix: str = HELD) -> None: ...
     def pin_held(self, name: str, on: bool) -> None: ...
-    def held(self, name: str, on: bool) -> None: ...
-    def keep_holds(self, name: str, reasons: tuple[str, ...]) -> None: ...
 
 
 def epoch(text: str) -> float | None:
@@ -766,21 +762,11 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
     Criteria gate it."""
     dependencies = tuple(agent["dependencies"])
     facts.pin_held(agent["id"], False)
-    facts.held(agent["id"], False)
     if unmet(facts, agent) or criteria.waits(agent["start_criteria"]):
-        facts.keep_holds(agent["id"], ())
         return None
     if waiting := facts.waiting_on(agent):
-        facts.keep_holds(agent["id"], ())
         facts.pin_held(agent["id"], True)
         facts.note_hold(agent, (waiting,))
-        return None
-    if (reasons := held_by(facts, agent["id"])) is None:
-        return None  # the board's hook is still running: its result derives the task again
-    facts.keep_holds(agent["id"], reasons)
-    if reasons:
-        facts.held(agent["id"], True)
-        facts.note_hold(agent, reasons)
         return None
     comment = "Every dependency has merged."
     if ahead := early(facts, agent):
@@ -839,13 +825,6 @@ def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent)
 
 
-def held_by(facts: TaskFacts, name: str) -> tuple[str, ...] | None:
-    """Why the board withholds the task's `deps_done`, a hold that raises holds it with that error; None while the
-    board's hook still runs."""
-    facts.hooked()
-    return facts.holds(name)
-
-
 def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     """When the task's service level expectation ends, in epoch seconds, and what it is counted from; None while the
     task is exempt (gated only on dependencies, each still In Progress or Review) or has no entry time.
@@ -878,11 +857,9 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
         return None
     gate = [*unmet(facts, agent), *(each["id"] for each in criteria.waits(agent["start_criteria"]))]
     if not gate:
-        pinned = facts.waiting_on(agent)
-        holds = (pinned,) if pinned else held_by(facts, agent["id"])
-        if not holds:  # none, or the board's hook still runs and its result derives the task again
+        if not (pinned := facts.waiting_on(agent)):
             return None
-        gate = list(holds)
+        gate = [pinned]
     days = int((now - entered(agent)) // DAY_S)
     return due[0], attention_reason(
         f"Waiting {days} days, past its service level expectation ({due[1]})",

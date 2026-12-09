@@ -120,8 +120,8 @@ _SETTINGS = {
     "claim_ttl",  # retired: a config that still sets it loads, the setting does nothing
     "verifying",  # retired: a config that still sets it loads, the setting does nothing
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
-    "holds",
-    "holds_labels",
+    "holds",  # retired: a placeholder task in the hidden planned state holds a release; a config that sets it loads, nothing runs
+    "holds_labels",  # retired, as holds
     "parked",
     "released",  # retired: the task actor wakes a released task itself; a config that sets it loads, nothing runs
     "idle",  # retired, as released: the task actor nudges and resumes a holder itself
@@ -1664,8 +1664,8 @@ def _creator(
     return create
 
 
-#: Seconds a `holds` or notice hook may run. Each starts a Python process and reads the board over HTTP, which takes
-#: 20 s under load; a timeout holds the task until the next pass.
+#: Seconds a notice hook may run. Each starts a Python process and reads the board over HTTP, which takes
+#: 20 s under load.
 HOOK_TIMEOUT = 60.0
 
 
@@ -1688,35 +1688,6 @@ def _entered(command: object, base: Path, shelf: _Shelf, labels: object) -> Call
             notice(task)
 
     return entered
-
-
-def _holds(
-    command: object, base: Path, shelf: _Shelf | None = None, labels: object = None
-) -> Callable[[str], list[str]]:
-    """The `holds` command, run in `base` with `{id}` replaced by the task's id: it prints a JSON array
-    of the reasons the task's `deps_done` is withheld. Output that is no such array
-    raises, which holds the task. With `labels` (a regex) and the board's `shelf`, a task found with no label that fully
-    matches it holds nothing and the command, a process spawn per call, does not run. With no command nothing is held."""
-    if not command:
-        return lambda _task: []
-    parts = shlex.split(str(command))
-    applies = re.compile(str(labels)) if labels and shelf is not None else None
-
-    def holds(task: str) -> list[str]:
-        if applies is not None and shelf is not None and _unlabelled(shelf, task, applies):
-            return []
-        argv = [part.replace("{id}", task) for part in parts]
-        done = subprocess.run(argv, cwd=base, capture_output=True, text=True, timeout=HOOK_TIMEOUT, check=False)
-        try:
-            printed = json.loads(done.stdout)
-        except ValueError:
-            printed = None
-        if not isinstance(printed, list) or not all(isinstance(reason, str) for reason in printed):
-            said = done.stderr.strip() or done.stdout.strip() or "printed nothing"
-            raise ValueError(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
-        return printed
-
-    return holds
 
 
 def _notice(command: object, base: Path) -> Callable[..., None]:
@@ -1832,7 +1803,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
-            "holds": _holds(settings.get("holds"), base, shelf, settings.get("holds_labels")),
             "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
             "faulted": _owner(settings.get("faulted"), base),
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),

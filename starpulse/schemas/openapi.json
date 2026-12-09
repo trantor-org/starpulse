@@ -12140,21 +12140,6 @@
             "default": null,
             "description": "A card whose start or resume the task actor holds until there is room for its session; null otherwise."
           },
-          "holds": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Why the board's holds hook withholds a task's move, one reason per blocking task as the hook printed it; null when it withholds none."
-          },
           "labels": {
             "anyOf": [
               {

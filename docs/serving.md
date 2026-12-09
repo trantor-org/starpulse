@@ -636,7 +636,6 @@ event_log_archive_dir = "starpulse-archive"   # the default
 type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
-# holds = "my-holds {id}"    # prints a JSON array of reasons the task actor withholds the task's `deps_done` (see Task actor)
 # parked = "my-parked {id}"  # runs after the task actor moves a task from the working lane to Waiting, to tell the session that holds it (see Task actor)
 # enqueued = "my-enqueued {id}"  # runs when a same-lane route fires (an `ENQUEUE` that leaves the task where it is), such as queueing a green Review pull request for merge
 # closed = "my-closed {id}"  # runs after the task actor moves a task to Done, so the board can file what follows the close (see Task actor)
@@ -1321,8 +1320,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
   lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
   `## Needs attention` section to the age, the SLE and the gate, then `Blocker:`, `Options:` and the question the operator answers. The gate names the open
-  dependencies and Start Criteria, else the pin or the board's holds; a task nothing gates is not parked, as `deps_done`
-  releases it, and one whose holds hook still runs is judged on its answer. A lane that waits on it also gets
+  dependencies and Start Criteria, else the pin; a task nothing gates is not parked, as `deps_done`
+  releases it. A lane that waits on it also gets
   a deadline thread: each derivation arms the task's deadline, and the thread derives the task again when it falls, so
   no event has to wake it. A re-park, a new `expect_by` or a dependency's lane change re-arms it. 
 A lifecycle machine whose phase state links a skill machine with `exits` (`submachines[].exits`, [Public surface](public-surface.md))
@@ -1341,10 +1340,6 @@ deploy event, `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.dep
 When a task enters Waiting, the actor reads each subject's latest event from the log (`latest`) and counts the subject
 heard only when that event was recorded at or after the park, so an event that raced the park releases at once and one
 from before it never does; an entry that sets `accept_met: true` accepts an event of any age. A subject the log cannot answer is refused at the park. A restart rebuilds the index from the records.
-
-The board may withhold `deps_done` with reasons (`Board.holds`; the native board's `[board] holds` command, run
-in the config's directory with `{id}` replaced, prints a JSON array of them, and output that is no such array holds the
-task). The actor writes the reasons once as a comment on the task, and re-derives every held task when a task is created.
 
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A
 change to a pull request in the store, a lane write or a merged pin bump re-derives only the tasks it reaches. The

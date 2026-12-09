@@ -322,9 +322,6 @@ class Board:
     """Returns an archived doc to the board's docs."""
     move_doc: DocMover
     """Moves an open doc to another folder under the board's docs."""
-    holds: Callable[[str], Sequence[str]]
-    """Why the board withholds a task's `deps_done` from the task actor, given its id; empty when nothing does, and an
-    exception holds the task."""
     notices: Mapping[str, Callable[..., None]]
     """The hooks that tell the board what the task actor did to a task, each given the task's id, one for every name in
     `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.

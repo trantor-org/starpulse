@@ -24,8 +24,7 @@ the lane is the last visit's and advances nothing.
 A Waiting task parked on event subjects (the `kind: event` entries of its Start Criteria) is released by the first
 event of any of them: the actor keeps a `subject -> tasks` index, `event_seen(subject)` is the follower's call for each
 machine event the bridge names, and a task parking on a subject asks `latest(subject, since)` whether its last event happened since the
-park, so an event racing the park releases at once; a wait met before the park releases only for a subject whose entry says `accept_met: true`. No evaluator is polled. The board may hold a task's `deps_done`
-with reasons, written once as a comment; a task created re-derives every held task.
+park, so an event racing the park releases at once; a wait met before the park releases only for a subject whose entry says `accept_met: true`. No evaluator is polled.
 
 Nothing derives a lane on a period. A task moves when a fact its lane watches changes: its own record, a dependency's
 lane or checked criteria, a pull request, an event it waits on, or its deadline. Each derivation of a task in a lane that
@@ -350,10 +349,6 @@ def _unheld(_task: str, _session: str | None) -> None:
     pass
 
 
-def _no_holds(_task: str) -> Sequence[str]:
-    return ()
-
-
 _LINTED = ("description", "profile", "title", "type", "milestone", "impact", "urgency", "tier", "source")
 
 
@@ -442,7 +437,7 @@ class TaskActor:
     pin-bump rule (`unblock.PinGate`): a dependency in a pinned repository is merged on the parent's pin bump.
     `judge` is what the board's rules say of a move (`Board.judge`): the board writer lets every move of the actor
     land, so the actor reads a refusal there first and skips a move the rules hold back.
-    `latest(subject, since)` says whether an event subject's last event happened at or after `since` (None: none has), and `holds` the reasons the board withholds a task's `deps_done` (`Board.holds`). `read` is the
+    `latest(subject, since)` says whether an event subject's last event happened at or after `since` (None: none has). `read` is the
     board's task reader (`Board.read`).
     `unfinished` is the work a task whose pull requests merged still has (`Board.unfinished`). `main_green` is the SHA of main's latest passed Validate (None: none passed, or no source),
     and `owner_source` the `source` prefix of the tasks that pass closes while nothing waits on them (empty: none).
@@ -464,7 +459,6 @@ class TaskActor:
         wall: Callable[[], float] = time.time,
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
-        holds: Callable[[str], Sequence[str]] = _no_holds,
         notices: Mapping[str, Callable[..., None]] = MappingProxyType({}),
         link: Callable[[str, str], None] = lambda _task, _url: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
@@ -631,14 +625,6 @@ class TaskActor:
         self._accepts: dict[
             str, frozenset[str]
         ] = {}  # a task -> the subjects whose park accepts an event recorded before it
-        self._holds = holds
-        #: The reasons each task's board hook printed for the facts it names, read on `task-actor-holds` off the lock,
-        #: and the tasks whose read is queued or running: a hook runs a command for seconds, and run under `_lock` it
-        #: held back the move of every task behind it, a merge's above all.
-        self._hold_reads: dict[str, tuple[str, tuple[str, ...], bool]] = {}
-        self._reading: set[str] = set()
-        self._reads: queue.SimpleQueue[tuple[str, str] | None] = queue.SimpleQueue()
-        self._reader: threading.Thread | None = None
         #: The board's notice hooks (`Board.notices`); a name `notices` lacks tells no one.
         self._tell = notices.get("parked", _ignore)
         self._released = notices.get("released") or (self._wake_released if idle == IN_PROCESS else _ignore)
@@ -669,8 +655,6 @@ class TaskActor:
         self._heard: dict[str, set[str]] = {}
         #: Whether the start derivation is running, which only recovers moves the events missed.
         self._recovering = False
-        #: Tasks whose `deps_done` the board holds; a task created re-derives them.
-        self._held: set[str] = set()
         self._gate = PinGate(feed, store, repos, pin_rule, pins, live)
         self._pins = pins
         self._board_repo = (
@@ -1393,9 +1377,6 @@ class TaskActor:
                 events.append(TaskTouched(name, Trigger.ON_EXIT, before[0]))
             if not lane:
                 events.append(TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record"))
-            if before is None:  # a task created: a hold may have waited on it, a fact no digest holds
-                events += self._dependency_touched(self._held - {name}, name)
-                self._unsettle(self._held - {name})
             if before is None or before[0] != now[0]:
                 self._tried.pop(name, None)
                 self._unready_logged.pop(name, None)
@@ -2140,12 +2121,10 @@ class TaskActor:
         except Exception as error:
             moved = self._fault(agent, "derive", error)
         finally:
-            self._hold_reads.pop(name, None)  # each derivation takes a read of its own
             self._timed_derive(agent["state"], self._hooked, self._clock() - started)
         self._feed.repin()
         self._settle_awaited(name)
-        held = name in self._held and agent["state"] != self._feed.roles.waiting  # a Waiting hold is read at its digest
-        if self._unsettled or held or name in self._pin_held:
+        if self._unsettled or name in self._pin_held:
             self._derived.pop(name, None)  # its hold or failure can end with no fact of the task changing
         else:
             self._derived[name] = digest
@@ -4328,50 +4307,6 @@ class TaskActor:
             self._ends.put(None)  # after the notifiers, which queue ends
         for ender in self._enders:
             ender.join(timeout=max(0.0, deadline - time.monotonic()))
-        self._reads.put(None)
-
-    def _holds_of(self, name: str) -> tuple[str, ...] | None:
-        """The reasons the board withholds the task's `deps_done`, as its hook printed them for the task's present facts;
-        None while that read runs off the lock, whose result derives the task again. Each derivation takes a read of its
-        own, as the hook reads more than the facts digest, and every hold fact of that derivation shares it."""
-        agent = self._feed.task(name, lean=True)
-        if self._holds is _no_holds or agent is None:
-            return self._read_holds(name)[0]
-        digest = self._digest(agent)
-        found = self._hold_reads.get(name)  # kept to the derivation's end: its other hold facts read the same result
-        if found and found[0] == digest:
-            self._unsettled |= found[2]
-            return found[1]
-        self._unsettled = True
-        if name not in self._reading:
-            self._reading.add(name)
-            self._reads.put((name, digest))
-            if self._reader is None:
-                self._reader = threading.Thread(target=self._read_holds_off_lock, name="task-actor-holds", daemon=True)
-                self._reader.start()
-        return None
-
-    def _read_holds(self, name: str) -> tuple[tuple[str, ...], bool]:
-        """The hook's reasons, and whether it failed: a failure holds the task with its error."""
-        try:
-            return tuple(self._holds(name)), False
-        except Exception as error:
-            logger.warning("task actor: cannot read the holds of %s: %s", name, error)
-            return (f"the board's holds cannot be read: {error}",), True
-
-    def _read_holds_off_lock(self) -> None:
-        while (read := self._reads.get()) is not None:
-            name, digest = read
-            reasons, failed = self._read_holds(name)
-            try:
-                with self._pressing(), self._lock:
-                    self._reading.discard(name)
-                    if not self._noticing_ended:  # a move made after the notices close would miss its hook
-                        self._hold_reads[name] = (digest, reasons, failed)
-                        self._unsettle((name,))  # a read someone asked for is derived once, settled facts or not
-                        self.touch([TaskTouched(name, Trigger.ON_ALERT, "holds read")])
-            except Exception:  # touch derives under the lock and may raise; a dead reader is never restarted
-                logger.exception("task actor: cannot derive %s on its holds", name)
 
     def _apply(
         self,
