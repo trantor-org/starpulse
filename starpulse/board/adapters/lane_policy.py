@@ -18,7 +18,7 @@ def load_policy(engine: Engine, board: dict[str, Any], base: Path) -> tuple[str,
 
 
 def policy_rows(engine: Engine, board: dict[str, Any], base: Path) -> Rows:
-    """What `/api/machines/board` serves under `policies`: the governing policy's table rows."""
+    """What `/api/machines/Board` serves under `policies`: the governing policy's table rows."""
     with engine.connect() as db:
         held = policy_store.stored_rows(db)
     return held if any(held.values()) else rows(load_policy(engine, board, base)[1])

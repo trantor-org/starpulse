@@ -125,7 +125,7 @@ Revert the edit, then declare the change and revise again.
 
 ## Serving a lane's tools to the session that holds it
 
-`GET /api/machines/board` carries the board policy's table rows as `policies` (the database when its tables hold rows,
+`GET /api/machines/Board` carries the board policy's table rows as `policies` (the database when its tables hold rows,
 else the files), and `starpulse mcp` reads each lane off them: its allowed harness `tools`, its typed `exits` and its
 bound `skill`. An exit tool exists for each event an
 agent may fire from the lane: `board_review`, `board_park(reason, until)`, `board_defer(question)`, and

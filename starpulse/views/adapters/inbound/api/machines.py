@@ -40,7 +40,7 @@ if TYPE_CHECKING:  # annotation only
 @answers("machines")
 def listed(request: Request) -> MachinePage:
     services = seams(request).services
-    return machines_list(query(request), services.documents, services.machines)
+    return machines_list(query(request), services.machines)
 
 
 @answers("machine")
@@ -48,10 +48,10 @@ def record(request: Request) -> Encoded:
     api, name = seams(request), request.path_params["name"]
     services = api.services
     # Read before the record: a write between the two leaves older inputs held, so the next read builds it again.
-    inputs = record_inputs(services.documents, services.machines)
+    inputs = record_inputs(services.machines)
     held = api.machine_records.get(name)
     if held is None or held[0] != inputs:
-        found = machine_record(name, services.documents, services.policies, services.machines)
+        found = machine_record(name, services.policies, services.machines)
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
     return held[1]
 
