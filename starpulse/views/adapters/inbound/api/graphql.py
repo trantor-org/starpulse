@@ -1607,6 +1607,13 @@ def _checked(text: str, stored: bool = False) -> tuple[DocumentNode, list[GraphQ
     return document, [] if stored else validate(SCHEMA, document)
 
 
+def read_views(views: Mapping[str, str]) -> None:
+    """Fill the memos a request reads for each stored view, so the first request parses none of them again."""
+    for text in views.values():
+        _checked(text, True)
+        task_graphql.operations(text)
+
+
 def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
     """Middleware: each field's first start and last finish under its top-level response key in the context's `spans`,
     so a top-level field's time counts its nested fields. Sync unless the resolver is async: a coroutine per field costs."""
