@@ -63,6 +63,7 @@ from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.views.adapters.inbound import tracing
+from starpulse.views.adapters.inbound.api import graphql
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
@@ -144,6 +145,7 @@ def serve_page(
     for name, query in config.views.items():
         if (refused := task_graphql.refusal(query)) is not None:
             parser.exit(1, f"view {name!r}: {refused}\n")
+    graphql.read_views(config.views)
     tracing.configure(os.environ)
     guard.writers = config.writers
     producer_tokens, opted_in = ready
