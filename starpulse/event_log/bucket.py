@@ -30,3 +30,22 @@ class Bucket(Protocol):
         """Hand `handle` the bucket's entries as one change set, then each later change as its own, until `stop`. A watch
         that loses the server starts again, so `handle` gets the bucket's entries again as a whole."""
         ...
+
+
+class Absent:
+    """The bucket of an instance with no `[bridge]` server: it holds nothing and keeps no write, so the panels stay empty.
+
+    Another instance's server may hold the configured port, and a bucket that reached it would read and delete that one's keys.
+    """
+
+    def put(self, key: str, value: bytes) -> None:
+        pass
+
+    def delete(self, key: str) -> None:
+        pass
+
+    def entries(self) -> dict[str, bytes]:
+        return {}
+
+    def watch(self, handle: Callable[[Changes], None], stop: StopEvent) -> None:
+        handle({})

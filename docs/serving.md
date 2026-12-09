@@ -636,12 +636,6 @@ event_log_archive_dir = "starpulse-archive"   # the default
 type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
-# parked = "my-parked {id}"  # runs after the task actor moves a task from the working lane to Waiting, to tell the session that holds it (see Task actor)
-# enqueued = "my-enqueued {id}"  # runs when a same-lane route fires (an `ENQUEUE` that leaves the task where it is), such as queueing a green Review pull request for merge
-# closed = "my-closed {id}"  # runs after the task actor moves a task to Done, so the board can file what follows the close (see Task actor)
-# milestone_closed = "my-milestone-closed {id}"  # runs after the task actor moves a milestone's last open task to Done ({id}: the milestone's id), so the board can archive the milestone; the actor also publishes `MILESTONE_CLOSED` on the `milestone` machine (see Task actor)
-# archived = "my-archived {id}"  # runs after the task actor archives a task, so the board can close the pull requests it leaves open (see Task actor)
-# validate = "my_checks:task_write"  # may refuse a task write before it lands (see docs/adapters.md)
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # types = ["spike", "bug"]  # the names a task's `type` may take; a write setting any other is refused with this list in its reason, so with no list any non-empty type is accepted and a board names none of its own
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
@@ -1361,9 +1355,7 @@ that dependency counts as met: `deps_done` fires, and the release is one write t
 comments `Stale dependency TASK-X`. A lint refusal of the release is commented once on the task (a comment-only edit skips
 the board's guards, so the comment lands) and the actor retries when the lint record changes.
 
-A move from the working lane (the State that declares `working`) to Waiting runs the board's
-`parked` command once, with `{id}` replaced by the task's id, so a board can tell the session that holds the task. A
-move from Waiting to Ready, Review or the working lane makes the task actor wake the task itself: a Review or working-lane task gets
+A move from Waiting to Ready, Review or the working lane makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when 300 s pass with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A task In Progress whose holder
@@ -1388,7 +1380,7 @@ Definition of Done item of a task (`definition_of_done` in its record) is such a
 for an unchecked item is tried again. A refused move to Done is also commented on the task as
 `Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
 `Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A release to Ready
-that a declared guard or the `validate` hook refuses is a defect in the task record: the task stays in its lane with a
+that a declared guard refuses is a defect in the task record: the task stays in its lane with a
 comment naming the refusal, no operator question is minted, and the actor retries once the task's description, profile,
 labels or dependencies change. A step that raises (a fact read, a comment read), a move with no route or into a closed
 lane, and a write the board refuses for any other reason (a guard's `lint` refusal and a locked database are not faults)

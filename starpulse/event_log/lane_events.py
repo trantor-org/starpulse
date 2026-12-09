@@ -83,20 +83,6 @@ def _follow(log: EventLog, handle: Callable[[Entry], None], name: str, stop: Sto
     return thread
 
 
-def follow_entered(entered: Callable[[str], None], log: EventLog, stop: StopEvent) -> threading.Thread:
-    """Call `entered` with the task of each entry appended from now on, on a thread until `stop`; a raise is logged."""
-
-    def handle(entry: Entry) -> None:
-        task = entry.fields.get("task")
-        try:
-            if task:
-                entered(task)
-        except Exception as error:  # a hook that fails leaves the move and the next entry alone
-            logger.warning("board:lanes: the entered command failed for %s: %s", task, error)
-
-    return _follow(log, handle, "lane-entered", stop)
-
-
 class Unattributed:
     """Counts the entries appended to the stream from now on that name no actor, whichever process wrote them."""
 

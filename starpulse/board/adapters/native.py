@@ -7,15 +7,11 @@ creates the board, empty, when its directory is absent. It is the default `[boar
 
 import fcntl
 import hashlib
-import importlib
 import json
 import logging
 import os
 import re
-import shlex
 import shutil
-import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -55,7 +51,7 @@ from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, 
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.claims import assignee_of
-from starpulse.board.model.guard import Guard, Validate
+from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import ARCHIVE_REQUEST, DEPENDENCY_REMOVED
 from starpulse.board.model.policy import Policy, guards_of, profile_matrix
 from starpulse.board.model.rollup import checks_verdict
@@ -64,7 +60,6 @@ from starpulse.board.model.seam import (
     FLAGGED,
     HELD,
     MERGE_EVIDENCE,
-    NOTICES,
     OPERATOR,
     TASK_ACTOR,
     Board,
@@ -102,18 +97,13 @@ logger = logging.getLogger(__name__)
 #: Where the board lives, relative to the config's directory (or the working directory without a config).
 DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
-#: relative to the config, `criteria` a retired setting that is read and ignored,
-#: `validate` the `module:function` that may refuse a task write before it lands, `python_path` the directories, relative
-#: to the config, put at the front of `sys.path` before `validate` is imported, `types` the names a task's `type` may take (any when absent),
-#: `policy` the `[board.policy]` table `starpulse policy revision` reads, `transcripts` the directory of the sessions' transcripts, `complete_done` (boolean) that a task
+#: relative to the config, `criteria` a retired setting that is read and ignored, `types` the names a task's `type` may
+#: take (any when absent), `policy` the `[board.policy]` table `starpulse policy revision` reads, `transcripts` the
+#: directory of the sessions' transcripts, `complete_done` (boolean) that a task
 #: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the stored policy
 #: (its guards, profiles and watches) that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
-#: create of a batch of two or more tasks refuses a spec with no `milestone`. `entered` is the command run
-#: (`{id}` the task's id) for each lane change `board:lanes` records, and `entered_labels` (a regex) limits it to a task
-#: with a label fully matching it.
+#: create of a batch of two or more tasks refuses a spec with no `milestone`.
 _SETTINGS = {
-    "entered",
-    "entered_labels",
     "type",
     "path",
     "interval",  # retired: a config that still sets it loads, the setting does nothing
@@ -122,20 +112,6 @@ _SETTINGS = {
     "claim_ttl",  # retired: a config that still sets it loads, the setting does nothing
     "verifying",  # retired: a config that still sets it loads, the setting does nothing
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
-    "holds",  # retired: a placeholder task in the hidden planned state holds a release; a config that sets it loads, nothing runs
-    "holds_labels",  # retired, as holds
-    "parked",
-    "released",  # retired: the task actor wakes a released task itself; a config that sets it loads, nothing runs
-    "idle",  # retired, as released: the task actor nudges and resumes a holder itself
-    "returned",  # retired, as released: the task actor wakes a sent-back holder itself
-    "enqueued",
-    "closed",
-    "milestone_closed",
-    "archived",
-    "frozen",
-    "halted",
-    "validate",
-    "python_path",
     "types",
     "entry",
     "warn_actors",
@@ -147,6 +123,13 @@ _SETTINGS = {
     "cohort_milestone",
     "attended_label",  # retired: a task's `mode` field says it is attended, the setting does nothing
 }
+#: The keys that once ran a command or imported a function for the board. The loader refuses each: a policy bound
+#: through the API does what each did.
+_HOOK_KEYS = frozenset(
+    {"holds", "holds_labels", "unfinished", "unpublished", "closed", "archived", "frozen", "halted", "faulted", "idle"}
+    | {"released", "alive", "owned", "returned", "enqueued", "parked", "entered", "validate", "milestone_closed"}
+    | {"entered_labels", "python_path"}
+)
 #: How many retired rows a scan reads at a time, so no more than a page of their text is in memory at once.
 _RETIRED_PAGE = 200
 #: A retired task's key, labelled: the table stores it as `key`, which a result row read by name would show.
@@ -287,33 +270,6 @@ def _linked(retired: _Retired) -> Callable[[str], list[tuple[str, str, int]]]:
         return [(role, found[1], int(found[2])) for role, ref in rows if (found := _CHANGE.fullmatch(ref))]
 
     return read
-
-
-def _python_path(setting: object, base: Path) -> None:
-    """Put each directory the `python_path` setting lists, relative to `base`, at the front of `sys.path`."""
-    names = [setting] if isinstance(setting, str) else setting or []
-    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-        raise ValueError("board: python_path must be a list of directory names")
-    found = [(base / name).resolve() for name in names]
-    if missing := [str(path) for path in found if not path.is_dir()]:
-        raise ValueError(f"board: python_path names no directory: {', '.join(missing)}")
-    for path in reversed(found):
-        if str(path) not in sys.path:
-            sys.path.insert(0, str(path))
-
-
-def _hook(setting: object) -> Validate | None:
-    """The function a `validate` setting names as `module:function`, or None without one."""
-    if setting is None:
-        return None
-    module, _, name = str(setting).partition(":")
-    try:
-        found = getattr(importlib.import_module(module), name, None) if module and name else None
-    except ImportError as error:
-        raise ValueError(f"board: validate {setting!r}: {error}") from error
-    if not callable(found):
-        raise ValueError(f"board: validate {setting!r} names no function (expected module:function)")
-    return found
 
 
 def _types(settings: Mapping[str, Any]) -> tuple[str, ...]:
@@ -478,12 +434,9 @@ def _land(
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
     text = f"---\n{_dump(frontmatter)}---{body}"
     judged = guard.verdict(
-        shelf.root / "tasks" / f"{task}.md",
-        before,
         earlier,
         frontmatter,
         body,
-        text,
         actor,
         audit=audit,
         typed=_typed(_record_of(text)),
@@ -1155,12 +1108,12 @@ def _editor(
                 body = _comment(body, text, actor) if text.strip() and not recorded else body
             return body
 
-        # A comment changes no field a rule or the validate hook judges, and the comment that names a refusal must land;
+        # A comment changes no field a rule judges, and the comment that names a refusal must land;
         # an archive request is judged, as the archive it asks for is.
         asked = any(text.strip().startswith(ARCHIVE_REQUEST) for text in texts)
-        judged = guard if changes or asked else replace(guard, rules=(), validate=None)
+        judged = guard if changes or asked else replace(guard, rules=())
         if audit:
-            judged, actor = replace(judged, validate=None, types=()), TASK_ACTOR
+            judged, actor = replace(judged, types=()), TASK_ACTOR
         try:
             written = _update(shelf, task, apply, judged, actor, audit=audit, over=over)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing
@@ -1217,7 +1170,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
         names = shelf.names(task)
         dependents = shelf.dependents(names)
         # The dependent's lane gate may judge it ungated once this archive unlinks it; the task actor releases it.
-        ungated = replace(guard, rules=(), validate=None)
+        ungated = replace(guard, rules=())
         for dependent in dependents:
             if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
                 return unlinked
@@ -1679,49 +1632,6 @@ def _creator(
 HOOK_TIMEOUT = 60.0
 
 
-def _unlabelled(shelf: _Shelf, task: str, applies: re.Pattern[str]) -> bool:
-    """Whether the task has a History and no label fully matching `applies`."""
-    if (row := shelf.view.row(task)) is None:
-        return False
-    return not any(applies.fullmatch(label) for label in row["labels"])
-
-
-def _entered(command: object, base: Path, shelf: _Shelf, labels: object) -> Callable[..., None]:
-    """The `entered` command, as `_notice` runs it, for a task not found or with a label fully matching `labels`."""
-    notice = _notice(command, base)
-    if not command or not labels:
-        return notice
-    applies = re.compile(str(labels))
-
-    def entered(task: str) -> None:
-        if not _unlabelled(shelf, task, applies):
-            notice(task)
-
-    return entered
-
-
-def _notice(command: object, base: Path) -> Callable[..., None]:
-    """The `parked`, `enqueued`, `closed`, `milestone_closed`, `archived`, `frozen`, `halted` or `entered` command
-    (the last on any lane entry the board records, by whoever moves the task), run in `base` with `{id}` replaced by the
-    task's id, after the task actor moves a task from the working lane to Waiting, writes or clears its `frozen` fact
-    (`freeze` or `thaw`), reads its pull request ready in Review, moves it to Done, or archives it. A nonzero exit raises with what
-    the command said. With no command it tells no one."""
-    if not command:
-        return lambda _task, _verdict="": None
-    parts = shlex.split(str(command))
-
-    def notice(task: str, verdict: str = "") -> None:
-        argv = [part.replace("{id}", task).replace("{verdict}", verdict) for part in parts]
-        done = subprocess.run(argv, cwd=base, capture_output=True, text=True, timeout=HOOK_TIMEOUT, check=False)
-        if done.returncode:
-            said = done.stderr.strip() or done.stdout.strip() or "printed nothing"
-            raise ValueError(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
-        for line in done.stdout.splitlines():
-            logger.info("board hook %s said: %s", shlex.join(argv), line)
-
-    return notice
-
-
 def task_keys(settings: Mapping[str, Any], base: Path) -> TaskKeys:
     """The task keys of the native board at `settings["path"]`, named by the `task_prefix` its `config.yml` sets."""
     return native_keys(read_config(base / str(settings.get("path", DEFAULT_PATH))).prefix)
@@ -1733,6 +1643,10 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     Moves, profile changes, creates, edits and archives write the task files and append to the task's History, and once a log is attached `read` returns a task's record from that History, never from its file. Any lane reaches any other unless `machine` names a
     machine file, whose transitions and `writers` then decide which moves are offered, and to whom.
     """
+    if hooks := sorted(settings.keys() & _HOOK_KEYS):
+        raise ValueError(
+            f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
+        )
     if unknown := sorted(settings.keys() - _SETTINGS):
         raise ValueError(f"board: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_SETTINGS))}")
     rows = settings.get("policy_rows")
@@ -1740,7 +1654,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         raise ValueError(
             "board: `policy_rows` is the stored policy StarPulse hands the board; a config does not set it"
         )
-    _python_path(settings.get("python_path"), base)
     root = base / str(settings.get("path", DEFAULT_PATH))
     _create(root, base.resolve().name)
     docs_index = index_of(root)
@@ -1758,7 +1671,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     guards, matrix, lanes = (guards_of(rows), profile_matrix(rows), rows.lanes) if rows is not None else ([], {}, ())
     guard = Guard(
         rules.load(guards),
-        _hook(settings.get("validate")),
         _state_from(view),
         pull_of=_pull_of(retired),
         linked=_linked(retired),
@@ -1793,8 +1705,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
-            "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
-            "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
+            "notices": {},
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
             "archive": _archiver(shelf, gate),

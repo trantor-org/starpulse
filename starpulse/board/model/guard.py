@@ -1,11 +1,10 @@
-"""What a task write must pass before it lands: the declared `types`, the board's rules, then its `validate` hook.
+"""What a task write must pass before it lands: the declared `types`, the board's rules.
 
 The verdicts are pure policy; an adapter parses the file it is about to replace and writes the file only when
 `Guard.refusal` returns None."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -13,17 +12,11 @@ from starpulse.board.model import entry, rules
 from starpulse.board.model.entry import keyed
 from starpulse.board.model.seam import TASK_ACTOR, Written
 
-#: A task write's check: the file's path, its text before (None for a create) and the text about to be written; it
-#: returns why the write is refused, or None to let it land.
-Validate = Callable[[Path, "str | None", str], "str | None"]
-
-
 @dataclass(frozen=True)
 class Guard:
-    """What a task write must pass before it lands: the declared `types`, the board's rules, then its `validate` hook."""
+    """What a task write must pass before it lands: the declared `types`, the board's rules."""
 
     rules: tuple[rules.Rule, ...] = ()
-    validate: Validate | None = None
     #: The state of another task (a dependency a rule reads), or None when the board has none.
     state_of: Callable[[str], str | None] = lambda _: None
     #: The stored pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.
@@ -110,18 +103,15 @@ class Guard:
 
     def verdict(
         self,
-        path: Path,
-        before: str | None,
         earlier: rules.Record | None,
         frontmatter: dict,
         body: str,
-        text: str,
         actor: str,
         *,
         audit: bool = False,
         typed: Mapping[str, Any] = MappingProxyType({}),
     ) -> Written:
-        """The verdict on the write of `text` over `before` (None for a create; `earlier` is it parsed) by `actor`: a
+        """The verdict on the write of `frontmatter` and `body` over `earlier` (the record it replaces parsed, None for a create) by `actor`: a
         refusal with its reason and skill, else a landing that carries the reasons of the lane rules an operator's move
         broke. Every writer is judged here, after the entry effects of the lane it enters have run, except that the
         task actor meets no rule: it reads them as facts first (`audit` judges its write by them, to be read, never landed).
@@ -178,6 +168,4 @@ class Guard:
                     lint=True,
                     rule=released.key,
                 )
-        if self.validate is not None and (reason := self.validate(path, before, text)):
-            return Written(False, reason, lint=True)
         return Written(True, warnings=warnings)
