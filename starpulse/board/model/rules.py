@@ -699,11 +699,7 @@ _COMBINATORS: dict[str, Callable[[int, int], bool]] = {
 _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "field": _field,
     "label": _label,
-    "section": _retired,
-    "body": _retired,
-    "block": _retired,
     "dependencies": _dependencies,
-    "checklist": _retired,
     "unique": _unique,
     "acyclic": _acyclic,
     "unchanged": _unchanged,

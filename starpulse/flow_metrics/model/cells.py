@@ -1,13 +1,11 @@
 """The kind x size cell of a board task, and what a session's cost fold adds to the skill-cost series.
 
-A cell is the tasks of one `kind` and `size` field; a task without the fields, such as one archived before they
-existed, takes them from its `kind-<kind>` and `size-<size>` labels. A `batch-umbrella` is in none, and its norm sums
-its members' cells. A cost row (`ledger.cost_of`) charges the agent seconds of a task's steps to the skill in force on
+A cell is the tasks of one `kind` and `size` field. A `batch-umbrella` is in none, and its norm sums its members' cells. A cost row (`ledger.cost_of`) charges the agent seconds of a task's steps to the skill in force on
 them; a task with no kind or no size is in no cell.
 `cost_increase` is what the skill-cost worker adds to its series from one fold to the next.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 __all__ = ["MIN_N", "cell_of", "cost_increase", "is_umbrella", "norm_cells", "profile_of"]
@@ -16,14 +14,9 @@ __all__ = ["MIN_N", "cell_of", "cost_increase", "is_umbrella", "norm_cells", "pr
 MIN_N = 5
 
 
-def _label(labels: Iterable[str], prefix: str) -> str | None:
-    return next((label.removeprefix(prefix) for label in labels if label.startswith(prefix)), None)
-
-
 def cell_of(tasks: Mapping[str, Mapping[str, Any]], task: str | None) -> tuple[str, int] | None:
     entry = tasks.get(task or "", {})
-    labels = entry.get("labels") or ()
-    kind, size = entry.get("kind") or _label(labels, "kind-"), str(entry.get("size") or _label(labels, "size-"))
+    kind, size = entry.get("kind"), str(entry.get("size"))
     return (kind, int(size)) if kind and size.isdigit() else None
 
 

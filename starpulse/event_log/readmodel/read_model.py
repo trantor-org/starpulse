@@ -264,10 +264,6 @@ class ReadModel:
         """The UUIDs of the unarchived Tasks, Done ones of any age included: the streams a migration step runs over."""
         return self._ids(queries.unarchived_uuids())
 
-    def archived_unkinded_decide_uuids(self) -> list[str]:
-        """The UUIDs of the archived Tasks labelled `kind-decide` that hold no kind."""
-        return self._ids(queries.archived_unkinded_decide_uuids())
-
     def held_done(self, done: str) -> list[str]:
         """The ids of unarchived Done Tasks of any age, in id order."""
         return self._ids(queries.held_done(done))
