@@ -39,14 +39,14 @@ class Lagged(Protocol):
 
 
 class ConsumerLag:
-    """`starpulse_jetstream_consumer_pending{stream,consumer}` and `..._oldest_pending_seconds`: what each consumer a
+    """`starpulse_<kind>_consumer_pending{stream,consumer}` (kind `jetstream` unless named) and `..._oldest_pending_seconds`: what each consumer a
     source names, by its stream name, has not acked. One collector holds every source, so the text carries each series header once.
 
     Read from the server at each scrape; a source whose server does not answer leaves its series out of that scrape.
     """
 
-    def __init__(self, *sources: tuple[str, Lagged, Callable[[], Sequence[str]]]) -> None:
-        self._sources = sources
+    def __init__(self, *sources: tuple[str, Lagged, Callable[[], Sequence[str]]], kind: str = "jetstream") -> None:
+        self._sources, self._kind = sources, kind
 
     def exposition(self) -> str:
         registry = CollectorRegistry()
@@ -56,10 +56,10 @@ class ConsumerLag:
     def collect(self) -> list[GaugeMetricFamily]:
         labels = ["stream", "consumer"]
         pending = GaugeMetricFamily(
-            "starpulse_jetstream_consumer_pending", "Messages the consumer has not acked", labels=labels
+            f"starpulse_{self._kind}_consumer_pending", "Messages the consumer has not acked", labels=labels
         )
         oldest = GaugeMetricFamily(
-            "starpulse_jetstream_consumer_oldest_pending_seconds",
+            f"starpulse_{self._kind}_consumer_oldest_pending_seconds",
             "Age of the oldest message the consumer has not acked",
             labels=labels,
         )
