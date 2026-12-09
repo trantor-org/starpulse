@@ -1,7 +1,6 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's. Each answers its
 model and raises the `Refusal` of what it will not do."""
 
-import pickle
 from collections.abc import Callable, Mapping
 from hashlib import sha256
 from typing import Any
@@ -60,13 +59,15 @@ def _revising(machine: str) -> Callable[[Connection, str | None], str | None]:
     return lambda db, definition: _revision(definition, _policy_version(db, machine))
 
 
-def machines_list(
-    query: Mapping[str, list[str]], documents: Callable[[], Documents] | None, store: MachineStore | None
-) -> MachinePage:
-    """The page of the machines the `query` asks for, by name, each with its `type` and parent links, and how many its
-    `name` keeps; 422 for a query the list does not take."""
+def _stored(store: MachineStore | None) -> Documents:
+    return dict(store.active_definitions()) if store else {}
+
+
+def machines_list(query: Mapping[str, list[str]], store: MachineStore | None) -> MachinePage:
+    """The page of the machines the `query` asks for from the store's active ones, by name, each with its `type` and
+    parent links, and how many its `name` keeps; 422 for a query the list does not take."""
     asked = checked_query(MachineListRequest, query)
-    known = known_machines(documents, store)
+    known = _stored(store)
     kept = sorted(name for name in known if asked.name in (None, name))
     return MachinePage(
         items=[
@@ -77,33 +78,27 @@ def machines_list(
     )
 
 
-def record_inputs(documents: Callable[[], Documents] | None, store: MachineStore | None) -> object:
+def record_inputs(store: MachineStore | None) -> object:
     """What `machine_record` reads, as a value that stays equal while its answer does, read without loading a definition
-    of the store's. The `policies` rows follow from it: the stored policy's version, else the declared documents."""
-    # bytes, not the dicts: a record answers in declared order, which dict equality ignores
-    files = pickle.dumps(documents() if documents else {})
-    return files, (store.read(lambda db: (active_versions(db), keyed_ids(db), policy_store.version(db))) if store else None)
+    of the store's. The `policies` rows follow from it: the stored policy's version."""
+    return store.read(lambda db: (active_versions(db), keyed_ids(db), policy_store.version(db))) if store else None
 
 
 def machine_record(
-    name: str,
-    documents: Callable[[], Documents] | None,
-    policies: Callable[[], Mapping[str, Any]] | None,
-    store: MachineStore | None,
+    name: str, policies: Callable[[], Mapping[str, Any]] | None, store: MachineStore | None
 ) -> MachineRecord:
     """`name`'s definition in the structured shape, the Board's with the governing `policies` rows, and the `hash` of
-    what the store runs it under, definition and rows; 404 for a name that is no machine."""
-    known = known_machines(documents, store)
+    what the store runs it under, definition and rows; 404 for a name the store holds no active machine of."""
+    known = _stored(store)
     if name not in known:
         raise refusal(404, {"error": f"{name} is not a machine here"})
-    stored = stored_name(name, known)
     # Read before the rows: a policy written between the two makes this base stale, never one that covers unseen rows.
-    policy = store.read(lambda db: _policy_version(db, stored)) if store else None
-    rows = policies() if policies and stored == TASK_MACHINE else {}
-    digest = store.active_hash(stored) if store else None
+    policy = store.read(lambda db: _policy_version(db, name)) if store else None
+    rows = policies() if policies and name == TASK_MACHINE else {}
+    digest = store.active_hash(name) if store else None
     if store and digest:
         # the version the hash names, not one a write since replaced
-        known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, stored)))}
+        known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
     return MachineRecord.model_validate(record(name, known, rows) | {"hash": _revision(digest, policy)})
 
 

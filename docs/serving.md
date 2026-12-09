@@ -373,7 +373,7 @@ GET /api/health     {ready, components}: 200 when the event log opened at the sc
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
                    `starpulse rehearse` read it
-GET /api/machines  {items, total}: a page of the declared machines by name, each `{name, type, parents}`. The query is
+GET /api/machines  {items, total}: a page of the store's active machines by name (it reads no machine file), each `{name, type, parents}`. The query is
                    `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
