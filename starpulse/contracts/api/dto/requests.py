@@ -1,6 +1,5 @@
 """The body each write route takes."""
 
-from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -358,20 +357,6 @@ class MachineBatchRequest(_Request):
     """`POST /api/machines/batch`: the machine writes to apply, in order."""
 
     ops: list[Annotated[CreateMachineOp | PutMachineOp | ArchiveMachineOp, Field(discriminator="op")]]
-
-
-class DailyReportListRequest(_Request):
-    """The query of `GET /api/daily-reports`: the buckets of the `machine`'s daily rows from `since` to `until`
-    (inclusive local dates in America/Phoenix), at most `limit` of them from `offset`; `state` keeps the transitions out
-    of that state, and `bucket` sums the rows per `day`, `month`, `year` or the whole `range`."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1, le=10_000)] = 1_000
-    machine: NonBlank
-    since: date
-    until: date
-    state: str | SkipJsonSchema[None] = None
-    bucket: Literal["day", "month", "year", "range"] = "range"
 
 
 class JobListRequest(_Request):

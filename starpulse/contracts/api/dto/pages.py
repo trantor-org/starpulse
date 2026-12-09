@@ -1,4 +1,4 @@
-"""The read routes of the machines and daily reports."""
+"""The read routes of the machines."""
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineType
@@ -17,20 +17,3 @@ class MachinePage(_Api):
 
     items: list[MachineRow]
     total: int
-
-
-class DailyReportItem(_Api):
-    """One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays
-    they ended."""
-
-    bucket: str
-    count: int
-    seconds: float
-    steps: int
-    wte: float
-
-
-class DailyReports(_Api):
-    """`GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it."""
-
-    items: list[DailyReportItem]

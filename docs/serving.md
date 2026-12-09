@@ -377,16 +377,6 @@ GET /api/machines  {items, total}: a page of the store's active machines by name
                    `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
-GET /api/daily-reports
-                   {items}: one machine's counts, summed durations and spend of its moves, read from the stored daily rows
-                   (`daily_report`, one per machine, local day and transition, days cut at America/Phoenix
-                   midnight) and never from an event table. The query requires `machine`, `since` and `until` (inclusive
-                   local dates); `state` keeps the transitions out of that state, and `bucket` sums the rows per `day`,
-                   `month`, `year` or the whole `range` (the default); each item is `{bucket, count, seconds, steps, wte}`, where
-                   `steps` and `wte` are the Model steps spent in the states those moves left (0 before spend was recorded
-                   there), a step arriving after its move adding to the same row; `limit`
-                   (default 1000, at most 10000) buckets from `offset`. A range with no move is an empty `items`; a missing
-                   required parameter, another parameter or `since` after `until` is 422
 GET /api/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, policies, parents, children, layout, next, hash}`, each state, event
@@ -459,6 +449,16 @@ POST /intake/temporal-completion?workflow=<type>  Temporal's close callback (`Ne
                    named `temporal`; writes the run's close to `runs:events`. 201 {accepted}; 400 for a missing state, link or workflow, 401 for a wrong token
 POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; saved as one `alert-notice` event under `webhook_producer`, answered 202 with no command run, 503 when the log took nothing; 404 where none is configured
 ```
+
+
+### Aggregates leave only through `/metrics`
+
+StarPulse serves no report, trend or other aggregate over a date range. Counts and durations leave as `/metrics` series
+(`starpulse_machine_moves_total{machine,from_state,to_state}` and `starpulse_machine_move_seconds_total` count the moves
+of the `harness` and `pr-checks` machines as each is recorded; every process that records one keeps its own counts, the
+Page API sums them, and a restart starts that process's counts at zero). Prometheus is not required: StarPulse runs, and
+its views work, with nothing scraping it. Anything older than 30 days lives only in a metrics backend that reads
+`/metrics`, since StarPulse keeps no record of a Done task past 30 days, and its views show the last 24 hours.
 
 ## Event store
 
@@ -1500,7 +1500,7 @@ delete archives those rows again, so a reader of the archive keys a line on `(st
 
 The same pass archives machine events from `machine_events` into the same day files, by the UTC day each
 occurred: a Done Task's, whatever their age, and untasked ones older than `event_log_retention_days`. An open Task keeps
-all of its events. A Task's Trajectory, Stays and daily report are stored as each event is recorded, so they read whole
+all of its events. A Task's Trajectory and Stays are stored as each event is recorded, so they read whole
 afterward, and no page reads the archive. Such a line has `"stream":"machine_events"`, the row's other columns in
 `fields`, and the time it occurred in `at`. A reader of the event log whose cursor is older than the oldest retained row
 logs a warning naming the gap.

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 from starpulse.views.adapters.inbound.api import (
     admin,
     board,
-    daily_reports,
     docs,
     incidents,
     jobs,
@@ -75,7 +74,6 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *policies.routes(api),
         *milestones.routes(api),
         *docs.routes(api),
-        *daily_reports.routes,
         *jobs.routes,
         *admin.routes(api),
         *steps.routes,

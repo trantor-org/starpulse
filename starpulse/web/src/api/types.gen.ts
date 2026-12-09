@@ -323,23 +323,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/daily-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** One machine's daily report of counts and durations */
-        get: operations["get_api_daily_reports"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/jobs/{name}": {
         parameters: {
             query?: never;
@@ -1196,25 +1179,6 @@ export interface components {
              * @default null
              */
             pool?: string | null;
-        };
-        /**
-         * DailyReportItem
-         * @description One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays
-         *     they ended.
-         */
-        DailyReportItem: {
-            bucket: string;
-            count: number;
-            seconds: number;
-            steps: number;
-            wte: number;
-        };
-        /**
-         * DailyReports
-         * @description `GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.
-         */
-        DailyReports: {
-            items: components["schemas"]["DailyReportItem"][];
         };
         /**
          * Dependency
@@ -4823,8 +4787,6 @@ export type Created = components['schemas']['Created'];
 export type Creation = components['schemas']['Creation'];
 export type Cue = components['schemas']['Cue'];
 export type DagBody = components['schemas']['DagBody'];
-export type DailyReportItem = components['schemas']['DailyReportItem'];
-export type DailyReports = components['schemas']['DailyReports'];
 export type Dependency = components['schemas']['Dependency'];
 export type Dispatched = components['schemas']['Dispatched'];
 export type DocBase = components['schemas']['DocBase'];
@@ -7823,43 +7785,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Unavailable"];
-                };
-            };
-        };
-    };
-    get_api_daily_reports: {
-        parameters: {
-            query: {
-                bucket?: string;
-                limit?: string;
-                machine: string;
-                offset?: string;
-                since: string;
-                state?: string;
-                until: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DailyReports"];
-                };
-            };
-            /** @description A refusal */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
