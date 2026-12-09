@@ -25,7 +25,7 @@ from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
-__all__ = ["CURSOR", "STATE", "BoardFlow", "metrics_of", "open_tasks_exposition"]
+__all__ = ["CURSOR", "STATE", "BoardFlow", "metrics_of", "open_tasks_exposition", "waiting_depths"]
 
 STATE = "board_flow.exposition"
 CURSOR = "board_flow_cursor"
@@ -139,8 +139,8 @@ def metrics_of(log: EventLog) -> Callable[[], str]:
     return kept_text(log, STATE)
 
 
-def _waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> list[int]:
-    """The depth of each Waiting card: the longest run of open dependencies down to a root, a card no root reaches (a
+def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> dict[str, int]:
+    """The depth of each Waiting card by id: the longest run of open dependencies down to a root, a card no root reaches (a
     dependency cycle) left out."""
     open_ids = {card["id"] for card in cards}
     needs = {card["id"]: [dep for dep in card["dependencies"] if dep in open_ids] for card in cards}
@@ -158,7 +158,9 @@ def _waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> 
         depths[task] = (1 + max(below) if below else None) if needs[task] else 0
         return depths[task]
 
-    return [found for card in cards if card["state"] == waiting and (found := depth(card["id"])) is not None]
+    return {
+        card["id"]: found for card in cards if card["state"] == waiting and (found := depth(card["id"])) is not None
+    }
 
 
 def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead: Callable[[str], bool]) -> str:
@@ -172,7 +174,7 @@ def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead
         assignee = card.get("assignee") or ""
         key = (card["state"], bool(assignee) and not assignee.startswith("@agent-"), bool(card["dependencies"]))
         held[key] = held.get(key, 0) + 1
-    depths = _waiting_depths(open_cards, roles.waiting)
+    depths = list(waiting_depths(open_cards, roles.waiting).values())
     stale = sum(
         card["state"] == roles.waiting and any(dep not in open_ids and dead(dep) for dep in card["dependencies"])
         for card in open_cards
