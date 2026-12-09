@@ -3835,95 +3835,6 @@
         }
       }
     },
-    "/api/daily-reports": {
-      "get": {
-        "tags": [
-          "daily-reports"
-        ],
-        "summary": "One machine's daily report of counts and durations",
-        "operationId": "get_api_daily_reports",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DailyReports"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "bucket",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "machine",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "since",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "until",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
     "/api/jobs/{name}": {
       "get": {
         "tags": [
@@ -6910,51 +6821,6 @@
           "rerun"
         ],
         "title": "DagBody",
-        "type": "object"
-      },
-      "DailyReportItem": {
-        "description": "One bucket of a daily report: the transitions counted, and the summed length, Model steps and WTE of the Stays\nthey ended.",
-        "properties": {
-          "bucket": {
-            "type": "string"
-          },
-          "count": {
-            "type": "integer"
-          },
-          "seconds": {
-            "type": "number"
-          },
-          "steps": {
-            "type": "integer"
-          },
-          "wte": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "bucket",
-          "count",
-          "seconds",
-          "steps",
-          "wte"
-        ],
-        "title": "DailyReportItem",
-        "type": "object"
-      },
-      "DailyReports": {
-        "description": "`GET /api/daily-reports`: the buckets of one machine's range, empty when it made no move in it.",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DailyReportItem"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "DailyReports",
         "type": "object"
       },
       "Dependency": {
@@ -17143,10 +17009,6 @@
     {
       "name": "harnesses",
       "description": "The harnesses and their windows"
-    },
-    {
-      "name": "daily-reports",
-      "description": "A machine's daily counts and durations"
     },
     {
       "name": "policies",

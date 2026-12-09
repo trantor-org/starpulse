@@ -16,7 +16,7 @@ from starpulse.contracts.api.dto.graphql import GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
-from starpulse.contracts.api.dto.pages import DailyReports, MachinePage
+from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
@@ -50,7 +50,6 @@ REF = "#/components/schemas/{model}"
 BODIES: dict[str, Any] = {
     "error": ApiError,
     "machines": MachinePage | ApiError,
-    "daily_reports": DailyReports | ApiError,
     "machine": MachineRecord | ApiError,
     "machine_create": MachineAccepted | ApiError,
     "machine_put": MachineAccepted | ApiError,
@@ -145,7 +144,6 @@ TAGS = {
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
     "harnesses": "The harnesses and their windows",
-    "daily-reports": "A machine's daily counts and durations",
     "policies": "Policies, each a named, versioned list of bindings",
     "milestones": "Milestones",
     "docs": "Docs",

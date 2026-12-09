@@ -212,7 +212,7 @@ machine_events = Table(
 )
 
 #: The machines whose events keep no history: `latest_events` holds each one's newest event per task or run and
-#: event name, and their moves are counted in the daily report and on `/metrics`. No machine-event row, Stay or
+#: event name, and their moves are counted on `/metrics`. No machine-event row, Stay or
 #: Trajectory point is stored for them.
 LATEST_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
 
@@ -236,10 +236,8 @@ latest_events = Table(
     Index("ix_latest_events_run", "run", "machine", "event"),
 )
 
-#: The daily report: one row per machine, local day (America/Phoenix, `YYYY-MM-DD`), state left and state entered, with
-#: the moves counted and the seconds each had spent since the move before it. Written as a move is recorded and never
-#: rebuilt; a first state on a machine has `from_state` '' and an unplaced one has `to_state` ''. Read by
-#: `HistoryStore.daily_report`, which serves `GET /api/daily-reports`.
+#: Dead: the daily report's rows, one per machine, local day, state left and state entered. Nothing writes or reads them
+#: since the report feature went; a later release drops the table once this one is the base release.
 daily_report = Table(
     "daily_report",
     metadata,

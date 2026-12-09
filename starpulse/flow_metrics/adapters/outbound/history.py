@@ -44,7 +44,7 @@ from starpulse.event_log.tables import lane_changes as _lane_changes
 from starpulse.event_log.tables import latest_events as _latest_events
 from starpulse.event_log.tables import learned_steps as _learned_steps
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.flow_metrics.adapters.outbound import daily_report, stays, trajectory_points
+from starpulse.flow_metrics.adapters.outbound import machine_moves, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.stays import stay_of
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
@@ -55,7 +55,7 @@ __all__ = ["HistoryStore", "machine_row", "machine_steps"]
 
 logger = logging.getLogger(__name__)
 
-#: The flow a lane change is reported under, as the daily report, stays and trajectory points name the Board.
+#: The flow a lane change is reported under, as stays and trajectory points name the Board.
 _BOARD_FLOW = "board"
 
 #: How long a write waits on another process's write lock, in seconds. Every worker opens the store at `serve` start,
@@ -241,8 +241,6 @@ class HistoryStore:
             if written.rowcount:
                 self._moved(db, task, row, before and before[1])
                 at = row["occurred_at"]
-                seconds = 0.0 if before is None else at - before[0]
-                daily_report.add(db, row["machine"], at, "" if before is None else before[1], state or "", seconds)
                 if task:
                     trajectory_points.add(db, task, row["machine"], row["event"], state, version, at)
                 if task and state is not None:
@@ -278,10 +276,9 @@ class HistoryStore:
             db.execute(sqlite.insert(_latest_events).values(values))
         else:
             db.execute(update(_latest_events).where(c.id == same.id).values(values))
-        daily_report.add(
+        machine_moves.add(
             db,
             row["machine"],
-            at,
             (newest and newest.state) or "",
             state or "",
             0.0 if newest is None else at - newest.occurred_at,
@@ -397,8 +394,6 @@ class HistoryStore:
         )
         if db.execute(change.on_conflict_do_nothing().returning(_lane_changes.c.id)).first() is None:
             return False
-        seconds = 0.0 if previous is None else at - previous[1]
-        daily_report.add(db, _BOARD_FLOW, at, left or "", status, seconds)
         stays.enter(db, task, _BOARD_FLOW, status, at, None if previous is None else (previous[1], left or ""))
         return True
 
@@ -436,15 +431,6 @@ class HistoryStore:
             _rechain(db, {task for _, task in last})
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
-
-    def daily_report(
-        self, machine: str, since: str, until: str, *, state: str | None = None, bucket: str = "range"
-    ) -> list[dict]:
-        """`machine`'s counted moves and their seconds from local day `since` to `until` (ISO dates, inclusive),
-        summed per `bucket`: `day`, `month`, `year` or one `range`; with a `state`, only the moves out of it. A bucket
-        with no moves is absent. An indexed read of the daily rows that touches no event table."""
-        with self.engine.connect() as db:
-            return daily_report.read(db, machine, since, until, state=state, bucket=bucket)
 
     def record_step(self, workflow: str, step: str, depends: list[str] | None) -> None:
         """Remember a step of a pushed workflow; `depends` None keeps the dependencies already known."""

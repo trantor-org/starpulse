@@ -1,7 +1,7 @@
 """Archives the machine events the live store no longer needs: a Done Task's, whatever their age, and untasked ones past
 the retention. An open Task keeps all of its events.
 
-The Trajectory, Stays and daily report are stored as an event is recorded, so they read whole once its row has left.
+The Trajectory and Stays are stored as an event is recorded, so they read whole once its row has left.
 """
 
 import time

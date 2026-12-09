@@ -5,20 +5,17 @@ entry is a Trajectory point of the task, and the session ledger adds each Model 
 at the step's time, so a step that arrives after the move it came before still counts in the Stay it came in. A Stay's
 spend is the points inside it, plus what its own `spend` column held before spend moved to the points; nothing adds to
 that column now. Each machine's Stays hold every point of their time, so spend sums within one machine.
-
-A move adds the spend of the Stay it ends to its daily report row, and a step that arrives later adds to the same row.
 """
 
 import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, Engine, and_, func, select, update
+from sqlalchemy import Connection, Engine, func, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import point_spend, stays
-from starpulse.flow_metrics.adapters.outbound import daily_report
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
 __all__ = ["compacted", "enter", "of_tasks", "spend", "stay_of", "stored"]
@@ -38,13 +35,7 @@ def enter(db: Connection, task: str, machine: str, state: str, at: float, last: 
     uuid = task_uuid.of(task)
     held = (c.task_id == uuid, c.machine == machine, c.seconds.is_(None), c.entered_at <= at)
     close = update(stays).where(*held).values(seconds=at - c.entered_at)
-    closed = db.execute(close.returning(c.task_id, c.state, c.entered_at, c.spend)).all()
-    for key, left, entered_at, own in closed:
-        p = point_spend.c
-        points = db.execute(select(point_spend).where(p.task_id == key, p.at >= entered_at, p.at < at)).mappings().all()
-        if pairs := _pairs(own or [], points):
-            total = sum(pair["steps"] for pair in pairs), sum(pair["wte"] for pair in pairs)
-            daily_report.spent(db, machine, at, left, state, *total)
+    closed = db.execute(close.returning(c.task_id)).all()
     keyed = {"task_id": uuid, "machine": machine}
     if not closed and last is not None and last[1] and last[0] <= at:
         before = keyed | {
@@ -81,7 +72,6 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
                 set_={name: p[name] + row.excluded[name] for name in _TOTALS},
             )
         )
-        _report_late(db, uuid, step["at"], wte(tokens))
 
 
 def compacted(db: Connection, task: str, times: Iterable[float]) -> None:
@@ -101,20 +91,6 @@ def compacted(db: Connection, task: str, times: Iterable[float]) -> None:
                 index_elements=[p.task_id, p.at, p.model, p.effort], set_={"compactions": p.compactions + 1}
             )
         )
-
-
-def _report_late(db: Connection, uuid: Any, at: float, spent: float) -> None:
-    """Add a step of `at` to the daily report row of every move that already ended a Stay holding that time."""
-    c, nxt = stays.c, stays.alias("next")
-    end = c.entered_at + c.seconds
-    entered = and_(nxt.c.task_id == c.task_id, nxt.c.machine == c.machine, nxt.c.entered_at == end)
-    ended = db.execute(
-        select(c.machine, end, c.state, nxt.c.state)
-        .join_from(stays, nxt, entered)
-        .where(c.task_id == uuid, c.entered_at <= at, end > at, c.reconstructed.is_(False))
-    )
-    for machine, left_at, left, state in ended.all():
-        daily_report.spent(db, machine, left_at, left, state, 1, spent)
 
 
 #: Each point inside the Stay `held`, as the JSON of its `_POINT` columns; `quote` keeps every bit of the one REAL.
