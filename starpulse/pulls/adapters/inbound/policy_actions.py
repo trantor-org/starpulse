@@ -1,13 +1,17 @@
 """What the task actor does for a moment a policy binds to: the bindings of the policies that are on that it matches, and
-the actions they name, each recorded as an action run.
+the actions they name, each counted on `/metrics` as `starpulse_policy_actions_total`.
 
 A moment arrives as an entry the engine raised (`event_log.moments`): a task Event or a machine's move. The task's facts
-are read from its row as it stands when the action runs, so no History is read and a moment already run for a binding is
-not run again. Every write is made as the task actor.
+are read from its row as it stands when the action runs, so no History is read. The moment is acked after its actions, so
+one cut short by a crash runs again, and an action it took before the crash with it. Every write is made as the task
+actor.
 """
 
+import logging
 import re
 import subprocess
+import threading
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -19,26 +23,30 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, moved_by
 from starpulse.event_log import events, moments
+from starpulse.event_log.conformance_monitor import escape_label
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore
-from starpulse.event_log.store.action_runs import ActionRun, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.github.ports.forge import Forge
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
-__all__ = ["Moment", "PolicyActions"]
+__all__ = ["ACTIONS_METRIC", "Moment", "PolicyActions"]
+
+logger = logging.getLogger(__name__)
+
+ACTIONS_METRIC = "starpulse_policy_actions_total"
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 
 #: How long a binding's command may run.
 _COMMAND_S = 60.0
-#: How much of a failed command's output a recorded reason keeps.
+#: How much of a failed command's output a logged reason keeps.
 _REASON_CAP = 2000
 
 
@@ -81,7 +89,8 @@ class PolicyActions:
         self._sessions = sessions
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
-        self._runs = ActionRuns(log.engine)
+        self._counted: Counter[tuple[str, str, str, str]] = Counter()  # (policy, binding, action, outcome) -> actions
+        self._counting = threading.Lock()
         self._events = EventStore(log.engine)
 
     def run(self, entry: Entry, moment: Moment, starts: Callable[[str, str, str], None]) -> None:
@@ -145,19 +154,32 @@ class PolicyActions:
         for policy in policies:
             name = policy.document["name"]
             for binding in policy.document["bindings"]:
-                if not matches(binding["hook"], hook) or self._runs.ran(source, name, binding["name"]):
+                if not matches(binding["hook"], hook):
                     continue
                 clauses = binding.get("condition", {}).get("all", [])
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 action = binding["action"]
                 failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
-                result = "ok" if failed is None else "failed"
-                self._runs.record(
-                    ActionRun(
-                        source, name, policy.version, binding["name"], task["id"], hook, action["kind"], result, failed
-                    )
-                )
+                if failed is not None:
+                    logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
+                with self._counting:
+                    self._counted[name, binding["name"], action["kind"], "ok" if failed is None else "failed"] += 1
+
+    def metric_lines(self) -> list[str]:
+        """The exposition of the actions taken since this process started, one series for each policy, binding, action
+        and outcome."""
+        with self._counting:
+            counted = sorted(self._counted.items())
+        return [
+            f"# HELP {ACTIONS_METRIC} Actions the task actor took for a policy binding, by outcome.",
+            f"# TYPE {ACTIONS_METRIC} counter",
+            *(
+                f'{ACTIONS_METRIC}{{policy="{escape_label(policy)}",binding="{escape_label(binding)}",'
+                f'action="{action}",outcome="{outcome}"}} {count}'
+                for (policy, binding, action, outcome), count in counted
+            ),
+        ]
 
     def _facts(
         self, subjects: set[str], task: Mapping[str, Any], pull: tuple[str, int] | None

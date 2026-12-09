@@ -106,8 +106,8 @@ policy_states = Table(
     UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
 )
 
-#: One row per action a binding ran, kept: the policy and version that governed, the task and the raised hook point.
-#: `source` names the raise, so a replayed one runs nothing twice.
+#: Once one row per action a binding ran. Nothing reads or writes it now (the actions are counted on `/metrics`), and the
+#: registry classes it dead: a later release drops it.
 action_runs = Table(
     "action_runs",
     metadata,
