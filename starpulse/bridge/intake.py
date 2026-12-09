@@ -1,0 +1,55 @@
+"""The `intake` JetStream stream every external adapter publishes to, on subjects `intake.<adapter>.<event type>`.
+
+The stream is the shared durable-consumer core's (`bridge.durable`): interest retention, so a message stays only until
+every consumer filtering its subject acked it, and no size cap. An adapter is `enable`d with its durable consumers, which
+exist before its subjects accept a message; `disable` stops accepting first and deletes the consumers last, since a
+message published to a subject no consumer filters is dropped. A refused publish raises `Unavailable`, which the
+receiver answers as a 503. The consumers listed for `/metrics` are the server's, so any instance reads them all.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+
+from starpulse.bridge.consumers import all_consumers
+from starpulse.bridge.durable import JetStreamStream, consumer_config
+from starpulse.event_log.stream import Unavailable
+
+STREAM = "intake"
+SUBJECTS = "intake.>"
+
+
+def subject(adapter: str, event_type: str) -> str:
+    return f"intake.{adapter}.{event_type}"
+
+
+class Intake(JetStreamStream):
+    def __init__(self, url: str) -> None:
+        super().__init__(url, STREAM, [SUBJECTS])
+        self._open: dict[str, list[str]] = {}
+
+    def enable(self, adapter: str, consumers: Mapping[str, Sequence[str]]) -> None:
+        """Create the durable `<adapter>-<name>` consumer of each `name: event types`, then accept the adapter's messages."""
+        if not re.fullmatch(r"[\w-]+", adapter):
+            raise ValueError(f"intake: {adapter!r} cannot be a subject token")
+        configs = [
+            consumer_config(f"{adapter}-{name}", [subject(adapter, t) for t in types])
+            for name, types in consumers.items()
+        ]
+        self.add(configs)
+        self._open[adapter] = [str(config.durable_name) for config in configs]
+
+    def disable(self, adapter: str) -> None:
+        self.remove(self._open.pop(adapter, []))
+
+    def publish(self, subject: str, body: bytes, msg_id: str) -> None:
+        parts = subject.split(".")
+        if len(parts) < 3 or parts[1] not in self._open:
+            raise Unavailable(f"intake: {subject} has no consumers")
+        super().publish(subject, body, msg_id)
+
+    def consumers(self) -> list[str]:
+        return self._link.run(lambda js: _names(js))
+
+
+async def _names(js) -> list[str]:  # noqa: ANN001
+    return [str(info.name) for info in await all_consumers(js, STREAM)]
