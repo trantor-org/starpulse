@@ -116,7 +116,7 @@ class Written(NamedTuple):
     lint: bool = False
     transient: bool = False
     """The write raised a locked-database error that outlasted its retries: no refusal of the change, so the task stays put."""
-    """Whether a declared guard or the board's validate hook refused the write: a defect in the task record an editor of the record repairs."""
+    """Whether a declared guard refused the write: a defect in the task record an editor of the record repairs."""
     warnings: tuple[str, ...] = ()
     """The reasons of the lane rules the write broke and landed anyway, which only an operator's move may; empty for a clean write."""
     version: str = ""
@@ -241,7 +241,7 @@ class Attacher(Protocol):
     ) -> None: ...
 
 
-NOTICES = ("parked", "enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
+NOTICES = ("enqueued", "closed", "milestone_closed", "archived", "frozen", "halted")
 """The names of the board's notice hooks (`Board.notices`), each run by the config command of the same name."""
 
 
@@ -326,7 +326,6 @@ class Board:
     """The hooks that tell the board what the task actor did to a task, each given the task's id, one for every name in
     `NOTICES`; a raise is logged and what the actor did stands. A hook whose config sets no command tells no one.
 
-    - `parked`: moved it from the working lane to Waiting, telling whoever works it.
     - `enqueued`: read its ready pull request in Review, to put it in the merge queue; the task stays in Review.
     - `closed`: moved it to Done, so the board can file what follows the close.
     - `archived`: archived it, so the board can close the pull requests the task leaves open.
@@ -334,9 +333,6 @@ class Board:
       requests the task references.
     - `halted`: wrote or cleared its `frozen` fact, given also `freeze` or `thaw`, so the holder session is halted in
       place or resumed."""
-    entered: Callable[[str], None]
-    """Tells the board that a task entered a lane, given its id, for every lane change `board:lanes` records whoever
-    wrote it; a raise is logged and the move stands."""
     attach: Attacher
     """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index, docs=True)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction. `docs` imports the doc files on disk into the index and warms the parsed-doc cache, so only the child that serves doc reads sets it."""
     reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext

@@ -205,13 +205,3 @@ comments = Table(
     Column("created", String),
     UniqueConstraint("task_id", "n"),
 )
-
-#: Dead: the Board's live changes travel on a JetStream stream. Nothing writes or reads it, and a later revision drops it.
-snapshot_deltas = Table(
-    "snapshot_deltas",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("seq", Integer, nullable=False, unique=True),
-    Column("kind", String, nullable=False),
-    Column("data", JSON, nullable=False),
-)

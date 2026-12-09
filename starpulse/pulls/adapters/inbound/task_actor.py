@@ -8,7 +8,7 @@ The actor reads the board's rules and the machine's guards as facts first (`Boar
 hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
 task's facts change. A move to Done the board refuses (a Definition of Done item
 left open) is commented on the task as `Held from Done: <reason>`; the last item checked tries the move again. A release to Ready the board refuses (a
-declared guard, the validate hook or any other refusal) leaves the task in its lane with the refusal as a comment and no
+declared guard or any other refusal) leaves the task in its lane with the refusal as a comment and no
 operator question, because no operator move clears a task record alone, and the release is tried again when the task's
 description, profile, labels or dependencies change. A start
 re-derives every open task once, which is the recovery for a change that happened while the server was down.
@@ -152,11 +152,6 @@ HOLDER_RESUME = "HOLDER_RESUME"
 IN_PROCESS = "in-process"
 _REFUSAL_CHARS = 300
 _CRITERION_CHARS = 200
-#: The wake of a holder whose answered task has a ready pull request the answer's hold keeps out of Review: the replies
-#: that release it, short enough that the wake is not cut.
-_RELEASE_REPLY = (
-    f"Out of Review until you comment `{derivation.ADDRESSED} <what changed>` after a push, or `{derivation.UNCHANGED}`"
-)
 #: The deliver states after its pull request opened.
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
@@ -621,7 +616,6 @@ class TaskActor:
             str, frozenset[str]
         ] = {}  # a task -> the subjects whose park accepts an event recorded before it
         #: The board's notice hooks (`Board.notices`); a name `notices` lacks tells no one.
-        self._tell = notices.get("parked", _ignore)
         self._released = notices.get("released") or (self._wake_released if idle == IN_PROCESS else _ignore)
         self._closed = notices.get("closed", _ignore)
         self._milestone_closed = notices.get("milestone_closed", _ignore)
@@ -1382,47 +1376,17 @@ class TaskActor:
                     self._stop_waiting(name)
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
-                kept: dict[str, Any] = (
-                    {} if now[0] == working else {"busy": None, "resumes": None, "reply_owed": None, "revive": None}
-                )
-                answered = (  # an answer rejects an open or unread pull request; with none it holds no later one
-                    before
-                    and before[0] == self._feed.roles.attention
-                    and derivation.answer_key(agent) is not None
-                    and any((self._record(url) or {"state": "OPEN"})["state"] == "OPEN" for url in self._own_prs(agent))
-                )
-                if (
-                    before and (before[0] == self._review or answered) and now[0] == working
-                ):  # the answer asks for rework
-                    own = self._memory.has(name, "own_send_back")
-                    held = self._memory.of(name).get("sent_back")  # the baseline the actor's feedback move recorded
-                    kept |= {
-                        "sent_back": None if own else held if isinstance(held, int) else self._baseline(agent),
-                        "sent_back_heads": None
-                        if own
-                        else self._memory.of(name).get("sent_back_heads") or self._heads(agent),
-                        "answer_held": True if answered and not own else None,
-                        "own_send_back": None,
-                    }
-                elif before is not None or now[0] != working:
-                    kept["sent_back"] = kept["sent_back_heads"] = kept["answer_held"] = (
-                        None  # a task first seen outside the working lane keeps no hold from an earlier run
-                    )
-                    if before and before[0] == self._feed.roles.attention:
-                        kept["own_send_back"] = None  # the actor's own ask ended with no answer
+                kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None, "revive": None}
                 roles = self._feed.roles
                 if before and before[0] == roles.attention and (spent := derivation.answer_key(agent)) is not None:
                     kept["spent_answer"] = spent
                 elif now[0] == roles.attention and derivation.answer_key(agent) is None:
                     kept["spent_answer"] = None  # a new ask may be answered in the words of the last
-                sent_back = before and before[0] == roles.working and self._memory.has(name, "sent_back")
                 kept["parked_out"] = (
                     True
-                    if before
-                    and now[0] == roles.waiting
-                    and (sent_back or before[0] in (self._review, roles.attention))
+                    if before and now[0] == roles.waiting and before[0] in (self._review, roles.attention)
                     else None
-                )  # a park out of Review or Needs attention, or of a send-back: its release resumes the work, not the pull request
+                )  # a park out of Review or Needs attention: its release resumes the work, not the pull request
                 kept["reviewed"] = self._heads(agent) if "phase_resumed" in self._waits.get(now[0], {}) else None
                 self._memory.keep(name, **kept)
             if before is None or (before[0], before[3]) != (now[0], now[3]):
@@ -2042,14 +2006,6 @@ class TaskActor:
         records = {url: self._record(url) for url in self._own_prs(agent)}
         return {url: record["headRefOid"] for url, record in records.items() if record}
 
-    def _baseline(self, agent: dict[str, Any]) -> int | str:
-        return derivation.UNREAD if (count := self._replies(agent)) is None else count
-
-    def _replies(self, agent: dict[str, Any]) -> int | None:
-        """How many holder replies the task's comments already hold: the send-back holds the task until one more. None
-        when the comments cannot be read."""
-        return None if (texts := self._comments(agent)) is None else derivation.replies(texts)
-
     def touch(self, events: Iterable[TaskTouched], observed: float | None = None) -> set[str]:
         """The one entry every trigger source derives through, under the lock: derive each task touched once, in name
         order but those a webhook touched citing a merged pull request first, as their move is the one a merge waits
@@ -2101,13 +2057,6 @@ class TaskActor:
             return False
         digest = self._digest(agent)
         self._hooked = self._unsettled = False
-        if (
-            self._memory.of(name).get("sent_back") == derivation.UNREAD
-        ):  # a send-back whose baseline the move could not read
-            if (count := self._replies(agent)) is None:
-                self._unsettled = True
-            else:
-                self._memory.keep(name, sent_back=count)
         if self._faults.get(name, (agent["state"],))[0] != agent["state"]:
             self._faults.pop(name)  # the task left the faulted lane: a fault met again on its return is written again
         started = self._clock()
@@ -2198,7 +2147,6 @@ class TaskActor:
                     )
                 return False
             merged = derivation.merged_at(self._port, agent) if fact in _MERGE_FACTS else None
-            feedback = fact == "operator_pushback"
             roles = self._feed.roles
             start = (
                 fact == "move_requested"
@@ -2216,22 +2164,17 @@ class TaskActor:
                 stale=changes,
                 merged=merged,
                 timed=self._merge_after_entry(agent, merged),
-                feedback=feedback,
                 start=start,
                 event=event,
                 answer=evidence if fact == "answer_recorded" else "",
             ):
-                if feedback and not self._wake_holder(
-                    name, "FEEDBACK", comment.removeprefix(derivation.SENT_BACK).strip()
-                ):
+                if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 return True
             if self._tried.get(name) != sent:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
-            held = derivation.feedback_held(self._port, agent)
-            self._memory.keep(agent["id"], reply_owed=derivation.REPLY_OWED if held else None)
         return False
 
     def _release_dead(self, agent: dict[str, Any], digest: str) -> bool | None:
@@ -2319,22 +2262,10 @@ class TaskActor:
             self._unready_logged.pop(agent["id"], None)
             return
         name = agent["id"]
-        # nothing told an answered task's holder of the hold, unlike a send-back's feedback wake; before the log's own
-        # once-per-change return, so a refused wake goes out at the next derivation
-        if self._memory.has(name, "answer_held") and derivation.hold_only(self._port, agent):
-            if self._wake_holder(name, HOLDER_RESUME, _RELEASE_REPLY):
-                self._memory.keep(name, answer_held=None)  # told once, a restart included
-            else:
-                logger.warning("task actor: the log refused the release wake of %s: its holder was not told", name)
         if self._unready_logged.get(name) == reasons:
             return
         self._unready_logged[name] = reasons
         logger.info("task actor: %s has a pull request that is not ready: %s", agent["id"], reasons)
-        if derivation.hold_only(self._port, agent):  # the holder cannot know the repair alone does not release it
-            self._note_hold(
-                agent,
-                (f"its pull request is ready, but the send-back waits on {derivation.REPLY_OWED}",),
-            )
 
     def working(self) -> list[str]:
         """The open tasks in the working or attention lane, whose holders `follow_holder_idle` checks for a settle or an end
@@ -3728,9 +3659,7 @@ class TaskActor:
             reason,
             again=again,
         )
-        if written.ok:  # an answer to the actor's own ask is no feedback on the pull request: its resume holds nothing
-            self._memory.keep(name, own_send_back=True)
-        elif not written.transient:
+        if not written.ok and not written.transient:
             self._unmoved(name, f"{name} {what}: {why}: not parked: {written.output}")
         return not written.transient
 
@@ -3861,23 +3790,12 @@ class TaskActor:
         stale: Mapping[str, Any] = {},
         merged: float | None = None,
         timed: bool = False,
-        feedback: bool = False,
         start: bool = False,
         event: str = "",
         answer: str = "",
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
-        if feedback and refusal.ok:
-            if (replied := self._replies({"id": name})) is None:
-                self._tried.pop(name, None)  # no baseline, no send-back: judged anew on the next pass
-                return False
-            rejected = self._feed.task(name, lean=True) or {"delivered": ()}  # the heads the operator rejected
-            if (
-                memory := self._memory.kept(name, sent_back=replied, sent_back_heads=self._heads(rejected))
-            ) is not None:
-                # in the move's own write: a reply sent after it is a new one, and a refused move keeps no memory
-                changes = {**changes, "actorMemory": memory}
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
             written = refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version)
@@ -3890,8 +3808,6 @@ class TaskActor:
         if written.ok:
             if target == self._review:
                 self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
-            if source == self._review and target == self._feed.roles.working and not feedback:
-                self._memory.keep(name, own_send_back=True)
             self._landed(self._clock() - observed)
             if merged is not None:  # timed at the lane write, ahead of the hooks that tell the board and the holder
                 if timed:
@@ -3899,8 +3815,6 @@ class TaskActor:
                 if self._received is not None:
                     self._receipt_done.observe(max(0.0, self._wall() - self._received))
             roles = self._feed.roles
-            if source == roles.working and target == roles.waiting:
-                self._notice(self._tell, name, "was parked but its holder was not told")
             if source == roles.waiting and (heard_at := self._heard_at.pop(name, None)) is not None:
                 lag = max(0.0, self._wall() - heard_at)
                 self._park_release.observe(lag)

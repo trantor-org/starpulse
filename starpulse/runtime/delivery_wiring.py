@@ -18,7 +18,7 @@ from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import lane_events, link_events, start_intents
+from starpulse.event_log import link_events, start_intents
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_waiting
@@ -387,7 +387,6 @@ def start_delivery(
         follow_requested(actor.incidents_requested, log, stop)
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)
-    lane_events.follow_entered(board.entered, log, stop)
     projected = None
     if config.pull_requests:
         pull_requests = PullRequests(

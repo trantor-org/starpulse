@@ -7,11 +7,12 @@ adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger 
 """
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from starpulse.board.model import criteria
+from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.markdown import (
     ANSWER_COMMENT,
@@ -56,20 +57,10 @@ ACTOR_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE, DEPENDENCY_REMOVED)
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
 FAULT_NEXT = "Fix the cause, then move the task back to In Progress; the actor does not retry it."
-#: The opening of the comment `backlog-task update --pushback` records.
-PUSHBACK = "Operator pushback:"
-#: The opening of the comment the actor writes when operator feedback sends a Review task back to its holder.
-SENT_BACK = "Sent back for operator feedback:"
-#: The opening of the comment a holder records once the feedback it was sent back for is addressed: what changed, or why
-#: nothing did. It is the reply that releases the hold.
-ADDRESSED = "Feedback addressed:"
-SEND_BACK_HOLD = "held after a send-back until the holder replies"
-#: The opening of a reply that says the feedback needs no new commit: it releases a send-back with the head unchanged.
-UNCHANGED = "Feedback addressed: no change"
-#: The reply a send-back still waits on, as the task publishes it (`reply_owed`) while the hold stands.
-REPLY_OWED = f"`{ADDRESSED} WHAT` after a new head, or `{UNCHANGED}`"  # short: a holder's wake line is cut
-#: The `sent_back` memory of a send-back whose reply count could not be read: held until the actor reads it.
-UNREAD = "unread"
+#: Why an open pull request is held from Review: the task has a criterion it still owes.
+OPEN_CRITERIA_HOLD = "has open criteria"
+#: The opening of the criterion a UI task carries for the operator's render approval, which the merge checks.
+RENDER_APPROVAL = "Operator approved the render:"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
 #: The closing comment that names the pull request superseding the one it closes: its URL, `owner/name#N`, or `#N` in
@@ -203,60 +194,15 @@ def merged_at(facts: TaskFacts, agent: Agent) -> float | None:
     return max((at for at in merges if at is not None), default=None)
 
 
-def replies(texts: Iterable[str]) -> int:
-    """How many comments record that operator feedback is addressed."""
-    return sum(text.strip().startswith(ADDRESSED) for text in texts)
-
-
-def feedback_held(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether the task was sent back from Review and its holder has not replied since: the reply count its send-back
-    recorded still stands. A comment read that fails holds."""
-    replied = facts.memory(agent["id"]).get("sent_back")
-    if replied == UNREAD:  # the baseline is still to be read: no reply counts against it yet
-        facts.unsettled()
-        return True
-    legacy = isinstance(replied, Mapping) and bool(replied)
-    if not legacy and not isinstance(replied, int):
-        return False
-    if (texts := facts.comments(agent)) is None:
-        facts.unsettled()
-        return True
-    if legacy:  # a hold recorded by head before it counted replies: held until one follows the newest send-back
-        sent = max((i for i, text in enumerate(texts) if text.strip().startswith(SENT_BACK)), default=-1)
-        return replies(texts[sent + 1 :]) == 0
-    return replies(texts) <= replied or not pushed_since(facts, agent, texts)
-
-
-def pushed_since(facts: TaskFacts, agent: Agent, texts: list[str]) -> bool:
-    """Whether a reply releases the send-back: an open own pull request has a head other than the one the operator
-    rejected, or the newest reply says no change is needed. A send-back that recorded no heads is released by the
-    reply alone."""
-    heads = facts.memory(agent["id"]).get("sent_back_heads")
-    if not heads or not isinstance(heads, Mapping):
-        return True
-    if next(text for text in reversed(texts) if text.strip().startswith(ADDRESSED)).strip().startswith(UNCHANGED):
-        return True
-    for url in facts.own_prs(agent):
-        record = facts.record(url)
-        if record and record["state"] == "OPEN" and record["headRefOid"] != heads.get(url):
-            return True
-    return False
-
-
-def hold_only(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether the send-back hold alone keeps an open own pull request from being ready."""
-    held = feedback_held(facts, agent)
-    return held and any(
-        (record := facts.record(url)) is not None
-        and record["state"] == "OPEN"
-        and why_unready(record, held) == [SEND_BACK_HOLD]
-        for url in facts.own_prs(agent)
-    )
+def owed(agent: Agent) -> list[tuple[int, str]]:
+    """The criteria the task still owes, each as its number and text: neither checked nor struck through, and no render
+    approval, which the merge checks."""
+    return [(n, text) for n, text in unresolved(agent.get("criteria", ())) if RENDER_APPROVAL not in text]
 
 
 def why_unready(record: dict[str, Any], held: bool) -> list[str]:
     """The conditions that keep a pull request record from being ready: draft, conflicting, a mergeability GitHub has not
-    settled, checks that are not passed, or held after a send-back until its holder replies."""
+    settled, checks that are not passed, or a criterion the task still owes."""
     verdict = checks_verdict(
         record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
     )
@@ -267,7 +213,7 @@ def why_unready(record: dict[str, Any], held: bool) -> list[str]:
             ("conflicting", record["mergeable"] == "CONFLICTING"),
             ("mergeability not settled", record["mergeable"] not in ("MERGEABLE", "CONFLICTING")),
             (f"checks {verdict}", verdict != "pass"),
-            (SEND_BACK_HOLD, held),
+            (OPEN_CRITERIA_HOLD, held),
         )
         if holds
     ]
@@ -275,7 +221,7 @@ def why_unready(record: dict[str, Any], held: bool) -> list[str]:
 
 def unready(facts: TaskFacts, agent: Agent) -> str | None:
     """Why each open pull request of the task's own delivery is not ready, else None."""
-    held = feedback_held(facts, agent)
+    held = bool(owed(agent))
     parts = []
     for url in facts.own_prs(agent):
         record = facts.record(url)
@@ -523,8 +469,8 @@ def question(agent: Agent) -> str:
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
-    closed pull request is no delivery and holds nothing. A task sent back from Review
-    stays put until its holder records the feedback addressed (`ADDRESSED`) and a head other than the rejected one is pushed or the reply says `UNCHANGED`: a new head alone is no reply, and a green rollup of the rejected head is no proof. An open pull request is ready only when it does not conflict with its base and the rollup of
+    closed pull request is no delivery and holds nothing. A task with a criterion it still owes
+    (`owed`), a sent-back one included, stays put until it is checked or struck through. An open pull request is ready only when it does not conflict with its base and the rollup of
     its current head says every required check passed (`checks_verdict`): a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
@@ -538,7 +484,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     ):
         return None
     parts = []
-    held = feedback_held(facts, agent)
+    held = bool(owed(agent))
     # In the working lane a PR merged before the work floor is shipped work (a post-merge send back).
     floor = work_floor(facts, agent) if agent["state"] == facts.roles.working else 0.0
     for url in facts.own_prs(agent):
@@ -667,17 +613,12 @@ def resumed_at(phase: str, placed: dict[str, Any], entered: float) -> float | No
 
 
 def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The words of the operator's pushback when it is the task's newest comment: the move it causes, or the
-    answer to it, is a newer comment, so a task that returns to its lane carries no old pushback. The comment of the
-    move sends the words back to the holder."""
-    if (texts := facts.comments(agent)) is None:
-        facts.unsettled()
+    """The criteria a Review task still owes, which an operator's pushback adds: the move they cause sends them back to
+    the holder, whose session they wake. Checking or striking one through is the reply."""
+    if not (open_ := owed(agent)):
         return None
-    newest = texts[-1].strip() if texts else ""
-    if not newest.startswith(PUSHBACK):
-        return None
-    words = newest.removeprefix(PUSHBACK).strip()
-    return newest, f"{SENT_BACK} {words}"
+    listed = "; ".join(f"#{n} {text}" for n, text in open_)
+    return listed, f"Sent back: open criteria {listed}"
 
 
 def newest_note(texts: list[str]) -> str:

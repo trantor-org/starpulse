@@ -60,16 +60,12 @@ set. Each write stamps `updated_date`, and a create `created_date`, in UTC as `Y
 The `[board] task_file_name` setting is retired: a config that still sets it loads, and the setting does nothing.
 A task's front matter `aliases` list holds the keys it was known by before. A lookup by an alias finds the task, a new id never
 reuses one, and the feed holds one card for the task.
-With `[board] validate` set to `module:function`, the board imports that function when it loads (a name that resolves
-to no function is a startup error) and calls it before every task write with the file's path, its text before the write
-(`None` for a create) and the text about to be written. A returned string refuses the write: the writer answers with it
-as its refusal and writes nothing, so a refused create leaves no file and its id to the next create. `None` lets the
-write land.
-With `[board] python_path` set to a list of directories relative to the config file, the board puts each at the front
-of `sys.path` before it imports `validate`, so a hook that lives in the deployment's own source imports without the
-operator exporting `PYTHONPATH`; a directory that does not exist is a startup error naming the key.
+The `[board]` section accepts no hook key: a config that sets `holds`, `holds_labels`, `unfinished`, `unpublished`, `closed`,
+`archived`, `frozen`, `halted`, `faulted`, `idle`, `released`, `alive`, `owned`, `returned`, `enqueued`, `parked`,
+`entered`, `entered_labels`, `milestone_closed`, `validate` or `python_path` is refused at load, naming the key. A policy
+(`PUT /api/policies/<name>`) binds the behavior a hook command used to perform.
 With `[[board.guards]]` set, the board judges each task write against those rules first, as the actor that makes it, and
-a rule broken refuses the write with its `reason` and `skill` before `validate` is asked (see Board guards in
+a rule broken refuses the write with its `reason` and `skill` (see Board guards in
 [public-surface.md](public-surface.md)); the `edit`, `archive`, `create` and `assign` writers take that actor as a
 keyword, `edit(task, changes, comment, actor="agent")`, which the server always passes on `edit`, `archive` and `create`
 (`anonymous` when the request names none); a `create` writer's `details` also carry `created_by`, the writer's
