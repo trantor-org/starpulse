@@ -1600,10 +1600,11 @@ def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str
 
 
 @lru_cache(maxsize=64)  # a client picks the query, so the memo is bounded
-def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
-    """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms."""
+def _checked(text: str, stored: bool = False) -> tuple[DocumentNode, list[GraphQLError]]:
+    """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms. A
+    stored view's text is not validated: `api_worker` refused it at its start if the schema rejects it."""
     document = parse(text)
-    return document, validate(SCHEMA, document)
+    return document, [] if stored else validate(SCHEMA, document)
 
 
 def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
@@ -1699,7 +1700,7 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
     document, errors = None, []
     if isinstance(payload, dict) and isinstance(payload.get("query"), str):
         try:
-            document, errors = _checked(payload["query"])
+            document, errors = _checked(payload["query"], payload["query"] in api.services.views.values())
         except GraphQLError as error:  # a parse error, answered as a validation one
             errors = [error]
         labels[:] = _label(payload, document, api.services.views)
