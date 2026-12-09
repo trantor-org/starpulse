@@ -68,6 +68,13 @@ count each lane move when it is appended (`completed` counts each entry into Don
 are histograms observed at each entry into Done (first In Progress, last Review entry, time In Progress, and first lane entry to
 Done), and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
 `starpulse_board_waiting_depth_max` and `starpulse_board_stale_waiting_tasks` count the open board at the scrape. The counters start at zero on a restart.
+The open tasks are also exported one series each, labelled `task` and `lane` as `starpulse_alert_owner_task` is, so a task that is Done or
+Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
+`starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`
+(seconds in the lane, seconds since the task first entered the working lane, open dependencies down to a root, a Waiting task's open and
+Archived-or-missing dependencies, the size points of the longest chain behind an attention task (3 when unsized), the Waiting tasks and the
+longest chain behind a task with no open dependency, and the sessions ever pinned) and `starpulse_board_task_{backward_moves,rework_moves}`
+(moves to an earlier lane, and send-backs out of Review or Done, in the trailing 30 days).
 `starpulse_autopilot_enabled` (0/1), `starpulse_autopilot_switch_changed_timestamp_seconds` (when the `scheduler.enabled`
 switch was last written), `starpulse_autopilot_ledger_runs` (rows in the run ledger) and
 `starpulse_autopilot_decisions_total{verdict="admitted|refused"}` (verdicts the loop has logged, kept in the store), `starpulse_autopilot_held_starts{verb}` (session starts
