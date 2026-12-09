@@ -4,10 +4,12 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
+from functools import cache
 from typing import Any
 
 from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
+from sqlalchemy.sql import Insert
 
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
@@ -46,6 +48,28 @@ _COMMENTS = (
 )
 _ONE, _MANY = ((_CRITERIA.format(keys), _COMMENTS.format(keys)) for keys in ("= :uuid", _LISTED))
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
+#: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
+#: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
+_OLD = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
+_DROP_OLD_CRITERIA = delete(criteria).where(criteria.c.task_id.in_(_OLD))
+_KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
+_DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
+_STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
+_DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
+_DROP_CRITERIA = delete(criteria).where(criteria.c.task_id == bindparam("task"))
+_DROP_COMMENTS = delete(comments).where(comments.c.task_id == bindparam("task"))
+_MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
+_KEPT = func.json_each(bindparam("keep")).table_valued("value")
+_DROP_NAMES = delete(board_keys).where(
+    or_(board_keys.c.task_id == bindparam("task"), board_keys.c.task_id == bindparam("key")),
+    board_keys.c.token.not_in(select(_KEPT.c.value)),
+)
+_KEYS = sqlite.insert(board_keys)
+_NAME = _KEYS.on_conflict_do_update(
+    index_elements=["token"], set_={"task_id": _KEYS.excluded.task_id, "kind": _KEYS.excluded.kind}
+)
+_INSERT_CRITERIA = insert(criteria)
+_INSERT_COMMENTS = insert(comments)
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
 
@@ -132,40 +156,43 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items
     ]
-    moved = [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if uuid != row["id"]]
+    stored = dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps([row["id"] for row, _, _ in items])}).all())
+    moved = [
+        {"key": row["id"], "uuid": uuid}
+        for row, _, uuid in items
+        if uuid != row["id"] and stored.get(row["id"]) != uuid
+    ]
     if moved:  # a row folded under the key before its Task gave a UUID is replaced by the row under that UUID
-        old = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
-        db.execute(delete(criteria).where(criteria.c.task_id.in_(old)), moved)
+        db.execute(_DROP_OLD_CRITERIA, moved)
         if kept := [names for names in moved if names["uuid"] not in replacing]:
-            db.execute(update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(old)), kept)
-        db.execute(delete(comments).where(comments.c.task_id.in_(old)), moved)
-        db.execute(delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid")), moved)
-    upsert = sqlite.insert(tasks)
-    db.execute(
-        upsert.on_conflict_do_update(
-            index_elements=[tasks.c.uuid], set_={key: upsert.excluded[key] for key in values[0] if key != "uuid"}
-        ),
-        [value | {"comments": []} for value in values],
-    )
-    db.execute(
-        delete(criteria).where(criteria.c.task_id == bindparam("task")), [{"task": uuid} for _, _, uuid in items]
-    )
+            db.execute(_KEEP_OLD_COMMENTS, kept)
+        db.execute(_DROP_OLD_COMMENTS, moved)
+        db.execute(_DROP_OLD_ROW, moved)
+    db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
+    db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
     if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
-        db.execute(insert(criteria), numbered)
+        db.execute(_INSERT_CRITERIA, numbered)
     if replacing:
-        db.execute(
-            delete(comments).where(comments.c.task_id == bindparam("task")), [{"task": uuid} for uuid in replacing]
-        )
+        db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in replacing])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
     _name(db, items)
     task_uuid.move(db, moved)
+
+
+@cache
+def _upsert(columns: tuple[str, ...]) -> Insert:
+    """The statement that stores a Task row with `columns`, replacing the one its UUID names."""
+    upsert = sqlite.insert(tasks)
+    return upsert.on_conflict_do_update(
+        index_elements=[tasks.c.uuid], set_={key: upsert.excluded[key] for key in columns if key != "uuid"}
+    )
 
 
 def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     """The id of each milestone `keys` name; a key no milestone has is left out, reported by that key, so its Task holds
     none."""
     wanted = {key for key in keys if key}
-    found = dict(db.execute(select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(wanted))).all())
+    found = dict(db.execute(_MILESTONES, {"keys": list(wanted)}).all())
     for key in sorted(wanted - found.keys()):
         log.warning("a Task names milestone %s, which no milestone has: it folds to no milestone", key)
     return found
@@ -178,22 +205,11 @@ def _name(db: Connection, items: list[tuple[Row, int, str]]) -> None:
         held = [("uuid", row["uuid"]), *(("alias", alias) for alias in row["aliases"])]
         names += [{"token": token, "task_id": uuid, "kind": kind} for kind, token in held if token]
         dropped.append({"task": uuid, "key": row["id"], "keep": json.dumps([token for _, token in held])})
-    kept = func.json_each(bindparam("keep")).table_valued("value")
-    db.execute(  # a row folded under the key before its Task gave a UUID named the Task by that key
-        delete(board_keys).where(
-            or_(board_keys.c.task_id == bindparam("task"), board_keys.c.task_id == bindparam("key")),
-            board_keys.c.token.not_in(select(kept.c.value)),
-        ),
-        dropped,
-    )
+    db.execute(
+        _DROP_NAMES, dropped
+    )  # a row folded under the key before its Task gave a UUID named the Task by that key
     if names:
-        keys = sqlite.insert(board_keys)
-        db.execute(
-            keys.on_conflict_do_update(
-                index_elements=["token"], set_={"task_id": keys.excluded.task_id, "kind": keys.excluded.kind}
-            ),
-            names,
-        )
+        db.execute(_NAME, names)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
@@ -203,7 +219,7 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
         last = db.execute(_LAST_COMMENT, {"uuid": uuid}).scalar() or 0
         added += [{"task_id": uuid, "n": last + n, "created": None} | note for n, note in enumerate(notes, 1)]
     if added:
-        db.execute(insert(comments), added)
+        db.execute(_INSERT_COMMENTS, added)
 
 
 def _uuid(row: Row, stream: str) -> str:

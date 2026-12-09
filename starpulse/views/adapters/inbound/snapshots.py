@@ -1,80 +1,48 @@
-"""The deltas the Board writer stored: one thread wakes with the event log, reads the rows the writer added, and puts
-them on the streams open."""
+"""The Board's live changes as the API worker serves them: the position a read is made at, the changes after a position,
+and the queue of each stream open. The Board writer publishes the changes (`bridge.board_changes`); nothing here reads
+the store."""
 
-import logging
 import queue
 import threading
 import time
 from collections.abc import Callable
 
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.readmodel.signals import DELTAS
-from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
-from starpulse.event_log.wake import StopEvent
-
-logger = logging.getLogger(__name__)
+from starpulse.event_log.readmodel.changes import Change, Changes
 
 
 class Snapshots:
-    def __init__(self, store: SnapshotStore, log: EventLog, stop: StopEvent) -> None:
-        self._store = store
+    def __init__(self, changes: Changes) -> None:
+        self._changes = changes
         #: Whether the writer beside this feed has folded what the feed published, within the seconds given; true when
         #: another process writes the snapshot.
         self.folded: Callable[[float], bool] = lambda _timeout: True
         self._lock = threading.Lock()
-        #: The newest delta put on the streams, and the queue of each stream open.
-        self._head = store.head()
-        self._streams: list[queue.Queue] = []
-        #: The threads that read the log until `stop`, for an owner that closes the log to join first.
-        self.readers = [
-            threading.Thread(
-                target=log.run_on_wake,
-                args=(stop, self._advance, "StarPulse: the stored deltas could not be read", DELTAS),
-                name="snapshot-deltas",
-                daemon=True,
-            )
-        ]
-        self.readers[0].start()
-
-    def _advance(self) -> None:
-        with self._lock:
-            self._put()
-
-    def _put(self) -> None:
-        """Put the deltas the writer stored since the last on every stream open; under `_lock`. A store whose deltas were
-        renumbered below this feed's head (a read model rebuilt under a running API) restarts the head at its own, and
-        ends every stream open with a `None`: it holds a body the new numbering never reached, so its page reattaches."""
-        if not (deltas := self._store.since(self._head)) and (head := self._store.head()) < self._head:
-            self._head = head
-            for stream in self._streams:
-                stream.put(None)
-        for seq, kind, data in deltas:
-            self._head = seq
-            for stream in self._streams:
-                stream.put((kind, data))
+        #: The queue of each stream open, and the call that ends its attachment.
+        self._streams: dict[queue.Queue, Callable[[], None]] = {}
+        #: The threads that follow the log until it stops, for an owner that closes the log to join first.
+        self.readers: list[threading.Thread] = []
 
     def position(self) -> int:
-        """The sequence of the newest stored delta: a read made after this call reflects every change up to it."""
-        return self._store.head()
+        """The stream position of the newest change: a read made after this call reflects every change up to it."""
+        return self._changes.head()
 
-    def watch_from(self, seq: int) -> tuple[list[tuple[str, dict]], queue.Queue] | None:
-        """The deltas after `seq`, and the queue of every delta after those; None when the store no longer holds them
-        all, and the caller reads a fresh snapshot."""
+    def watch_from(self, seq: int) -> tuple[list[Change], queue.Queue] | None:
+        """The changes after `seq`, and the queue of every change after those; None when the stream no longer holds them
+        all, and the caller reads the tasks table again."""
+        if (attached := self._changes.attach(seq)) is None:
+            return None
+        missed, stream, close = attached
         with self._lock:
-            self._put()  # what the thread has not put on the streams yet
-            missed = [(kind, data) for number, kind, data in self._store.since(seq) if number <= self._head]
-            if seq > self._head or len(missed) != self._head - seq:
-                return None
-            stream: queue.Queue = queue.Queue()
-            self._streams.append(stream)
-            return missed, stream
+            self._streams[stream] = close
+        return missed, stream
 
     def unsubscribe(self, stream: queue.Queue) -> None:
         with self._lock:
-            self._streams.remove(stream)
+            close = self._streams.pop(stream)
+        close()
 
     def announce(self, kind: str, data: dict, wait_s: float = 1.0) -> None:
-        """Give every open stream one event outside the stored deltas, and wait up to `wait_s` for each stream to have
+        """Give every open stream one event outside the Board's changes, and wait up to `wait_s` for each stream to have
         written it. A page that connects afterwards never sees it: it is about the process, not the Board.
 
         A stream marks each item it took off its queue with `task_done`; the wait is for those marks.

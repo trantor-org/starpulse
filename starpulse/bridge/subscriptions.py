@@ -54,7 +54,9 @@ class Subscription:
     @property
     def filters(self) -> list[str]:
         held = set().union(*self.origins.values())
-        return sorted(subject for subject in held if not any(other != subject and covers(other, subject) for other in held))
+        return sorted(
+            subject for subject in held if not any(other != subject and covers(other, subject) for other in held)
+        )
 
     def add(self, origin: str, subjects: list[str]) -> bool:
         """Add `subjects` under `origin`, replacing each subject it held that overlaps one added; whether that changed.
@@ -96,7 +98,9 @@ class Subscription:
         return bool(holders)
 
     def dumps(self) -> str:
-        return json.dumps({origin: sorted(subjects) for origin, subjects in sorted(self.origins.items())}, separators=(",", ":"))
+        return json.dumps(
+            {origin: sorted(subjects) for origin, subjects in sorted(self.origins.items())}, separators=(",", ":")
+        )
 
     @classmethod
     def loads(cls, text: str) -> Subscription:
@@ -126,13 +130,17 @@ def _checked(kind: str, event: str, templates: Any, known: frozenset[str]) -> tu
     for template in templates:
         names = {name for _, name, _, _ in Formatter().parse(str(template)) if name}
         if not names <= known:
-            raise ValueError(f"{kind}.{event} {template!r} names {sorted(names - known)}; this event knows {sorted(known)}")
+            raise ValueError(
+                f"{kind}.{event} {template!r} names {sorted(names - known)}; this event knows {sorted(known)}"
+            )
         try:
             subject = str(template).format(**dict.fromkeys(known, "x"))
-        except (IndexError, ValueError):
+        except IndexError, ValueError:
             subject = ""
         if not _SUBJECT.fullmatch(subject) or subject.split(".")[0] == "starpulse":
-            raise ValueError(f"{kind}.{event} {template!r} is not a subject relative to the board, such as `task.{{task}}.>`")
+            raise ValueError(
+                f"{kind}.{event} {template!r} is not a subject relative to the board, such as `task.{{task}}.>`"
+            )
     return tuple(templates)
 
 

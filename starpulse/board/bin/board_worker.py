@@ -28,9 +28,9 @@ from starpulse.board.model.seam import Board
 from starpulse.event_log import verdict_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
+from starpulse.event_log.readmodel.changes import Changes
 from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.readmodel.snapshot_store import SnapshotStore
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 
@@ -79,7 +79,7 @@ def start(
     follow: Callable[..., object],
     followers: Followers,
     ready: Callable[[Board, BoardFeed], None] | None = None,
-    snapshots: SnapshotStore | None = None,
+    snapshots: Changes | None = None,
     go: threading.Event | None = None,
 ) -> Callable[[], None]:
     """Start the Board writer's threads over `log`, each ending when `stop` is set, and return its reload. Its feed hears

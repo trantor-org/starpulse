@@ -104,6 +104,8 @@ CARD = (
     tasks.c.substate,
     tasks.c.skill,
 )
+#: The columns a `snapshot` summary holds, by name.
+CARD_COLUMNS = frozenset(column.name for column in CARD)
 
 
 def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
@@ -202,6 +204,11 @@ def snapshot(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The live Tasks (`live`), in id order; `only` limits them to one."""
     query = select(*CARD).where(live(done, since)).order_by(tasks.c.id)
     return query if only is None else query.where(tasks.c.id == only)
+
+
+def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
+    """The live Tasks' ids, each with its `column` and nothing else, in id order."""
+    return select(tasks.c.id, tasks.c[column]).where(live(done, since)).order_by(tasks.c.id)
 
 
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:

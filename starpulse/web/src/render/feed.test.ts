@@ -30,6 +30,15 @@ describe("feedOf state changes", () => {
     expect(lines.filter((l) => l.where === "review_fix")).toHaveLength(0);
   });
 
+  it("shows an actor fault that moved no task though it leaves the task where it stands", () => {
+    const steps = [
+      { machine: "board", task: "TASK-7", at: 10, event: "START", to: "in_progress", from: "ready" },
+      { machine: "board", task: "TASK-7", at: 20, event: "ACTOR_FAULT_UNMOVED", to: "in_progress", from: "in_progress" },
+    ];
+
+    expect(feedOf(steps, 100).map((l) => l.what)).toEqual(["actor_fault_unmoved", "start"]);
+  });
+
   it("drops a step to the state the item is already in, even under another event name", () => {
     const steps = [
       { machine: "delivery", task: "TASK-7", at: 10, event: "CLAIM", to: "claimed", from: "ready" },

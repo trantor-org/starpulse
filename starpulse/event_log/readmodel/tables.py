@@ -206,8 +206,7 @@ comments = Table(
     UniqueConstraint("task_id", "n"),
 )
 
-#: Each change the Board writer's feed published, numbered in the order it was folded; the rows behind the retained
-#: window are pruned, so a cursor older than the first row reads the board again.
+#: Dead: the Board's live changes travel on a JetStream stream. Nothing writes or reads it, and a later revision drops it.
 snapshot_deltas = Table(
     "snapshot_deltas",
     metadata,
@@ -216,5 +215,3 @@ snapshot_deltas = Table(
     Column("kind", String, nullable=False),
     Column("data", JSON, nullable=False),
 )
-
-SNAPSHOT_TABLES = (snapshot_deltas,)

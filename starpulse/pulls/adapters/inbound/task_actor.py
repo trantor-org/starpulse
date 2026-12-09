@@ -95,6 +95,7 @@ from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
+from starpulse.pulls.model import actor_faults
 from starpulse.pulls.model.histogram import Histogram
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
 from starpulse.pulls.model.required import rollup_state
@@ -257,8 +258,6 @@ _NOTIFIERS = 8
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
 #: caps its hook runs under.
 _ENDERS = 4
-#: The notice lane every task's `faulted` hook shares: it finds or files the fault's owner, so it runs one at a time.
-_FAULT_LANE = "faulted"
 #: The bounds of the projection and handoff histograms: a pin walk takes seconds, and the 10 s bound is the measure.
 SLOW_BUCKETS_S = (0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0)
 #: The bounds of the park-release histogram: a release takes seconds, and a late one hours.
@@ -489,7 +488,6 @@ class TaskActor:
         head: Callable[[str, int], str | None] | None = None,
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
         checks: Callable[[dict[str, Any]], None] | None = None,
-        faulted: Callable[[str, str], str] | None = None,
         closing: Callable[[str, int], Sequence[str] | None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
@@ -515,9 +513,6 @@ class TaskActor:
         # a closed pull request's version, its newest comment naming a successor, and whether that read stands
         self._closings: dict[str, tuple[str, tuple[str, ...] | None, bool]] = {}
         self._successors: dict[str, str] = {}  # each closed pull request's named successor, watched for its merge
-        #: The open task that owns a board fault stranding a task, given the task and `<what>: <why>`, filed when none
-        #: does (`[board] faulted`): the task waits on it, so the fault's fix releases every task it stranded.
-        self._faulted = faulted
         #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read
         #: or a read that left them pending, for a record that holds no rollup or a pending one: an event lost before it was
         #: stored leaves none, and a rollup GitHub settled while its event was skipped (a read-model refold), dropped or
@@ -2713,7 +2708,7 @@ class TaskActor:
             elif self._memory.has(name, "resumed") and not reentered:
                 if unreachable and not operators:
                     logger.warning("task actor: %s holder unreachable after its one resume", name)
-                    self._park_on_fault(name, "its holder is unreachable after its one resume", "has no holder route")
+                    self._attend(name, "its holder is unreachable after its one resume", "has no holder route")
                 else:
                     logger.info("task actor: %s has no live session and its resume is already sent", name)
                 return
@@ -2745,9 +2740,7 @@ class TaskActor:
                 if operators:
                     return
                 self._memory.keep(name, resumes=None)
-                self._park_on_fault(
-                    name, "its session ended again after its one resume with no progress", "keeps ending"
-                )
+                self._attend(name, "its session ended again after its one resume with no progress", "keeps ending")
                 return
         verb = "revive" if self._memory.has(name, "revive") else "resume"
         if not self._room(name, verb, slot=not operators):  # no task in the operator's lanes takes a slot
@@ -2805,7 +2798,7 @@ class TaskActor:
                 if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator
                     # no session started, so a later return to In Progress resumes it
                     self._memory.keep(name, resumed=None)
-                    self._park_on_fault(
+                    self._attend(
                         name,
                         f"{before}no session can start for it: {error}",
                         "could not be resumed",
@@ -3256,7 +3249,7 @@ class TaskActor:
                     agent is not None
                     and agent["state"] in (self._feed.roles.ready, self._feed.roles.working)
                     and not start_requests.held_elsewhere(reason)  # the task runs: nothing to park
-                    and not self._park_on_fault(
+                    and not self._attend(
                         name,
                         reason,
                         "could not be started",
@@ -3704,63 +3697,9 @@ class TaskActor:
             if agent is None or agent["state"] != self._feed.roles.working:
                 return
             if not isinstance(error, HolderUnreachable):
-                self._park_on_fault(name, f"its holder's nudge failed: {error}", "could not be nudged")
+                self._attend(name, f"its holder's nudge failed: {error}", "could not be nudged")
                 return
         self.holder_ended(name, unreachable=True)
-
-    def _park_on_fault(
-        self,
-        name: str,
-        why: str,
-        what: str,
-        ask: str = DEFAULT_ASK,
-        options: Sequence[str] = DEFAULT_OPTIONS,
-        again: Callable[[], None] | None = None,
-        attend: Callable[[], bool] | None = None,
-    ) -> bool:
-        """Park `name`, stranded by a board fault, in Waiting on the open task that owns the fault: off the lock the
-        `faulted` hook finds or files that owner, then a dependency on it lets the derive move the task, so the owner's
-        Done releases it. With no hook, or one that fails, the task goes to Needs attention as `attend` puts it, else as
-        `_attend` does. A write the board's lock holds up queues the park again, as the caller has already let the
-        fault go."""
-
-        def attending(retry: Callable[[], None] | None) -> bool:
-            return attend() if attend else self._attend(name, why, what, ask, options, retry)
-
-        faulted, agent = self._faulted, self._feed.task(name, lean=True)
-        if faulted is None or agent is None:
-            return attending(again)
-        lane = agent["state"]
-
-        def find() -> None:
-            try:
-                owner = faulted(name, f"{what}: {why}")
-            except Exception:
-                logger.exception("task actor: no task owns the fault %s %s", name, what)
-                owner = ""
-            park(owner)
-
-        def park(owner: str) -> None:
-            def retry() -> None:  # the owner found stays: the hook runs once per fault
-                self._queue(name, lambda: park(owner))
-
-            with self._lock:
-                now = self._feed.task(name, lean=True)
-                if now is None or now["state"] != lane:
-                    return  # the task moved on meanwhile: the fault no longer strands it
-                if owner:
-                    waits = list(dict.fromkeys([*now.get("dependencies", ()), owner]))
-                    comment = f"Blocked: {name} {what}: {why}. Parked on {owner}, which owns the fault."
-                    written = self._apply(name, {"dependencies": waits}, comment, again=retry)
-                    if written.transient:
-                        self._rearm(name, retry)
-                    if written.ok or written.transient:
-                        return
-                if not attending(retry):
-                    self._rearm(name, retry)
-
-        self._queue(_FAULT_LANE, find)  # one at a time across tasks: two finds of one fault's owner would file two
-        return True
 
     def _attend(
         self,
@@ -3771,7 +3710,7 @@ class TaskActor:
         options: Sequence[str] = DEFAULT_OPTIONS,
         again: Callable[[], None] | None = None,
     ) -> bool:
-        """Park `name` in Needs attention; False only when the board's lock held the write up; `again` or the caller's `_rearm` retries it."""
+        """Park `name` in Needs attention; False only when the board's lock held the write up; `again` retries it."""
         agent = self._feed.task(name, lean=True)
         attention = self._feed.roles.attention
         if agent is None or attention is None:
@@ -3791,12 +3730,9 @@ class TaskActor:
         )
         if written.ok:  # an answer to the actor's own ask is no feedback on the pull request: its resume holds nothing
             self._memory.keep(name, own_send_back=True)
+        elif not written.transient:
+            self._unmoved(name, f"{name} {what}: {why}: not parked: {written.output}")
         return not written.transient
-
-    def _rearm(self, name: str, again: Callable[[], None]) -> None:
-        """A lock that outlasted `LOCK_BACKOFF_S` armed no retry of `again`: one more, after the last backoff."""
-        if name not in self._lock_tries:
-            _later(max(LOCK_BACKOFF_S, default=0.0), again)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
         name = data["id"]
@@ -4064,10 +4000,10 @@ class TaskActor:
         )
 
     def _fault(self, agent: dict[str, Any], step: str, error: object) -> bool:
-        """Park the task, naming the failed `step` and `error`, in Waiting on the task the `faulted` hook names as the
-        fault's owner (`_park_on_fault`); with no hook, a hook that fails or a park write refused, or for a task already
-        in Needs attention, write it through `ACTOR_FAULT` instead. Say whether the task moved now. A fault is written
-        once: not again on another trigger, and a board write of it that fails is logged and counted only."""
+        """Move the task, naming the failed `step` and `error`, to Needs attention through `ACTOR_FAULT`, and say whether it
+        moved now; with no such move the machine allows, the failure is published (`_unmoved`) and the task keeps its lane.
+        A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
+        only."""
         name, lane = agent["id"], agent["state"]
         fault = f"{step}: {error}"
         if self._faults.get(name) == (lane, fault):
@@ -4075,16 +4011,22 @@ class TaskActor:
         self._faults[name] = (lane, fault)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
         if self._moves.get((lane, "ACTOR_FAULT")) is None:
+            self._unmoved(name, fault)
             return False
-        if self._faulted is None or lane == self._feed.roles.attention:
-            return self._write_fault(agent, fault)
+        return self._write_fault(agent, fault)
 
-        def attend() -> bool:
-            now = self._feed.task(name, lean=True)
-            return now is not None and self._write_fault(now, fault)
-
-        self._park_on_fault(name, str(error), f"hit a task actor fault at {step}", attend=attend)
-        return False
+    def _unmoved(self, name: str, reason: str) -> None:
+        """Publish the failure of `name` on the `task-actor` machine when no move to Needs attention carries it: the
+        Recent feed draws it (`ACTOR_FAULT_UNMOVED`), and the task keeps its lane."""
+        if self._log is not None:
+            machine_events.publish(
+                actor_faults.MACHINE,
+                machine_events.ACTOR_FAULT_UNMOVED,
+                actor=ACTOR,
+                task=name,
+                data={"reason": reason},
+                log=self._log,
+            )
 
     def _write_fault(self, agent: dict[str, Any], fault: str) -> bool:
         """Move the task to Needs attention through `ACTOR_FAULT` with `fault` as its reason, and say whether it moved. A
@@ -4105,6 +4047,7 @@ class TaskActor:
         if not written.ok:
             logger.warning("task actor: the fault of %s was not written: %s", name, written.output)
             self._refused_by(written)
+            self._unmoved(name, f"{fault}: not written: {written.output}")
             return False
         if target != lane:
             self._faults.pop(name, None)
@@ -4202,7 +4145,7 @@ class TaskActor:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or name not in self._released_visit:
                 return
-            self._park_on_fault(
+            self._attend(
                 name,
                 "no session could be started for it",
                 "left Waiting but no session started",

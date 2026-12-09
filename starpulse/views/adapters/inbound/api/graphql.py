@@ -92,6 +92,7 @@ from starpulse.contracts.api.dto.task_graph import (
 from starpulse.contracts.task_graphql import SDL
 from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.event_log.readmodel.hot_sql import Shape
+from starpulse.event_log.stream import Unavailable
 from starpulse.github.model.pulls import cited_pull, pull_url
 from starpulse.views.adapters.inbound.api.answering import answer, on_worker, seams
 from starpulse.views.adapters.inbound.api.graphql_types import Types, default_resolver
@@ -425,6 +426,13 @@ def _written(api: Any, shape: Shape, narrowing: Mapping[str, Any]) -> tuple[str,
     return feed.cards(shape, only, listed)
 
 
+async def _position(info: strawberry.Info) -> int:
+    try:
+        return await _worker(info, info.context["api"].snapshots.position)
+    except Unavailable as exc:
+        raise GraphQLError("the Board's changes are unavailable; retry shortly") from exc
+
+
 @query("tasks")
 async def _tasks(
     info: strawberry.Info, filter: TaskFilter | None = None, offset: int = 0, limit: int | None = None
@@ -433,8 +441,8 @@ async def _tasks(
         raise GraphQLError("tasks takes an offset of 0 or more and a limit of 1 or more")
     asked = {node.name.value for node in _selected(info._raw_info)}
     info.context.setdefault("asked", set()).update(asked)
-    # read before the cards: a change after it is replayed, none is missed. Only when selected: it is SQL on the loop.
-    position = info.context["api"].snapshots.position() if "position" in asked else 0
+    # read before the cards: a change after it is replayed, none is missed. Only when selected: it asks the stream.
+    position = await _position(info) if "position" in asked else 0
     narrowing = _named(filter, info.context["feed"].roles)
     if not narrowing and asked.isdisjoint({"items", "total"}):
         return {"position": position}  # nothing asked of the tasks, so none is listed; a filter is still checked

@@ -23,6 +23,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -84,6 +85,7 @@ from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
+from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -132,7 +134,6 @@ _SETTINGS = {
     "archived",
     "frozen",
     "halted",
-    "faulted",
     "validate",
     "python_path",
     "types",
@@ -391,7 +392,7 @@ class _Shelf(NamedTuple):
 
     def text(self, row: Row) -> str:
         front, body = _file_of(_record_from(row, self.spelled))
-        return f"---\n{yaml.safe_dump(front, sort_keys=False, allow_unicode=True)}---{body}"
+        return f"---\n{_dump(front)}---{body}"
 
     def names(self, task: str) -> set[str]:
         """`task` and, when it is on the board, its `id` and `aliases`, casefolded: every spelling a dependency may use."""
@@ -403,24 +404,22 @@ class _Shelf(NamedTuple):
     def dependents(self, wanted: set[str]) -> list[str]:
         """Ids of the open tasks (unarchived, not Done) that list any of `wanted` as a dependency, in id order."""
         return [
-            item["id"]
-            for item in self.view.open(self.done)
-            if wanted & {dependency.casefold() for dependency in item["dependencies"] or []}
+            task
+            for task, dependencies in self.view.open_values(self.done, "dependencies")
+            if wanted & {dependency.casefold() for dependency in dependencies or []}
         ]
 
     def holders(self, field: str, value: str) -> list[str]:
         """The ids of the open tasks whose front matter `field` holds `value`."""
-        found = []
-        for item in self.view.open(self.done):
-            if field in item:
-                held = item[field]
-            elif (row := self.view.row(item["id"])) is not None:
-                held = _front_of(_record_from(row, self.spelled)).get(field)
-            else:
-                continue
-            if value in _strings(held):
-                found.append(item["id"])
-        return found
+        if field in CARD_COLUMNS:
+            held = self.view.open_values(self.done, field)
+        else:
+            held = [
+                (task, _front_of(_record_from(row, self.spelled)).get(field))
+                for task, _ in self.view.open_values(self.done, "id")
+                if (row := self.view.row(task)) is not None
+            ]
+        return [task for task, values in held if value in _strings(values)]
 
 
 def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
@@ -477,7 +476,7 @@ def _land(
         held, held_body = _split_record(before)
         earlier = rules.Record(held | _typed(_record_of(before)), held_body, key_of=guard.key_of)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
-    text = f"---\n{yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)}---{body}"
+    text = f"---\n{_dump(frontmatter)}---{body}"
     judged = guard.verdict(
         shelf.root / "tasks" / f"{task}.md",
         before,
@@ -830,6 +829,23 @@ def _tier(text: str) -> str:
     return tier
 
 
+def _dump(frontmatter: Mapping[str, Any]) -> str:
+    """`frontmatter` as the YAML a task file holds, in its keys' order, by libyaml when it is built: a third of the time."""
+    return yaml.dump(
+        frontmatter, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False, allow_unicode=True
+    )
+
+
+@cache
+def _start_criteria() -> Any:
+    """The validator of a task's start criteria, built once: building it costs milliseconds a write cannot spare."""
+    from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    from starpulse.contracts.task_events import StartCriteria  # noqa: PLC0415
+
+    return TypeAdapter(StartCriteria)
+
+
 def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, str]) -> bool:
     """Set `field` in `frontmatter` and say so, or say it is no front matter field, leaving `frontmatter` as it was."""
     if field in _SCALARS:
@@ -875,11 +891,7 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         else:
             frontmatter.pop("ask", None)
     elif field == "startCriteria":
-        from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-        from starpulse.contracts.task_events import StartCriteria  # noqa: PLC0415
-
-        frontmatter["start_criteria"] = TypeAdapter(StartCriteria).validate_python(value)
+        frontmatter["start_criteria"] = _start_criteria().validate_python(value)
         if not value:
             del frontmatter["start_criteria"]
     elif field == "frozen":
@@ -1199,9 +1211,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
         noted = Written(True, "")
         if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
             comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
-            noted = _update(
-                shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=not reason.strip()
-            )
+            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=True)
         if not noted.ok:
             return noted
         names = shelf.names(task)
@@ -1212,7 +1222,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
             if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
                 return unlinked
         held = shelf.view.row(task)
-        appended(str(row["id"]), None, actor, head=None if held is None else held["version"])
+        appended(str(row["id"]), None, actor, note=reason.strip(), head=None if held is None else held["version"])
         unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
         return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
 
@@ -1593,7 +1603,7 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
         str(details.get("type") or ""), details.get("labels") or (), details.get("kind")
     )
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
-    text = f"---\n{yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)}---\n"
+    text = f"---\n{_dump(frontmatter)}---\n"
     if description := details.get("description"):
         text += (
             f"\n## Description\n\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{description}\n<!-- SECTION:DESCRIPTION:END -->\n"
@@ -1712,26 +1722,6 @@ def _notice(command: object, base: Path) -> Callable[..., None]:
     return notice
 
 
-def _owner(command: object, base: Path) -> Callable[[str, str], str] | None:
-    """The `faulted` command, run in `base` with `{id}` replaced by the task's id and `{verdict}` by the fault the task
-    actor met working it: it prints the id of the open task that owns the fault, filing it when none does. A nonzero
-    exit, or output that is no task id, raises. With no command there is no hook."""
-    if not command:
-        return None
-    parts = shlex.split(str(command))
-
-    def owner(task: str, fault: str) -> str:
-        argv = [part.replace("{id}", task).replace("{verdict}", fault) for part in parts]
-        done = subprocess.run(argv, cwd=base, capture_output=True, text=True, timeout=HOOK_TIMEOUT, check=False)
-        printed = done.stdout.strip().upper()
-        if done.returncode or not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", printed):
-            said = done.stderr.strip() or done.stdout.strip() or "printed nothing"
-            raise ValueError(f"{shlex.join(argv)}: exit {done.returncode}: {said}")
-        return printed
-
-    return owner
-
-
 def task_keys(settings: Mapping[str, Any], base: Path) -> TaskKeys:
     """The task keys of the native board at `settings["path"]`, named by the `task_prefix` its `config.yml` sets."""
     return native_keys(read_config(base / str(settings.get("path", DEFAULT_PATH))).prefix)
@@ -1804,7 +1794,6 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read_archived": _served(view, spelled, roles.done, archived=True),
             "reading": view.reading,
             "notices": {name: _notice(settings.get(name), base) for name in NOTICES},
-            "faulted": _owner(settings.get("faulted"), base),
             "entered": _entered(settings.get("entered"), base, shelf, settings.get("entered_labels")),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),

@@ -155,7 +155,11 @@ class Subscriber:
                     if not holder and not self._feed().roles.finished(row.get("state")):
                         continue  # may not have folded the claim: a move drops it, never a restart
                     if holder != session:
-                        if holder and origin not in unheld and origin not in sessions.get(holder, Subscription()).origins:
+                        if (
+                            holder
+                            and origin not in unheld
+                            and origin not in sessions.get(holder, Subscription()).origins
+                        ):
                             unheld[origin] = (holder, self._held(origin, rules), incidents)
                         changed |= subscription.drop(origin)
                     else:

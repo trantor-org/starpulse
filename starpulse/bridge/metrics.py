@@ -5,10 +5,13 @@ with its own registry (`bridge.requests`) and nothing is kept in the event log. 
 reads that as a counter reset.
 """
 
+from collections.abc import Callable, Sequence
+from typing import Protocol
+
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 
-from starpulse.event_log.stream import Stream, Unavailable
+from starpulse.event_log.stream import Lag, Unavailable
 
 
 class Published:
@@ -31,14 +34,19 @@ class Published:
         return generate_latest(self._registry).decode()
 
 
-class ConsumerLag:
-    """`starpulse_jetstream_consumer_pending{stream,consumer}` and `..._oldest_pending_seconds`: what each consumer of `stream` has not acked.
+class Lagged(Protocol):
+    def lag(self, consumer: str) -> Lag: ...
 
-    Read from the server at each scrape; a server that does not answer leaves the series out of that scrape.
+
+class ConsumerLag:
+    """`starpulse_jetstream_consumer_pending{stream,consumer}` and `..._oldest_pending_seconds`: what each consumer a
+    source names, by its stream name, has not acked. One collector holds every source, so the text carries each series header once.
+
+    Read from the server at each scrape; a source whose server does not answer leaves its series out of that scrape.
     """
 
-    def __init__(self, name: str, stream: Stream) -> None:
-        self._name, self._stream = name, stream
+    def __init__(self, *sources: tuple[str, Lagged, Callable[[], Sequence[str]]]) -> None:
+        self._sources = sources
 
     def exposition(self) -> str:
         registry = CollectorRegistry()
@@ -55,11 +63,12 @@ class ConsumerLag:
             "Age of the oldest message the consumer has not acked",
             labels=labels,
         )
-        try:
-            for consumer in self._stream.consumers():
-                lag = self._stream.lag(consumer)
-                pending.add_metric([self._name, consumer], lag.pending)
-                oldest.add_metric([self._name, consumer], lag.oldest_age)
-        except Unavailable:
-            return []
+        for name, stream, consumers in self._sources:
+            try:
+                for consumer in consumers():
+                    lag = stream.lag(consumer)
+                    pending.add_metric([name, consumer], lag.pending)
+                    oldest.add_metric([name, consumer], lag.oldest_age)
+            except Unavailable:
+                continue
         return [pending, oldest]

@@ -1183,7 +1183,7 @@ lists it with `reason` `start halted: <refusal>`, and one start tries again when
 The loop keeps a start's time before it sends the start, so a StarPulse restart while the session still launches does
 not start the task again inside the 15-minute start cooldown; a failed start drops that time unless its
 `StartFailedError` is `unanswered` (a start the service gave no answer to, timed out or unreadable), whose session may
-still be launching. A start or resume refused because another session holds the task (`is held by running session`) parks nothing, since the task is running; a Ready start so refused keeps its cooldown. A start the board or the session-start service did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which parks the task in Waiting on the task owning the fault through the board's `faulted` command, else in Needs attention with the reason.
+still be launching. A start or resume refused because another session holds the task (`is held by running session`) parks nothing, since the task is running; a Ready start so refused keeps its cooldown. A start the board or the session-start service did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which moves the task to Needs attention with the reason.
 
 A session starts through `session_start_url` when the config sets it; the loop's request is
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
@@ -1377,17 +1377,11 @@ unless a later harness event for the task shows it started again.
 A move from the working lane to Review that the board refuses (an open review thread, a conflict, an unchecked criterion) publishes the `in-progress` machine event `REVIEW_REFUSED` once (reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on the NATS bridge), until the task's facts change, so the holder is told why a ready pull request did not reach Review. A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 
-A task the board itself strands, rather than one waiting on an operator's choice, parks in Waiting on the task that owns
-the fault when the board sets a `faulted` command. The stranding cases are a start the scheduler could not make, a session that no
+A task the board itself strands, rather than one waiting on an operator's choice, goes to Needs attention with the failure as its reason, and the actor files no task and carries on with the others. The stranding cases are a start the scheduler could not make, a session that no
 session can resume, a session that keeps ending after its one resume, a holder's nudge that fails, and a task that left
 Waiting with no session started. A session's end is no second loss when the task's latest comment opens `Restart checkpoint`: a client that stops a holder to resume the same session posts it first. A resume or restart the board or the session-start service did not answer (`did not
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
-meanwhile. The actor runs `faulted` off its lock with `{id}` and `{verdict}` replaced by the task's id
-and the fault as `<what>: <why>`, and reads the owner task's id from its output. It then adds that task to the stranded
-task's dependencies and comments `Blocked: <task> <what>: <why>. Parked on <owner>, which owns the fault.`, so the derive moves
-it to Waiting and the owner's Done releases it. With no `faulted` command, or one that fails or names no task, the task goes
-to Needs attention with the reason as before. A command that files the owner when none exists keys it on the fault
-without the task's id, so the same fault on any task meets one owner.
+meanwhile.
 
 A write the board refuses is logged and counted, and is not retried until the task's facts change; checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
@@ -1403,7 +1397,7 @@ park the task in Needs attention through the `ACTOR_FAULT` event, legal from eve
 the line under it tells the operator to fix the cause and move the task back to In Progress.
 A task already in Needs attention keeps its lane and gets both lines ahead of its earlier text. The board draws an `actor error`
 chip on the card of a task whose reason opens so. A fault is written once and never retried on a clock or health event; a
-failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. `GET /metrics` carries:
+failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault the machine has no `ACTOR_FAULT` move for, a refused fault write, and a refused park into Needs attention leave the task in its lane and publish `ACTOR_FAULT_UNMOVED` on the engine's one-state `task-actor` machine, keyed by the task, with the failure as `reason`: the Recent feed draws each one as a line for the task. `GET /metrics` carries:
 
 - `starpulse_task_actor_refusals_total{reason}`: refused writes, one series per guard rule that refused, keyed by the
   rule's `key` (a slug of its reason), and `other` for a refusal no rule made (a hook, a store error).
