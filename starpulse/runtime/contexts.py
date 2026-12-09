@@ -238,6 +238,7 @@ def default_starters(
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
         # the api worker reads the fold rows; counting their cost and summing each task's spend here keeps both off its GIL
+        from starpulse.views.adapters.outbound.board_flow import BoardFlow
         from starpulse.views.adapters.outbound.signal_folds import SignalFolds
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
 
@@ -247,6 +248,8 @@ def default_starters(
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
         slices = SliceMetrics(log, store, feed.titled, settled)
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
+        flow = BoardFlow(log, store, feed.titled, feed.roles)
+        threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def lane_metrics(own: threading.Event) -> Callable[[], None]:
