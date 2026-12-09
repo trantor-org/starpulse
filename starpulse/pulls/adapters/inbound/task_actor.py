@@ -803,6 +803,7 @@ class TaskActor:
                 f"{RECOVERY_FINISHED_METRIC} {int(self.ready.is_set())}",
                 *self._held_lines(held),
                 *self._hook_since_lines(),
+                *(self._policy.metric_lines() if self._policy is not None else []),
                 "",
             ]
         )
@@ -3288,12 +3289,25 @@ class TaskActor:
         if self._attempt(name, lambda: launch(name), lambda: self._send_launch(name)):
             self._stop_waiting(name)
 
-    def policy_moment(self, entry: Entry) -> None:
+    def policy_moment(self, entry: Entry, ack: Callable[[], None] = lambda: None) -> None:
         """A hook point's event touched a task: carry out the actions of the policy bindings it matches, in the task's
-        own turn. Nothing is read to find it, and one raised while the actor is down is not run."""
-        if self._policy is not None and (moment := self._policy.resolve(entry)):
-            policy = self._policy
-            self.queued(moment[0]["id"], lambda: policy.run(entry, moment, self.policy_start))
+        own turn, then `ack` it. Nothing is read to find it, and one not acked when the actor stops is carried out again
+        by the next start."""
+        policy = self._policy
+        if policy is None or not (moment := policy.resolve(entry)):
+            ack()
+            return
+
+        def act() -> None:
+            try:
+                policy.run(entry, moment, self.policy_start)
+            except Exception as error:
+                if "database is locked" in str(error):
+                    raise  # `queued` runs it again, and the ack waits for that
+                logger.exception("task actor: the policy actions of moment %s raised", entry.id)
+            ack()  # a moment whose actions raised is acked too, or each start would read it again
+
+        self.queued(moment[0]["id"], act)
 
     def policy_start(self, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the

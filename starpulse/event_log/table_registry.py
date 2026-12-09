@@ -57,12 +57,11 @@ _DURABLE = (
     "policies",
     "policy_writes",
     "policy_states",
-    "action_runs",
 )
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("leases", "board_keys"), "dead"),
+    **dict.fromkeys(("leases", "board_keys", "action_runs"), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
@@ -93,7 +92,6 @@ READERS: dict[str, str] = {
     "policy_writes": "the policy registry",
     "policy_states": "the policy registry, by the state ids its Transition hooks named",
     "event_outbox": "the event log's publish to JetStream",
-    "action_runs": "the task actor, and the record of what each binding did to a task",
     "policy_versions": "the policy store",
     "policy_active": "the policy store",
     "session_tasks": "billing a session's spend to its dispatched task",
