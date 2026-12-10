@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from starpulse.github.model.delivery import Delivery
 
-__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Published", "Queue", "Reader", "Stop", "Wake"]
+__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Published", "Queue", "Reader", "Settles", "Stop", "Wake"]
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,24 @@ class Wake(Protocol):
 OpenWake = Callable[[str], Wake | None]
 
 
-class Queue(Protocol):
+class Settles(Protocol):
+    """What a consumer records of a delivery it attempted."""
+
+    def complete(self, delivery_id: str) -> None: ...
+
+    def skip(self, delivery_id: str, reason: str) -> None: ...
+
+    def defer(self, delivery_id: str, error: str, until: float) -> None:
+        """Leave the delivery pending, with no attempt spent, until epoch second `until`."""
+        ...
+
+    def fail(self, delivery_id: str, error: str, *, fatal: bool = False, exhausted: str = "dead") -> str:
+        """Count a failed attempt and return the new status: `pending` with the next attempt after the backoff, or
+        `exhausted` (`dead` or `skipped`) once the budget is spent, or `dead` at once when `fatal`."""
+        ...
+
+
+class Queue(Settles, Protocol):
     def claim(self, limit: int = ...) -> list[Entry]:
         """The deliveries due for an attempt, oldest first; a delivery the consumer has not seen yet is due."""
         ...
@@ -63,19 +80,6 @@ class Queue(Protocol):
 
     def batch(self) -> AbstractContextManager[None]:
         """Hold each `complete` and `skip` made in the block, and record them in one transaction when it ends."""
-        ...
-
-    def complete(self, delivery_id: str) -> None: ...
-
-    def skip(self, delivery_id: str, reason: str) -> None: ...
-
-    def defer(self, delivery_id: str, error: str, until: float) -> None:
-        """Leave the delivery pending, with no attempt spent, until epoch second `until`."""
-        ...
-
-    def fail(self, delivery_id: str, error: str, *, fatal: bool = False, exhausted: str = "dead") -> str:
-        """Count a failed attempt and return the new status: `pending` with the next attempt after the backoff, or
-        `exhausted` (`dead` or `skipped`) once the budget is spent, or `dead` at once when `fatal`."""
         ...
 
 

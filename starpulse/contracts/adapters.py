@@ -53,12 +53,15 @@ __all__ = [
 class StartFailedError(Exception):
     """A runs adapter's start capability could not start the workflow; its message is the reason shown to the operator.
 
-    `unanswered` marks a start whose service gave no answer, so its session may still be launching.
+    `unanswered` marks a start whose service gave no answer, so its session may still be launching. `board_fault` marks one
+    the board's own request or the service failed (a bad request it built, or a server error), not the task: a deploy can
+    fix it.
     """
 
-    def __init__(self, message: str, *, unanswered: bool = False) -> None:
+    def __init__(self, message: str, *, unanswered: bool = False, board_fault: bool = False) -> None:
         super().__init__(message)
         self.unanswered = unanswered
+        self.board_fault = board_fault
 
 
 class _Contract(BaseModel):

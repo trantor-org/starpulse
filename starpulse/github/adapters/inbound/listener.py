@@ -2,7 +2,7 @@
 
 A delivery the store refuses (a migration holding its write lock) is answered 503 and saved again as soon as the store
 takes writes, so its fact reaches the consumers without waiting for GitHub to redeliver it. At start it also asks
-GitHub to redeliver each failed delivery the inbox lacks (`redeliver`).
+GitHub to redeliver each delivery with no 2xx attempt (`redeliver`).
 
 `bind` builds the server; `start` is the `github` context `starpulse serve` supervises. It saves to the inbox tables of
 the main store and reaches nothing else of it.
@@ -24,12 +24,12 @@ from sqlalchemy.engine import Engine
 from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
 from starpulse.github.adapters.outbound import verdicts as metrics
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
-from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.inbox import SqlInbox
 from starpulse.github.adapters.outbound.queue import Backlog, backlogs
 from starpulse.github.adapters.outbound.rest import Client, connect_client
 from starpulse.github.model.delivery import UNVERIFIED, Delivery, Refusal, admit, declared_length
 from starpulse.github.model.github_config import GitHub
+from starpulse.github.ports.cursor import PassCursor
 from starpulse.github.ports.inbox import Inbox, InboxError
 
 __all__ = ["bind", "start"]
@@ -61,7 +61,9 @@ class _Refused:
     def add(self, delivery: Delivery) -> None:
         with self._lock:
             if len(self._held) >= HELD_MAX:
-                log.warning("delivery %s left to the next start's redelivery: %d already held", delivery.delivery_id, HELD_MAX)
+                log.warning(
+                    "delivery %s left to the next start's redelivery: %d already held", delivery.delivery_id, HELD_MAX
+                )
                 return
             self._held.append(delivery)
             if len(self._held) == 1:
@@ -149,7 +151,9 @@ def _handler(
             try:
                 saved = inbox.save(delivery)
             except InboxError:
-                log.exception("delivery %s was not saved; saving it again once the store takes writes", delivery.delivery_id)
+                log.exception(
+                    "delivery %s was not saved; saving it again once the store takes writes", delivery.delivery_id
+                )
                 verdicts.count(delivery.event, "error")
                 refused.add(delivery)
                 return 503
@@ -203,13 +207,19 @@ def _redelivery_client(settings: GitHub) -> Client | None:
 
 
 def start(
-    config: Any, stop: threading.Event, engine: Engine, listening: socket.socket | None = None, client: Client | None = None
+    config: Any,
+    stop: threading.Event,
+    engine: Engine,
+    listening: socket.socket | None = None,
+    client: Client | None = None,
+    *,
+    cursor: PassCursor,
 ) -> Callable[[], None]:
     """The `github` context: serve `[github]` on threads until `stop` is set, which closes the listener. `engine` opens
     the main store, whose inbox tables it saves to; the store's owner disposes it. `listening` is the socket `serve` holds for it, which outlives this context's replacement.
 
-    It then asks GitHub, on a thread, to redeliver each failed delivery the inbox lacks (`client`
-    reads the App's deliveries, `reconcile_token_env`'s by default; without a token none is asked).
+    It then asks GitHub, on a thread, to redeliver each delivery with no 2xx attempt (`client` reads the App's deliveries,
+    `reconcile_token_env`'s by default; without a token none is asked), keeping its pass in `cursor`, the `github` bucket.
 
     Raises `ValueError` without the table or without the secret in the environment, and `OSError` when the address is
     taken, which the `contexts` process retries with a backoff. Returns the context's reload, which has nothing to
@@ -231,7 +241,7 @@ def start(
 
     threading.Thread(target=server.serve_forever, name="github-intake", daemon=True).start()
     if redelivery:
-        args = (redelivery, inbox, SqlCursors(engine), time.time())
+        args = (redelivery, cursor, time.time())
         threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()
     else:
         log.warning("github start: no reconcile_token_env, so no failed delivery is redelivered")

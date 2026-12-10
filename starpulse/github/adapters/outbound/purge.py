@@ -19,7 +19,7 @@ __all__ = ["SKIP_GRACE", "purge"]
 #: How long a settled delivery keeps its body, so a consumer that seeds late still reads it.
 SKIP_GRACE = 6 * 3600
 
-#: The events whose bodies a reader (`inbox_reader`) or the reconcile reads, skipped or not.
+#: The events whose bodies a reader (`InboxFacts`) or the reconcile reads, skipped or not.
 _READ = ("pull_request", "check_run", "check_suite", "deployment_status")
 
 _BATCH = 2000  # rows a transaction, so the listener saves between them

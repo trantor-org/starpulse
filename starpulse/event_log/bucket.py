@@ -15,6 +15,9 @@ SAVED_TTL_S = 3600.0
 LEDGERS = "ledgers"
 LEDGERS_TTL_S = 30 * 24 * 3600.0
 
+#: The bucket holding the GitHub adapter's cursors: `redelivery`, the start of the last finished redelivery pass.
+GITHUB = "github"
+
 #: One change set: each key a watch saw change, to its new value, or None when the key was deleted.
 Changes = Mapping[str, bytes | None]
 

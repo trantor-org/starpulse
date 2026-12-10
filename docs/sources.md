@@ -204,12 +204,13 @@ delivery whose last attempt did not end `no-task` (0 with none), which the `star
 ### Redeliver failed deliveries when the listener starts
 
 GitHub never retries a delivery the listener refused or missed, so the `github` context asks for it: at each start it
-reads the App's deliveries, newest first, back to the newest `webhook` row in `github_inbox` (never past GitHub's 3 days,
-and 3 days back when the inbox is empty), and asks GitHub, with `POST /app/hook/deliveries/{id}/attempts`, to redeliver
-the newest attempt of each GUID with no `github_inbox` row, unless one of its attempts was answered 2xx (the listener
-saved it, or chose to ignore it as another event or repository). The newest row is read before the listener takes a
-delivery, so one it takes after the start does not hide what it missed; the listener's dedup makes a repeat harmless. The
-read runs on its own thread, so a slow GitHub does not delay the listener.
+reads the App's deliveries, newest first, back to one hour before the start of the last finished pass (never past
+GitHub's 3 days, and 3 days back with no finished pass), and asks GitHub, with `POST /app/hook/deliveries/{id}/attempts`,
+to redeliver the newest attempt of each GUID with no 2xx attempt (the listener answers 2xx only for a delivery it saved
+or chose to ignore as another event or repository). GitHub's record is the only one it trusts: it reads no inbox, and
+the listener's dedup makes a repeat harmless. A pass that finishes with every request accepted keeps its start under the
+`redelivery` key of the `github` NATS key-value bucket. The read runs on its own thread, so a slow GitHub does not delay
+the listener.
 
 It runs with `reconcile_token_env` in `[github]` set; without it the start logs a warning and asks for nothing. GitHub
 accepts only the App's own JWT on `/app/...`, so each request is signed with a nine-minute RS256 JWT minted from

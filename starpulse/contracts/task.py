@@ -133,7 +133,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "awaiting",
             "resume_held",
             "slot_wanted",
-            "slot_held",
+            "waiting_for_room",
             "reply_owed",
         }
     ),

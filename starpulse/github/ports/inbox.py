@@ -1,6 +1,5 @@
 """The inbox port: where a verified delivery is made durable before the listener answers."""
 
-from collections.abc import Collection
 from typing import Protocol
 
 from starpulse.github.model.delivery import Delivery
@@ -19,10 +18,6 @@ class Inbox(Protocol):
         was already saved.
 
         Raises `InboxError` when the commit fails, with no row written."""
-        ...
-
-    def known(self, delivery_ids: Collection[str]) -> set[str]:
-        """The `delivery_ids` that already have a row."""
         ...
 
     def bodies(self, delivery: Delivery, start: float, end: float) -> list[bytes]:

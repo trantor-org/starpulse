@@ -494,7 +494,7 @@ export interface paths {
          *       skill: TaskSkill
          *       sessionActivity: SessionActivity
          *       awaiting: Awaiting
-         *       slotHeld: Boolean
+         *       waitingForRoom: Boolean
          *       frozen: Frozen
          *       resumeHeld: Boolean!
          *       replyOwed: String
@@ -1749,7 +1749,7 @@ export interface components {
              * @description The task actor holds the task's start or resume until there is room for its session.
              * @default null
              */
-            slotHeld?: boolean | null;
+            waitingForRoom?: boolean | null;
             /**
              * @description Who froze the task, when and why; null for a task no one froze.
              * @default null
@@ -3033,7 +3033,7 @@ export interface components {
              * @description A card whose start or resume the task actor holds until there is room for its session; null otherwise.
              * @default null
              */
-            slot_held?: boolean | null;
+            waiting_for_room?: boolean | null;
             /** @default null */
             labels?: string[] | null;
             /**

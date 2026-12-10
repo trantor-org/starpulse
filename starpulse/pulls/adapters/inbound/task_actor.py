@@ -489,7 +489,11 @@ class TaskActor:
         create: Callable[[str, str], str | None] | None = None,
         remember: TaskRememberer | None = None,
         policy: PolicyActions | None = None,
+        deployed: str = "",
     ) -> None:
+        #: The event subject of the next StarPulse deploy, which a task whose session start failed on a board fault waits
+        #: on in Waiting; empty parks that task in Needs attention.
+        self._deployed = deployed
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
         #: Files the owner task of an incident from its title and source and answers its id; None files none.
@@ -1987,7 +1991,7 @@ class TaskActor:
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return False
-        if name in self._seen and self._seen[name][0] != agent["state"]:
+        if self._seen.get(name, ("",))[0] != agent["state"]:  # a task unseen is one reopened out of the archive
             if name not in self._catching_up:  # a feed still behind after the catch-up re-derives on its next event
                 self._catching_up.add(name)
                 try:
@@ -2652,8 +2656,8 @@ class TaskActor:
         """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
         the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
-        task parks nothing; False then. Any other failure moves a task still In Progress
-        to Needs attention naming why after `before`; False then."""
+        task parks nothing; False then. Any other failure parks a task still In Progress (`_park_start`) naming why
+        after `before`; False then."""
         try:
             self._idle(name, "resume")
         except Exception as error:
@@ -2674,12 +2678,12 @@ class TaskActor:
                 if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator
                     # no session started, so a later return to In Progress resumes it
                     self._memory.keep(name, resumed=None)
-                    self._attend(
+                    self._park_start(
                         name,
                         f"{before}no session can start for it: {error}",
                         "could not be resumed",
-                        "Start one by hand or rescope?",
-                        ("start a session on it by hand", "rescope the task"),
+                        ("Start one by hand or rescope?", ("start a session on it by hand", "rescope the task")),
+                        getattr(error, "board_fault", False),
                     )
             return False
         self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
@@ -3114,11 +3118,12 @@ class TaskActor:
 
     def start_failed(self, only: str = "") -> None:
         """A Ready task, an In Progress one the operator started, or a Review one a policy's session start failed for, could not
-        be started: park it in Needs attention with the reason, then take the failure back. A task that left those lanes
+        be started: park it with the reason (`_park_start`), then take the failure back. A task that left those lanes
         meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
         lock that persists never multiplies the scan's timers."""
         if self._log is None:
             return
+        faults = start_requests.board_faults(self._log)
         for name, reason in start_requests.failed(self._log).items():
             if only and name != only:
                 continue
@@ -3129,12 +3134,12 @@ class TaskActor:
                     agent is not None
                     and agent["state"] in (roles.ready, roles.working, roles.review)
                     and not start_requests.held_elsewhere(reason)  # the task runs: nothing to park
-                    and not self._attend(
+                    and not self._park_start(
                         name,
                         reason,
                         "could not be started",
-                        "Start a session on it?",
-                        ("start it by hand", "rescope the task"),
+                        ("Start a session on it?", ("start it by hand", "rescope the task")),
+                        name in faults,
                         again=lambda name=name: self.start_failed(name),
                     )
                 ):
@@ -3392,7 +3397,7 @@ class TaskActor:
                 return False
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._log is not None:  # `start_failed` parks it with the reason
-                start_requests.fail(self._log, name, str(error))
+                start_requests.fail(self._log, name, str(error), getattr(error, "board_fault", False))
         return True
 
     def _policy_done(self, name: str) -> None:
@@ -3671,6 +3676,32 @@ class TaskActor:
         if written.transient and not explicit and longest is not None and name not in self._lock_tries:
             _later(longest, again)  # the backoffs ran out with no timer armed: a lock that long retries
         return not written.transient
+
+    def _park_start(
+        self,
+        name: str,
+        why: str,
+        what: str,
+        asking: tuple[str, Sequence[str]],
+        board_fault: bool,
+        again: Callable[[], None] | None = None,
+    ) -> bool:
+        """Park `name`, whose session could not start: in Waiting on the next StarPulse deploy when the board was at
+        fault, so a fix resumes it on its own; otherwise, or when the board refuses that park, in Needs attention with
+        `asking`'s question and options. False only when the board's lock held the write up."""
+        waiting = self._feed.roles.waiting
+        if board_fault and self._deployed and waiting is not None:
+            event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
+            written = self._apply(
+                name,
+                {"status": waiting, "startCriteria": [event]},
+                f"{name} {what}: {why}. It waits on the next StarPulse deploy.",
+                again=again,
+            )
+            if written.ok or written.transient:
+                return written.ok
+        ask, options = asking
+        return self._attend(name, why, what, ask, options, again=again)
 
     def _attend_again(self, name: str, lane: str, why: str, what: str, ask: str, options: Sequence[str]) -> None:
         with self._lock:

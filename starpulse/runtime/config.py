@@ -231,6 +231,8 @@ class Config:
     sequences: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The phases a task of each type goes through (`[sequences]`), with `default` for an unnamed type; no table: none."""
     awaits: tuple[str, ...] = ()
+    board_fault_deploy: str | None = None
+    """The deploy component whose `applied` event releases a task whose start failed on a board fault (`board_fault_deploy`); none: it asks the operator."""
     account_room_alert: str | None = None
     """The alert whose `firing` event stops the scheduler starting a task until its `resolved` (`account_room_alert`); none named: none waits."""
     """The machines whose unfinished placement of a task holds its settled session (`awaits`); none named: none."""
@@ -514,6 +516,7 @@ def load(path: Path | None) -> Config:
         sequences=_sequences(file.sequences),
         awaits=tuple(file.awaits or ()),
         account_room_alert=file.account_room_alert,
+        board_fault_deploy=file.board_fault_deploy,
         project=_project(file.project),
         claude_code=_claude_code(file.claude_code),
         github=_github(file.github),

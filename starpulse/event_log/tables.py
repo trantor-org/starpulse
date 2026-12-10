@@ -97,16 +97,6 @@ worker_state = Table(
     Column("updated_at", Float, nullable=False),
 )
 
-#: Dead: a singleton worker's lease, which nothing writes or reads now. A later release drops it.
-leases = Table(
-    "leases",
-    metadata,
-    uuid_id(),
-    Column("name", String, nullable=False, unique=True),
-    Column("holder", Integer, nullable=False),
-    Column("taken_at", Float, nullable=False),
-)
-
 #: The scheduler's run ledger: one row per finished run, the labelled data admission learns demand from. `peak` is the
 #: demand the run drew per capacity dimension; `recorded_at` is the epoch second the run was recorded (a run imported
 #: from the old JSONL file carries that file's modification time). Event-log pruning never touches it.
