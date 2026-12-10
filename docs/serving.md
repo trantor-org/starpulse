@@ -527,7 +527,7 @@ the same for the governing policy as one JSON document.
 Task. No process follows the log: each Task Event is folded onto its row in the transaction that appends it (`EventStore.append`
 folds through `fold_appended`; `TaskHistory` writes its own rows through `RowWriter` and opts out with `fold=False`), and each machine
 event is placed on its `machine_tasks` row by the writer `write_history_with_events` installs. The task rows (`tasks`, `task_criteria`,
-`task_comments`, `board_keys`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
+`task_comments`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
 folds them again, and only a migration changes them. `starpulse replay` rebuilds named Tasks (`store_replay._rebuilt`): it folds each from
 its whole History and replaces that Task's row alone; a replay and the appends' folds give the same rows.
 
