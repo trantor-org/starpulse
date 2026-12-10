@@ -1399,11 +1399,6 @@ type Task {
   stays(machine: String = null): [Stay!]!
 
   """
-  Each case of the task's sessions, oldest first, as stored when it ended.
-  """
-  traces: [Trace!]!
-
-  """
   The verdict on each column the task may move to, judged by the board's guards now.
   """
   moves: [Move!]!
@@ -1677,31 +1672,6 @@ type TaskSkill {
   The edge a finished skill hands to; null when the machine declares none.
   """
   next: HeldNext
-}
-
-"""
-One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.
-"""
-type Trace {
-  session: String!
-
-  """Null for work under no skill."""
-  skill: String
-
-  """In order, adjacent repeats collapsed."""
-  activities: [String!]!
-
-  """Equal ordered Activities give an equal key."""
-  clusterKey: String!
-
-  """Seconds since the epoch the case began."""
-  startedAt: Float!
-
-  """Seconds since the epoch of the case's last step."""
-  endedAt: Float!
-
-  """False when the session ended inside the case."""
-  finished: Boolean!
 }
 
 """

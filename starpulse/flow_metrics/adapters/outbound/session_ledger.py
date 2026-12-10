@@ -8,18 +8,19 @@ last put: a session that ends is not deleted, because one resumed under the same
 it ended with.
 
 An export is folded by the OTel intake's `session-ledger` consumer (`intake.otel`), one at a time and in the order
-published; a session's end (`close`) takes the same lock. It reads the session's key, folds, and writes in this order: the Traces and the Model steps' Stays in the event
-log (one transaction), then the key, then the series, and only then does the consumer ack. A crash before the ack has the
-export delivered again; it folds against the key as it was, so the ledger drops the signals it already holds by key. The
-one window is a crash between the event log's write and the key's: its steps are given to their Stays again. A crash
-between the key's write and the series' leaves the series short by that export's growth, for good: the delivery again
-folds against the new key and counts nothing, and a series that only rises is not rewound.
+published; a session's end (`close`) takes the same lock. It reads the session's key, folds, and writes in this order:
+the Model steps' Stays in the event log (one transaction), then the key, then the series, and only then does the
+consumer ack. A crash before the ack has the export delivered again; it folds against the key as it was, so the ledger
+drops the signals it already holds by key. The one window is a crash between the event log's write and the key's: its
+steps are given to their Stays again. A crash between the key's write and the series' leaves the series short by that
+export's growth, for good: the delivery again folds against the new key and counts nothing, and a series that only rises
+is not rewound.
 
-The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); an `ended` export settles
-the whole tail and writes the case still open, marked unfinished. It also adds each Model step the export brought, and
-each compaction of a bound session, to its task's Trajectory points (`flow_metrics.adapters.outbound.stays`), once: the
-ledger keeps under `given` the steps past its settle cut it already gave out, and under `pending` those no task took, so a
-later export that names one gives it once.
+The same write observes each case the export ended (`flow_metrics.adapters.outbound.skill_cases`) once its key is put;
+an `ended` export settles the whole tail and observes the case still open, as unfinished. It also adds each Model step
+the export brought, and each compaction of a bound session, to its task's Trajectory points
+(`flow_metrics.adapters.outbound.stays`), once: the ledger keeps under `given` the steps past its settle cut it already
+gave out, and under `pending` those no task took, so a later export that names one gives it once.
 """
 
 import json
@@ -34,10 +35,9 @@ from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.flow_metrics.adapters.outbound import stays, traces
+from starpulse.flow_metrics.adapters.outbound import skill_cases, stays
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
-from starpulse.flow_metrics.model.traces import cases_of
 
 __all__ = ["Counting", "SessionLedger", "decode", "encode", "key_of"]
 
@@ -63,7 +63,7 @@ def decode(value: bytes) -> dict[str, Any]:
 
 
 class _Fold(NamedTuple):
-    finished: list[dict[str, Any]]
+    finished: tuple[dict[str, Any], ...]
     cut_short: list[dict[str, Any]]
     """The case still open when the session ended: none while it runs."""
     taken: list[dict[str, Any]]
@@ -119,14 +119,13 @@ class SessionLedger:
             return []
         with self._events.engine.connect() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")
-            traces.write(db, harness, session, fold.finished, unfinished=False)
-            if fold.cut_short:
-                traces.write(db, harness, session, fold.cut_short, unfinished=True)
             stays.spend(db, fold.taken)
             if bound:
                 stays.compacted(db, bound, fold.compacted)
             db.commit()
         self._ledgers.put(key, encode(fold.held))
+        skill_cases.observe(fold.finished, unfinished=False)
+        skill_cases.observe(fold.cut_short, unfinished=True)
         if self._counting:
             try:
                 self._counting(
@@ -143,12 +142,11 @@ class SessionLedger:
     def _fold(held: dict[str, Any] | None, bound: str | None, batch: list[Signal], ended: bool) -> _Fold:
         state = held and held["ledger"]
         folded = ledger.apply(state, batch, ended, bound=bound)
-        finished = cases_of(folded.rows, folded.done["case"])
-        current = finished.pop() if finished else None
         taken, untaken, given, pending = ledger.given(state, folded)
         keeping = {
             "ledger": {**folded.state, "given": given, "pending": pending},
             "counted": ledger.cost_of(folded.rows, folded.done["cost"]),
             "counted_calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
         }
-        return _Fold(finished, [current] if ended and current else [], taken, untaken, folded.compacted, keeping)
+        cut_short = [folded.cut_short] if folded.cut_short else []
+        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping)

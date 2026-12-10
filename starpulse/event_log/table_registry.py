@@ -32,7 +32,6 @@ _DURABLE = (
     "session_tasks",
     "task_links",
     "doc_index",
-    "traces",
     "stays",
     "milestones",
     "point_spend",
@@ -52,7 +51,7 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("action_runs", "lane_changes"), "dead"),
+    **dict.fromkeys(("action_runs", "lane_changes", "traces"), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
@@ -103,7 +102,6 @@ READERS: dict[str, str] = {
     "session_tasks": "billing a session's spend to its dispatched task",
     "task_links": "a task's pull request links",
     "doc_index": "the board's doc reads",
-    "traces": "the task trace",
     "stays": "time and spend per state",
     "trajectory_points": "a task's Trajectory, machine path and drawer events",
     "trajectory_tasks": "a task's Trajectory, machine path and drawer events",

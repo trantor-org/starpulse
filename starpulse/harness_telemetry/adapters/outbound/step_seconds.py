@@ -7,7 +7,8 @@ seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. E
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.
 The tokens of a Model step taken before its session named any task, so no task's Stay takes it, go to
 `starpulse_unassigned_*_tokens_total{harness}`.
-A session close whose fold cannot be written is counted in `starpulse_signals_dropped_total{harness}`.
+A session close whose fold cannot be written is counted in `starpulse_signals_dropped_total{harness}`. The
+`starpulse_skill_*` series of the cases those folds end (`flow_metrics.adapters.outbound.skill_cases`) are served with them.
 """
 
 from collections.abc import Iterable
@@ -16,6 +17,7 @@ from typing import Any
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
 
 from starpulse.contracts.signals import Signal
+from starpulse.flow_metrics.adapters.outbound import skill_cases
 
 __all__ = ["CONTENT_TYPE", "dropped", "exposition", "observe", "unassigned"]
 
@@ -97,5 +99,5 @@ def unassigned(steps: Iterable[dict[str, Any]]) -> None:
 
 
 def exposition() -> bytes:
-    """The histogram in the Prometheus text format."""
-    return generate_latest(_registry)
+    """The histogram, and the skill-case series the folds observe, in the Prometheus text format."""
+    return generate_latest(_registry) + skill_cases.exposition()

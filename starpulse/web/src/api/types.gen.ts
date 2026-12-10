@@ -486,7 +486,6 @@ export interface paths {
          *       machineStates: [TaskMachineState!]!
          *       events(since: Float!): [MachineEvent!]!
          *       stays(machine: String = null): [Stay!]!
-         *       traces: [Trace!]!
          *       moves: [Move!]!
          *       spend: [SpendPhase!]
          *       phase: String
@@ -1762,8 +1761,6 @@ export interface components {
             events: components["schemas"]["GraphMachineEvent"][];
             /** @description Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet. */
             stays: components["schemas"]["Stay"][];
-            /** @description Each case of the task's sessions, oldest first, as stored when it ended. */
-            traces: components["schemas"]["Trace"][];
             /** @description The verdict on each column the task may move to, judged by the board's guards now. */
             moves: components["schemas"]["GraphMove"][];
             /**
@@ -4632,28 +4629,6 @@ export interface components {
             } | null;
         };
         /**
-         * Trace
-         * @description One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed.
-         */
-        Trace: {
-            session: string;
-            /**
-             * @description Null for work under no skill.
-             * @default null
-             */
-            skill?: string | null;
-            /** @description In order, adjacent repeats collapsed. */
-            activities: string[];
-            /** @description Equal ordered Activities give an equal key. */
-            clusterKey: string;
-            /** @description Seconds since the epoch the case began. */
-            startedAt: number;
-            /** @description Seconds since the epoch of the case's last step. */
-            endedAt: number;
-            /** @description False when the session ended inside the case. */
-            finished: boolean;
-        };
-        /**
          * TrailStep
          * @description One step of a machine task's trail: the state it entered, the event that moved it and when.
          */
@@ -5076,7 +5051,6 @@ export type Term = components['schemas']['Term'];
 export type Theme = components['schemas']['Theme'];
 export type Tie = components['schemas']['Tie'];
 export type TooLarge = components['schemas']['TooLarge'];
-export type Trace = components['schemas']['Trace'];
 export type TrailStep = components['schemas']['TrailStep'];
 export type Transition = components['schemas']['Transition'];
 export type TransitionHook = components['schemas']['TransitionHook'];
