@@ -52,7 +52,7 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("action_runs", "learned_steps", "lane_changes"), "dead"),
+    **dict.fromkeys(("action_runs", "lane_changes"), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
