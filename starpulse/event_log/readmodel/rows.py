@@ -158,6 +158,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         if kept := [names for names in moved if names["uuid"] not in replacing]:
             db.execute(_KEEP_OLD_COMMENTS, kept)
         db.execute(_DROP_OLD_COMMENTS, moved)
+        task_uuid.move(db, moved)  # before the old row goes: its deletion cascades to every row still held under its id
         db.execute(_DROP_OLD_ROW, moved)
     db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
     db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
@@ -166,7 +167,6 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     if replacing:
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in replacing])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
-    task_uuid.move(db, moved)
 
 
 @cache

@@ -18,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 
-from starpulse.event_log.tables import metadata  # the read model keys tasks to milestones, so it shares their metadata
+from starpulse.event_log.tables import metadata
 
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
 #: last Event folded in, which is the cursor a delta read resumes from.

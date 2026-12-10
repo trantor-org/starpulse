@@ -35,6 +35,12 @@ def uuid_id() -> Column:
     return Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7()))
 
 
+def task_key() -> ForeignKey:
+    """The key a table that holds a task's id declares: its rows go with the task's row. It is checked at the commit, so
+    a Task that takes its UUID late moves its rows to it before the row under it is written."""
+    return ForeignKey("tasks.uuid", ondelete="CASCADE", deferrable=True, initially="DEFERRED")
+
+
 def seq_column(table: str) -> Column:
     """A table's position: unique, and each new row takes the next one, SQLite having one writer."""
     return Column(
@@ -111,7 +117,7 @@ scheduler_runs = Table(
     Column("duration_s", Float, nullable=False),
     Column("peak", JSON, nullable=False),
     Column("recorded_at", Float, nullable=False),
-    Column("task_id", String, nullable=False),
+    Column("task_id", String, task_key(), nullable=False),
     Index("ix_scheduler_runs_tier_points", "tier", "points"),
     Index("ix_scheduler_runs_task_id", "task_id"),
 )
@@ -225,7 +231,7 @@ task_links = Table(
     "task_links",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_id", String, nullable=False),
+    Column("task_id", String, task_key(), nullable=False),
     Column("role", String, nullable=False),
     Column("ref", String, nullable=False),
     Column("requested_by", String, nullable=False),
@@ -265,7 +271,7 @@ traces = Table(
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
-    Column("task_id", String, nullable=False),
+    Column("task_id", String, task_key(), nullable=False),
     Column("skill", String, nullable=False),
     Column("started_at", Float, nullable=False),
     Column("ended_at", Float, nullable=False),
@@ -285,7 +291,7 @@ stays = Table(
     "stays",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_id", String, nullable=False),
+    Column("task_id", String, task_key(), nullable=False),
     Column("machine", String, nullable=False),
     Column("state", String, nullable=False),
     Column("entered_at", Float, nullable=False),
@@ -301,7 +307,12 @@ stays = Table(
 trajectory_points = Table(
     "trajectory_points",
     metadata,
-    Column("task", Integer, nullable=False),
+    Column(
+        "task",
+        Integer,
+        ForeignKey("trajectory_tasks.code", ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    ),
     Column("at", Float, nullable=False),
     Column("seq", Integer, nullable=False),
     Column("machine", Integer, nullable=False),
@@ -317,7 +328,7 @@ trajectory_tasks = Table(
     "trajectory_tasks",
     metadata,
     Column("code", Integer, primary_key=True),
-    Column("task_uuid", String, nullable=False),
+    Column("task_uuid", String, task_key(), nullable=False),
     Index("ix_trajectory_tasks_task_uuid", "task_uuid"),
 )
 
@@ -337,7 +348,7 @@ point_spend = Table(
     "point_spend",
     metadata,
     uuid_id(),
-    Column("task_id", String, nullable=False),
+    Column("task_id", String, task_key(), nullable=False),
     Column("at", Float, nullable=False),
     Column("model", String, nullable=False),
     Column("effort", String, nullable=False),
@@ -386,7 +397,7 @@ lane_changes = Table(
     Column("state_id", String(36), nullable=True),
     Column("observed_at", Float, nullable=False),
     Column("actor", String),
-    Column("task_uuid", String, nullable=False),
+    Column("task_uuid", String, task_key(), nullable=False),
     Column("machine_version", String),
     Index("ix_lane_changes_task_uuid", "task_uuid", "observed_at"),
     Index("ix_lane_changes_observed", "observed_at", "id"),

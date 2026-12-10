@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-lazy from sqlalchemy import bindparam, insert, select
+lazy from sqlalchemy import bindparam, column, insert, select, table
 lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.event_log.event_log import EventLog, store_engine
@@ -236,10 +236,14 @@ def _import_runs(engine: Engine, file: Path) -> None:
     except FileNotFoundError:
         return
     rows = [{**json.loads(line), "recorded_at": written} for line in text.splitlines() if line.strip()]
+    held = table("tasks", column("id"))
     with engine.begin() as db:
         if rows and db.execute(select(scheduler_runs.c.seq).limit(1)).first() is None:
-            db.execute(insert(scheduler_runs).values(task_id=task_uuid.of(bindparam("task"))), rows)
-            logger.info("migrate: imported %d scheduler runs from %s", len(rows), file)
+            of = task_uuid.of(bindparam("task"))
+            kept = [row for row in rows if db.execute(select(held.c.id).where(held.c.id == of), row).first()]
+            if kept:  # a run of a task no row holds names nothing, and its key would refuse it
+                db.execute(insert(scheduler_runs).values(task_id=of), kept)
+            logger.info("migrate: imported %d of %d scheduler runs from %s", len(kept), len(rows), file)
     _retire(file)
 
 
