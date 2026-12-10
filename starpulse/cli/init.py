@@ -19,9 +19,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine
-
 import starpulse.event_log.migrate as migrations
+from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
 from starpulse.intake.configured import Adapters
 from starpulse.intake.catalog import CATALOG
@@ -136,7 +135,7 @@ def main(argv: list[str]) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     if chosen:
-        migrations.migrate(engine := create_engine(database_url(None, args.dir)))
+        migrations.migrate(engine := store_engine(database_url(None, args.dir)))
         for name, settings in chosen.items():
             Adapters(engine, CATALOG).put(name, True, settings)
         engine.dispose()

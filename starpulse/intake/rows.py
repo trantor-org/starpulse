@@ -31,9 +31,11 @@ def enabled(url: str) -> dict[str, dict[str, Any]]:
 
 
 def _from_server(url: str) -> dict[str, dict[str, Any]]:
-    from sqlalchemy import create_engine, inspect, text
+    from sqlalchemy import inspect, text
 
-    engine = create_engine(url)
+    from starpulse.event_log.event_log import store_engine
+
+    engine = store_engine(url)
     try:
         if not inspect(engine).has_table("adapter_config"):
             return {}
