@@ -524,21 +524,19 @@ the same for the governing policy as one JSON document.
 ## Task read model
 
 `starpulse/event_log/readmodel` folds the `task` streams into tables that answer reads by index, so no read loads every
-Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model:tasks`, in `Checkpoints`); each batch of 500
-commits its rows and the checkpoint together. The task rows (`tasks`, `task_criteria`, `task_comments`,
-`board_keys`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
-them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
-folds each named Task from its whole History and replaces that Task's row alone, a replay and an incremental fold give the
-same rows. Consumer cursors in
-`checkpoints` keep their place, and no checkpoint name carries a hash.
+Task. No process follows the log: each Task Event is folded onto its row in the transaction that appends it (`EventStore.append`
+folds through `fold_appended`; `TaskHistory` writes its own rows through `RowWriter` and opts out with `fold=False`), and each machine
+event is placed on its `machine_tasks` row by the writer `write_history_with_events` installs. The task rows (`tasks`, `task_criteria`,
+`task_comments`, `board_keys`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
+folds them again, and only a migration changes them. `starpulse replay` rebuilds named Tasks (`store_replay._rebuilt`): it folds each from
+its whole History and replaces that Task's row alone; a replay and the appends' folds give the same rows.
 
 - `tasks` (migration 0029) has a typed column per StarPulse field, and
-  `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
-  reader folding from a stale checkpoint adds no Criterion twice. A row already at every event of a batch, as a write that
-  saves its row beside its events leaves it, is not rewritten or restated: the fold moves only its checkpoint, so it holds the
-  write lock briefly. `task_criteria` holds one row per Criterion.
+  `seq`, the position of the last event folded into the row; a fold skips an event at or before it, so a
+  second fold of the same Event adds no Criterion twice. A row already at every event of a batch, as a write that
+  saves its row beside its events leaves it, is not rewritten or restated. `task_criteria` holds one row per Criterion.
   `task_comments` (migration 0092) holds one row per comment, unique by task UUID and position, so a new comment
-  writes one row; the projector folds a batch without loading a Task's comments. The JSON `comments` column on
+  writes one row; a fold does not load a Task's comments. The JSON `comments` column on
   `tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
   dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.
 - Partial indexes `WHERE archived = 0` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
@@ -560,8 +558,7 @@ paths. The feed holds no Task: each `snapshot()` queries the live set, so a Task
 Board and read only by id; `task`, `held` and `is_done` are single-row reads, `is_resident` is always false,
 `cold_page` pages `archived`, and the snapshot carries no archived Task. The Scheduler's
 `open_tasks` and the write guards go through the same reads. `follow_read_model()` publishes the Tasks changed since it last
-ran as page deltas, to run after each `Projector.catch_up`. Without a read model the in-memory path serves unchanged. `serve`
-folds the History into the read tables on each commit to the store: `Projector.fold_tasks` on a `task-fold` thread of its own, so a new Task's row waits for no other fold, and on the `read-model-follow` thread `Projector.fold_machines`, then `follow_read_model`, then `Projector.index` for search, so the page never waits on the index, draws the board from them
+ran as page deltas, to run after each commit. Without a read model the in-memory path serves unchanged. `serve` wakes the `read-model-follow` thread on each commit to the store, which runs `follow_read_model` so the page never waits on the index, and draws the board from the rows
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
 pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is the session that filed the task (`created_by` in its front matter, empty when none); a selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` (the ids its `record` depends on that no longer wait: each archived or Done) reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
@@ -586,7 +583,7 @@ Scheduler and the task actor, which all call those verbs.
   until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/tasks/{id}` takes a `move_to` lane
   with a `comment` to ask for a move on an operator's relayed answer. The fold ignores both Events.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
-  History is refused: `starpulse import-board` and `starpulse parity --import` give a file its `TaskImported`.
+  History is refused: `starpulse import-board` gives a file its `TaskImported`.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails
   the write and writes no file.
 - A board whose log is not attached records nothing.

@@ -70,26 +70,6 @@ class Reader:
             for received in held:
                 received.ack()
 
-    def run_batches(self, handle: Callable[[list[Entry]], None], stop: StopEvent) -> None:
-        """Pass `handle` each batch of entries until `stop` is set, acking a batch once `handle` returned. A batch `handle`
-        raises on is logged and handed again after `RETRY_DELAY`, so no entry is dropped and the ones behind it wait."""
-        stop.listen(self._inbox.close)
-        if stop.is_set():
-            self._inbox.close()
-        while batch := self._batch(wait=True):
-            entries = [entry_of(received.body) for received in batch]
-            while not stop.is_set():
-                try:
-                    handle(entries)
-                except Exception:
-                    logger.exception("Reader %s: a batch of %d entries failed, trying again", self.name, len(entries))
-                    # adr-exempt: retry
-                    stop.wait(RETRY_DELAY)
-                else:
-                    for received in batch:
-                        received.ack()
-                    break
-
     def _note_failure(self, exc: Exception, entry: Entry) -> None:
         """Log the first failure of each exception type with its traceback; count the repeats for the batch summary,
         so a replay of thousands of bad entries writes one traceback, not thousands."""

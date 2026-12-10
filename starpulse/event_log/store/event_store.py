@@ -22,10 +22,11 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from starpulse.event_log import fixed_sql, moments
 from starpulse.event_log.store.tables import NEWEST_EVENT, stream_events
+lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 
 _EVENTS = f'"{stream_events.name}"'
 _OF_STREAM = (
@@ -264,11 +265,13 @@ class EventStore:
         at: float | None = None,
         connection: Connection | None = None,
         legacy: str | None = None,
+        fold: bool = True,
     ) -> list[StoredEvent]:
         """Write `events` as the versions after `expected_version`, the head the caller read (0 for a new stream).
         Raises `StaleVersion` when the head has moved. With `connection`, the write joins the caller's transaction, so
         appends to several streams commit or roll back together. A caller that holds why the stream reads legacy (its
-        row's `legacy`, empty for none) gives it as `legacy`, so the append reads no Events to find out."""
+        row's `legacy`, empty for none) gives it as `legacy`, so the append reads no Events to find out. A Task's Events
+        also fold onto its row in the same transaction, unless `fold` is false: its caller saves the row itself."""
         for event in events:
             _check(subject_kind, event.type, self._as_read(event))
         at = time.time() if at is None else at
@@ -299,20 +302,32 @@ class EventStore:
         try:
             if connection is None:
                 with self._engine.begin() as db:
-                    rows, positions = self._write(db, subject_kind, subject_id, expected_version, rows)
-            else:
-                rows, positions = self._write(connection, subject_kind, subject_id, expected_version, rows)
+                    return self._write(db, subject_kind, subject_id, expected_version, rows, fold)
+            return self._write(connection, subject_kind, subject_id, expected_version, rows, fold)
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_kind} {subject_id} moved past version {expected_version}") from exc
-        return [self._upcasters.apply(_stored(row | {"id": positions[row["event_id"]]})) for row in rows]
 
     def _write(
-        self, db: Connection, subject_kind: str, subject_id: str, expected_version: int, rows: list[dict[str, Any]]
-    ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        self,
+        db: Connection,
+        subject_kind: str,
+        subject_id: str,
+        expected_version: int,
+        rows: list[dict[str, Any]],
+        fold: bool,
+    ) -> list[StoredEvent]:
         rows, positions = self._insert(db, subject_kind, subject_id, expected_version, rows)
+        stored = [self._upcasters.apply(_stored(row | {"id": positions[row["event_id"]]})) for row in rows]
         if subject_kind == "task":
             moments.raise_events(db, rows)  # the Events and the moments they raise land together, or neither does
-        return rows, positions
+            if fold:
+                try:
+                    with db.begin_nested():
+                        fold_appended(db, stored)  # and the row they leave
+                except OperationalError as error:
+                    if "no such table" not in str(error):
+                        raise  # a store that predates its rows (a migration's append) has none to save
+        return stored
 
     def _insert(
         self, db: Connection, subject_kind: str, subject_id: str, expected_version: int, rows: list[dict[str, Any]]

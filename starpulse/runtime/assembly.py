@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -25,7 +25,7 @@ from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.model.actor_faults import ACTOR_MACHINES
 from starpulse.pulls.model.actor_faults import DOCUMENT as ACTOR_DOCUMENT
 from starpulse.pulls.model.ci import CiError, attach, attach_document
-from starpulse.runtime import read_model_follow
+from starpulse.runtime import row_follow
 from starpulse.runtime.config import Config, ConfigError, discover, load, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
+lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.github.adapters.outbound.queue import backlogs
 lazy from starpulse.github.adapters.outbound.verdicts import Backlogs
@@ -178,12 +179,11 @@ def assemble(
 
 
 def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[Board, BoardFeed]:
-    """The board and feed of a worker beside `serve`: the feed reads the read model the Board child folds and publishes
-    its task and machine-row deltas, and the board is attached to `log`, so its writes append the History events that
-    read model folds. The task actor hands a finished delivery's verdict to its holder from a machine `move` delta.
+    """The board and feed of a worker beside `serve`: the feed reads the read model every writer saves and publishes
+    its task and machine-row deltas, and the board is attached to `log`, so its writes append the History events and save the rows. The task actor hands a finished delivery's verdict to its holder from a machine `move` delta.
     Raises ValueError as `assemble` does."""
     board, feed, model = _read_model_board(config, base, log)
-    read_model_follow.follow(None, feed, stop, log)
+    row_follow.follow(feed, stop, log)
     MachineDeltas(feed, model).follow(stop, log)
     return board, feed
 
@@ -203,7 +203,7 @@ def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Board,
     """The assembled board and feed over the read model, attached to `log` and ready, with no follower started."""
     model = ReadModel(log.engine)
     board, feed = assemble(config, base, None, model)
-    # The read model folds only History events, so this worker's writes (the task actor's moves) must append them.
+    # A write saves its row, card fields and search entry beside its History events, so this worker's writes (the task actor's moves) need the drawn machines and the index.
     board.attach(log, drawn=feed.machines)
     feed.ready.set()
     return board, feed, model
@@ -223,14 +223,23 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
 
 
 def write_history_with_events(configured: Path | None) -> None:
-    """Have this process write each machine event's history rows in the transaction that appends it.
+    """Have this process write each machine event's history rows and place it on its task's machine row in the
+    transaction that appends it.
 
     `configured` is the `--config` it was started with. The config and the store are read at its first such append."""
 
     def build():
         config = load(discover(configured))
         base = configured.parent if configured else Path.cwd()
-        return history_store(config, base, declared(config, base)[1]).write_machine
+        board, machines, *_ = declared(config, base)
+        record = history_store(config, base, machines).write_machine
+        place = MachinePlacer(machines, board.keys).write
+
+        def write(db: Connection, event_id: str, fields: dict) -> None:
+            record(db, event_id, fields)
+            place(db, event_id, fields)
+
+        return write
 
     write_in_append(machine_events.STREAM, build)
 

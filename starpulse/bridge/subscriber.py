@@ -60,8 +60,13 @@ class Subscriber:
 
     def handle(self, entry: Entry) -> None:
         with self._lock:
-            if entry.stream == MACHINE and entry.fields.get("event") == ENDED:
-                self._unregister(token((entry.fields.get("data") or {}).get("session") or ""))  # it may name no task
+            ended = (
+                token((entry.fields.get("data") or {}).get("session") or "")
+                if entry.fields.get("event") == ENDED
+                else ""
+            )
+            if entry.stream == MACHINE and ended:  # an end may name no session
+                self._unregister(ended)
             task = str(entry.fields.get("task") or "")
             if not task:
                 return

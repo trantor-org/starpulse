@@ -28,9 +28,7 @@ from starpulse.event_log import verdict_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.changes import Changes
-from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 
 logger = logging.getLogger(__name__)
@@ -75,21 +73,20 @@ def start(
     load: Callable[[Path | None], BoardConfig],
     assemble: Callable[..., tuple[Board, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
-    follow: Callable[..., threading.Thread],
+    follow: Callable[[BoardFeed, StopEvent, EventLog], object],
     followers: Followers,
     ready: Callable[[Board, BoardFeed], None] | None = None,
     snapshots: Changes | None = None,
     go: threading.Event | None = None,
 ) -> Callable[[], None]:
     """Start the Board writer's threads over `log`, each ending when `stop` is set, and return its reload. Its feed hears
-    every change the snapshot draws: the read model's folds, the machine rows, the dates, the claim refusals, the verdicts,
-    and what `followers` start. The read model's fold starts last; `ready` is then told the board and feed it folds, which another context in the process
-    may share. With `snapshots`, the held snapshot stores its deltas there each fold. Raises `ValueError` as `assemble` does.
+    every change the snapshot draws: the rows any process writes, the machine rows, the dates, the claim refusals, the
+    verdicts, and what `followers` start. `ready` is told the board and feed last, which another context in the process
+    may share. With `snapshots`, the held snapshot stores its deltas there. Raises `ValueError` as `assemble` does.
 
     With `go`, the writer starts as a standby beside the writer it replaces: it builds the feed and the held snapshot from
-    the read model and follows what the old writer folds, folding and storing nothing itself. When `go` is set, which is
-    once the old writer ended, it stores an empty `snapshot` delta first and folds the log from there, so there is one
-    writer at any instant and no rebuild between the two."""
+    the read model, storing nothing itself. When `go` is set, which is once the old writer ended, it stores an empty
+    `snapshot` delta first, so there is one writer at any instant and no rebuild between the two."""
     model = ReadModel(log.engine)
     board, feed = assemble(config, base, board_keeps(DisplaySettings(log)), model)
     store = history_store(config, base, feed.machines)
@@ -103,25 +100,14 @@ def start(
     ).start()  # built whole, then folded
     MachineDeltas(feed, model).follow(stop, log)  # a context sharing this feed hears each machine row as a `move`
 
-    def fold() -> None:
-        projector = Projector(log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys)
-        follow(projector, feed, stop, log)
-
-    if go is None:
-        fold()
-    else:
-        standing = StopEvent()
-        stop.listen(standing.set)
-        following = follow(None, feed, standing, log)  # what the old writer folds, drawn without folding it
+    follow(feed, stop, log)  # each row any process writes is drawn the moment it commits
+    if go is not None:
 
         def take_over() -> None:
             go.wait()
-            standing.set()
-            following.join()
             if stop.is_set() or snapshots is None:
                 return
             held.take_over(snapshots)
-            fold()
 
         threading.Thread(target=take_over, name="board-take-over", daemon=True).start()
     verdicts = Verdicts(feed)

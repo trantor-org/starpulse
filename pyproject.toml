@@ -154,7 +154,7 @@ allow_indirect_imports = true
 id = "readmodel-table-private"
 name = "Only the read model package imports its tables"
 type = "forbidden"
-# A Task row is written by the projector alone and read through `ReadModel`: a module that imports the tables could
+# A Task row is written by the read model package alone and read through `ReadModel`: a module that imports the tables could
 # write a row no History folds into, or filter in Python what an index serves. The wildcards work as for the store.
 source_modules = ["starpulse.*", "starpulse.event_log.*"]
 forbidden_modules = ["starpulse.event_log.readmodel.tables"]

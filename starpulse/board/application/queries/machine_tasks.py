@@ -1,6 +1,6 @@
 """Each lifecycle machine's tasks, read from `machine_tasks`, and the API child's `move` deltas for them.
 
-The Board child's projector folds `machine:events` into that table (`event_log/readmodel/projector.py`); a page reads
+Each machine event is placed on that table as it is appended (`event_log/readmodel/machine_place.py`); a page reads
 the rows per request. The API child keeps no machine state: it holds only a cursor on the table's `seq` and publishes
 one `move` delta for each row folded past it, so an open stream hears a machine move as the snapshot draws it.
 """

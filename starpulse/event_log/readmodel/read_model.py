@@ -252,7 +252,7 @@ class ReadModel:
     def store_prs(self, prs: Mapping[str, list[dict[str, Any]]]) -> None:
         """Set the pull requests each task's row holds (`prs`, by task id): the card's scalar fields of each, so a list
         reads them with no pull store lookup. The pull store's saves and a task's links are what change them, so this
-        is the one write the projector does not make."""
+        is the one write a Task's row does not make."""
         with self._engine.begin() as db:
             card_fields.store_prs(db, prs)
 

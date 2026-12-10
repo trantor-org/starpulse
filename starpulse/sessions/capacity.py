@@ -4,6 +4,7 @@ Sessions asks only where a process would be started; a message to a live one and
 start is kept waiting in the event log, where the actor that wants it and the scheduler that ranks Ready work read it.
 """
 
+import threading
 import time
 from collections.abc import Callable, Collection, Mapping
 
@@ -31,15 +32,31 @@ class Capacity:
         self._probe = probe
         self._holders = holders
         self._accounts = accounts
+        self._reserved: set[str] = set()
+        self._counted: set[str] = set()  # reserved, and seen among the holders since
+        self._asking = threading.Lock()
 
-    def admit(self, task: str, verb: str, slot: bool = True, keep: bool = False) -> bool:
+    def admit(self, task: str, verb: str, slot: bool = True, keep: bool = False, reserve: bool = False) -> bool:
         """Whether `task`'s `verb` start may be sent now; a refused one is kept waiting, in the place it first had.
 
         `keep` leaves an admitted one waiting too until `withdraw`, so a start not yet sent survives a restart.
+        `reserve` holds an admitted one's slot, for a start whose process the holders do not show at once, until they
+        count it or `release` gives it back, so one freed slot admits one start.
         """
+        with self._asking:
+            return self._admit(task, verb, slot, keep, reserve)
+
+    def release(self, task: str) -> None:
+        """Give back the slot `admit` reserved for `task`: its start did not go on."""
+        self._reserved.discard(task)
+        self._counted.discard(task)
+
+    def _admit(self, task: str, verb: str, slot: bool, keep: bool, reserve: bool) -> bool:
         refused = self.refused(task, slot)
         if refused is None and not keep:
-            self.withdraw(task)
+            start_requests.stop_waiting(self._log, task)
+            if reserve and slot:
+                self._reserved.add(task)
             return True
         kept = start_requests.waiting(self._log).get(task)
         row = {
@@ -55,6 +72,7 @@ class Capacity:
 
     def withdraw(self, task: str) -> None:
         """Stop `task`'s start waiting: it was sent, or is no longer needed."""
+        self.release(task)
         start_requests.stop_waiting(self._log, task)
 
     def refused(self, task: str, slot: bool = True) -> tuple[str, str] | None:
@@ -77,6 +95,11 @@ class Capacity:
         waiting = start_requests.waiting(self._log)
         mine = waiting.get(task, {}).get("at", float("inf"))
         earlier = sum(name != task and row["slot"] and row["at"] < mine for name, row in waiting.items())
-        live = len(set(self._holders()) - waiting.keys() - {task})
+        held = set(self._holders())
+        self._counted |= self._reserved & held
+        gone = self._counted - held  # counted once, now out of the lane: its slot is free
+        self._reserved -= gone
+        self._counted -= gone
+        live = len((held | self._reserved) - waiting.keys() - {task})
         cap = int(self._limits()["sessions"])
         return f"{live} of {cap} task sessions are live" if live + earlier >= cap else None

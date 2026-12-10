@@ -195,7 +195,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.board.bin import board_worker
         from starpulse.runtime import buckets
         from starpulse.runtime.assembly import assemble
-        from starpulse.runtime.read_model_follow import follow
+        from starpulse.runtime.row_follow import follow
         from starpulse.runtime.wiring import run_adapters
         from starpulse.runtime.writer_followers import feed_followers
 

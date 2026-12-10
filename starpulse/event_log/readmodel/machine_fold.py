@@ -1,5 +1,5 @@
 """The fold of one `machine:events` entry into its machine's task row: the machine's transition table decides the state,
-and the trail keeps the task's latest steps. Only the Board child's projector calls it."""
+and the trail keeps the task's latest steps. Only `MachinePlacer` calls it."""
 
 from collections.abc import Mapping
 from functools import cached_property
@@ -98,7 +98,7 @@ class Placer:
 
     @cached_property
     def _tables(self) -> dict[str, Table]:
-        """Built at the first event, not with the projector: most projectors never place one."""
+        """Built at the first event: most placers never place one."""
         return tables(self._drawn)
 
     def place(self, before: dict | None, event: MachineEvent) -> tuple[str, str, dict] | None:
@@ -113,6 +113,8 @@ class Placer:
             quieted = max((step["at"] for step in before["trail"] if step["event"] in QUIETED), default=None)
             if trails(event.event, event.time, quieted):
                 return None
+        if event.event_id and before and any(step.get("id") == event.event_id for step in before["trail"]):
+            return None  # an event the stream acked appends again when sent again; its step is placed already
         state = table.target(before["state"] if before else None, event.event)
         if state is None:
             return None

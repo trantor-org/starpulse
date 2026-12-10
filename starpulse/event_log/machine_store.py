@@ -9,7 +9,6 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine
 
-from starpulse.event_log.readmodel.projector import Projector
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.event_store import EventStore
 from starpulse.event_log.store.machine_registry import (
@@ -82,7 +81,6 @@ class MachineStore:
 
     def live_tasks(self) -> list[LiveTask]:
         """Every Task with a State, archived ones included (a Task that only ever archived has none to carry)."""
-        Projector(self._engine, self._store).catch_up()
         rows = ReadModel(self._engine).since(0, _EVERY_TASK)
         return [
             LiveTask(row["id"], row["state_key"] or row["state"], row["version"], row["archived"], row["state"])
