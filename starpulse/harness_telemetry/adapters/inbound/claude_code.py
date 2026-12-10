@@ -264,14 +264,14 @@ def start(
     ledger: SessionLedger,
     listening: socket.socket | None = None,
 ) -> Callable[[], None]:
-    """The `claude-code` context: serve `[claude_code]` on threads, on `listening` when `serve` holds the socket, until
+    """The `claude-code` context: serve the `claude_code` adapter on threads, on `listening` when `serve` holds the socket, until
     `stop` is set, which closes the listener.
 
-    Raises `ValueError` without the table or with a redactor that cannot be loaded, and `OSError` when the address is
+    Raises `ValueError` without the adapter enabled or with a redactor that cannot be loaded, and `OSError` when the address is
     taken, which the `contexts` process retries with a backoff. Returns the context's reload, which has nothing to
-    re-read: the table is a restart block."""
+    re-read: enabling the adapter is a restart block."""
     if config.claude_code is None:
-        raise ValueError("the claude-code context needs a [claude_code] table")
+        raise ValueError("the claude-code context needs the claude_code adapter enabled")
     consuming = StopEvent()  # ends the otel consumer with the listener, or at once when the listener cannot start
     try:
         server = bind(

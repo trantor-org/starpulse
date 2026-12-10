@@ -246,7 +246,7 @@ def write_history_with_events(configured: Path | None) -> None:
 
 def github_metrics(config: Any, base: Path) -> Callable[[], str]:
     """The reader of every inbox consumer's backlog gauges for the page's `/metrics`, which Prometheus scrapes: empty
-    without the `[github]` table, or while the inbox has no table yet."""
+    without the github adapter enabled, or while the inbox has no table yet."""
     settings = config.github
     if settings is None:
         return lambda: ""

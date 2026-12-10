@@ -1,4 +1,6 @@
-"""The core assembled: the stream's consumers first, then the receiver, so no route accepts a POST no consumer would see."""
+"""The core assembled: an adapter's consumers first, then its route, so no route accepts a POST no consumer would see.
+
+An adapter is enabled or disabled while the core runs: disabling closes its route first and deletes its consumers last."""
 
 import threading
 from collections.abc import Sequence
@@ -7,6 +9,7 @@ from sqlalchemy import Engine
 
 from starpulse.bridge.intake import Intake
 from starpulse.bridge.publisher import Publisher
+from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.intake.consume import Consumer, dead_letters
 from starpulse.intake.metrics import Metrics
@@ -17,17 +20,45 @@ __all__ = ["Running", "start"]
 
 
 class Running:
-    """The receiver of `start` and the consumer threads behind it; `stop` ends both and leaves the durable consumers
-    on the stream, which a restart takes up again."""
+    """The receiver and the consumer threads of the adapters enabled on it; `stop` ends both and leaves the durable
+    consumers on the stream, which a restart takes up again."""
 
-    def __init__(self, receiver: Receiver, stop: StopEvent, threads: list[threading.Thread]) -> None:
-        self._receiver, self._stop, self._threads = receiver, stop, threads
+    def __init__(self, url: str, store: Engine, receiver: Receiver, intake: Intake, routes: dict[str, Adapter]) -> None:
+        self._url, self._store, self._receiver, self.intake, self._routes = url, store, receiver, intake, routes
+        self._dead = dead_letters(url)
+        self._running: dict[str, tuple[StopEvent, list[threading.Thread]]] = {}
+        self._guard = threading.Lock()
         self.port, self.metrics = receiver.port, receiver.metrics
+
+    def enable(self, adapter: Adapter) -> None:
+        """Create `adapter`'s consumers, run them, then open its route. An adapter already enabled is replaced: its
+        consumer threads are swapped and its durable consumers kept, so no delivery falls in a gap. Raises `Unavailable`
+        when the server does not answer."""
+        with self._guard:
+            self._end(adapter.name)
+            stop = StopEvent()
+            threads = consume(self._url, self.intake, adapter, self._store, self._dead, self.metrics, stop)
+            self._running[adapter.name] = (stop, threads)
+            self._routes[adapter.name] = adapter
+
+    def disable(self, name: str) -> None:
+        """Close `name`'s route, stop its consumers, then delete them; nothing for an adapter not enabled."""
+        with self._guard:
+            self._routes.pop(name, None)
+            self._end(name)
+            self.intake.disable(name)
 
     def stop(self) -> None:
         self._receiver.stop()
-        self._stop.set()
-        for thread in self._threads:
+        with self._guard:
+            for name in list(self._running):
+                self._end(name)
+
+    def _end(self, name: str) -> None:
+        stop, threads = self._running.pop(name, (None, []))
+        if stop:
+            stop.set()
+        for thread in threads:
             thread.join()
 
 
@@ -60,16 +91,18 @@ def start(
     limits: Limits | None = None,
 ) -> Running:
     """Serve `adapters` at `/ingest/<name>` on `host:port`, publishing to the NATS server at `url` while `store` reads,
-    and run each adapter's consumers against `store`. Raises `Unavailable` when the server does not answer."""
-    intake, metrics, dead, stop = Intake(url), Metrics(), dead_letters(url), StopEvent()
-    threads = [t for adapter in adapters for t in consume(url, intake, adapter, store, dead, metrics, stop)]
+    and run each adapter's consumers against `store`; `Running.enable` and `disable` change them after. Raises
+    `Unavailable` when the server does not answer."""
+    intake, metrics = Intake(url), Metrics()
+    routes: dict[str, Adapter] = {}
     receiver = bind(
-        {a.name: a for a in adapters},
-        intake,
-        lambda: store_readable(store),
-        limits or Limits(),
-        host=host,
-        port=port,
-        metrics=metrics,
+        routes, intake, lambda: store_readable(store), limits or Limits(), host=host, port=port, metrics=metrics
     )
-    return Running(receiver, stop, threads)
+    running = Running(url, store, receiver, intake, routes)
+    try:
+        for adapter in adapters:
+            running.enable(adapter)
+    except Unavailable:
+        running.stop()
+        raise
+    return running

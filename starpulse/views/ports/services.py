@@ -13,6 +13,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.event_log.store.policy_registry import PolicyRegistry
     from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness_telemetry.model.harnesses import Harnesses
+    from starpulse.intake.configured import Adapters
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
     from starpulse.scheduler.adapters.remote import Remote
@@ -58,6 +59,8 @@ class Services:
     machines: MachineStore | None = None
     #: The named policies the policy routes read and write; None refuses them.
     policy_registry: PolicyRegistry | None = None
+    #: The adapters the Admin API configures; None refuses the adapter routes.
+    adapters: Adapters | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.
     scrape_cache_s: float = 0.0
     actor_metrics: Callable[[], str] | None = None

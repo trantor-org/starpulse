@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
+from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit, WindowTooLong
@@ -63,6 +64,8 @@ BODIES: dict[str, Any] = {
     "trajectories": Trajectories | ApiError | WindowTooLong,
     "harnesses": Harnesses | ApiError,
     "admin": Admin | ApiError,
+    "adapters": AdapterConfigs | ApiError,
+    "adapter": AdapterConfig | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
     "jobs": Jobs | ApiError,

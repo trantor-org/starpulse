@@ -36,10 +36,12 @@ from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
+from starpulse.event_log.location import database_url
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode, ClaudeCodeError, parse_claude_code
 from starpulse.harness_telemetry.model.harnesses import Harnesses, load_harnesses
+from starpulse.intake.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
 from starpulse.runtime.config_model import (
@@ -239,9 +241,9 @@ class Config:
     project: Project = field(default_factory=Project)
     """The project's own command line for each step a shipped skill names (`[project.commands]`); no table: none is mapped."""
     claude_code: ClaudeCode | None = None
-    """The Claude Code adapter the `contexts` child runs (`[claude_code]`); no table: none runs."""
+    """The Claude Code adapter the `contexts` child runs, from the enabled `claude_code` adapter row; none enabled: none runs."""
     github: GitHub | None = None
-    """The GitHub intake listener the `contexts` child runs (`[github]`); no table: none runs."""
+    """The GitHub intake listener the `contexts` child runs, from the enabled `github` adapter row; none enabled: none runs."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
 
@@ -305,7 +307,7 @@ def _project(raw: object) -> Project:
 
 
 def _claude_code(raw: object) -> ClaudeCode | None:
-    """The `[claude_code]` table, or None when the config has none; a refusal is a `ConfigError`."""
+    """The Claude Code adapter a stored row configures, or None when none is enabled; a refusal is a `ConfigError`."""
     try:
         return parse_claude_code(raw)
     except ClaudeCodeError as exc:
@@ -313,13 +315,21 @@ def _claude_code(raw: object) -> ClaudeCode | None:
 
 
 def _github(raw: object) -> GitHub | None:
-    """The `[github]` table, or None when the config has none; a refusal is a `ConfigError`."""
+    """The GitHub adapter a stored row configures, or None when none is enabled; a refusal is a `ConfigError`."""
     if raw is None:
         return None
     try:
         return parse_github(raw)
     except GitHubConfigError as exc:
         raise ConfigError(str(exc)) from exc
+
+
+def _adapters(file: ConfigFile, path: Path | None) -> dict[str, dict[str, Any]]:
+    """The enabled adapters' stored settings, by name: the Admin API's rows in the store the config names. A rehearsal
+    runs none."""
+    if os.environ.get(REHEARSE_ENV):
+        return {}
+    return enabled_adapters(database_url(file.database_url, path.parent if path else Path.cwd()))
 
 
 def _release(file: ConfigFile) -> Release | None:
@@ -434,8 +444,6 @@ _OUTBOUND = (
     "webhook_producer",
     "webhook_token_env",
     "producers",
-    "claude_code",
-    "github",
 )
 
 
@@ -462,9 +470,9 @@ def _distinct_listeners(config: Config) -> None:
     """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included."""
     listeners = {"top level": (config.host, config.port), "reload_port": ("127.0.0.1", config.reload_port)}
     if config.github:
-        listeners["[github]"] = (config.github.host, config.github.port)
+        listeners["github adapter"] = (config.github.host, config.github.port)
     if config.claude_code:
-        listeners["[claude_code]"] = (config.claude_code.host, config.claude_code.port)
+        listeners["claude_code adapter"] = (config.claude_code.host, config.claude_code.port)
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
     seen: dict[tuple[str, int], str] = {}
     for table, address in listeners.items():
@@ -472,9 +480,19 @@ def _distinct_listeners(config: Config) -> None:
             raise ConfigError(f"{first} and {table} both listen on {address[0]}:{address[1]}; give one another port")
 
 
-def load(path: Path | None) -> Config:
-    """The config in `path`, or the defaults when there is none; under `REHEARSE_ENV` as `rehearsal` reshapes it."""
+def load(path: Path | None, *, adapters: bool = True) -> Config:
+    """The config in `path`, or the defaults when there is none; under `REHEARSE_ENV` as `rehearsal` reshapes it.
+
+    The `github` and `claude_code` adapters come from the enabled rows of the store `database_url` names; a caller that
+    reads none of them passes `adapters=False` and never opens the store."""
     raw = tomllib.loads(path.read_text()) if path else {}
+    for table in ("github", "claude_code"):
+        if table in raw:
+            raise ConfigError(
+                f"[{table}] removed: adapters are configured through the Admin API, "
+                f"PUT /api/admin/adapters/{table}, or `starpulse init --adapter`; delete the table",
+                [table],
+            )
     if spec := os.environ.get(REHEARSE_ENV):
         raw = rehearsal(raw, json.loads(spec))
     if "triggers" in raw:
@@ -491,6 +509,7 @@ def load(path: Path | None) -> Config:
     kind, board = _board(file.board)
     harnesses = _harnesses(file, path)
     _default_profiles(board, harnesses)
+    rows = _adapters(file, path) if adapters else {}
     config = Config(
         file.mode,
         tuple(_instance(table) for table in file.runs),
@@ -518,8 +537,8 @@ def load(path: Path | None) -> Config:
         account_room_alert=file.account_room_alert,
         board_fault_deploy=file.board_fault_deploy,
         project=_project(file.project),
-        claude_code=_claude_code(file.claude_code),
-        github=_github(file.github),
+        claude_code=_claude_code(rows.get("claude_code")),
+        github=_github(rows.get("github")),
         bridge=Bridge(
             file.bridge.port,
             file.bridge.store_dir,

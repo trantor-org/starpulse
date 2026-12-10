@@ -1,7 +1,8 @@
-"""The `[claude_code]` config table: the Claude Code adapter `starpulse serve` runs, and where it listens.
+"""The `claude_code` adapter's settings: the Claude Code adapter `starpulse serve` runs, and where it listens.
 
-With the table, the `contexts` child receives Claude Code's OpenTelemetry log export on `host:port` and appends the events
-it maps to the event log; without it no adapter runs. Every key is optional.
+They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/claude_code`). With the row enabled, the
+`contexts` child receives Claude Code's OpenTelemetry log export on `host:port` and appends the events it maps to the
+event log; without one no adapter runs. Every key is optional.
 
 - `host`: the address to bind (default `127.0.0.1`; a container that exports to the host needs a wider one).
 - `port`: the port to bind (default 4318, the OTLP/HTTP port).
@@ -56,11 +57,11 @@ def _text(raw: dict[str, object], key: str, default: str | None) -> str | None:
 
 
 def parse_claude_code(raw: object) -> ClaudeCode | None:
-    """The `[claude_code]` table, or `None` for no table; each refusal names the key to fix."""
+    """The `claude_code` settings, or `None` for none; each refusal names the key to fix."""
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise ClaudeCodeError("claude_code must be a [claude_code] table")
+        raise ClaudeCodeError("claude_code settings must be an object")
     if unknown := sorted(raw.keys() - _KEYS):
         raise ClaudeCodeError(f"claude_code: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
     defaults = ClaudeCode()

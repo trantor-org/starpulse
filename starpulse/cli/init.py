@@ -2,18 +2,29 @@
 
     starpulse init                        # Claude Code, in the current directory
     starpulse init --dir demo --harness claude-code
+    starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
 Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
 entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
 machine's States), an empty `tasks/` and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
-and link to the Tasks they claim). It writes nothing when any of them exists, says which on stderr and exits 1; it
-never writes a token.
+and link to the Tasks they claim). Each `--adapter` chosen also creates the store beside `starpulse.toml` and enables that adapter
+there, the row the Admin API reads and changes afterwards (`PUT /api/admin/adapters/<name>`). It writes nothing when any of them
+exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
+environment variable.
 """
 
 import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
+
+from sqlalchemy import create_engine
+
+import starpulse.event_log.migrate as migrations
+from starpulse.event_log.location import DEFAULT_FILE, database_url
+from starpulse.intake.configured import Adapters
+from starpulse.intake.catalog import CATALOG
 
 CONFIG = """\
 [board]
@@ -77,21 +88,59 @@ def _files(harness: str) -> dict[Path, str]:
     }
 
 
+def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
+    """The settings of each adapter chosen, by name."""
+    github = {
+        "secret_env": args.github_secret_env,
+        "organisation": args.github_organisation,
+        "repositories": args.github_repository or None,
+    }
+    settings = {"github": {key: value for key, value in github.items() if value is not None}, "claude_code": {}}
+    return {name: settings[name] for name in dict.fromkeys(args.adapter)}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="starpulse init", description="scaffold a first StarPulse install")
     parser.add_argument("--dir", type=Path, default=Path(), help="the directory to scaffold (default .)")
     parser.add_argument(
         "--harness", choices=sorted(TELEMETRY), default="claude-code", help="the harness to export telemetry from"
     )
+    parser.add_argument(
+        "--adapter", action="append", default=[], choices=sorted(CATALOG), help="an adapter to enable; repeat for more"
+    )
+    parser.add_argument("--github-organisation", help="the organisation whose GitHub deliveries are accepted")
+    parser.add_argument(
+        "--github-repository", action="append", help="an owner/name repository whose GitHub deliveries are accepted"
+    )
+    parser.add_argument(
+        "--github-secret-env",
+        default="GITHUB_WEBHOOK_SECRET",
+        help="the environment variable that holds the GitHub webhook secret (default %(default)s)",
+    )
     args = parser.parse_args(argv)
 
+    chosen = _adapter_settings(args)
+    for name, settings in chosen.items():
+        try:
+            CATALOG[name].parse(settings)
+        except ValueError as exc:
+            print(f"starpulse init: {exc}; nothing written", file=sys.stderr)
+            return 1
     files = {args.dir / name: text for name, text in _files(args.harness).items()}
-    existing = [str(path) for path in files if path.exists()]
+    store = args.dir / DEFAULT_FILE
+    existing = [str(path) for path in [*files, *([store] if chosen else [])] if path.exists()]
     if existing:
         print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
         return 1
     for path, text in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    print(f"wrote {', '.join(str(path) for path in files)}; set STARPULSE_TOKEN, then run `starpulse serve`")
+    if chosen:
+        migrations.migrate(engine := create_engine(database_url(None, args.dir)))
+        for name, settings in chosen.items():
+            Adapters(engine, CATALOG).put(name, True, settings)
+        engine.dispose()
+    written = [*files, *([store] if chosen else [])]
+    secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in chosen else [])]
+    print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")
     return 0

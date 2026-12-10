@@ -70,7 +70,7 @@ REHEARSED_CONTEXTS = ("board",)
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the receivers its `[claude_code]` table and the bridge ask for (`[github]`'s listener is the `github` worker's);
+    run Adapters its `[[runs]]` instances name, then the receivers its enabled `claude_code` adapter and the bridge ask for (the `github` adapter's listener is the `github` worker's);
     `REHEARSED_CONTEXTS` alone under a rehearsal."""
     from starpulse.runtime.supervisor import adapter_contexts
 
