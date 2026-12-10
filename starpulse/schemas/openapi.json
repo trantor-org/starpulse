@@ -5714,6 +5714,154 @@
         "title": "Board",
         "type": "object"
       },
+      "BoardLevel": {
+        "description": "The Board laid out in `lines` lines of states.",
+        "properties": {
+          "lines": {
+            "type": "integer"
+          },
+          "width": {
+            "description": "The sky's width, in sky units.",
+            "type": "number"
+          },
+          "height": {
+            "description": "The sky's height, in sky units.",
+            "type": "number"
+          },
+          "zoom": {
+            "description": "The zoom this line count holds down to.",
+            "type": "number"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/BoardPlace"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/BoardRoute"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines",
+          "width",
+          "height",
+          "zoom",
+          "states",
+          "paths"
+        ],
+        "title": "BoardLevel",
+        "type": "object"
+      },
+      "BoardPlace": {
+        "properties": {
+          "id": {
+            "description": "The Board state's id.",
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "r": {
+            "description": "The sun's radius, in sky units.",
+            "type": "number"
+          },
+          "R": {
+            "description": "The state's footprint radius, in sky units.",
+            "type": "number"
+          },
+          "lines": {
+            "description": "The state's name broken into lines, then its count's.",
+            "items": {
+              "$ref": "#/components/schemas/BoardSunLine"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y",
+          "r",
+          "R",
+          "lines"
+        ],
+        "title": "BoardPlace",
+        "type": "object"
+      },
+      "BoardPoint": {
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "BoardPoint",
+        "type": "object"
+      },
+      "BoardRoute": {
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "bends": {
+            "description": "The Board path's bends from its source's edge to its target's.",
+            "items": {
+              "$ref": "#/components/schemas/BoardPoint"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "bends"
+        ],
+        "title": "BoardRoute",
+        "type": "object"
+      },
+      "BoardSunLine": {
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "size": {
+            "description": "The line's text size, in sky units.",
+            "type": "number"
+          },
+          "y": {
+            "description": "The line's centre, as an offset from the sun's centre.",
+            "type": "number"
+          },
+          "sub": {
+            "description": "True for the task count's line, false for a name's.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "size",
+          "y",
+          "sub"
+        ],
+        "title": "BoardSunLine",
+        "type": "object"
+      },
       "Brief": {
         "additionalProperties": false,
         "description": "A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more.",
@@ -7941,6 +8089,13 @@
             ],
             "default": null,
             "description": "The error a runs instance reported, null when none."
+          },
+          "layout": {
+            "description": "The Board laid out for each line count; empty until the server computes it.",
+            "items": {
+              "$ref": "#/components/schemas/BoardLevel"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -7948,7 +8103,8 @@
           "roles",
           "taskPrefix",
           "machines",
-          "dags"
+          "dags",
+          "layout"
         ],
         "title": "GraphBoard",
         "type": "object"

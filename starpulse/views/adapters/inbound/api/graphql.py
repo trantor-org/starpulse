@@ -826,6 +826,11 @@ def _task_prefix(info: strawberry.Info) -> str:
     return (keys.prefix if keys else "") or DEFAULT_PREFIX
 
 
+@board("layout")
+def _layout() -> list[dict]:
+    return []
+
+
 def _link(link: dict) -> dict:
     return {**link, "routes": link.get("routes", {}), "skill": link.get("skill", "")}
 

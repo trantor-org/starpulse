@@ -836,6 +836,56 @@ export interface components {
             kanban?: components["schemas"]["ViewKeep"];
         };
         /**
+         * BoardLevel
+         * @description The Board laid out in `lines` lines of states.
+         */
+        BoardLevel: {
+            lines: number;
+            /** @description The sky's width, in sky units. */
+            width: number;
+            /** @description The sky's height, in sky units. */
+            height: number;
+            /** @description The zoom this line count holds down to. */
+            zoom: number;
+            states: components["schemas"]["BoardPlace"][];
+            paths: components["schemas"]["BoardRoute"][];
+        };
+        /** BoardPlace */
+        BoardPlace: {
+            /** @description The Board state's id. */
+            id: string;
+            x: number;
+            y: number;
+            /** @description The sun's radius, in sky units. */
+            r: number;
+            /** @description The state's footprint radius, in sky units. */
+            R: number;
+            /** @description The state's name broken into lines, then its count's. */
+            lines: components["schemas"]["BoardSunLine"][];
+        };
+        /** BoardPoint */
+        BoardPoint: {
+            x: number;
+            y: number;
+        };
+        /** BoardRoute */
+        BoardRoute: {
+            source: string;
+            target: string;
+            /** @description The Board path's bends from its source's edge to its target's. */
+            bends: components["schemas"]["BoardPoint"][];
+        };
+        /** BoardSunLine */
+        BoardSunLine: {
+            text: string;
+            /** @description The line's text size, in sky units. */
+            size: number;
+            /** @description The line's centre, as an offset from the sun's centre. */
+            y: number;
+            /** @description True for the task count's line, false for a name's. */
+            sub: boolean;
+        };
+        /**
          * Brief
          * @description A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more.
          */
@@ -1528,6 +1578,8 @@ export interface components {
              * @default null
              */
             error?: string | null;
+            /** @description The Board laid out for each line count; empty until the server computes it. */
+            layout: components["schemas"]["BoardLevel"][];
         };
         /**
          * GraphMachine
@@ -4816,6 +4868,11 @@ export type BadRequest = components['schemas']['BadRequest'];
 export type Binding = components['schemas']['Binding'];
 export type BlastRadius = components['schemas']['BlastRadius'];
 export type Board = components['schemas']['Board'];
+export type BoardLevel = components['schemas']['BoardLevel'];
+export type BoardPlace = components['schemas']['BoardPlace'];
+export type BoardPoint = components['schemas']['BoardPoint'];
+export type BoardRoute = components['schemas']['BoardRoute'];
+export type BoardSunLine = components['schemas']['BoardSunLine'];
 export type Brief = components['schemas']['Brief'];
 export type ChecklistItem = components['schemas']['ChecklistItem'];
 export type Cite = components['schemas']['Cite'];
