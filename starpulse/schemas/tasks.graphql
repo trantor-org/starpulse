@@ -732,7 +732,7 @@ type PullRequest {
 type Query {
   """
   A page of the tasks `filter` keeps (the board's open tasks and the Done ones it still draws when null): `limit` of
-  them (every one when null) after the first `offset`, in id order, or the order `archived` or `similarTo` names.
+  them (every one when null) after the first `offset`, in id order, or the order `archived` names.
   """
   tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!
 
@@ -977,15 +977,6 @@ type SchedulerSessionCap {
   What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.
   """
   configLimit: Float!
-}
-
-"""One field of a task holding a searched word."""
-type SearchMatch {
-  """`task`, `title`, `description`, `criteria`, `notes` or `comments`."""
-  field: String!
-
-  """The field's text around the words, cut with `…`."""
-  snippet: String!
 }
 
 """What a task's holder session is doing now."""
@@ -1463,11 +1454,6 @@ type Task {
   The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split.
   """
   spendSplits: [SpendSplit!]!
-
-  """
-  Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.
-  """
-  matches(words: String!): [SearchMatch!]!
 }
 
 """
@@ -1495,7 +1481,7 @@ input TaskFilter {
 
   """
   True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open
-  tasks and the Done ones it still draws, and archived tasks too when `ids`, `finishedWithinDays` or `similarTo` names them.
+  tasks and the Done ones it still draws, and archived tasks too when `ids` or `doneWithinDays` names them.
   """
   archived: Boolean = null
 
@@ -1517,16 +1503,8 @@ input TaskFilter {
   """The tasks this session holds."""
   assignee: String = null
 
-  """
-  The tasks in a done lane that entered it in the last this many days; with `similarTo`, the open tasks
-  too, as the index ranks only these.
-  """
-  finishedWithinDays: Int = null
-
-  """
-  The 100 tasks the search index ranks most like this text, in its order; a server with no index refuses it.
-  """
-  similarTo: String = null
+  """The tasks in a done lane that entered it in the last this many days."""
+  doneWithinDays: Int = null
 
   """
   The tasks filed under this source: an incident or alert source's tasks.

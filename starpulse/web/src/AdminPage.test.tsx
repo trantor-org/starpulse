@@ -26,8 +26,8 @@ afterEach(() => {
 
 describe("the Admin view", () => {
   it("draws an Autopilot card holding the switch and scheduler's quiet hours, on and in the window's zone, and the Board card holds neither", async () => {
-    const admin = { autopilot: true, harness: "claude", quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" } };
-    const scheduler = { data: { scheduler: { position: 1, status: { enabled: true, harness: "claude", sampledAt: null, dimensions: [] } } } };
+    const admin = { autopilot: true, harness: "claude-code", quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" } };
+    const scheduler = { data: { scheduler: { position: 1, status: { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [] } } } };
     const answers: Record<string, unknown> = { "/api/admin": admin, "/graphql": scheduler };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const known = Object.keys(answers).find((path) => String(url).endsWith(path));

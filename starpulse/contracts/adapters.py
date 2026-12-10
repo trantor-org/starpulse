@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, mod
 
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
+from starpulse.contracts.harness import Harness, SessionId
 
 __all__ = [
     "CONTRACTS",
@@ -570,7 +571,8 @@ class LaneEvent(_Contract):
         description="The harness session that made the move, as its write named it; empty when it named none.",
     )
     harness: str = Field(
-        default="", description="The harness (`claude`) of that session; empty when the write named none."
+        default="",
+        description="The harness (`claude-code`, or `claude` on an entry an older instance wrote) of that session; empty when the write named none.",
     )
     type: str = Field(default="", description="The task's type (`bug`, `story`); empty when it has none.")
 
@@ -602,7 +604,10 @@ class LinkRequest(_Contract):
         default="", description="The pull request's ref (`change:<adapter>:<id>`); empty when the ask named a `url`."
     )
     session: str = Field(default="", description="The harness session that asked; empty when it named none.")
-    harness: str = Field(default="", description="The harness (`claude`) of that session; empty when none was named.")
+    harness: str = Field(
+        default="",
+        description="The harness (`claude-code`, or `claude` on an entry an older instance wrote) of that session; empty when none was named.",
+    )
     time: float = Field(ge=0, allow_inf_nan=False, description="When the ask was received, in epoch seconds.")
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
@@ -622,7 +627,10 @@ class StartIntent(_Contract):
 class TaskMoment(_Contract):
     """A task Event raised for the policies bound to it; the `task:moments` entry's fields."""
 
-    task: str = Field(min_length=1, description="The id of the task stream the Event belongs to: its key, or the minted id of a minted task.")
+    task: str = Field(
+        min_length=1,
+        description="The id of the task stream the Event belongs to: its key, or the minted id of a minted task.",
+    )
     type: str = Field(min_length=1, description="The Event's type, such as `TaskKeyed`.")
     payload: dict[str, Any] = Field(description="The Event's payload.")
     version: int = Field(ge=1, description="The Event's version in its task's stream.")
@@ -650,7 +658,10 @@ class CommitRef(_Ref):
 
 
 class SessionRef(_Ref):
-    """A harness session."""
+    """A harness session: the harness is the adapter and the session's UUID is the id."""
+
+    adapter: Harness = Field(description="The harness the session runs in.")
+    id: SessionId = Field(description="The session's UUID.")
 
     kind: Literal["session"] = Field(default="session", description="The kind of thing named: a harness session.")
 

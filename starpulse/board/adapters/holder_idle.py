@@ -9,15 +9,13 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import psutil
-from sqlalchemy import Engine, bindparam, func, select
+from sqlalchemy import Engine
 
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events, session_tasks
 from starpulse.event_log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.lane_events import STREAM as LANE_STREAM
-from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import events as log_events
-from starpulse.event_log.tables import latest_events
+from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -56,14 +54,15 @@ def _session_of(entry: Entry, key: str = "session") -> str:
     return str((entry.fields.get("data") or {}).get(key) or "")
 
 
-def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[[str, str, str, bool], bool]:
+def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., bool]:
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
     appended also binds the session, by its Claude Code transcript id (`local_id` of the name the dispatch carries), to the
-    task, so its spend bills there from its first request; a session `local_id` finds no running transcript for, or
-    whose binding fails, is left unbound."""
+    task, so its spend bills there from its first request, and records the dispatch on that binding; a session
+    `local_id` finds no running transcript for, or whose binding fails, is left unbound. The binding keeps the `profile`
+    the start that made the session carried."""
 
-    def dispatch(task: str, session: str, replaces: str, rebind: bool) -> bool:
+    def dispatch(task: str, session: str, replaces: str, rebind: bool, profile: str = "") -> bool:
         data = {
             "session": session,
             **({"replaces": replaces} if replaces else {}),
@@ -76,7 +75,7 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[[str, 
         if published is None:
             return False
         try:
-            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at)
+            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at, profile, dispatch=data)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.
             logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)
@@ -86,68 +85,27 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[[str, 
 
 
 def started(engine: Engine, task: str) -> bool:
-    """Whether a session was ever dispatched to `task`: the start event is where its started state is read."""
-    c = latest_events.c
-    found = (
-        select(c.id)
-        .where(c.task_uuid == task_uuid.of(task), c.machine == HARNESS_MACHINE, c.event == DISPATCHED)
-        .limit(1)
-    )
-    with engine.connect() as db:
-        return db.execute(found).first() is not None
+    """Whether a session was ever dispatched to `task`: the dispatch its session's binding records, or, for a session
+    whose transcript the dispatch found no id for, the dispatch its harness row's steps still hold."""
+    if session_tasks.started(engine, task):
+        return True
+    agent = ReadModel(engine).machine_task(HARNESS_MACHINE, task)
+    return agent is not None and any(step["event"] == DISPATCHED for step in agent["trail"])
 
 
-_BATCH = 500
-#: Seconds before the log's last entry ahead of a boot within which a session's end is the host going down: past
+#: Seconds before the newest event kept ahead of a boot within which a session's end is the host going down: past
 #: systemd's 90 s stop timeout.
 _SHUTDOWN_S = 120
-_HARNESS = latest_events.c.machine == HARNESS_MACHINE
-_TRAIL = (
-    select(latest_events.c.event, log_events.c.fields)
-    .select_from(latest_events.outerjoin(log_events, log_events.c.event_id == latest_events.c.event_id))
-    .where(
-        latest_events.c.task_uuid == task_uuid.of(bindparam("task")),
-        _HARNESS,
-        latest_events.c.event.in_((DISPATCHED, ENDED)),
-        latest_events.c.occurred_at <= bindparam("until"),
-        latest_events.c.occurred_at > bindparam("since"),
-    )
-    .order_by(latest_events.c.occurred_at.desc(), latest_events.c.id.desc())
-)
 
 
 def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str, tuple[str, dict[str, str], float]]:
-    """The newest harness event of each of `tasks` that has one up to `until`, a stop apart, with the data its log entry
-    holds and when it occurred, a batch of tasks to one lookup: a start over every task a day archived cost a lookup each."""
+    """The newest harness event of each of `tasks` that has one up to `until`, a stop apart, with the data it carried and
+    when it occurred: the last of the steps its harness row keeps, a batch of tasks to one lookup."""
     found: dict[str, tuple[str, dict[str, str], float]] = {}
-    for at in range(0, len(tasks), _BATCH):
-        chunk = tasks[at : at + _BATCH]
-        with engine.connect() as db:
-            keyed = task_uuid.tokens(db, chunk)
-            rank = func.row_number().over(
-                partition_by=latest_events.c.task_uuid,
-                order_by=(latest_events.c.occurred_at.desc(), latest_events.c.id.desc()),
-            )
-            ranked = (
-                select(
-                    latest_events.c.task_uuid,
-                    latest_events.c.event,
-                    log_events.c.fields,
-                    latest_events.c.occurred_at,
-                    rank.label("rank"),
-                )
-                .select_from(latest_events.outerjoin(log_events, log_events.c.event_id == latest_events.c.event_id))
-                .where(
-                    latest_events.c.task_uuid.in_(list(keyed)),
-                    _HARNESS,
-                    latest_events.c.event != STOPPED,
-                    latest_events.c.occurred_at <= until,
-                )
-                .subquery()
-            )
-            for row in db.execute(select(ranked).where(ranked.c.rank == 1)):
-                for key in keyed[row.task_uuid]:
-                    found[key] = (row.event, (row.fields or {}).get("data") or {}, row.occurred_at)
+    for task, agent in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
+        steps = [step for step in agent["trail"] if step["event"] != STOPPED and step["at"] <= until]
+        if steps:
+            found[task] = (steps[-1]["event"], steps[-1].get("data") or {}, steps[-1]["at"])
     return found
 
 
@@ -159,16 +117,32 @@ def _waiting(data: dict[str, Any] | None) -> bool:
 
 def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, str] | None:
     """The data of the newest dispatch of `task` after `since` and up to `until` whose session no later end names,
-    whatever harness events its session sent since: one indexed lookup."""
-    ends: list[str] = []
-    with engine.connect() as db:
-        for event, fields in db.execute(_TRAIL, {"task": task, "until": until, "since": since}):
-            session = str(((fields or {}).get("data") or {}).get("session") or "")
-            if event == ENDED:
-                ends.append(session)
-            else:
-                return None if any(end in (session, "") for end in ends) else (fields or {}).get("data") or {}
-    return None
+    whatever harness events its session sent since: its binding's dispatch, unless a step its harness row keeps is an
+    end of that session (or of none) at or after the dispatch."""
+    agent = ReadModel(engine).machine_task(HARNESS_MACHINE, task)
+    trail = agent["trail"] if agent else ()
+    # A dispatch whose binding failed is on the harness row alone.
+    published = [
+        {
+            "session": step["data"].get("session", ""),
+            **{key: step["data"][key] for key in ("replaces", "rebind") if step["data"].get(key)},
+            "at": step["at"],
+        }
+        for step in trail
+        if step["event"] == DISPATCHED and since < step["at"] <= until and step.get("data")
+    ]
+    dispatch = max(
+        [*published, *filter(None, [session_tasks.newest_dispatch(engine, task, until, since)])],
+        key=lambda found: found["at"],
+        default=None,
+    )
+    if dispatch is None:
+        return None
+    for step in trail:
+        named = (step.get("data") or {}).get("session", "")
+        if step["event"] == ENDED and dispatch["at"] <= step["at"] <= until and named in (dispatch["session"], ""):
+            return None
+    return {key: value for key, value in dispatch.items() if key != "at"}
 
 
 def follow_holder_idle(
@@ -232,7 +206,6 @@ def follow_holder_idle(
     Each call that settles, enters, dispatches or ends a holder goes through `queue` under its task, in the order above for
     that task: a holder hook takes seconds, so one run on this thread holds every other task's behind it, and
     `covered` is read when the settle runs, not when it is queued."""
-    from starpulse.event_log.event_log import Tail  # the server imports no database stack until a store opens
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
     started = time.time()  # the lookup stops here; the live tail reads what follows
@@ -240,7 +213,7 @@ def follow_holder_idle(
     attention = roles.attention or ""
     working_lane = roles.working
     parked_lanes = {lane for lane in (attention, roles.waiting, roles.done) if lane}
-    tail = Tail.live(log, MACHINE_STREAM, streams=[MACHINE_STREAM, LANE_STREAM])
+    tail = log.read("holder-idle", [MACHINE_STREAM, LANE_STREAM], live=True)
     try:  # after the tail's start, so a move between the two is read from the tail, not lost
         lanes = dict.fromkeys(parked(), attention) if attention else {}
     except Exception as exc:  # the store is unreachable: `follow` reads the parked tasks once it is back
@@ -326,8 +299,7 @@ def follow_holder_idle(
                 and holder != replaced.get(task)  # its dispatch ends that lease; an end here would revive the task
             }
             boot = booted()
-            with log.engine.connect() as db:
-                last = db.execute(select(func.max(log_events.c.at)).where(log_events.c.at < boot)).scalar()
+            last = ReadModel(log.engine).newest_activity(HARNESS_MACHINE, boot)
             for task in [*tasks, *delivered]:  # before any end below, so the resume it starts is counted anew
                 event, _data, at = newest[task]
                 down = event == ENDED and last is not None and at >= last - _SHUTDOWN_S

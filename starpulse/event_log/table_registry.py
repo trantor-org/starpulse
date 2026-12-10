@@ -16,27 +16,20 @@ from starpulse.event_log.tables import checkpoints
 
 KINDS = ("durable", "derived", "ephemeral", "dead")
 _DURABLE = (
-    "events",
     "machine_events",
-    "latest_events",
     "tasks",
     "task_criteria",
     "task_comments",
     "machine_tasks",
     "lane_changes",
-    "signal_folds",
-    "signal_fold_parts",
     "stream_events",
     "checkpoints",
     "settings",
-    "learned_steps",
     "scheduler_runs",
     "retired_tasks",
     "pull_requests",
     "machine_versions",
     "machine_active",
-    "policy_versions",
-    "policy_active",
     "session_tasks",
     "task_links",
     "doc_index",
@@ -54,28 +47,23 @@ _DURABLE = (
     "machines",
     "machine_states",
     "policies",
-    "policy_writes",
+    "policy_versions",
     "policy_states",
 )
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("leases", "board_keys", "action_runs", "daily_report"), "dead"),
+    **dict.fromkeys(
+        ("leases", "board_keys", "action_runs", "learned_steps"),
+        "dead",
+    ),
 }
-
-#: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
-#: release before it reads none of them.
-UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
-
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
-    "events": "Task History and the log's followers",
-    "machine_events": "machine state, conformance and session delivery",
-    "latest_events": "the Board's newest holder and machine facts",
-    "lane_changes": "lane history, conformance replay and the board import",
-    "learned_steps": "run graphs drawn from the steps seen",
+    "machine_events": "machine state and session delivery",
+    "lane_changes": "lane history and the board import",
     "stream_events": "the event store's optimistic-concurrency writes and projections",
     "checkpoints": "each log reader's resume position and each derived family's stamp",
     "settings": "operator settings",
@@ -88,11 +76,9 @@ READERS: dict[str, str] = {
     "machines": "the machine registry",
     "machine_states": "the machine record's state ids",
     "policies": "the policy registry",
-    "policy_writes": "the policy registry",
+    "policy_versions": "the policy registry",
     "policy_states": "the policy registry, by the state ids its Transition hooks named",
     "event_outbox": "the event log's publish to JetStream",
-    "policy_versions": "the policy store",
-    "policy_active": "the policy store",
     "session_tasks": "billing a session's spend to its dispatched task",
     "task_links": "a task's pull request links",
     "doc_index": "the board's doc reads",
@@ -102,8 +88,6 @@ READERS: dict[str, str] = {
     "trajectory_tasks": "a task's Trajectory, machine path and drawer events",
     "trajectory_codes": "a task's Trajectory, machine path and drawer events",
     "point_spend": "spend per state and per task",
-    "signal_folds": "task spend and the skill series on `/metrics`",
-    "signal_fold_parts": "the session ledger's next fold and task spend",
     "tasks": "the Board and task views",
     "task_criteria": "the task view and the task actor",
     "task_comments": "the task view",

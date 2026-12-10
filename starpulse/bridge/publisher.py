@@ -6,14 +6,15 @@ a deleted store. It publishes, and `run` hands any other JetStream operation (th
 """
 
 import asyncio
+import concurrent.futures
 import logging
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, TypeVar
 
 import nats
-from nats.errors import Error as NatsError
 from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
+from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import BadRequestError
 
@@ -103,6 +104,14 @@ class Publisher:
         except (NatsError, OSError, TimeoutError) as exc:
             future.cancel()
             raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
+
+    def spawn(self, work: Awaitable[T]) -> concurrent.futures.Future[T]:
+        """Run `work` on the loop beside the operations `run` serializes; the caller cancels it or ignores its result."""
+        return asyncio.run_coroutine_threadsafe(work, self._loop)
+
+    async def within(self, operation: Callable[[Any], Awaitable[T]]) -> T:
+        """`run` for work already on the loop: the same connection and declaration, awaited instead of waited for."""
+        return await self._run(operation)
 
     async def _run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
         async with self._one:  # the tail and the bridge's requests share the connection: one connects, one drops it

@@ -15,18 +15,16 @@ from starpulse.bridge.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_wire import CliError
 from starpulse.runtime.config import ConfigError, discover, load
-from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions.ports.notify import Registration
 
 
 def bridge(args: argparse.Namespace) -> Any:
-    """The config's enabled `[bridge]`, refused when the config is unreadable and unavailable when the bridge is off."""
+    """The config's `[bridge]`, refused when the config is unreadable."""
     try:
         config = load(discover(args.config))
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
-    if not config.bridge.enabled:
-        raise CliError("unavailable", "the NATS bridge is off; drop `[bridge] enabled = false`")
     return config.bridge
 
 
@@ -136,8 +134,8 @@ def register(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
 
 def subscribed(session: str, task: str, event: str, uuid: str, config: Path | None = None) -> bool:
     """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters `event` of the task the
-    key `task` names, on the subject the bridge publishes it on: under `uuid`, the id `board_query` gives, else
-    the key. False when the bridge is off or unreachable."""
+    key `task` names, on the subject the bridge publishes it on: under `uuid`, the `uuid` `board_query` selects (its
+    `id` is the key), else the key. False when the bridge is off or unreachable."""
     try:
         settings = bridge(argparse.Namespace(config=config))
         stream = f"starpulse-{settings.board}"

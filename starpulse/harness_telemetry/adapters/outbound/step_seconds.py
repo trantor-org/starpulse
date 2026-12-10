@@ -7,7 +7,7 @@ seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. E
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.
 The tokens of a Model step taken before its session named any task, so no task's Stay takes it, go to
 `starpulse_unassigned_*_tokens_total{harness}`.
-Signals an unwritable fold drops are counted in `starpulse_signals_dropped_total{harness}`.
+A session close whose fold cannot be written is counted in `starpulse_signals_dropped_total{harness}`.
 """
 
 from collections.abc import Iterable

@@ -18,8 +18,20 @@ from starpulse.machine_engine.model.transitions import Table, tables
 TRAIL = 12
 #: A machine a third party moves (`source`) keeps more: its history is the data the task view totals, not a recent-steps strip.
 TRAIL_SOURCED = 120
+#: The harness steps a restarted hook reads past the cap: a task's newest dispatch and newest end, kept as the log's latest-event rows kept them.
+PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_ENDED"})
 #: A step's fields a list sends, in the order a stored trail names them.
 STEP_FIELDS = ("state", "event", "at", "id")
+
+
+def _cut(trail: list[dict], cap: int, pin: bool) -> list[dict]:
+    """The newest `cap` steps, and for a harness row the newest step of each pinned event the cap cut off."""
+    kept = trail[-cap:]
+    if not pin:
+        return kept
+    seen = {step["event"] for step in kept}
+    older = {step["event"]: step for step in trail[:-cap] if step["event"] in PINNED - seen}
+    return [*sorted(older.values(), key=lambda step: step["at"]), *kept]
 
 
 def title_of(machine: str, task: str) -> str:
@@ -63,11 +75,10 @@ def _agent(machine: str, task: str, state: str, steps: int, trail: list[Any], ac
     }
 
 
-def event_of(fields: str) -> MachineEvent | None:
-    """The machine event an entry's fields (the JSON text the log stores) hold, or None for one that is not a machine
-    event of the contract."""
+def event_of(fields: Mapping[str, Any]) -> MachineEvent | None:
+    """The machine event an entry's fields hold, or None for one that is not a machine event of the contract."""
     try:
-        return MachineEvent.model_validate_json(fields)
+        return MachineEvent.model_validate(fields)
     except ValidationError:
         return None
 
@@ -111,4 +122,5 @@ class Placer:
             step["id"] = event.event_id
         trail = [*(before["trail"] if before else []), step]
         steps = (before["steps"] if before else 0) + 1
-        return flow, task, _agent(flow, task, state, steps, trail[-self._trail[flow] :], event.time)
+        agent = _agent(flow, task, state, steps, _cut(trail, self._trail[flow], flow == "harness"), event.time)
+        return flow, task, agent | ({"gone": True} if flow == "harness" and state == "ended" and not event.task else {})

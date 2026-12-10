@@ -45,7 +45,7 @@ def wte(tokens: Mapping[str, int]) -> float:
 
 _FIELDS = (*CLASSES, "steps", "compactions", "wte")
 _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
-#: The in-progress machine's states that are a phase of their own.
+#: The phase machine's states that are a phase of their own.
 _OWN_PHASES = PHASES[2:]
 
 
@@ -60,16 +60,15 @@ def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], d
     return sums
 
 
-def phases(held: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the build machine's
-    first `worktree_ready`, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the
+    first `worktree_ready`, `qa`, `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
     board machine's, which hold every point. A Stay of unknown spend counts for nothing; a phase with no step and no
     compaction is left out."""
     known = [stay for stay in held if stay["spend"] is not None]
     first = next((s for s in held if s["machine"] == "build" and s["state"] == "worktree_ready"), None)
     own = {"setup": [first] if first in known else []} | {
-        name: [s for s in known if s["machine"] == "in-progress" and s["state"] == name]
-        for name in _OWN_PHASES  # lane-rule: the spend report names Trantor's phase machine
+        name: [s for s in known if machine and s["machine"] == machine and s["state"] == name] for name in _OWN_PHASES
     }
     rest = _totals(s for s in known if s["machine"] == "board")
     sums = {name: _totals(stays) for name, stays in own.items()}

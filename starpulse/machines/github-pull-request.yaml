@@ -31,6 +31,10 @@ events:
     - {from: open, to: open}
     - {from: checks_failed, to: checks_failed}
     - {from: checks_passed, to: checks_passed}
+  PR_DRAFTED:
+    - {from: open, to: open}
+    - {from: checks_failed, to: checks_failed}
+    - {from: checks_passed, to: checks_passed}
   THREADS_CHANGED:
     - {from: open, to: open}
     - {from: checks_failed, to: checks_failed}
@@ -41,6 +45,7 @@ writers:
   PR_CLOSED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request closed delivery"}]
   PR_REOPENED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request reopened delivery"}]
   PR_EDITED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request edited delivery that changed the body"}]
+  PR_DRAFTED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request converted_to_draft delivery"}]
   CHECKS_PASSED:
     - {actor: github, trigger: "the ci trail, when a task pull request's required checks turn green"}
   CHECKS_FAILED:

@@ -57,7 +57,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         print(
             f"the token variable {token_env} is not set: a producer token belongs to the process that emits, so never"
             " ask a person for it. A session missing a path to emit files that gap as a task and parks on it:"
-            " board_park with until <gap task>",
+            " board_park with reason (why emission is blocked) and until (the gap task's key)",
             file=sys.stderr,
         )
         return 1

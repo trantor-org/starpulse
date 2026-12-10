@@ -347,6 +347,29 @@ class ReadModel:
         """The agent `machine` holds for `task`, or None when it places none."""
         return next((agent for _, agent, _ in self._machine_rows(machine, None, only_task=task)), None)
 
+    def newest_activity(self, machine: str, before: float) -> float | None:
+        """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
+        with self._reading() as db:
+            return db.execute(
+                select(func.max(_mt.active_at)).where(_mt.machine == machine, _mt.active_at < before)
+            ).scalar()
+
+    def machine_agents(self, machine: str, tasks: Collection[str]) -> dict[str, dict[str, Any]]:
+        """The agent `machine` holds for each of `tasks` (keys) it places, by key: a batch of tasks to one read per
+        500 of them."""
+        found: dict[str, dict[str, Any]] = {}
+        for at in range(0, len(tasks := list(tasks)), 500):
+            with self._reading() as db:
+                keyed = task_uuid.tokens(db, tasks[at : at + 500])
+                statement = select(_mt.task_id.label("uuid"), *_MACHINE_COLUMNS).where(
+                    _mt.machine == machine, _mt.task_id.in_(list(keyed))
+                )
+                placed = db.execute(statement).all()
+            for row in placed:
+                for key in keyed[row.uuid]:
+                    found[key] = agent_of(machine, key, row)
+        return found
+
     def machine_lanes(
         self,
         since: float | None = None,

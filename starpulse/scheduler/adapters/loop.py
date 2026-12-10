@@ -29,11 +29,11 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.legacy_lanes import PARKED_PHASE
 from starpulse.event_log import start_requests
-from starpulse.event_log.conformance_monitor import BOARD
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import HARNESS
@@ -233,6 +233,8 @@ class Loop:
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
+        if self._log is not None and task in start_requests.waiting(self._log):
+            return False  # its start waits for room: no session yet, so no slot, and it did not claim the task
         if state == self._working:
             run.claimed = True
             return True

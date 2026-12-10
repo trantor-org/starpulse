@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
+from starpulse.contracts.harness import Harness
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
     RELEASED_ASSIGNEE,
@@ -94,8 +95,9 @@ def done_hint(refused: Refusal, task: str) -> Refusal:
     return Refusal(refused.status, refused.model.model_copy(update={"error": refused.model.error + hint}))
 
 
-#: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)`; whether the log appended it.
-Dispatcher = Callable[[str, str, str, bool], bool]
+#: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)` and, from a start, the `profile` it
+#: carried; whether the log appended it.
+Dispatcher = Callable[..., bool]
 
 
 #: Names the `claude_code.entrypoint` of a session's record, empty when none runs under that id.
@@ -261,7 +263,7 @@ def start_task(
     ignores, is a 502 naming the running session.
     """
     profile = request.profile
-    harness = "claude" if request.harness is None else request.harness
+    harness = Harness.CLAUDE_CODE if request.harness is None else request.harness
     mode = "interactive" if request.mode is None else request.mode
     # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.
     actor = request.actor or (AGENT if request.session else None)
@@ -301,7 +303,7 @@ def start_task(
         not kept
         and dispatch is not None
         and (
-            not dispatch(task, session, holder, agent["state"] == feed.roles.review)
+            not dispatch(task, session, holder, agent["state"] == feed.roles.review, profile)
             or now.get("state") == feed.roles.waiting
         )
     ):

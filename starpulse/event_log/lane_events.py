@@ -18,7 +18,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.wake import StopEvent
-lazy from starpulse.event_log.event_log import Tail
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +28,6 @@ if TYPE_CHECKING:
 STREAM = "board:lanes"
 #: The actor of a change no write of the server recorded: the feed placed a lane nobody wrote through it.
 EXTERNAL_ACTOR = "external"
-UNATTRIBUTED_METRIC = "starpulse_board_lane_unattributed_total"
-UNATTRIBUTED_HELP = "Lane entries appended to board:lanes since start that name no actor."
 
 
 def entry(task: BoardTask, at: float, actor: str = "", session: str = "", harness: str = "") -> dict[str, Any]:
@@ -66,45 +63,10 @@ def append(log: EventLog, event_id: str, task: str, lane: str, at: float, actor:
     return log.publish(STREAM, change(task, lane, at, actor), event_id=event_id)
 
 
-def then(handle: Callable[[Entry], None], after: Callable[[], None]) -> Callable[[Entry], None]:
-    """`handle`, then `after` once it returns."""
-
-    def handled(entry: Entry) -> None:
-        handle(entry)
-        after()
-
-    return handled
-
-
 def _follow(log: EventLog, handle: Callable[[Entry], None], name: str, stop: StopEvent) -> threading.Thread:
 
-    thread = threading.Thread(target=Tail.live(log, STREAM).run, args=(handle, stop), name=name, daemon=True)
+    thread = threading.Thread(
+        target=log.read(name, [STREAM], live=True).run, args=(handle, stop), name=name, daemon=True
+    )
     thread.start()
     return thread
-
-
-class Unattributed:
-    """Counts the entries appended to the stream from now on that name no actor, whichever process wrote them."""
-
-    def __init__(self) -> None:
-        self._count = 0
-        self._lock = threading.Lock()
-
-    def handle(self, entry: Entry) -> None:
-        if not entry.fields.get("actor"):
-            with self._lock:
-                self._count += 1
-
-    def count(self) -> int:
-        with self._lock:
-            return self._count
-
-    def exposition(self) -> str:
-        """Prometheus text of `count`."""
-        name = UNATTRIBUTED_METRIC
-        return f"# HELP {name} {UNATTRIBUTED_HELP}\n# TYPE {name} counter\n{name} {self.count()}\n"
-
-    def follow(self, log: EventLog, stop: StopEvent, after: Callable[[], None] = lambda: None) -> threading.Thread:
-        """Count the entries `log` takes from now on, on a thread until `stop`, calling `after` once each is counted."""
-
-        return _follow(log, then(self.handle, after), "lane-unattributed", stop)

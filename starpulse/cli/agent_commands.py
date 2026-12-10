@@ -154,13 +154,18 @@ def run(
         return {**report, "output": _tail(written)}
 
 
+def pr_template(directory: Path) -> Path | None:
+    """The pull request template `directory` keeps, if any."""
+    return next((directory / rel for rel in PR_TEMPLATES if (directory / rel).is_file()), None)
+
+
 def _shown(
     directory: Path, name: str, argv: Sequence[str], invoked: Callable[[bool, list[str]], str]
 ) -> dict[str, Any]:
     """What running `name` needs; `invoked` words the call from whether it takes a task and the values it needs."""
     fields = [f for element in argv for _, f, _, _ in string.Formatter().parse(element) if f]
     needed = list(dict.fromkeys(f for f in fields if f not in _FILLED))
-    found = next((directory / rel for rel in PR_TEMPLATES if "body" in fields and (directory / rel).is_file()), None)
+    found = pr_template(directory) if "body" in fields else None
     template = {"path": found.relative_to(directory).as_posix(), "text": found.read_text()} if found else None
     return {
         "name": name,

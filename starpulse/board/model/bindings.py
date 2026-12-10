@@ -1,0 +1,159 @@
+"""The board's rules and watches as the bindings of named policies, and the form the board reads them in.
+
+A rule is a binding on a write hook point that refuses; a watch is a binding on a fact hook point that posts an event. `policy_of`
+reads the bindings of the governing policies into the `Policy` a board is handed, and `guards_of` and `waits_of` give the tables
+`rules.load` and the task actor's scan read.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+__all__ = [
+    "RULES",
+    "documents",
+    "WATCHES",
+    "Policy",
+    "PolicyRule",
+    "Watch",
+    "guards_of",
+    "policy_of",
+    "rule",
+    "waits_of",
+    "watch",
+]
+
+#: The named policies the board's rules and watches are bindings of.
+RULES = "board-rules"
+WATCHES = "board-watches"
+
+
+@dataclass(frozen=True)
+class Watch:
+    """The task actor fires `event` from `lane` when `fact` holds; `position` orders a lane's facts, first holding wins."""
+
+    lane: str
+    fact: str
+    event: str
+    position: int
+
+
+@dataclass(frozen=True)
+class PolicyRule:
+    """A guard: the write described by `on` must meet `require`, else it is refused with `reason`."""
+
+    position: int
+    on: Mapping[str, Any]
+    require: Mapping[str, Any]
+    reason: str
+    skill: str
+    unless_actor: list[str]
+
+
+@dataclass(frozen=True)
+class Policy:
+    """The rules and watches the governing policies bind, in binding order."""
+
+    watches: tuple[Watch, ...] = ()
+    rules: tuple[PolicyRule, ...] = ()
+
+
+def rule(
+    on: Mapping[str, Any],
+    require: Mapping[str, Any],
+    reason: str,
+    skill: str = "",
+    unless_actor: Iterable[str] = (),
+    name: str | None = None,
+) -> dict[str, Any]:
+    """The binding that refuses a write `on` describes unless the task meets `require`."""
+    return {
+        "name": name or "-".join("".join(c if c.isalnum() else " " for c in reason.lower()).split())[:64] or "rule",
+        "hook": {"point": "write", **on},
+        "condition": {"none_of": [dict(require)]},
+        "refuse": {"reason": reason, "skill": skill, "unless_actor": list(unless_actor)},
+    }
+
+
+def watch(lane: str, fact: str, event: str) -> dict[str, Any]:
+    """The binding that posts the board's `event` when `fact` becomes true in `lane`."""
+    return {
+        "name": f"{lane}-{fact}",
+        "hook": {"point": "fact", "lane": lane, "fact": fact},
+        "action": {"kind": "post_event", "machine": "board", "event": event},
+    }
+
+
+def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
+    """The rules and watches `bindings` hold; a binding on any other hook point is neither."""
+    rules: list[PolicyRule] = []
+    watches: list[Watch] = []
+    for each in bindings:
+        hook = each["hook"]
+        if hook["point"] == "write" and "refuse" in each:
+            refuse = each["refuse"]
+            on = {key: value for key, value in hook.items() if key != "point"}
+            rules.append(
+                PolicyRule(
+                    len(rules),
+                    on,
+                    _required(each["condition"]),
+                    refuse["reason"],
+                    refuse.get("skill", ""),
+                    list(refuse.get("unless_actor", [])),
+                )
+            )
+        elif hook["point"] == "fact" and _posts_to_board(action := each.get("action", {})):
+            watches.append(Watch(hook["lane"], hook["fact"], action["event"], len(watches)))
+    return Policy(tuple(watches), tuple(rules))
+
+
+def _posts_to_board(action: Mapping[str, Any]) -> bool:
+    """Whether `action` posts a board event: one to another machine, or any other action, is no board watch."""
+    return action.get("kind") == "post_event" and action.get("machine") == "board"
+
+
+def _required(refused_when: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What a task must meet for a refusal whose condition is `refused_when` not to hold: `x` for a `none_of: [x]`, else the negation."""
+    inner = refused_when.get("none_of")
+    return inner[0] if isinstance(inner, list) and len(inner) == 1 else {"none_of": [refused_when]}
+
+
+def guards_of(policy: Policy) -> list[dict[str, Any]]:
+    """The policy's rules as the tables `board.rules.load` reads, in binding order."""
+    return [
+        {"on": r.on, "require": r.require, "reason": r.reason, "skill": r.skill, "unless_actor": r.unless_actor}
+        for r in sorted(policy.rules, key=lambda rule: rule.position)
+    ]
+
+
+def waits_of(policy: Policy) -> dict[str, dict[str, str]]:
+    """Each lane's watched facts as `{lane: {fact: event}}`, the first fact holding winning."""
+    waits: dict[str, dict[str, str]] = {}
+    for watch in sorted(policy.watches, key=lambda w: (w.lane, w.position)):
+        waits.setdefault(watch.lane, {})[watch.fact] = watch.event
+    return waits
+
+
+def documents(policy: Policy) -> list[dict[str, Any]]:
+    """The two named policies that hold `policy`: `board-rules` and `board-watches`, each on and in binding order, a repeated
+    binding name suffixed by its count so a policy's bindings are named apart. A policy with no rule or no watch has no document for it."""
+
+    def named(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        seen: dict[str, int] = {}
+        for each in held:
+            seen[each["name"]] = seen.get(each["name"], 0) + 1
+            if seen[each["name"]] > 1:
+                each["name"] = f"{each['name']}-{seen[each['name']]}"
+        return held
+
+    rules = named(
+        [
+            rule(r.on, r.require, r.reason, r.skill, r.unless_actor)
+            for r in sorted(policy.rules, key=lambda r: r.position)
+        ]
+    )
+    watches = named(
+        [watch(w.lane, w.fact, w.event) for w in sorted(policy.watches, key=lambda w: (w.lane, w.position))]
+    )
+    return [{"name": name, "on": True, "bindings": held} for name, held in ((RULES, rules), (WATCHES, watches)) if held]

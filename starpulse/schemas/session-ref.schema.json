@@ -1,14 +1,24 @@
 {
+  "$defs": {
+    "Harness": {
+      "description": "A harness arrives with its adapter in a release, so its name is one of these and no other.",
+      "enum": [
+        "claude-code",
+        "cursor"
+      ],
+      "title": "Harness",
+      "type": "string"
+    }
+  },
   "additionalProperties": false,
-  "description": "A harness session.",
+  "description": "A harness session: the harness is the adapter and the session's UUID is the id.",
   "properties": {
     "adapter": {
-      "description": "The configured adapter instance that owns the thing and turns it to and from a URL.",
-      "title": "Adapter",
-      "type": "string"
+      "$ref": "#/$defs/Harness",
+      "description": "The harness the session runs in."
     },
     "id": {
-      "description": "The thing's id within that adapter, opaque to StarPulse.",
+      "description": "The session's UUID.",
       "title": "Id",
       "type": "string"
     },

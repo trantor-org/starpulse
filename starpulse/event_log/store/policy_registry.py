@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
 
-from starpulse.event_log.store.tables import policies, policy_states, policy_writes
+from starpulse.event_log.store.tables import policies, policy_states, policy_versions
 
 
 class StateRef(NamedTuple):
@@ -27,8 +27,8 @@ class PolicyVersion(NamedTuple):
     document: Mapping[str, Any]
 
 
-_GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_writes.c.document).join(
-    policy_writes, (policy_writes.c.policy_id == policies.c.id) & (policy_writes.c.hash == policies.c.hash)
+_GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join(
+    policy_versions, (policy_versions.c.policy_id == policies.c.id) & (policy_versions.c.hash == policies.c.hash)
 )
 
 
@@ -45,7 +45,7 @@ class PolicyRegistry:
             # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
             held = db.execute(upsert.returning(policies.c.id)).scalar_one()
             write = {"policy_id": held, "hash": digest, "document": dict(document), "created_at": time.time()}
-            db.execute(insert(policy_writes).values(write))
+            db.execute(insert(policy_versions).values(write))
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
             if states:
                 db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
@@ -55,7 +55,7 @@ class PolicyRegistry:
     def running(db: Connection) -> bool:
         """Whether a governing policy is on, read in the open transaction `db`."""
         return any(
-            document.get("on") for (document,) in db.execute(_GOVERNING.with_only_columns(policy_writes.c.document))
+            document.get("on") for (document,) in db.execute(_GOVERNING.with_only_columns(policy_versions.c.document))
         )
 
     def governing(self, name: str | None = None) -> list[PolicyVersion]:
@@ -70,7 +70,7 @@ class PolicyRegistry:
 
     def document(self, version: str) -> Mapping[str, Any] | None:
         """The document of the version `version` hashes, governing or not."""
-        query = select(policy_writes.c.document).where(policy_writes.c.hash == version).limit(1)
+        query = select(policy_versions.c.document).where(policy_versions.c.hash == version).limit(1)
         with self._engine.connect() as db:
             return db.execute(query).scalar()
 

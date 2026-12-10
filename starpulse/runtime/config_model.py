@@ -11,7 +11,15 @@ coercion), and refuses the first violation as one line naming its key; a check t
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, IPvAnyNetwork, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    IPvAnyNetwork,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.reach import parse_reach
@@ -258,13 +266,6 @@ class BridgeFile(_Table):
 
     model_config = ConfigDict(title="[bridge]")
 
-    enabled: bool = Field(
-        default=True,
-        description=(
-            "`serve` supervises a `nats-server` (the official release, checked against its pinned checksum) "
-            "on `127.0.0.1` with JetStream on, as its `nats` child; false: none starts. A change restarts `serve`."
-        ),
-    )
     port: int = Field(default=4222, ge=1, le=65535, description="The port the server listens on, on localhost only.")
     store_dir: str | None = Field(
         default=None,
@@ -421,24 +422,6 @@ class ConfigFile(_Table):
             "credentials never live here; they come from the driver's environment, such as `PGPASSWORD`."
         ),
     )
-    event_log_retention_days: int = Field(
-        default=7,
-        ge=1,
-        description=(
-            "How long `serve` keeps the event log's rows and untasked machine events: `starpulse event-log prune` (a daily "
-            "job) prunes older ones, so the tables, a SQLite file and every reader's replay at boot stay bounded. A Done "
-            "Task's machine events go at any age, and an open Task keeps all of its own. A reader that was down longer than "
-            "this resumes at the oldest kept row and logs a gap. A whole number of days."
-        ),
-    )
-    event_log_archive_dir: str = Field(
-        default="starpulse-archive",
-        min_length=1,
-        description=(
-            "Where `starpulse event-log prune` writes each row it prunes, before it deletes the row (see Event log "
-            "archive): a directory, relative to this file unless absolute."
-        ),
-    )
     worker_memory: dict[Literal["api", "contexts"], MemoryFile] = Field(
         default={},
         description=(
@@ -475,7 +458,7 @@ class ConfigFile(_Table):
         ge=1,
         le=65535,
         description=(
-            "The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled "
+            "The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or "
             "`[bridge]` listener on the same host and port is refused at load."
         ),
     )
@@ -520,7 +503,7 @@ class ConfigFile(_Table):
     )
     harness: str = Field(
         default=DEFAULT_HARNESS,
-        description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude` is the only one that ships.",
+        description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.",
     )
     harnesses_file: str | None = Field(
         default=None,
@@ -601,10 +584,6 @@ class ConfigFile(_Table):
         default=None,
         description="What harness telemetry is read against (see docs/sources.md).",
     )
-    search: dict[str, Any] | None = Field(
-        default=None,
-        description="Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md).",
-    )
     project: dict[str, Any] | None = Field(
         default=None, description="The project's own command line for each step a shipped skill names."
     )
@@ -641,7 +620,7 @@ class ConfigFile(_Table):
     )
     bridge: BridgeFile = Field(
         default_factory=BridgeFile,
-        description="The NATS bridge's server that `serve` supervises unless `enabled = false` (see The NATS server).",
+        description="The NATS server `serve` supervises, which it requires (see The NATS server).",
     )
 
     @field_validator("board")

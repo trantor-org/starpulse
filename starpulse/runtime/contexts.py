@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.event_log import child_cpu
@@ -30,6 +30,9 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import Config, rehearsing
 from starpulse.runtime.hold import BOOT_ENV, CLAUDE_CODE_FD_ENV, GITHUB_FD_ENV
 from starpulse.runtime.readiness import stamp
+
+if TYPE_CHECKING:
+    from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +60,12 @@ BACKGROUND_CONTEXTS = (
     "scheduler",
     "runs",
     "signal-folds",
-    "lane-metrics",
-    "search",
+    "flow-aggregates",
     "board",
 )
 
-#: The contexts a rehearsal runs: the rest poll a service, start a session or a run, run a declared command or listen on a port.
-REHEARSED_CONTEXTS = ("signal-folds", "board")
+#: The contexts a rehearsal runs: the rest poll a service, start a session or a run, run a declared command, listen on a port or need more than the board's own streams.
+REHEARSED_CONTEXTS = ("board",)
 
 
 def contexts_of(config: Config) -> list[str]:
@@ -74,18 +76,12 @@ def contexts_of(config: Config) -> list[str]:
 
     if rehearsing():
         return list(REHEARSED_CONTEXTS)
-    kept = [c for c in BACKGROUND_CONTEXTS if c != "search" or config.search.embeddings_url]
-    github_events = config.github and config.bridge.enabled and any(p.name == "github" for p in config.producers)
+    kept = list(BACKGROUND_CONTEXTS)
+    github_events = config.github and any(p.name == "github" for p in config.producers)
     receivers = [
-        name
-        for name, table in (
-            ("bridge", config.bridge.enabled),
-            ("claude-code", config.claude_code),
-            ("github-events", github_events),
-        )
-        if table
+        name for name, table in (("claude-code", config.claude_code), ("github-events", github_events)) if table
     ]
-    return [*kept, *adapter_contexts(config), *receivers]
+    return [*kept, *adapter_contexts(config), "bridge", *receivers]
 
 
 class _Refusing(argparse.ArgumentParser):
@@ -220,7 +216,7 @@ def default_starters(
 
         return runs_worker.start(
             config, path, base, log, own, load=load, adapters=opt_in.followed_by(adapters, None), worker_board=shared,
-            history_store=history_store, state=buckets.state(config),
+            state=buckets.state(config),
         )  # fmt: skip
 
     def adapter(name: str) -> Starter:
@@ -236,15 +232,21 @@ def default_starters(
 
         return start
 
+    def session_ledger() -> SessionLedger:
+        from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
+        from starpulse.runtime import buckets
+        from starpulse.views.adapters.outbound.signal_folds import counting
+
+        return SessionLedger(
+            log, buckets.ledgers(config), counting(log, lambda tasks: shared()[1].titled(tasks))
+        )  # the board's feed starts at the first fold
+
     def signal_folds(own: StopEvent) -> Callable[[], None]:
-        # the api worker reads the fold rows; counting their cost and summing each task's spend here keeps both off its GIL
+        # the api worker serves the text these followers keep in the log, so their sums stay off its GIL
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
-        from starpulse.views.adapters.outbound.signal_folds import SignalFolds
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
 
         _, feed = shared()
-        folds = SignalFolds(log, feed.titled)
-        threading.Thread(target=folds.follow, args=(own,), name="signal-folds", daemon=True).start()
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
         slices = SliceMetrics(log, store, feed.titled, settled)
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
@@ -252,32 +254,23 @@ def default_starters(
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
-    def lane_metrics(own: threading.Event) -> Callable[[], None]:
-        # the api worker serves the text these followers keep in the log, so their catch-up and sweep stay off its GIL
-        from starpulse.board.adapters import lane_metrics as followers
-
-        followers.start(log, own)
-        return lambda: logger.info("lane-metrics: the board config is read at start; restart to apply a change")
-
-    def conformance(own: threading.Event) -> Callable[[], None]:
-        # its own worker: a replay of the retained log would crawl on the GIL the contexts share, and the exports stay
-        # hidden until the monitor has caught up
-        from starpulse.board.adapters import lane_metrics as followers
-        from starpulse.event_log.conformance_monitor import BOARD
+    def flow_aggregates(own: threading.Event) -> Callable[[], None]:
+        # the api worker serves the text this follower keeps in the log, so its counting stays off its GIL
+        from starpulse.board.adapters import flow_aggregates as flows
         from starpulse.flow_metrics.model.liveness import work_machines
         from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 
         board, feed = shared()
-        followers.monitor(
+        flows.start(
             feed,
             board,
             log,
             own,
-            work_machines(feed.machines, BOARD, feed.roles.working),
+            work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             types=config.board.get("types", ()),
         )
-        return lambda: logger.info("conformance: the board config is read at start; restart to apply a change")
+        return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
@@ -356,21 +349,17 @@ def default_starters(
             ),
             forget_ended(registry, harness),
             config.bridge.incidents,
-            exit_watcher(log, registry, harness, held_by),
+            exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
             running(harness),
             wakes.exposition,
         )
 
-    def search(own: threading.Event) -> Callable[[], None]:
-        from starpulse.board.bin import search_worker
-
-        return search_worker.start(config, path, base, log, own, load=load)
-
     def claude_code(own: threading.Event) -> Callable[[], None]:
         from starpulse.harness_telemetry.adapters.inbound import claude_code as receiver
+        from starpulse.intake.otel import exports
 
-        return receiver.start(config, log, own, receiving)
+        return receiver.start(config, log, own, exports, session_ledger(), receiving)
 
     # once each: a second socket object on a descriptor would close it when the first is collected
     listening = receiving = None
@@ -408,7 +397,7 @@ def default_starters(
 
     known: dict[str, Starter] = {
         "board": board, "scheduler": scheduler, "runs": runs,
-        "signal-folds": signal_folds, "lane-metrics": lane_metrics, "conformance": conformance, "search": search, "bridge": bridge, "claude-code": claude_code,
+        "signal-folds": signal_folds, "flow-aggregates": flow_aggregates, "bridge": bridge, "claude-code": claude_code,
         "github": github, "github-events": github_events, **{name: adapter(name) for name in ADAPTER_CONTEXTS},
     }  # fmt: skip
     unknown = [name for name in names if name not in known]
@@ -503,7 +492,10 @@ def run_contexts(
     sys.setswitchinterval(SWITCH_INTERVAL_S)
     base = base or (path.parent if path else Path.cwd())
     if starters is None:
+        from starpulse.runtime import event_relay
+
         log = EventLog(database_url(config.database_url, base))
+        event_relay.start(log, config)
         child_cpu.keep_process(log, child)
         log.keep_wakes(child)
         starters = default_starters(config, path, base, log, names, stop, go)

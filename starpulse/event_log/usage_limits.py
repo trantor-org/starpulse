@@ -28,10 +28,9 @@ def stopped(log: EventLog) -> dict[str, dict[str, Any]]:
     return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 
 
-def settle(log: EventLog, task: str) -> None:
-    """Take `task`'s answered stop back."""
-    if task in stopped(log):
-        log.put_state_entry(STOPPED, task, None)
+def settle(log: EventLog, task: str, at: float) -> None:
+    """Take `task`'s answered stop, heard at `at`, back: a stop heard again since, at another `at`, stays."""
+    log.clear_state_entry_at(STOPPED, task, at)
 
 
 def follow(heard: Callable[[], None], log: EventLog, stop: StopEvent) -> None:

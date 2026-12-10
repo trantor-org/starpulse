@@ -7,7 +7,6 @@ if TYPE_CHECKING:
     from ipaddress import IPv4Network, IPv6Network
     from pathlib import Path
 
-    from starpulse.board.model.search_config import Search
     from starpulse.contracts.analytics import Analytics
     from starpulse.harness_telemetry.model.harnesses import Harnesses
     from starpulse.pulls.model.pins import Repo
@@ -31,7 +30,6 @@ class ApiConfig(Protocol):
     """The config section the page reads; `runtime` loads the root config and hands it in, as no context imports it."""
 
     database_url: str | None
-    event_log_archive_dir: str
     board_type: str
     board: Mapping[str, object]
     read_model: bool
@@ -39,7 +37,6 @@ class ApiConfig(Protocol):
     harnesses: Harnesses | None
     producers: tuple[Producer, ...]
     repos: tuple[Repo, ...]
-    search: Search
     scheduler: Scheduler
     bridge: BridgeAddress
     session_start_url: str | None

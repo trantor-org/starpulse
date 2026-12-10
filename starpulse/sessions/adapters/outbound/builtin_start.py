@@ -42,8 +42,9 @@ def builtin_starter(
         mode: str = "interactive",
         verb: str = "Start",
         profile: str | None = None,
+        text: str | None = None,
     ) -> str:
-        _ = mode
+        _ = mode, text  # `text` is the session-start service's Resume message; the tmux launch takes none
         if harness not in (None, adapter.name):
             raise StartFailedError(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"

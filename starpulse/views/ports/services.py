@@ -8,7 +8,6 @@ from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.adapters.display_settings import DisplaySettings
-    from starpulse.board.adapters.search import SearchIndex
     from starpulse.contracts.analytics import Analytics
     from starpulse.event_log.machine_store import MachineStore
     from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -51,11 +50,7 @@ class Services:
     ready: Callable[[], dict[str, Any]] | None = None
     pulls: PullStore | None = None
     telemetry: SignalFoldReader | None = None
-    search: SearchIndex | None = None
     analytics: Analytics | None = None
-    #: The board policy's table rows, which the Board machine's detail serves as its `policies`. They follow from the
-    #: stored policy's version, else from `documents`: the detail is held until one of those changes.
-    policies: Callable[[], dict[str, Any]] | None = None
     #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's
     #: active definitions overlay.
     documents: Callable[[], dict[str, Mapping[str, Any]]] | None = None
@@ -68,7 +63,8 @@ class Services:
     actor_metrics: Callable[[], str] | None = None
     #: Each configured view's stored GraphQL document by view name.
     views: Mapping[str, str] = field(default_factory=dict)
-    lane_metrics: Callable[[], str] | None = None
+    alert_owner_metrics: Callable[[], str] | None = None
+    flow_metrics: Callable[[], str] | None = None
     autopilot_metrics: Callable[[], str] | None = None
     storage_metrics: Callable[[], str] | None = None
     bridge_metrics: Callable[[], str] | None = None
@@ -79,6 +75,7 @@ class Services:
     board_flow_metrics: Callable[[], str] | None = None
     child_cpu_metrics: Callable[[], str] | None = None
     follower_wake_metrics: Callable[[], str] | None = None
+    outbox_metrics: Callable[[], str] | None = None
     github_metrics: Callable[[], str] | None = None
 
     def harness_config(self) -> Harnesses | None:

@@ -14,10 +14,9 @@ import logging
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
-from starpulse.board.adapters.search import SearchIndex
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.application.queries.verdicts import Verdicts
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
@@ -76,7 +75,7 @@ def start(
     load: Callable[[Path | None], BoardConfig],
     assemble: Callable[..., tuple[Board, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
-    follow: Callable[..., object],
+    follow: Callable[..., threading.Thread],
     followers: Followers,
     ready: Callable[[Board, BoardFeed], None] | None = None,
     snapshots: Changes | None = None,
@@ -96,7 +95,7 @@ def start(
     store = history_store(config, base, feed.machines)
     feed.ready.set()
     feed.record_lanes(store, log)  # the lane each write makes is recorded by `serve`; the Board child places none
-    board.attach(log, drawn=feed.machines)  # its fold indexes the rows for search, so no index is opened ahead of a takeover
+    board.attach(log, drawn=feed.machines)
     held = HeldSnapshot(feed, store=None if go else snapshots)
     stop.listen(held.retire)  # a stream open tells its page the Board is stale from here until a writer stores again
     threading.Thread(
@@ -105,10 +104,7 @@ def start(
     MachineDeltas(feed, model).follow(stop, log)  # a context sharing this feed hears each machine row as a `move`
 
     def fold() -> None:
-        search = SearchIndex.open(
-            log.engine, config.search
-        )  # the one fold indexes search, as the API's second fold once did
-        projector = Projector(log.engine, EventStore(log.engine), search, log=log, drawn=feed.machines, keys=board.keys)
+        projector = Projector(log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys)
         follow(projector, feed, stop, log)
 
     if go is None:
@@ -146,9 +142,10 @@ def main(
     load: Callable[[Path | None], BoardConfig],
     assemble: Callable[..., tuple[Board, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
-    follow: Callable[..., object],
+    follow: Callable[..., threading.Thread],
     followers: Callable[[argparse.ArgumentParser, BoardConfig], Followers],
     hold: Callable[[threading.Event, Callable[[], None]], None],
+    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Board writer; `runtime` passes the collaborators it builds (`assemble`, `history_store`, the read model's
     `follow`, `followers` and `hold`), as no context imports it."""
@@ -160,6 +157,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = args.config.parent if args.config else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
+    relay(log, config)
     stop = StopEvent()
     try:
         reload_config = start(

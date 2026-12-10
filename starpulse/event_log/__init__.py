@@ -8,12 +8,11 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry, EventLog, Tail
+    from starpulse.event_log.event_log import Entry, EventLog
 
 __all__ = [
     "Entry",
     "EventLog",
-    "Tail",
 ]
 
 

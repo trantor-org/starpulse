@@ -1,16 +1,16 @@
-"""StarPulse's event log: an append-only table in the history store that producers write and readers tail.
+"""StarPulse's event log: the events stream readers consume, fed by an outbox table in the history store that producers write.
 
-Every producer on the host appends one row (`EventLog.publish`), which never raises, so reporting an event never
-fails the work that caused it; it waits out a locked store, so contention delays an event and never drops it. Every reader keeps its own cursor, the `id` of the last row it passed, and
-reads `id > cursor` (`Tail`); there are no consumer groups. A tail without a cursor replays the retained log, one
-given a cursor resumes after it, and `EventLog.prune` drops rows older than a retention, which `starpulse event-log prune` (`runtime.assembly.prune_event_log`) runs, after writing each row to its UTC day's gzip JSONL archive file. A cursor below the oldest retained row means rows were pruned unread: the reader logs a warning naming the gap and resumes at the oldest retained row.
+Every producer on the host appends one outbox row (`EventLog.publish`), which never raises, so reporting an event never
+fails the work that caused it; it waits out a locked store, so contention delays an event and never drops it. The row
+is written in the transaction of the state change, and `outbox.follow` publishes it to the events stream and deletes
+it once the stream acked it, so the store keeps only what is in flight. A reader is a consumer of that stream
+(`EventLog.read`, `event_log.reader`).
 
 The database is the history store's: SQLite by default (in WAL mode, so processes on the host append while the
-server reads) or the file a `database_url` names. Delivery is at-least-once within retention, so a handler
-treats `event_id` as its idempotency key. A reader holds no connection, hence no read transaction, between reads: a held
-SQLite read transaction would stop WAL checkpoints and grow the `-wal` file without bound.
+server reads) or the file a `database_url` names. Delivery is at-least-once, so a handler
+treats `event_id` as its idempotency key.
 
-A tail sleeps until something wakes it, never on a timer. An append in this process wakes every waiting tail at once,
+A follower of the store's state sleeps until something wakes it, never on a timer. An append in this process wakes every waiting follower at once,
 and on SQLite so does a commit by another process: one watcher thread per log blocks on a file watch of the store
 (`event_log.watch`: inotify or kqueue) and rereads `PRAGMA data_version` when the watch fires. A `StopEvent` ends the
 wait too (`EventLog.wait_for_append`). A platform with no file watch falls back to waking every `FALLBACK_WAKE_S`, an
@@ -24,7 +24,6 @@ the events head; `keep_wakes` keeps them for the Page API's `/metrics`.
 """
 
 import functools
-import gzip
 import json
 import logging
 import os
@@ -34,26 +33,21 @@ import threading
 import time
 import uuid
 import weakref
-from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from sqlalchemy import (
     ColumnElement,
     Engine,
-    Select,
-    String,
-    bindparam,
     create_engine,
     delete,
     event,
     func,
     literal,
     select,
-    type_coerce,
+    text,
     update,
 )
 from sqlalchemy.dialects import sqlite
@@ -68,11 +62,15 @@ from starpulse.event_log.follower_wakes import samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
-from starpulse.event_log.tables import event_outbox, events, settings, worker_state
+from starpulse.event_log.stream import Stream
+from starpulse.event_log.tables import event_outbox, settings, worker_state
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
 
-__all__ = ["Entry", "EventLog", "Tail", "WAL_SIZE_LIMIT", "archive_rows", "bound_wal", "store_engine"]
+if TYPE_CHECKING:  # annotation only: the reader imports this module
+    from starpulse.event_log.reader import Reader
+
+__all__ = ["Entry", "EventLog", "WAL_SIZE_LIMIT", "bound_wal", "store_engine"]
 
 logger = logging.getLogger(__name__)
 
@@ -117,17 +115,21 @@ _POOL_SIZE = 64
 _POOL_OVERFLOW = 16
 
 #: Pool size and overflow per worker role, from the peak open store connections of each child over two live units
-#: (sampled by fd count; the pool never shrinks below its peak): api 44, contexts 24, pulls 16, conformance
-#: 6, github 8. Each size covers its peak and each size plus overflow stays below the 80 of `_POOL_SIZE` and
-#: `_POOL_OVERFLOW`, so a laptop's idle connections hold what a child uses, not 64 apiece.
+#: (sampled by fd count; the pool never shrinks below its peak): api 44, contexts 24, pulls 16, github 8. Each size
+#: covers its peak and each size plus overflow stays below the 80 of `_POOL_SIZE` and `_POOL_OVERFLOW`, so a laptop's
+#: idle connections hold what a child uses, not 64 apiece.
 POOL_BY_ROLE: dict[str, tuple[int, int]] = {
     "api": (48, 16),
     "contexts": (32, 16),
     "pulls": (20, 8),
-    "conformance": (8, 8),
     "github": (10, 8),
 }
 _pool_role: str | None = None
+
+
+def pool_role() -> str:
+    """The worker role this process runs as (`use_pool_role`), `contexts` when none was set."""
+    return _pool_role or "contexts"
 
 
 def use_pool_role(role: str) -> None:
@@ -136,25 +138,6 @@ def use_pool_role(role: str) -> None:
     _pool_role = role
 
 
-#: How many rows a prune archives and deletes at a time, so a long backlog is never held in memory at once.
-_PRUNE_BATCH = 1000
-
-# Built once: a statement made per poll recompiles its lazy attributes every time, which dominated the server's CPU
-# at ~45 live sessions (every commit wakes every tail).
-# SQLite answers a lone min or max from the primary key.
-_HEAD = select(func.max(events.c.id))
-# A Tail's two polls, built once: every follower polls on each commit, and building per call cost more than the read.
-_POLL = (
-    select(events)
-    .where(
-        events.c.stream.in_(bindparam("streams", expanding=True)),
-        events.c.id > bindparam("after"),
-        events.c.id <= bindparam("head"),
-    )
-    .order_by(events.c.id)
-    .limit(bindparam("batch"))
-)
-_POLL_JSON = _POLL.with_only_columns(events.c.id, type_coerce(events.c.fields, String).label("fields"))
 _WORKER_VERSION = f'SELECT "version" FROM "{worker_state.name}" WHERE "name" = :name'
 _WORKER_STATE = f'SELECT "version", "state" FROM "{worker_state.name}" WHERE "name" = :name'
 
@@ -241,7 +224,7 @@ def _watch_commits(
 def _read_head(connection: sqlite3.Connection, log: EventLog) -> None:
     """Keep the events head on `log`, one read for every follower; a store without the table yet leaves it unknown."""
     try:
-        log._observe_head(connection.execute(f"SELECT max(id) FROM {events.name}").fetchone()[0] or 0)
+        log._observe_head(connection.execute(_HEAD).fetchone()[0])
     except sqlite3.OperationalError:
         log._forget_head()
 
@@ -445,10 +428,14 @@ class EventLog:
         self._signals: Signals | None = None  # built by the first follower of a signal (`_signal_watch`)
         #: How often each follower woke, and whether the events head had moved.
         self.wakes = Wakes()
+        #: Called with the `event_id`s a connection of this log's engine inserted into the outbox (`outbox.relay` sets it).
+        self.relay: Callable[[list[str]], None] | None = None
         self._wakes_child: str | None = None
         self._watching = False
         self._unwatch: Callable[[], object] | None = None
         self._held = threading.local()  # `holding`'s reads, per thread
+        #: The stream the readers consume, attached by the process that runs them; None where nothing reads.
+        self.stream: Stream | None = None
 
     def close(self) -> None:
         """Release the database connections the log holds and end its commit watch; the log reopens, and watches
@@ -470,9 +457,16 @@ class EventLog:
                 with self._engine.connect() as db:
                     _sqlite_wal(db.connection.dbapi_connection)
                 require_migrated(self._engine)
+                event.listen(self._engine, "checkin", self._released)
                 self._ready = True
             assert self._engine is not None
             return self._engine
+
+    def _released(self, _dbapi: object, record: Any) -> None:
+        """Hand the relay the outbox rows a connection wrote once it is back in the pool, so after its commit (the engine's
+        `commit` event fires before it). A rolled-back row is not in the outbox, and the relay reads before it publishes."""
+        if (ids := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
+            self.relay(ids)
 
     @property
     def checkpoints(self) -> Checkpoints:
@@ -664,12 +658,12 @@ class EventLog:
         """Append one event and return its cursor, or None when it was not appended; never raises.
         A store another writer holds locked is waited out, so the call blocks until the lock clears.
 
-        `event_id` is the caller's, else the fields', else minted; a row with that `event_id` already in the log
-        is not appended again and its cursor is returned. Encoding sits inside the `try`: fields JSON refuses must
+        `event_id` is the caller's, else the fields', else minted; a row with that `event_id` still in the outbox
+        is not appended again and its cursor is returned; once the stream acked it, the same `event_id` appends again. Encoding sits inside the `try`: fields JSON refuses must
         fail open like an outage. The stream's `write_in_append` writer, then `then`, write what follows from the event in
         the append's own transaction, so all of it takes the write lock once; when one raises, its writes alone are
         rolled back and the event is still appended, unless SQLite rolled back the whole transaction, which fails the
-        append. Neither runs for an event already in the log: its transaction holds no write lock to write under.
+        append. Neither runs for an event still in the outbox: its transaction holds no write lock to write under.
         """
         try:
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
@@ -705,7 +699,7 @@ class EventLog:
     def committed(self) -> None:
         """Wake the readers of this process after a transaction of the store inserted an event row (`insert_event`)."""
         try:
-            self._observe_head(self.head() or 0)
+            self._observe_head(self.head())
         except Exception:  # the followers read the head themselves
             self._forget_head()
         self._wake()
@@ -719,28 +713,6 @@ class EventLog:
     def _forget_head(self) -> None:
         with self._head_moved:
             self._head = None
-            self._head_moved.notify_all()
-
-    def known_head(self) -> int | None:
-        """The newest event id the commit watch has seen (0 for none), None while it is unknown. Starts the watch first,
-        so a commit after this read moves the head."""
-        self._watch()
-        return self._head
-
-    def wait_for_head(self, cursor: int | None, stop: StopEvent) -> None:
-        """Return when the newest event id seen is not `cursor` (or is unknown) or `stop` is set; no timer ends it. A
-        commit that appended no event wakes nothing here."""
-        self._watch()
-        stop.listen(self._notify_head)
-        try:
-            with self._head_moved:
-                while self._head == (cursor or 0) and not stop.is_set():
-                    self._head_moved.wait()
-        finally:
-            stop.unlisten(self._notify_head)
-
-    def _notify_head(self) -> None:
-        with self._head_moved:
             self._head_moved.notify_all()
 
     @property
@@ -865,284 +837,39 @@ class EventLog:
             # adr-exempt: handshake
             baseline.wait(_SQLITE_BUSY_TIMEOUT)
 
-    def prune(self, retention: float, now: float | None = None, *, archive_dir: Path) -> int:
-        """Archive and then delete the rows older than `retention` seconds and return how many; raises when the
-        database or the archive does.
-
-        Rows go to `archive_dir` first (`archive_rows`), in id order. A batch is deleted only after its lines were
-        written and fsynced, so a failed write deletes nothing and a crash between write and delete archives those rows
-        again on the next pass: a reader of the archive treats `(stream, event_id)` as its key.
-        """
-        cutoff = (time.time() if now is None else now) - retention
-        engine = self.engine
-        pruned = last = 0
-        while True:
-            with engine.connect() as db:
-                batch = db.execute(
-                    select(events)
-                    .where(events.c.at < cutoff, events.c.id > last)
-                    .order_by(events.c.id)
-                    .limit(_PRUNE_BATCH)
-                ).all()
-            if not batch:
-                return pruned
-            archive_rows(archive_dir, batch)
-            with engine.begin() as db:
-                db.execute(delete(events).where(events.c.id > last, events.c.id <= batch[-1].id, events.c.at < cutoff))
-            pruned += len(batch)
-            last = batch[-1].id
-
-    def last(self, stream: str) -> int | None:
-        """The cursor of `stream`'s newest row, or None when it has none; raises when the database does."""
+    def head(self) -> int:
+        """The cursor of the newest event ever appended, 0 for none; raises when the database does."""
         with self.engine.connect() as db:
-            return db.execute(select(func.max(events.c.id)).where(events.c.stream == stream)).scalar()
+            return db.execute(text(_HEAD)).scalar_one()
 
-    def first(self, stream: str) -> int | None:
-        """The cursor of `stream`'s oldest retained row, or None when it has none; raises when the database does."""
-        with self.engine.connect() as db:
-            return db.execute(select(func.min(events.c.id)).where(events.c.stream == stream)).scalar()
+    def read(self, name: str, streams: Sequence[str], *, live: bool = False) -> Reader:
+        """A reader called `name` of `streams` on the attached stream, the one way a reader outside this module comes by
+        one. A durable reader (`readers.DURABLE`) resumes where its consumer last acked; a `live` one reads only what is
+        published after this call, for a reader that rebuilds its state from elsewhere and would discard the replay."""
+        from starpulse.event_log.reader import Reader  # noqa: PLC0415 - the reader imports this module
 
-    def head(self) -> int | None:
-        """The cursor of the newest row of any stream, or None when the log holds none; raises when the database does."""
-        with self.engine.connect() as db:
-            return db.execute(select(func.max(events.c.id))).scalar()
-
-    def tail(self, stream: str, **kwargs: Any) -> Tail:
-        """A `Tail` of `stream` on this log, the one way a reader outside this module comes by one: `kwargs` are the
-        `Tail`'s own (`after`, `batch`, `streams`). `Tail.catch_up` reads what is retained, `Tail.run`
-        follows what is appended."""
-        return Tail(self, stream, **kwargs)
-
-    def oldest(self) -> int | None:
-        """The cursor of the oldest row the log retains, or None when it holds none; raises when the database does."""
-        with self.engine.connect() as db:
-            return db.execute(select(func.min(events.c.id))).scalar()
+        return Reader(self, name, streams, live=live)
 
 
-#: The longest a running tail waits between polls while they keep failing, in seconds.
-MAX_POLL_BACKOFF = 60.0
-
-
-class Tail:
-    """One reader's cursor over one stream of the log.
-
-    The start is named: `Tail(...)` resumes after `after`, the `id` of the last row the reader already handled (its
-    persisted cursor); `Tail.replay` reads everything the log still retains, which is not a gap
-    however much was pruned before; `Tail.live` reads only what is appended after it was taken. Rows of other
-    streams share the ids, so the cursor advances past them. A reader of several streams (`streams`, which default
-    to `stream` alone) reads them in log order under one cursor, and `stream` then names the reader.
-    """
-
-    def __init__(
-        self,
-        log: EventLog,
-        stream: str,
-        *,
-        after: int | None,
-        batch: int = 500,
-        streams: Sequence[str] | None = None,
-    ) -> None:
-        self.log = log
-        self.stream = stream
-        self.streams = tuple(streams or (stream,))
-        self.cursor = after
-        self.batch = batch
-        self._gap_checked = False
-        self._traced: set[type[Exception]] = set()  # exception types whose traceback `run` has logged
-        self._suppressed: Counter[type[Exception]] = Counter()  # repeats since the last summary
-
-    @classmethod
-    def replay(cls, log: EventLog, stream: str, **kwargs: Any) -> Tail:
-        """A Tail that reads everything the log still retains."""
-        return cls(log, stream, after=None, **kwargs)
-
-    @classmethod
-    def live(cls, log: EventLog, stream: str, **kwargs: Any) -> Tail:
-        """A Tail that reads only the rows appended after the newest one of `stream` (of `streams`, when it reads
-        several) now, for a reader that rebuilds its state from elsewhere and would discard the replay. Take it before
-        that rebuild, so a row appended meanwhile is read. When the log cannot be reached it replays the retention,
-        which is the safe start."""
-        try:
-            after = max(filter(None, map(log.last, kwargs.get("streams") or [stream])), default=None)
-        except Exception as exc:  # the database is unreachable; `run` retries the polls
-            logger.warning("Tail %s: cannot read the head, replaying the retention: %s", stream, exc)
-            after = None
-        return cls(log, stream, after=after, **kwargs)
-
-    def poll(self) -> list[Entry]:
-        """Read the next batch of this stream's rows past the cursor, move the cursor, and return them.
-
-        The read runs on a connection that is returned before this call does, so no transaction outlasts a poll.
-        Raises when the database is unreachable; `run` retries.
-        """
-        return [Entry(r.id, r.stream, r.event_id, r.fields, r.at) for r in self._rows(_POLL)]
-
-    def poll_json(self) -> list[tuple[int, str]]:
-        """`poll`, as each row's `id` and its fields still the JSON text the log stores, for a reader that parses it itself."""
-        return [(r.id, r.fields) for r in self._rows(_POLL_JSON)]
-
-    def _rows(self, statement: Select) -> Sequence[Any]:
-        engine = self.log.engine
-        head = self.log.known_head()
-        with engine.connect() as db:
-            if head is None:  # the watch has not read it yet: one query, which every later poll skips
-                head = db.scalar(_HEAD) or 0
-                self.log._observe_head(head)
-            cursor = self.cursor
-            if head == (cursor or 0):  # idle: no query ran
-                return []
-            bound = {"streams": self.streams, "after": cursor or 0, "head": head, "batch": self.batch}
-            rows = db.execute(statement, bound).all()
-        if not self._gap_checked:
-            self._gap_checked = True
-            self._record_gap(cursor)
-        self.cursor = rows[-1].id if len(rows) == self.batch else head
-        return rows
-
-    def _record_gap(self, cursor: int | None) -> None:
-        """Log the gap when the prune passed the cursor this Tail was given; none (a replay, a reader that read nothing
-        yet) is no gap."""
-        if cursor and (oldest := self.log.oldest()) is not None and cursor < oldest - 1:
-            logger.warning(
-                "Tail %s: gap: cursor %d is older than the oldest retained row %d; rows between were pruned unread",
-                self.stream,
-                cursor,
-                oldest,
-            )
-
-    def catch_up(self, handle: Callable[[Entry], None]) -> None:
-        """Pass `handle` every entry past the cursor now retained, then return: the boundary before `run` follows live.
-        A poll that fails raises, as `poll` does."""
-        while batch := self.poll():
-            for entry in batch:
-                handle(entry)
-
-    def _note_failure(self, exc: Exception, entry: Entry) -> None:
-        """Log the first failure of each exception type with its traceback; count the repeats for the batch summary,
-        so a replay of thousands of bad entries writes one traceback, not thousands."""
-        kind = type(exc)
-        if kind in self._traced:
-            self._suppressed[kind] += 1
-            return
-        self._traced.add(kind)
-        logger.error("Tail %s: handler failed on entry %s", self.stream, entry.id, exc_info=exc)
-
-    def _summarize_failures(self) -> None:
-        """Log one line per exception type for the repeats counted since the last summary, then reset the counts."""
-        for kind, count in self._suppressed.items():
-            logger.warning(
-                "Tail %s: %d more handler failures of %s since the last summary; traceback logged once",
-                self.stream,
-                count,
-                kind.__name__,
-            )
-        self._suppressed.clear()
-
-    def run(
-        self,
-        handle: Callable[[Entry], None],
-        stop: StopEvent,
-        transient: tuple[type[BaseException], ...] = (),
-        after_batch: Callable[[], None] | None = None,
-    ) -> None:
-        """Read until `stop` is set, passing each entry to `handle`, then calling `after_batch` once per batch that held
-        an entry. Between reads an idle tail waits for the events head to move (`EventLog.wait_for_head`), which no timer ends.
-
-        A read that fails (the database went away) is retried after `RETRY_DELAY`, then after twice that for each further
-        failure up to `MAX_POLL_BACKOFF`. The outage logs one warning, without a trace, and one line when a poll
-        succeeds again, so a missing table costs a few lines, not one per poll. A handler that raises is logged
-        and the loop goes on with the next entry, so one bad event never stops a reader. Only the first failure of
-        each exception type logs a traceback; the repeats are counted in a summary line after each batch. A handler that raises one of
-        `transient` (its sink is down, the entry is not bad) is not skipped: the cursor goes back before that entry
-        and the read after `RETRY_DELAY` reads it again.
-        """
-        delay = 0.0  # the wait after the last failed poll; 0 while polls succeed
-        while not stop.is_set():
-            try:
-                entries = self.poll()
-            except Exception as exc:  # the database is unreachable or locked; the next poll retries
-                if not delay:
-                    logger.warning("Tail %s: poll failed, backing off until it succeeds: %s", self.stream, exc)
-                delay = min(delay * 2, MAX_POLL_BACKOFF) if delay else RETRY_DELAY
-                # adr-exempt: retry
-                stop.wait(delay)
-                continue
-            if delay:
-                logger.info("Tail %s: poll succeeded again", self.stream)
-                delay = 0.0
-            retry = False
-            for entry in entries:
-                try:
-                    handle(entry)
-                except transient as exc:
-                    logger.warning("Tail %s: sink down at entry %s, retrying: %s", self.stream, entry.id, exc)
-                    self.cursor = entry.id - 1
-                    retry = True
-                    break
-                except Exception as exc:  # a reader's bug must not stop the reader
-                    self._note_failure(exc, entry)
-            self._summarize_failures()
-            if entries and after_batch:
-                after_batch()
-            if retry:
-                # adr-exempt: retry
-                stop.wait(RETRY_DELAY)
-            elif len(entries) < self.batch:
-                self.log.wait_for_head(self.cursor, stop)
-
-
-def archive_rows(directory: Path, rows: Sequence[Any]) -> None:
-    """Append `rows` (each with `id`, `stream`, `event_id`, `fields` and `at`) to one gzip JSONL file per UTC day of `at`
-    (`YYYY-MM-DD.jsonl.gz`) in `directory`, and fsync each file and the directory before returning.
-
-    A write that fails is cut back to the file's earlier size, so no torn gzip member stays in a day's file.
-    """
-    days: dict[str, list[str]] = {}
-    for row in rows:
-        entry = {"id": row.id, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
-        day = datetime.fromtimestamp(row.at, UTC).strftime("%Y-%m-%d")
-        days.setdefault(day, []).append(json.dumps(entry, separators=(",", ":")) + "\n")
-    directory.mkdir(parents=True, exist_ok=True)
-    for day, lines in days.items():
-        with (directory / f"{day}.jsonl.gz").open("ab") as raw:
-            size = raw.tell()
-            try:
-                with gzip.GzipFile(fileobj=raw, mode="wb") as member:  # a gzip file may hold several members
-                    member.write("".join(lines).encode())
-                raw.flush()
-                os.fsync(raw.fileno())
-            except BaseException:
-                raw.truncate(size)
-                raise
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)  # a new day's file must survive a crash as an entry of the directory
-    finally:
-        os.close(fd)
+_OUTBOX_INFO = "outbox"
+#: The newest cursor the outbox ever handed out: its row is deleted at the ack, SQLite's sequence is not.
+_HEAD = f"SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = '{event_outbox.name}'"
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:
-    """Insert the event row `key` in `db`'s open transaction and return its cursor and whether this call inserted it; a
-    row holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts its event here
-    lands with it or not at all."""
-    known = select(events.c.id).where(events.c.event_id == key)
+    """Insert the outbox row of event `key` in `db`'s open transaction and return its cursor and whether this call inserted
+    it; a row still holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts
+    its event here lands with it or not at all."""
     statement = (
-        sqlite.insert(events)
+        sqlite.insert(event_outbox)
         .values(stream=stream, event_id=key, fields=dict(fields), at=time.time())
         .on_conflict_do_nothing()
-        .returning(events.c.id)
+        .returning(event_outbox.c.id)
     )
-    # Look first: an ignored insert still spends an id, and a hole in the ids would read as a pruned span.
-    if (cursor := db.execute(known).scalar()) is not None:
-        return cursor, False
-    if (cursor := db.execute(statement).scalar()) is not None:
-        db.execute(
-            sqlite.insert(event_outbox)
-            .values(stream=stream, event_id=key, fields=dict(fields))
-            .on_conflict_do_nothing()
-        )
-        return cursor, True
-    return db.execute(known).scalar(), False  # another process appended this event_id between the look and the insert
+    if (cursor := db.execute(statement).scalar()) is None:  # in flight already, from this event's earlier append
+        return db.execute(select(event_outbox.c.id).where(event_outbox.c.event_id == key)).scalar(), False
+    db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
+    return cursor, True
 
 
 def store_engine(url: str, busy_timeout: float | None = None) -> Engine:

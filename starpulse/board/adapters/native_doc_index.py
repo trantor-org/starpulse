@@ -112,6 +112,11 @@ class DocIndex:
                 for row in rows:
                     chosen = _id(named[row["path"]], row, held, replacing, taken)
                     taken.add(chosen)
+                    lost = named[row["path"]]  # when another row holds that UUID, this row names its own id instead
+                    if lost and lost != chosen:
+                        row = row | {
+                            "names": " ".join(chosen if name == lost else name for name in row["names"].split())
+                        }
                     inserted.append(row | {"id": chosen})
                 db.execute(insert(doc_index), inserted)
 

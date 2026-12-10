@@ -4,6 +4,7 @@ its run ledger with the board feed the slot holders, as no context imports both.
 from collections.abc import Callable
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.harness import Harness
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
@@ -35,7 +36,7 @@ def session_capacity(
         return slot_holders(feed.scheduled_tasks(), feed.roles.working, state.inflight(), harness.get())
 
     def room() -> bool:
-        return harness.get() != "claude" or full_accounts.get() or accounts()
+        return harness.get() != Harness.CLAUDE_CODE or full_accounts.get() or accounts()
 
     return Capacity(log, limits, LocalProbe(), holders, room)
 

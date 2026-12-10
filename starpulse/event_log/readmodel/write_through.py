@@ -6,7 +6,6 @@ from sqlalchemy import Connection
 
 from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, fold_into
-from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
@@ -14,12 +13,11 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 
 
 class RowWriter:
-    """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments, card fields and
-    search entry in the caller's transaction. The row remembers the position it folded to, so the projector skips them."""
+    """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments and card fields
+    in the caller's transaction. The row remembers the position it folded to, so the projector skips them."""
 
-    def __init__(self, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None) -> None:
+    def __init__(self, drawn: Mapping[str, dict] | None = None) -> None:
         self._drawn = drawn
-        self._search = search
         self._roles = StateRoles.of_drawn(drawn["board"]) if drawn and "board" in drawn else None
 
     def write(self, db: Connection, appended: Sequence[StoredEvent], row: Row | None, seq: int) -> None:
@@ -31,12 +29,10 @@ class RowWriter:
         rows.save_all(db, held, replaced=listed)
         saved = [folded["id"] for folded, _ in held.values()]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
-        if self._search is not None and (full := rows.load(db, saved[0])) is not None:
-            index_row(self._search, db, full)
 
     @staticmethod
     def write_memories(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:
         """Fold `appended`, the `actor_memory` edits of many Tasks, onto their rows in `held` (each folded to its `seq`) and save them
-        all at once: such an edit moves no card field and changes no search entry, so neither is restated."""
+        all at once: such an edit moves no card field, so none is restated."""
         states = state_index(db, TASK_MACHINE)
         rows.save_all(db, held, replaced=fold_into(appended, held, lambda _: (None, 0), states=states))

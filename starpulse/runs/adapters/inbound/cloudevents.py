@@ -84,7 +84,7 @@ class CloudEventsIngest:
         log: EventLog,
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
-        placed: Callable[[Connection, str, str, int], None] | None = None,
+        placed: Callable[[Connection, dict[str, Any], int], None] | None = None,
     ) -> None:
         self._producers, self._tokens, self._log, self._machines, self._clock = (
             producers,
@@ -136,7 +136,7 @@ class CloudEventsIngest:
         """What places the entry on its machine row as it is appended; a failure leaves it to the machine fold."""
         if (placed := self._placed) is None:
             return None
-        return lambda db, cursor: placed(db, fields["machine"], fields.get("task") or fields["run"], cursor)
+        return lambda db, cursor: placed(db, fields, cursor)
 
     def _entry(self, producer: Producer, event: object, max_data: int = MAX_DATA) -> tuple[str, str, dict[str, Any]]:
         """The stream, event id and fields one CloudEvent appends, or `_Refused` with the reason."""

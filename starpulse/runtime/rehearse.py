@@ -1,8 +1,8 @@
 """`starpulse rehearse --config FILE --database-url URL`: start the real `serve` on a copy of a store and report whether it got ready.
 
 It migrates the store `--database-url` names through the config (`starpulse migrate`), starts `serve` from the same
-config on a free loopback port below the kernel's ephemeral range, with TLS, telemetry, adapters, producers and every outbound call off and
-pruned rows archived in a scratch directory (`config.rehearsal`), polls `GET /api/health` until it answers 200 or
+config on a free loopback port below the kernel's ephemeral range, with TLS, telemetry, adapters, producers and every outbound call off,
+and its own NATS server on a scratch port and store (`config.rehearsal`), polls `GET /api/health` until it answers 200 or
 `--budget` seconds pass, and kills the server. It exits 0 only when the server got ready, and otherwise 1 naming
 what did not. The store must be a copy: the rehearsal migrates it and `serve` writes to it.
 """
@@ -54,10 +54,12 @@ def store_url(database_url: str) -> str:
     return database_url if "://" in database_url else f"sqlite:///{Path(database_url).resolve()}"
 
 
-def free_port() -> int:
-    """A loopback port below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds."""
+def free_port(*taken: int) -> int:
+    """A loopback port below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds, other than `taken`."""
     while True:
         port = random.randrange(20_000, 32_768)
+        if port in taken:
+            continue
         with socket.socket() as probe:
             try:
                 probe.bind(("127.0.0.1", port))
@@ -119,7 +121,12 @@ def rehearse(
     """`None` when the server got ready within `budget`, else the reason it did not."""
     deadline = time.monotonic() + budget
     with tempfile.TemporaryDirectory(prefix="starpulse-rehearse-") as scratch:
-        spec = {"database_url": store_url(database_url), "archive_dir": str(Path(scratch) / "archive")}
+        nats_port = free_port()
+        spec = {
+            "database_url": store_url(database_url),
+            "nats_port": nats_port,  # its own NATS server: the live port and JetStream store stay untouched
+            "nats_dir": str(Path(scratch) / "nats"),
+        }
         env = {**os.environ, REHEARSE_ENV: json.dumps(spec)}
         log = Path(scratch) / "rehearse.log"
         with log.open("w") as out:
@@ -133,7 +140,7 @@ def rehearse(
                     migrating.kill()  # a no-op once it has exited
             if migrating.returncode:
                 return f"migrate exited {migrating.returncode}\n{tail(log)}"
-            port = free_port()
+            port = free_port(nats_port)
             server = subprocess.Popen(
                 serve(config, port), env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
             )

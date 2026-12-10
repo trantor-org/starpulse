@@ -39,7 +39,6 @@ MACHINE_STREAM = "machine:events"
 GITHUB_MACHINE = "github-pull-request"
 JOB_MACHINE = "ci-job"
 CHECKS_MACHINE = "pr-checks"
-TASK_MACHINES = ("deliver", "in-progress")  # lane-rule: no role finds deliver; `in-progress` predates the deliver machine
 JOB_RESULTS = {"succeeded": "pass", "failed": "failing"}  # a canceled or unknown job says nothing of its check
 JOB_EVENTS = {"JOB_SUCCEEDED": "succeeded", "JOB_FAILED": "failed"}  # a `ci-job` event as the result `ci:jobs` names
 CLOSING = {(GITHUB_MACHINE, "PR_MERGED"), (GITHUB_MACHINE, "PR_CLOSED")}
@@ -122,9 +121,10 @@ def _threads(_record: Record, fields: Mapping[str, Any], _at: float) -> Record:
 
 def _rollup(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     data = fields["data"]
+    failed = {"check": str(data["check"]), "failed_at": data.get("at")} if data.get("check") else {}
     return {
-        "rollup": {"sha": str(data["sha"]), "state": str(data["state"]), "at": at}
-    }  # the store derives `checks` from it
+        "rollup": {"sha": str(data["sha"]), "state": str(data["state"]), "at": at} | failed
+    }  # the store derives `checks` from it; a refailing check is kept for the consumer to tell a repeat of it
 
 
 def _reported(record: Record, fields: Mapping[str, Any], _at: float) -> Record:
@@ -190,8 +190,6 @@ _TASK_DELTAS = {
 }
 _DELTAS |= dict.fromkeys(ROLLUPS, _rollup)
 _DELTAS[REPORTED] = _reported
-for _machine in TASK_MACHINES:
-    _DELTAS |= {(_machine, event): delta for event, delta in _TASK_DELTAS.items()}
 
 
 class RecordProjection:
@@ -208,6 +206,13 @@ class RecordProjection:
         self._feed = feed
         self._changed = changed
         self._readied: dict[str, tuple[tuple[str, str], str, Mapping[str, Any], float]] = {}
+        #: Each event of a task's phase machines (`BoardFeed.delivery_phase`, `phase_machine`) patches a cited record too.
+        self._deltas = _DELTAS | {
+            (machine, event): delta
+            for machine in (feed.delivery_phase, feed.phase_machine)
+            if machine
+            for event, delta in _TASK_DELTAS.items()
+        }
 
     def _cited(self, key: str) -> list[tuple[str, int]]:
         """The pull requests the task cites, as (repository, number)."""
@@ -232,7 +237,7 @@ class RecordProjection:
         key = fields.get("task")
         if key in self._readied and self._cited(key):
             self._project(*self._readied.pop(key))
-        if name not in _DELTAS or not key or (name in ROLLUPS | {REPORTED} and not self._rolled(fields)):
+        if name not in self._deltas or not key or (name in ROLLUPS | {REPORTED} and not self._rolled(fields)):
             return
         try:
             at = float(fields["time"])
@@ -263,7 +268,7 @@ class RecordProjection:
                 return None  # a delivery applied after this push already named the head it made
             record = found or opened(repo, number, self._body(key), at)
             stamps = {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}  # a late event never ages it
-            patched = record | _DELTAS[name](record, fields, at) | stamps
+            patched = record | self._deltas[name](record, fields, at) | stamps
             return patched if not found or patched != record else None
 
         return self._store.amend(repo, number, change)

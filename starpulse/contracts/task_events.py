@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.classification import Kind, Mode, Size
-from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.tiers import Tier
 
@@ -66,7 +66,7 @@ def _expected(text: str) -> str:
 
 class StartCriterion(TypedDict):
     """One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
-    on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent
+    on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), or a `check` an agent
     judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
@@ -76,6 +76,11 @@ class StartCriterion(TypedDict):
     subject: str
     met: NotRequired[StrictBool]
     evidence: NotRequired[str]
+    #: An answered question's session, the words and the choice they name.
+    session: NotRequired[str]
+    words: NotRequired[str]
+    choice: NotRequired[AnswerChoice]
+    #: The ask whose question the criterion holds, as `operator_ask.render` words it.
     ask: NotRequired[str]
     #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
     commit: NotRequired[

@@ -96,6 +96,9 @@ def _pull_request(repository: str, action: str, payload: dict[str, Any]) -> list
             if "body" in _dict(payload.get("changes")) and stamp
             else []
         )
+    if action == "converted_to_draft":  # the same head can turn draft again, so the update time tells one from the next
+        stamp = _text(pull.get("updated_at"))
+        return [Fact("PR_DRAFTED", repository, number, stamp, bot)] if stamp else []
     named = {"opened": "PR_OPENED", "reopened": "PR_REOPENED", "closed": "PR_CLOSED"}.get(action)
     if action in {"reopened", "closed"}:  # the same head can close and reopen again, so the stamp tells one from the next
         stamp = _text(pull.get("closed_at" if action == "closed" else "updated_at"))

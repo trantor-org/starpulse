@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.harness import Harness
 
 
 class SchedulerDimension(_Api):
@@ -61,7 +62,7 @@ class SchedulerNext(_Api):
 class SchedulerPause(_Api):
     """A harness whose admission is paused until `until` after a usage or credit limit."""
 
-    harness: str
+    harness: Harness
     until: float = Field(description="When admission for this harness may resume, in epoch seconds.")
     reason: str
 
@@ -85,12 +86,14 @@ class SchedulerHarnessSessions(_Api):
 class SchedulerSessionCap(_Api):
     """The session cap the selected harness runs under and where it comes from."""
 
-    harness: str
+    harness: Harness
     limit: float
     source: Literal["admin", "starpulse.toml"] = Field(
         description="`admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds."
     )
-    configLimit: float = Field(description="What `starpulse.toml` gives this harness, which clearing the Admin cap returns to.")
+    configLimit: float = Field(
+        description="What `starpulse.toml` gives this harness, which clearing the Admin cap returns to."
+    )
 
 
 class SchedulerCapacityLimit(_Api):
@@ -100,7 +103,9 @@ class SchedulerCapacityLimit(_Api):
     source: Literal["admin", "starpulse.toml"] = Field(
         description="`admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds."
     )
-    configLimit: float = Field(description="What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to.")
+    configLimit: float = Field(
+        description="What `starpulse.toml` gives this dimension, which clearing the Admin limit returns to."
+    )
 
 
 class SchedulerCapacityLimits(_Api):
@@ -125,7 +130,7 @@ class SchedulerStatus(_Api):
     """
 
     enabled: bool
-    harness: str = Field(description="The harness the loop starts sessions on; defaults to claude.")
+    harness: Harness = Field(description="The harness the loop starts sessions on; defaults to claude-code.")
     quietHours: QuietHours | None = Field(default=None, description="Null when no window holds admission back.")
     sessionCap: SchedulerSessionCap | None = Field(
         default=None, description="Absent before the scheduler worker has reported one."
@@ -139,14 +144,15 @@ class SchedulerStatus(_Api):
     sampledAt: float | None
     dimensions: list[SchedulerDimension]
     inFlight: list[SchedulerSession] = Field(
-        default_factory=list, description="Every live session holding an In Progress task, oldest first; `url` is empty for one the loop did not start."
+        default_factory=list,
+        description="Every live session holding an In Progress task, oldest first; `url` is empty for one the loop did not start.",
     )
     next: SchedulerNext | None = Field(default=None, description="Null when no task in the eligible lane is workable.")
     pauses: list[SchedulerPause] = Field(
         default_factory=list,
         description="Harnesses whose admission is paused until `until`. Absent when none are paused.",
     )
-    sessionsByHarness: dict[str, SchedulerHarnessSessions] = Field(
+    sessionsByHarness: dict[Harness, SchedulerHarnessSessions] = Field(
         default_factory=dict,
         description="Each harness's in-flight count against its session cap; the Sessions meter follows `harness`.",
     )

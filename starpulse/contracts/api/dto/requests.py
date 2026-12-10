@@ -17,7 +17,8 @@ from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
-from starpulse.contracts.classification import Kind, Mode, Size, refuse_shape
+from starpulse.contracts.classification import Kind, Mode, Size, TaskType, refuse_shape
+from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import TIERS
 
@@ -69,18 +70,18 @@ class _Writer(_Request):
     neither is `anonymous`. The `session` and `harness` it names land on the change's `board:lanes` row."""
 
     actor: NonBlank | None = None
-    session: NonBlank | None = None
-    harness: NonBlank | None = None
+    session: SessionId | None = None
+    harness: Harness | None = None
 
 
 class TaskStartRequest(_Request):
-    """`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`."""
+    """`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`."""
 
     profile: str
-    harness: str | None = None
+    harness: Harness | None = None
     mode: str | None = None
     actor: NonBlank | None = None
-    session: NonBlank | None = None
+    session: SessionId | None = None
 
 
 class TaskPatchRequest(_Writer):
@@ -181,16 +182,11 @@ class CreateSpec(_Request):
     profile: str | None = None
     assignee: str | None = None
     status: str | None = None
-    type: str | None = None
+    type: TaskType | None = None
     source: str | None = None
     adrNeeded: str | None = None
     duplicateSearch: str | None = None
     duplicateResolution: str | None = None
-    duplicateQueries: list[str] | None = Field(
-        None,
-        description="Words to search the board for a task that does this work: the server searches them, the citations "
-        "in the text and its meaning, and records what it finds as `duplicateSearch`.",
-    )
     follows: str | None = None
     task: str | None = None
     kind: Kind | None = Field(None, description="The kind of work the task is.")
@@ -225,7 +221,7 @@ class CreateSpec(_Request):
             raise ValueError(f"must be one of {', '.join(TIERS)}")
         return value and value.lower()
 
-    @field_validator(*CREATE_LISTS, "duplicateQueries", "blocks")
+    @field_validator(*CREATE_LISTS, "blocks")
     @classmethod
     def _kept(cls, value: list[str] | None, info: ValidationInfo) -> list[str] | None:
         if value is None:
@@ -568,8 +564,13 @@ class LinkAsk(_Request):
     role: LinkRole
     ref: RefText | None = None
     url: str | None = None
-    session: NonBlank
-    harness: NonBlank
+    session: SessionId
+    harness: Harness
+
+    @field_validator("ref")
+    @classmethod
+    def _session_ref(cls, ref: str | None) -> str | None:
+        return checked_session_ref(ref) if ref is not None and ref.startswith("session:") else ref
 
     @model_validator(mode="after")
     def _one_target(self) -> LinkAsk:

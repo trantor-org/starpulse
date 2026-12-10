@@ -1,6 +1,7 @@
 """The session caps an operator sets from StarPulse Admin: one per harness, kept in the history store, which override the
 `[scheduler]` limits in `starpulse.toml` until cleared. The loop reads them on every pass, so a change needs no restart."""
 
+from starpulse.contracts.harness import Harness
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
 from starpulse.scheduler.model.override_store import OverrideStore
@@ -28,6 +29,7 @@ class SessionCapSetting:
         ValueError and changes nothing."""
         if value is not None and _cap(value) is None:
             raise ValueError(f"session cap must be a whole number above zero; got {value!r}")
+        harness = Harness(harness).value
         old = self.get(harness)
         caps = {name: cap for name, cap in self.store.all().items() if name != harness}
         if value is not None:

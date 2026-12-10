@@ -6,7 +6,6 @@ and every effect (a hold comment, the unsettled flag, the pin and held sets) a `
 adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger Set Through the Task Actor).
 """
 
-import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -15,19 +14,13 @@ from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.markdown import (
-    ANSWER_COMMENT,
-    ARCHIVE_ANSWER,
     DEPENDENCY_REMOVED,
-    NO_MERGE,
-    REDELIVER_ANSWER,
     REOPEN_CLEARED,
-    WAIT_ANSWER,
     attention_reason,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE, LaneRequest
-from starpulse.contracts.operator_ask import render
-from starpulse.github.model.pulls import cited_pull, pull_url
+from starpulse.contracts.operator_ask import parse, render
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -43,10 +36,8 @@ DISPATCHED_NOTE = "Dispatched:"
 ARCHIVE_DROPPED = "Archive request dropped:"
 #: The opening of the comment the actor makes as it moves an answered task on.
 ANSWERED_NOTE = "Answered:"
-#: The opening of the comment the actor writes when an agent's own answer leaves a task in Needs attention.
-UNPROVEN_NOTE = "Answer not accepted:"
 #: The notes the actor writes itself, which a read of the newest comment (`_opens`) passes over.
-_NOTES = (DONE_HELD, ANSWERED_NOTE, UNPROVEN_NOTE, DEPENDENCY_REMOVED)
+_NOTES = (DONE_HELD, ANSWERED_NOTE, DEPENDENCY_REMOVED)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
@@ -57,9 +48,6 @@ OPEN_CRITERIA_HOLD = "has open criteria"
 RENDER_APPROVAL = "Operator approved the render:"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
-#: The closing comment that names the pull request superseding the one it closes: its URL, `owner/name#N`, or `#N` in
-#: the same repository (`gh pr close <n> --comment 'Superseded by <url>'`).
-SUPERSEDED_BY = re.compile(r"\s*Superseded by\s+(\S+?)[.,;:]*(?:\s|$)")
 #: A Waiting task's service level expectation: seconds from entering Waiting, or past its latest `expect_by`.
 DAY_S = 86_400.0
 SLE_DAYS, GRACE_DAYS = 7, 2
@@ -87,7 +75,6 @@ class TaskFacts(Protocol):
 
     def now(self) -> float: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
-    def closing(self, url: str) -> Sequence[str] | None: ...
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
@@ -105,6 +92,8 @@ class TaskFacts(Protocol):
     def is_archived(self, name: str) -> bool: ...
     def task(self, name: str) -> dict[str, Any] | None: ...
     def open_dependencies(self) -> list[dict[str, Any]]: ...
+    @property
+    def delivery_phase(self) -> str | None: ...
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None: ...
     def phases(self) -> list[str]: ...
     def sequence(self, agent: Agent) -> Sequence[str]: ...
@@ -274,19 +263,19 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 def nothing_to_fix(facts: TaskFacts, agent: Agent) -> bool:
     """Whether a reopened task's earlier merge is the delivery again: its newest comment (the actor's notes aside) opens
-    `REOPEN_CLEARED`, the reopening check's word that its failure cleared, or the holder's session settles on one that
-    opens `NO_MERGE`, the holder finding nothing to fix. The merge alone is no proof, and the holder's statement alone
-    none while it may still be at work."""
+    `REOPEN_CLEARED`, the reopening check's word that its failure cleared, or the holder's session settles on a final
+    summary recorded since the task entered the working lane, the holder finding nothing to fix. The merge alone is no
+    proof, and the holder's summary alone none while it may still be at work."""
     if _opens(REOPEN_CLEARED)(facts, agent) is not None:
         return True
-    return facts.settling(agent["id"]) and _opens(NO_MERGE)(facts, agent) is not None
+    summary = (agent.get("final_summary") or "").strip()
+    return facts.settling(agent["id"]) and summary not in ("", facts.memory(agent["id"]).get("floor_summary") or "")
 
 
 def work_floor(facts: TaskFacts, agent: Agent) -> float:
     """When the working lane's shipped work stops counting: the task's last entry other than an answer out of Needs
-    attention, kept in memory on each entry with the pull requests open at it (`open_at_floor`): one of those closed
-    as superseded is this entry's work, whatever merged it. A task with none counts every merge: the feed's newest
-    event time is no entry."""
+    attention, kept in memory on each entry. A task with none counts every merge: the feed's newest event time is no
+    entry."""
     return facts.memory(agent["id"]).get("work_floor") or 0.0
 
 
@@ -314,7 +303,7 @@ def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return terminal
 
 
-def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The closed pull requests and the question when every pull request the task cites has ended and none merged:
     its delivery is gone, and the operator picks a redelivery or the archive."""
     terminal = pr_terminal(facts, agent)
@@ -329,84 +318,28 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     )
 
 
-def successor_url(text: str, repo: str) -> str | None:
-    """The pull request a `SUPERSEDED_BY` comment names, `#N` read in `repo`; None for any other text."""
-    if not (named := SUPERSEDED_BY.match(text)):
-        return None
-    cited = cited_pull(repo + named[1] if named[1].startswith("#") else named[1])
-    return pull_url(cited.repo, cited.number) if cited else None
-
-
-def superseding(facts: TaskFacts, agent: Agent) -> list[dict[str, Any]] | None:
-    """The merged pull request on main that the newest `SUPERSEDED_BY` comment of each closed pull request of the task
-    names; empty when one names none, None while a comment read runs."""
-    successors = []
-    for url in proof_prs(facts, agent):
-        if (texts := facts.closing(url)) is None:
-            return None
-        repo = facts.record(url)["repo"]
-        named = next((found for text in reversed(texts) if (found := successor_url(text, repo))), None)
-        successor = named and facts.record(named)
-        if not successor or successor["state"] != "MERGED" or not successor["mergedAt"] or not facts.landed(successor):
-            return []
-        successors.append(successor)
-    return successors
-
-
-def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """`closed_unmerged`, unless a merged pull request superseded each closed one: `pr_closed_unmerged_complete`
-    closes that task Done. The task is unsettled while a closing comment read runs."""
-    if (closed := closed_unmerged(facts, agent)) is None:
-        return None
-    if (successors := superseding(facts, agent)) is None:
-        facts.unsettled()
-        return None
-    return None if successors else closed
-
-
-def closed_answer(texts: Sequence[str], ask: str) -> str | None:
-    """The operator's newest answer after the last `ask` comment, else None."""
-    asked = [index for index, text in enumerate(texts) if text.strip() == ask.strip()]
-    after = texts[asked[-1] + 1 :] if asked else ()
-    return next((text.strip() for text in reversed(after) if ANSWER_COMMENT.match(text)), None)
+def answer_to(agent: Agent, ask: str) -> dict[str, Any] | None:
+    """The operator's answer to `ask`, a Needs attention reason, else None."""
+    return criteria.answer_of(agent["start_criteria"], render(parsed)) if (parsed := parse(ask)) else None
 
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The closed pull requests and the statement when `closed_unmerged` holds and a merged pull request superseded each
-    closed one, or every criterion is checked or struck and a comment opens `NO_MERGE` or a final summary is recorded:
-    the work landed elsewhere or needed no merge, so nothing is left to ask. An operator's answer after the last ask
+    """The closed pull requests and the statement when `pr_closed_unmerged` holds and every criterion is checked or struck
+    and a final summary is recorded: the work needed no merge, so nothing is left to ask. An operator's answer after the last ask
     outranks the summary, and is the statement once the task's session settles: a session that ended its turn on it
     redelivered nothing. A checked task with none of these is a rejected change: `pr_closed_unmerged` asks about it."""
-    if (closed := closed_unmerged(facts, agent)) is None:
+    if (closed := pr_closed_unmerged(facts, agent)) is None:
         return None
-    if successors := superseding(facts, agent):
-        opened = facts.memory(agent["id"]).get("open_at_floor") or ()
-        if any(
-            url not in opened and before_work_floor(facts, agent, epoch(record["mergedAt"]))
-            for url, record in zip(proof_prs(facts, agent), successors, strict=True)
-        ):
-            return None  # a successor merged before the reopen is the earlier delivery, not this one
-        merged = "; ".join(
-            f"{record['repo']}#{record['number']} merged" + (f" as {record['mergeSha']}" if record["mergeSha"] else "")
-            for record in successors
-        )
-        proof = f"{closed[0]}; superseded by {merged}"
-        return proof, f"{MERGE_EVIDENCE} {proof}"
     ticks = tuple(resolved(criterion) for criterion in agent.get("criteria", ()))
     if not ticks or not all(ticks):
         return None
-    if (texts := facts.comments(agent)) is None:
-        facts.unsettled()
-        return None
-    statement = next((text.strip() for text in texts if text.strip().startswith(NO_MERGE)), None)
-    if statement is None:
-        if (answer := closed_answer(texts, closed[1])) is None:
-            statement = (agent.get("final_summary") or "").strip() or None
-        # an archive answer archives; a redeliver or wait answer keeps the task open
-        elif facts.settling(agent["id"]) and not (
-            ARCHIVE_ANSWER.match(answer) or REDELIVER_ANSWER.match(answer) or WAIT_ANSWER.match(answer)
-        ):
-            statement = answer
+    if (answer := answer_to(agent, closed[1])) is None:
+        statement = (agent.get("final_summary") or "").strip() or None
+    # an archive answer archives; a redeliver or wait answer keeps the task open
+    elif facts.settling(agent["id"]) and answer["choice"] == "other":
+        statement = answer["words"]
+    else:
+        statement = None
     if statement is None:
         return None
     return closed[
@@ -439,7 +372,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
     if not all(ticks):
         return None
-    ships_pr = "deliver" in facts.sequence(agent)  # lane-rule: the deliver phase declares no role to find it by
+    ships_pr = facts.delivery_phase in facts.sequence(agent)
     if any(
         (record := facts.record(url)) is None
         or (record["state"] not in TERMINAL and (ships_pr or not record.get("isDraft")))
@@ -567,7 +500,8 @@ def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
     steps = [
         (at, phase)
         for phase in facts.phases()
-        if (placed := facts.machine_task(phase, agent["id"])) and (at := resumed_at(phase, placed, since)) is not None
+        if (placed := facts.machine_task(phase, agent["id"]))
+        and (at := resumed_at(phase, placed, since, facts.delivery_phase)) is not None
     ]
     if not steps:
         return None
@@ -590,11 +524,11 @@ def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
     )
 
 
-def resumed_at(phase: str, placed: dict[str, Any], entered: float) -> float | None:
+def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str | None) -> float | None:
     # A delivery run that began before the task entered its lane is the holder finishing the run that put it there,
     # so its steps never count: a run ends with its `DELIVER_FINISHED`, and only one that begins after `entered` is
     # work resuming.
-    if phase != "deliver":  # lane-rule: the deliver phase declares no role to find it by
+    if phase != delivery:
         return placed["active"] if placed["active"] > entered else None
     began: float | None = None
     newest = None
@@ -670,12 +604,10 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
         return None if "MERGED" in states else held
     if not facts.settling(agent["id"]):
         return None
-    if (closed := closed_unmerged(facts, agent)) is None:
+    if (closed := pr_closed_unmerged(facts, agent)) is None:
         return None
-    if (texts := facts.comments(agent)) is None:
-        return None
-    answer = closed_answer(texts, closed[1])
-    return (f"archive:{answer}", answer) if answer and ARCHIVE_ANSWER.match(answer) else None
+    answer = answer_to(agent, closed[1])
+    return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
 
 
 freeze_requested = _requested("freeze")
@@ -724,32 +656,24 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent) if pr_ready(facts, agent) else None
 
 
-#: The opening of an agent's own answer comment.
-AGENT_CITED = "Operator answer (agent:"
-_UNPROVEN_WHY = (
-    "an agent's own `Operator answer (agent:...)` line is no operator answer, so the task stays in Needs attention "
-    "until the operator answers"
-)
-
-
 def answer_key(agent: Agent) -> str | None:
     """What identifies the answer a Needs attention task carries: the evidence of its met `operator_answer` criterion;
     None with no answer."""
-    return next((each.get("evidence") or "" for each in agent["start_criteria"] if criteria.answered([each])), None)
+    answer = criteria.answer_of(agent["start_criteria"])
+    return None if answer is None else answer.get("evidence") or ""
+
+
+def answer_session(agent: Agent) -> str:
+    """The session whose turn the task's answer cites, empty with no answer or one recorded before sessions were kept."""
+    answer = criteria.answer_of(agent["start_criteria"])
+    return "" if answer is None else answer.get("session") or ""
 
 
 def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
-    already left the lane with moves nothing again, though a met criterion outlives the move. Held back while the
-    comments are unread, so an answer choosing to archive or wait is read first."""
+    already left the lane with moves nothing again, though a met criterion outlives the move."""
     section = answer_key(agent)
-    texts = facts.comments(agent)
-    if section is None and texts and texts[-1].startswith(AGENT_CITED):
-        facts.note_hold(agent, (_UNPROVEN_WHY,), UNPROVEN_NOTE)  # the note is then the newest comment: said once
     if section is None or facts.memory(agent["id"]).get("spent_answer") == section:
-        return None
-    if texts is None:
-        facts.unsettled()
         return None
     return section, f"{ANSWERED_NOTE} the question carries an answer."
 
@@ -819,9 +743,9 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies that are not done, when there are any. A task whose every pull request closed unmerged is
-    held by `closed_unmerged` instead: waiting on a dependency would move it back out of Needs attention."""
+    held by `pr_closed_unmerged` instead: waiting on a dependency would move it back out of Needs attention."""
     open_ = unmet(facts, agent)
-    return (open_, f"Not done: {', '.join(open_)}.") if open_ and not closed_unmerged(facts, agent) else None
+    return (open_, f"Not done: {', '.join(open_)}.") if open_ and not pr_closed_unmerged(facts, agent) else None
 
 
 def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

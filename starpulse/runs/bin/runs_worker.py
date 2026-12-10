@@ -3,7 +3,7 @@
 
 It reads the config and the history database `serve` does and meets `serve` only in the event log: the workflows each
 adapter reports are kept there (`starpulse.runs.application.queries.projection`) for the page. What a restart must keep is in
-that log and the history store (the pushed runs, the learned step graphs), so a new process resumes where the last
+that log and the event log (the pushed runs and their step graphs), so a new process resumes where the last
 stopped and drops or repeats no run entry. `SIGTERM` stops it; `SIGHUP` re-reads the config and, as the adapters are
 built once, only says whether a restart is needed.
 """
@@ -11,7 +11,7 @@ built once, only says whether a restart is needed.
 import argparse
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,7 @@ from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.application.commands.run_streams import RunStreams, record_run_streams
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
-from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, PushRuns
+from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
 from starpulse.runs.bin.blocks import RunsConfig, runs_built_blocks
 from starpulse.runs.model import opt_in, run_events
 
@@ -53,19 +53,16 @@ def start(
     load: Callable[[Path | None], RunsConfig],
     adapters: Any,
     worker_board: Callable[..., tuple[object, Any]],
-    history_store: Callable[[RunsConfig, Path, Mapping[str, dict]], Any],
     state: Bucket,
 ) -> Callable[[], None]:
     """Start the loops of the Runs context over `log`, each ending when `stop` is set, and return their reload.
     `adapters` are the `(instance, adapter)` pairs this context follows. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    store = history_store(config, base, feed.machines)
     publisher = Publisher(state)
     # An instance the config no longer names keeps its last report in the bucket until dropped here.
     for instance in drop_unnamed(state, {PUSHED_INSTANCE, *(i.name for i in config.runs)}):
         logger.warning("runs: dropped the kept workflows of %s: the config no longer names it", instance)
-    # The learned step graphs persist only in StarPulse's own store.
-    pushed = PushRuns(publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), store, config.event_log_retention_days * 86400)
+    pushed = PushRuns(publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), RETENTION)
     pushed.drop_unconfigured({*(p.name for p in config.producers), *(i.name for i in config.runs)})
     publisher.on_listing(pushed.prune)
     for instance, adapter in adapters:
@@ -85,12 +82,12 @@ def main(
     load: Callable[[Path | None], RunsConfig],
     run_adapters: Callable[[argparse.ArgumentParser, RunsConfig], Any],
     worker_board: Callable[..., tuple[object, Any]],
-    history_store: Callable[[RunsConfig, Path, Mapping[str, dict]], Any],
     state_bucket: Callable[[RunsConfig], Bucket],
     hold: Callable[[threading.Event, Callable[[], None]], None],
+    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Runs worker; `runtime` passes the collaborators it builds (`run_adapters`, `worker_board`,
-    `history_store`, `state_bucket` and `hold`), as no context imports it."""
+    `state_bucket` and `hold`), as no context imports it."""
     args = parser.parse_args(argv)
     path = discover(args.config)
     try:
@@ -100,6 +97,7 @@ def main(
     base = args.config.parent if args.config else Path.cwd()
     adapters = opt_in.followed_by(run_adapters(parser, config), None)
     log = EventLog(database_url(config.database_url, base))
+    relay(log, config)
     stop = StopEvent()
     try:
         reload_config = start(
@@ -111,7 +109,6 @@ def main(
             load=load,
             adapters=adapters,
             worker_board=worker_board,
-            history_store=history_store,
             state=state_bucket(config),
         )
     except ValueError as exc:

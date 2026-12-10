@@ -21,11 +21,11 @@ const NEXT = { task: "TASK-21", title: "Next up", verdict: "starting", reason: "
 const HARNESSES = {
   tiers: ["fast", "standard"],
   harnesses: [
-    { name: "claude", label: "Claude Code", sessions: true, reason: "", tiers: {} },
-    { name: "other", label: "Other", sessions: true, reason: "", tiers: {} },
+    { name: "claude-code", label: "Claude Code", sessions: true, reason: "", tiers: {} },
+    { name: "cursor", label: "Cursor", sessions: true, reason: "", tiers: {} },
   ],
 };
-const BY_HARNESS = { claude: { use: 2, limit: 3 }, cursor: { use: 0, limit: 2 } };
+const BY_HARNESS = { "claude-code": { use: 2, limit: 3 }, cursor: { use: 0, limit: 2 } };
 
 const waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
 /** Push one `scheduler` change into the subscription the card holds open. */
@@ -41,7 +41,7 @@ async function draw(body: Record<string, unknown> = {}, opts: { put?: () => Prom
   cap = opts.cap ?? null;
   limits = { cpu: null, memory: null, ...opts.limits };
   enabled = (body.enabled as boolean | undefined) ?? true;
-  harness = (body.harness as string | undefined) ?? "claude";
+  harness = (body.harness as string | undefined) ?? "claude-code";
   status = () => ({
     sampledAt: NOW, dimensions: dims(), inFlight: SESSIONS, next: NEXT, quietHours: null,
     sessionsByHarness: BY_HARNESS, pauses: [], ...body, enabled, harness,
@@ -127,31 +127,31 @@ describe("the Admin view's Autopilot card", () => {
     const radios = [...host.querySelectorAll(`${HARNESS} [role="radio"]`)] as HTMLButtonElement[];
     expect(radios.map((b) => [b.textContent, b.getAttribute("aria-pressed"), b.disabled])).toEqual([
       ["Claude Code", "true", false],
-      ["Other", "false", false],
+      ["Cursor", "false", false],
     ]);
     expect(q(".hint")?.textContent).toContain("Starts on the picked harness");
 
     await act(async () => radios[1].click());
     await settle();
 
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ harness: "other" }) });
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ harness: "cursor" }) });
     expect(radios[1].getAttribute("aria-pressed")).toBe("true");
   });
 
   it("disables an exhausted harness and scopes the Sessions meter hint to the selection", async () => {
     await draw({
-      pauses: [{ harness: "claude", until: 75_600, reason: "usage limit" }],
-      harness: "other",
+      pauses: [{ harness: "claude-code", until: 75_600, reason: "usage limit" }],
+      harness: "cursor",
       dimensions: dims({ sessions: 0 }),
-      sessionsByHarness: { claude: { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } },
+      sessionsByHarness: { "claude-code": { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } },
     });
 
     const claude = host.querySelector(`${HARNESS} [role="radio"]`) as HTMLButtonElement;
     expect(claude.disabled).toBe(true);
     expect(claude.title).toContain("credits until");
-    expect(host.textContent).toContain("Other's session cap");
+    expect(host.textContent).toContain("Cursor's session cap");
     expect(host.textContent).toMatch(/Claude Code 1\/3 running/);
-    expect(q(".inflight")?.closest(".row")?.querySelector(".hint")?.textContent).toContain("on Other");
+    expect(q(".inflight")?.closest(".row")?.querySelector(".hint")?.textContent).toContain("on Cursor");
   });
 
   it("prints a fractional use as a whole number, and still fills its bar to the fraction", async () => {
@@ -282,7 +282,7 @@ describe("the Admin view's Autopilot card", () => {
     expect(reads()).toBe(first);
 
     await act(async () => {
-      send({ sampledAt: NOW, harness: "claude", dimensions: dims({ cpu: 10 }), inFlight: SESSIONS, next: null, enabled: true, pauses: null, blockedBy: null, sessionsByHarness: null, sessionCap: null, capacityLimits: null });
+      send({ sampledAt: NOW, harness: "claude-code", dimensions: dims({ cpu: 10 }), inFlight: SESSIONS, next: null, enabled: true, pauses: null, blockedBy: null, sessionsByHarness: null, sessionCap: null, capacityLimits: null });
     });
     await settle();
     expect(reads()).toBe(first);

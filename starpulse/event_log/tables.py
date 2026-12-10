@@ -46,30 +46,18 @@ def seq_column(table: str) -> Column:
     )
 
 
-#: The append-only event log. `id` is the readers' cursor: SQLite's AUTOINCREMENT never hands a pruned id out again,
-#: so a cursor only ever moves forward.
-events = Table(
-    "events",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("stream", String, nullable=False),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("fields", JSON, nullable=False),
-    Column("at", Float, nullable=False),
-    Index("ix_events_stream", "stream", "id"),
-    Index("ix_events_at", "at"),
-    sqlite_autoincrement=True,
-)
-
 #: Events not yet acked by JetStream: a row is written in the transaction of the state change that raised the event
 #: and deleted once the stream acked its publish, so it holds only what is in flight.
 event_outbox = Table(
     "event_outbox",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "id", Integer, primary_key=True, autoincrement=True
+    ),  # the readers' cursor: SQLite's AUTOINCREMENT never hands an acked row's id out again, so it only moves forward
     Column("stream", String, nullable=False),
     Column("event_id", String, nullable=False, unique=True),
     Column("fields", JSON, nullable=False),
+    Column("at", Float, nullable=True),  # when the event was appended; a row an earlier release wrote has none
     sqlite_autoincrement=True,
 )
 
@@ -211,47 +199,10 @@ machine_events = Table(
     Index("ix_machine_events_run", "run", "machine", "occurred_at"),
 )
 
-#: The machines whose events keep no history: `latest_events` holds each one's newest event per task or run and
-#: event name, and their moves are counted on `/metrics`. No machine-event row, Stay or
-#: Trajectory point is stored for them.
-LATEST_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
-
-#: The newest event of each (machine in `LATEST_ONLY_MACHINES`, task or run, event name), in `machine_events`' columns:
-#: a newer event of the same name replaces its row, so a task holds at most one row per event name its machine has.
-latest_events = Table(
-    "latest_events",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("run", String),
-    Column("machine", String, nullable=False),
-    Column("event", String, nullable=False),
-    Column("actor", String),
-    Column("occurred_at", Float, nullable=False),
-    Column("sha", String),
-    Column("task_uuid", String),
-    Column("state", String),
-    Column("machine_version", String),
-    Index("ix_latest_events_task_uuid", "task_uuid", "machine", "event"),
-    Index("ix_latest_events_run", "run", "machine", "event"),
-)
-
-#: Dead: the daily report's rows, one per machine, local day, state left and state entered. Nothing writes or reads them
-#: since the report feature went; a later release drops the table once this one is the base release.
-daily_report = Table(
-    "daily_report",
-    metadata,
-    uuid_id(),
-    Column("machine", String, nullable=False),
-    Column("day", String, nullable=False),
-    Column("from_state", String, nullable=False),
-    Column("to_state", String, nullable=False),
-    Column("count", Integer, nullable=False, server_default="0"),
-    Column("seconds", Float, nullable=False, server_default="0"),
-    Column("steps", Integer, nullable=False, server_default="0"),
-    Column("wte", Float, nullable=False, server_default="0"),
-    UniqueConstraint("machine", "day", "from_state", "to_state"),
-)
+#: The machines whose events keep no history: a harness session's or task's state stands on its `machine_tasks` row and a
+#: pull request's checks on its `pull_requests` row, and their moves are counted on `/metrics`.
+#: No machine-event row, Stay or Trajectory point is stored for them.
+STATE_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
 
 #: Each milestone as the API last wrote it, keyed by its UUID `id`, minted at the create, with its `key` (`m-N`) unique
 #: beside it: a row is written in the transaction that appends its `milestone-*` event to the `milestone` stream of that
@@ -308,46 +259,6 @@ doc_index = Table(
     Column("type", String, nullable=False),
     Column("names", String, nullable=True),
     Index("ix_doc_index_key", "key"),
-)
-
-#: One view's fold of one harness session, as plain JSON: the persisted result the analytics views combine, and no
-#: signal behind it. A session has a `ledger` row (the state its next export folds from), the `calls`, `cost` and
-#: `spend` results, and the skill-cost worker's `counted` and `counted_calls` rows. `folded_through` is the revision of the write that made
-#: the row, taken from the `signal-folds:revision` checkpoint. `basis` is dead, written as empty: the baseline squash drops
-#: the column. `first_at` and `last_at` are the times of the session's first and last signal.
-signal_folds = Table(
-    "signal_folds",
-    metadata,
-    uuid_id(),
-    Column("view", String, nullable=False),
-    Column("harness", String, nullable=False),
-    Column("session", String, nullable=False),
-    Column("first_at", Float, nullable=False),
-    Column("last_at", Float, nullable=False),
-    Column("folded_through", Integer, nullable=False),
-    Column("basis", String, nullable=False, default=""),
-    Column("result", JSON, nullable=False),
-    UniqueConstraint("view", "harness", "session"),
-    Index("ix_signal_folds_last_at", "last_at"),
-    Index("ix_signal_folds_basis", "basis"),
-    Index("ix_signal_folds_through", "view", "folded_through"),  # a follower reads the folds past its cursor
-    Index("ix_signal_folds_first_at", "first_at"),  # the oldest signal is one seek, not a scan of every fold
-)
-
-#: The parts of a session's fold that only grow, kept apart so a fold writes what it added rather than the whole list:
-#: the `ledger` row's settled step rows and its `tail` of signals not yet settled, and the `spend` fold's settled steps.
-#: A part is a JSON list written by the fold whose revision is its `part`; the list is its parts in `part` order, then
-#: what the `signal_folds` row itself holds. Written by the session ledger, which owns the shape.
-signal_fold_parts = Table(
-    "signal_fold_parts",
-    metadata,
-    uuid_id(),
-    Column("view", String, nullable=False),
-    Column("harness", String, nullable=False),
-    Column("session", String, nullable=False),
-    Column("part", Integer, nullable=False),
-    Column("result", JSON, nullable=False),
-    UniqueConstraint("view", "harness", "session", "part"),
 )
 
 #: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
@@ -446,8 +357,11 @@ point_spend = Table(
     UniqueConstraint("task_id", "at", "model", "effort"),
 )
 
-#: The task the board dispatched each session to, by the session's own (transcript) id: its spend bills to it. One row
-#: per session, the first dispatch's, written by `event_log.session_tasks` as the dispatch is published.
+#: The task the board dispatched each session to, by the session's own (transcript) id, a UUID, with the harness' enum
+#: name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the dispatch is published
+#: and kept at the first dispatch's `task` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
+#: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
+#: when; null for a session no dispatch bound.
 session_tasks = Table(
     "session_tasks",
     metadata,
@@ -455,26 +369,15 @@ session_tasks = Table(
     Column("session", String, nullable=False),
     Column("task", String, nullable=False),
     Column("at", Float),  # the dispatch event's time; NULL for a binding written before it was kept
+    Column(
+        "profile", String
+    ),  # the profile the session's start carried; NULL when it carried none or was bound before it was kept
+    Column("dispatch_name", String),
+    Column("replaces", String),
+    Column("rebind", Boolean),
+    Column("dispatched_at", Float),
     PrimaryKeyConstraint("harness", "session"),
-)
-
-#: Every policy ever activated, kept by the hash of its document (the table rows `rows` gives). Nothing prunes or rewrites it.
-policy_versions = Table(
-    "policy_versions",
-    metadata,
-    uuid_id(),
-    Column("hash", String, nullable=False, unique=True),
-    Column("document", JSON, nullable=False),
-    Column("created_at", Float, nullable=False),
-)
-#: The version that governs: one row, `slot` 1.
-policy_active = Table(
-    "policy_active",
-    metadata,
-    uuid_id(),
-    Column("slot", Integer, nullable=False, unique=True),
-    Column("policy_version_id", String, ForeignKey("policy_versions.id"), nullable=False),
-    Column("activated_at", Float, nullable=False),
+    Index("ix_session_tasks_task", "task", "dispatched_at"),
 )
 
 #: Each task's lane moves.
@@ -494,7 +397,7 @@ lane_changes = Table(
     Index("ix_lane_changes_task_uuid", "task_uuid", "observed_at"),
     Index("ix_lane_changes_observed", "observed_at", "id"),
 )
-#: The steps each workflow was seen to run, with what each depended on.
+#: Dead: nothing writes or reads it (a pushed workflow's steps live in memory); a later release drops it.
 learned_steps = Table(
     "learned_steps",
     metadata,

@@ -1,7 +1,6 @@
 """Whether an event subject's latest event already happened, and since when: what the task actor reads on a park.
 
-It is read from the history rows, which commit with the event's own append and also hold the events the log has
-pruned, until the retention prune archives them."""
+It is read from the history rows, which commit with the event's own append; no table of events is kept."""
 
 from sqlalchemy import Engine, func, select
 

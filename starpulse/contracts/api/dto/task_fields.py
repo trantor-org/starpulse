@@ -17,7 +17,7 @@ from pydantic import (
 from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
-from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 
@@ -110,7 +110,8 @@ class EditBase(_Fields, total=False):
 
 class Changes(_Fields, total=False):
     """An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
-    adds to the notes as they are when the write lands, and `planReason` is why the plan changes: neither has a base."""
+    adds to the notes as they are when the write lands, `planReason` is why the plan changes and `answer` is the
+    operator's answer to the stored ask: none has a base."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: Title
@@ -118,6 +119,7 @@ class Changes(_Fields, total=False):
     brief: Brief
     appendNotes: str
     planReason: str
+    answer: OperatorAnswer
 
 
 @with_config(ConfigDict(extra="forbid"))

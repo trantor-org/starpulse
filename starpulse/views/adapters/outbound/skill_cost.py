@@ -2,7 +2,7 @@
 `starpulse_skill_tasks_total{kind,size,skill}`: the agent seconds charged to each skill machine within a task's kind and
 size, and the tasks that entered it. The session totals ride beside them: `starpulse_activity_calls_total{activity}`,
 the main thread's calls per activity, and `starpulse_session_first_request_tokens`, a histogram of the prompt each
-session's first main request held. The `signal-folds` worker adds what each session fold gains and keeps the
+session's first main request held. The session ledger adds what each fold gains (`signal_folds.counting`) and keeps the
 exposition in the log; the Page API relays it on `/metrics`. Labels are the board's declared kinds, sizes and skill
 machines and the activity names only, so the series count stays bounded."""
 

@@ -30,12 +30,12 @@ from pydantic import ValidationError
 
 from starpulse.board.model.adapter_types import DEFAULT_TYPE, module_name
 from starpulse.board.model.commit_keys import CommitKeys
-from starpulse.board.model.search_config import Search, SearchError, parse_search
 from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
+from starpulse.contracts.classification import ALLOWED
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode, ClaudeCodeError, parse_claude_code
@@ -184,10 +184,6 @@ class Config:
     """The GraphQL document of each view by its name: the shipped ones, each `[[views]]` entry replacing or adding one."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
-    event_log_retention_days: int = _DEFAULTS.event_log_retention_days
-    """`serve` prunes the event log's rows older than this many days, hourly, so the table and every reader's boot replay stay bounded; a reader that was behind the oldest retained row records a gap."""
-    event_log_archive_dir: str = _DEFAULTS.event_log_archive_dir
-    """Where `serve` writes the event log rows it prunes, one gzip JSONL file per UTC day, before it deletes them; a relative path is beside the config."""
     repos: tuple[Repo, ...] = ()
     """The repositories whose merges apply through the parent's pin bump (`[[repos]]`)."""
     ci: tuple[str, ...] = ()
@@ -232,8 +228,6 @@ class Config:
     """`[board.actor] gitmodules`, the parent's `.gitmodules` from beside the config: with `repo`, the actor answers the unfinished work of a task citing pull requests from its Modified Files and the store; none, or no `repo`: it reads only the forge's pushed branches (`branches`)."""
     owner_source: str = ""
     """The `source` prefix of the tasks the actor closes once the board repository's main passes its required checks and no open task waits on them (`[board.actor]` `owner_source`); none: it closes none."""
-    search: Search = field(default_factory=Search)
-    """The optional embeddings service that ranks search by meaning (`[search]`); no table: none, and a search fails saying so."""
     sequences: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The phases a task of each type goes through (`[sequences]`), with `default` for an unnamed type; no table: none."""
     awaits: tuple[str, ...] = ()
@@ -247,7 +241,7 @@ class Config:
     github: GitHub | None = None
     """The GitHub intake listener the `contexts` child runs (`[github]`); no table: none runs."""
     bridge: Bridge = field(default_factory=Bridge)
-    """The NATS server `serve` supervises as its `nats` child (`[bridge]`); `enabled = false`: none starts."""
+    """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
 
     def reads_domains_at_start(self) -> bool:
         """Whether an instance lists no domains and its adapter reads them from its workflows as `serve` starts."""
@@ -305,14 +299,6 @@ def _project(raw: object) -> Project:
     try:
         return parse_project(raw)
     except ProjectError as exc:
-        raise ConfigError(str(exc)) from exc
-
-
-def _search(raw: object) -> Search:
-    """The `[search]` table, or the one naming no service when the config has none; a refusal is a `ConfigError`."""
-    try:
-        return parse_search(raw)
-    except SearchError as exc:
         raise ConfigError(str(exc)) from exc
 
 
@@ -402,7 +388,25 @@ def _harnesses(file: ConfigFile, path: Path | None) -> Harnesses | None:
 
 
 #: The `[board]` keys the policy DB replaced, each as the config spells it.
-_RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]", "default_profiles": "[board.default_profiles]"}
+_RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]"}
+
+
+def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> None:
+    """Refuse a `[board.default_profiles]` cell whose kind or size no task takes, or whose profile no harness offers."""
+    offered = {profile for each in harnesses.harnesses.values() for profile in each.profiles()} if harnesses else None
+    kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
+    for kind, cells in board.get("default_profiles", {}).items():
+        if kind not in kinds:
+            raise ConfigError(f"board: default_profiles names kind {kind!r}: use one of {', '.join(sorted(kinds))}")
+        if not isinstance(cells, dict):
+            raise ConfigError(f"board: default_profiles.{kind} must be a table of size to profile")
+        for size, profile in cells.items():
+            if size not in sizes:
+                raise ConfigError(
+                    f"board: default_profiles.{kind} names size {size!r}: use one of {', '.join(sorted(sizes))}"
+                )
+            if offered is not None and profile not in offered:
+                raise ConfigError(f"board: default_profiles.{kind}.{size} names {profile!r}, which no harness offers")
 
 
 def _board(table: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -411,7 +415,7 @@ def _board(table: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if declared := [spelled for key, spelled in _RETIRED_POLICY.items() if key in board]:
         raise ConfigError(
             f"board: {', '.join(declared)} no longer read: board policy lives in the policy DB "
-            "(`starpulse policy show` prints it; `starpulse policy revision` changes it)"
+            "(`PUT /api/policies/<name>` writes it)"
         )
     kind = board.get("type", DEFAULT_TYPE)
     if kind != DEFAULT_TYPE:
@@ -430,7 +434,6 @@ _OUTBOUND = (
     "producers",
     "claude_code",
     "github",
-    "search",
 )
 
 
@@ -439,17 +442,17 @@ def rehearsing() -> bool:
     return REHEARSE_ENV in os.environ
 
 
-def rehearsal(raw: dict[str, Any], spec: dict[str, str]) -> dict[str, Any]:
-    """`raw` as a rehearsal loads it: the copy of the store in `spec`, its pruned rows archived in `spec`'s scratch
-    directory, and TLS, telemetry, adapters, producers, pull requests and every outbound call off. `repos` and `runs` stay: Board
+def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    """`raw` as a rehearsal loads it: the copy of the store in `spec`, its NATS server on `spec`'s port and store
+    directory (never the live ones), and TLS, telemetry, adapters, producers, pull requests and every outbound call off.
+    `repos` and `runs` stay: Board
     assembly checks the writers and the release against them; `contexts_of` starts no context that reads them out."""
     kept = {key: value for key, value in raw.items() if key not in _OUTBOUND}
     return {
         **kept,
-        "bridge": {"enabled": False},
         "pull_requests": False,
+        "bridge": {**raw.get("bridge", {}), "port": spec["nats_port"], "store_dir": spec["nats_dir"]},
         "database_url": spec["database_url"],
-        "event_log_archive_dir": spec["archive_dir"],
     }
 
 
@@ -460,8 +463,7 @@ def _distinct_listeners(config: Config) -> None:
         listeners["[github]"] = (config.github.host, config.github.port)
     if config.claude_code:
         listeners["[claude_code]"] = (config.claude_code.host, config.claude_code.port)
-    if config.bridge.enabled:
-        listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
+    listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
     seen: dict[tuple[str, int], str] = {}
     for table, address in listeners.items():
         if (first := seen.setdefault(address, table)) != table:
@@ -475,6 +477,9 @@ def load(path: Path | None) -> Config:
         raw = rehearsal(raw, json.loads(spec))
     if "triggers" in raw:
         raise ConfigError("[[triggers]] removed in 0.4: start runs from your orchestrator", ["triggers"])
+    for key in raw:
+        if key.startswith("event_log_"):
+            raise ConfigError(f"{key} removed: no events table is kept to prune or archive", [key])
     try:
         file = ConfigFile.model_validate(raw)
     except ValidationError as exc:
@@ -482,10 +487,12 @@ def load(path: Path | None) -> Config:
     if file.harness not in ADAPTERS:
         raise ConfigError(f"harness {file.harness} is not an adapter: use one of {', '.join(ADAPTERS)}", ["harness"])
     kind, board = _board(file.board)
+    harnesses = _harnesses(file, path)
+    _default_profiles(board, harnesses)
     config = Config(
         file.mode,
         tuple(_instance(table) for table in file.runs),
-        _harnesses(file, path),
+        harnesses,
         kind,
         board,
         file.database_url,
@@ -493,8 +500,6 @@ def load(path: Path | None) -> Config:
         _level(file.level),
         producers=_producers(file.producers),
         views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
-        event_log_retention_days=file.event_log_retention_days,
-        event_log_archive_dir=file.event_log_archive_dir,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),
@@ -506,7 +511,6 @@ def load(path: Path | None) -> Config:
         gitmodules=_beside(path, file.board.get("actor", {}).get("gitmodules")),
         branches=file.board.get("actor", {}).get("branches"),
         owner_source=file.board.get("actor", {}).get("owner_source", ""),
-        search=_search(file.search),
         sequences=_sequences(file.sequences),
         awaits=tuple(file.awaits or ()),
         account_room_alert=file.account_room_alert,
@@ -514,7 +518,6 @@ def load(path: Path | None) -> Config:
         claude_code=_claude_code(file.claude_code),
         github=_github(file.github),
         bridge=Bridge(
-            file.bridge.enabled,
             file.bridge.port,
             file.bridge.store_dir,
             file.bridge.board,

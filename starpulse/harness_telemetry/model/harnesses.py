@@ -10,10 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.harness import Harness as HarnessName
+
 __all__ = ["Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses", "parse_harnesses"]
-
-
-DEFAULT_SELECTED = "claude"
 
 
 class HarnessError(ValueError):
@@ -70,14 +69,15 @@ class Harness:
 class Harnesses:
     tiers: tuple[str, ...]
     harnesses: dict[str, Harness]
-    selected: str = DEFAULT_SELECTED
-    """The harness Autopilot starts, resumes and release-wakes sessions on; the operator sets it."""
+
+    def can_start(self, name: str) -> bool:
+        """Whether a session can start on the harness `name`."""
+        return getattr(self.harnesses.get(name), "sessions", False)
 
     def as_json(self) -> dict[str, Any]:
         """What the page reads: the tiers in order and each harness with its models and efforts."""
         return {
             "tiers": list(self.tiers),
-            "selected": self.selected,
             "harnesses": [
                 {
                     "name": h.name,
@@ -95,7 +95,6 @@ class Harnesses:
         body = self.as_json()
         return {
             "tiers": body["tiers"],
-            "selected": body["selected"],
             "harnesses": {h.pop("name"): h for h in body["harnesses"]},
         }
 
@@ -103,6 +102,13 @@ class Harnesses:
 def _names(value: object) -> tuple[str, ...] | None:
     ok = isinstance(value, list) and all(isinstance(item, str) and item for item in value)
     return tuple(value) if ok else None  # pyright: ignore[reportArgumentType]
+
+
+def _known(name: object) -> str:
+    try:
+        return HarnessName(name).value
+    except ValueError:
+        raise HarnessError(f"harness {name!r} is not one of {', '.join(HarnessName)}") from None
 
 
 def _harness(name: str, raw: dict[str, Any], tiers: tuple[str, ...]) -> Harness:
@@ -153,5 +159,5 @@ def parse_harnesses(raw: dict[str, Any]) -> Harnesses:
     """The harnesses a config in the harness file's shape declares, or a `HarnessError` naming what is wrong."""
     if not (tiers := _names(raw.get("tiers"))):
         raise HarnessError("tiers must be a non-empty list of names")
-    harnesses = {name: _harness(name, spec, tiers) for name, spec in raw.get("harnesses", {}).items()}
-    return Harnesses(tiers, harnesses, raw.get("selected", DEFAULT_SELECTED))
+    harnesses = {_known(name): _harness(name, spec, tiers) for name, spec in raw.get("harnesses", {}).items()}
+    return Harnesses(tiers, harnesses)

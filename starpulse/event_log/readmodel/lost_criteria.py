@@ -12,7 +12,6 @@ from sqlalchemy import Connection, Engine, select
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
 from starpulse.event_log.readmodel.projector import YIELD
-from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.store.event_store import MIGRATION
@@ -32,9 +31,9 @@ def restored(engine: Engine) -> bool:
         return is_stamped(db, _FAMILY, _STAMP)
 
 
-def restore(engine: Engine, search: SearchIndex | None) -> int:
-    """Once per store, give each Task that lost criteria the ones its History records, in its rows and in `search`;
-    the number of Tasks restored."""
+def restore(engine: Engine) -> int:
+    """Once per store, give each Task that lost criteria the ones its History records, in its rows; the number of Tasks
+    restored."""
     if restored(engine):
         return 0
     store = EventStore(engine)
@@ -46,13 +45,13 @@ def restore(engine: Engine, search: SearchIndex | None) -> int:
             time.sleep(YIELD)
         with engine.begin() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")  # no Event lands between a Task's read and its write
-            given += sum(_restore(db, store, uuid, search) for uuid in uuids[start : start + _BATCH])
+            given += sum(_restore(db, store, uuid) for uuid in uuids[start : start + _BATCH])
     with engine.begin() as db:
         write_stamp(db, _FAMILY, _STAMP)
     return given
 
 
-def _restore(db: Connection, store: EventStore, uuid: str, search: SearchIndex | None) -> bool:
+def _restore(db: Connection, store: EventStore, uuid: str) -> bool:
     events = store.read_in(db, "task", uuid)
     if not events:
         return False
@@ -71,8 +70,6 @@ def _restore(db: Connection, store: EventStore, uuid: str, search: SearchIndex |
         position = stored.position
     row["criteria"] = given
     rows.save_all(db, {stream: (row, position)}, replaced=listed)
-    if search is not None and (full := rows.load(db, row["id"])) is not None:
-        index_row(search, db, full)  # its `seq` may not move, so the search checkpoint would skip it
     return True
 
 

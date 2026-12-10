@@ -15,13 +15,14 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 import yaml
 from sqlalchemy import delete, func, insert, select
@@ -53,8 +54,9 @@ from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import DEPENDENCY_REMOVED
-from starpulse.board.model.policy import Policy, guards_of, profile_matrix
+from starpulse.board.model.bindings import Policy, guards_of
 from starpulse.board.model.rollup import checks_verdict
+from starpulse.contracts.classification import TaskType
 from starpulse.board.model.seam import (
     COMMENT_CAP,
     FLAGGED,
@@ -84,6 +86,7 @@ from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion, stream_of
 from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
+from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
@@ -91,7 +94,6 @@ lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
-    from starpulse.event_log.readmodel.search_row import SearchIndex
 
 logger = logging.getLogger(__name__)
 
@@ -99,11 +101,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
 #: relative to the config, `criteria` a retired setting that is read and ignored, `types` the names a task's `type` may
-#: take (any when absent), `policy` the `[board.policy]` table `starpulse policy revision` reads, `transcripts` the
+#: take (retired: the task type enum), `default_profiles` the profile a task of a kind and size draws when it names none, `transcripts` the
 #: directory of the sessions' transcripts, `complete_done` (boolean) that a task
-#: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the stored policy
-#: (its guards, profiles and watches) that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
-#: create of a batch of two or more tasks refuses a spec with no `milestone`.
+#: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the rules and watches
+#: of the governing policies that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
+#: create of a batch of two or more tasks refuses a spec with no `milestone`. `phase_machine` names the machine whose
+#: states are a held task's phases and `delivery_phase` the phase, and machine of its own, that opens its pull request
+#: (`declared_phases`); a board that sets neither has no such phases.
 _SETTINGS = {
     "type",
     "path",
@@ -113,15 +117,17 @@ _SETTINGS = {
     "claim_ttl",  # retired: a config that still sets it loads, the setting does nothing
     "verifying",  # retired: a config that still sets it loads, the setting does nothing
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
-    "types",
+    "types",  # retired: a task's type is the `TaskType` enum, the setting does nothing
+    "default_profiles",
     "entry",
     "warn_actors",
-    "policy",
     "transcripts",
     "complete_done",
     "complete_keep_labels",
     "policy_rows",
     "cohort_milestone",
+    "phase_machine",
+    "delivery_phase",
     "attended_label",  # retired: a task's `mode` field says it is attended, the setting does nothing
 }
 #: The keys that once ran a command or imported a function for the board. The loader refuses each: a policy bound
@@ -138,13 +144,15 @@ _RETIRED_KEY = retired_tasks.c.task.label("task")
 #: The stamps' format, read as UTC.
 _STAMP = "%Y-%m-%d %H:%M"
 _NOTES_END = re.compile(r"\s*<!-- SECTION:NOTES:END -->")
-_PLAN = re.compile(r"<!-- SECTION:PLAN:BEGIN -->(.*?)<!-- SECTION:PLAN:END -->", re.S)
-_DONE = re.compile(r"<!-- DOD:BEGIN -->(.*?)<!-- DOD:END -->", re.S)
-_FINAL_SUMMARY = re.compile(r"<!-- SECTION:FINAL_SUMMARY:BEGIN -->(.*?)<!-- SECTION:FINAL_SUMMARY:END -->", re.S)
-_NEEDS_ATTENTION = re.compile(r"<!-- SECTION:NEEDS_ATTENTION:BEGIN -->(.*?)<!-- SECTION:NEEDS_ATTENTION:END -->", re.S)
+_PLAN = re.compile(r"<!-- SECTION:PLAN:BEGIN -->(.*?)<!-- SECTION:PLAN:END -->", re.DOTALL)
+_DONE = re.compile(r"<!-- DOD:BEGIN -->(.*?)<!-- DOD:END -->", re.DOTALL)
+_FINAL_SUMMARY = re.compile(r"<!-- SECTION:FINAL_SUMMARY:BEGIN -->(.*?)<!-- SECTION:FINAL_SUMMARY:END -->", re.DOTALL)
+_NEEDS_ATTENTION = re.compile(
+    r"<!-- SECTION:NEEDS_ATTENTION:BEGIN -->(.*?)<!-- SECTION:NEEDS_ATTENTION:END -->", re.DOTALL
+)
 _COMMENTS_BEGIN = "<!-- COMMENTS:BEGIN -->"
 _COMMENTS_END = "<!-- COMMENTS:END -->"
-_COMMENTS_SECTION = re.compile(f"{_COMMENTS_BEGIN}(.*?){_COMMENTS_END}", re.S)
+_COMMENTS_SECTION = re.compile(f"{_COMMENTS_BEGIN}(.*?){_COMMENTS_END}", re.DOTALL)
 _COMMENT_HEAD = re.compile(r"created: (\S+ \S+)\n(?:author: (\S+)\n)?---\n")
 _SESSION_LINK = re.compile(r"\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))")
 _NOTES_SECTION = "\n## Implementation Notes\n\n<!-- SECTION:NOTES:BEGIN -->\n{}\n<!-- SECTION:NOTES:END -->\n"
@@ -273,12 +281,13 @@ def _linked(retired: _Retired) -> Callable[[str], list[tuple[str, str, int]]]:
     return read
 
 
-def _types(settings: Mapping[str, Any]) -> tuple[str, ...]:
-    """The names the `types` setting declares, empty when it declares none."""
-    declared = settings.get("types", ())
-    if not isinstance(declared, (list, tuple)) or not all(isinstance(name, str) and name.strip() for name in declared):
-        raise ValueError("board: types must be a list of non-empty names")
-    return tuple(declared)
+def declared_phases(settings: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The `phase_machine` and `delivery_phase` settings, each None when the board declares none."""
+    declared = [settings.get(key) for key in ("phase_machine", "delivery_phase")]
+    if any(name is not None and not (isinstance(name, str) and name.strip()) for name in declared):
+        raise ValueError("board: phase_machine and delivery_phase must each be the name of a machine")
+    machine, delivery = (name.strip() if name else None for name in declared)
+    return machine, delivery
 
 
 def _warn_actors(settings: Mapping[str, Any]) -> frozenset[str]:
@@ -367,16 +376,22 @@ class _Shelf(NamedTuple):
         ]
 
     def holders(self, field: str, value: str) -> list[str]:
-        """The ids of the open tasks whose front matter `field` holds `value`."""
-        if field in CARD_COLUMNS:
-            held = self.view.open_values(self.done, field)
+        """The ids of the open tasks whose front matter `field` holds `value`; inside `_scanned`, each field's values are
+        read from the board once."""
+        if (scanned := _SCANNED.get()) is None:
+            held = self._open_values(field)
         else:
-            held = [
-                (task, _front_of(_record_from(row, self.spelled)).get(field))
-                for task, _ in self.view.open_values(self.done, "id")
-                if (row := self.view.row(task)) is not None
-            ]
+            held = scanned[field] = scanned[field] if field in scanned else self._open_values(field)
         return [task for task, values in held if value in _strings(values)]
+
+    def _open_values(self, field: str) -> list[tuple[str, Any]]:
+        if field in CARD_COLUMNS:
+            return self.view.open_values(self.done, field)
+        return [
+            (task, _front_of(_record_from(row, self.spelled)).get(field))
+            for task, _ in self.view.open_values(self.done, "id")
+            if (row := self.view.row(task)) is not None
+        ]
 
 
 def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
@@ -411,6 +426,20 @@ _ATTEMPTS = 5
 _CHANGED = Written(False, "the task changed after it was judged", transient=True)
 
 
+#: The open tasks' values of each field a verdict's rules have asked `holders` about: a rule that follows a chain asks
+#: once per link, and each ask read the whole board.
+_SCANNED: ContextVar[dict[str, list[tuple[str, Any]]] | None] = ContextVar("scanned", default=None)
+
+
+@contextmanager
+def _scanned() -> Generator[None]:
+    token = _SCANNED.set({})
+    try:
+        yield
+    finally:
+        _SCANNED.reset(token)
+
+
 def _land(
     shelf: _Shelf,
     task: str,
@@ -434,14 +463,15 @@ def _land(
         earlier = rules.Record(held | _typed(_record_of(before)), held_body, key_of=guard.key_of)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
     text = f"---\n{_dump(frontmatter)}---{body}"
-    judged = guard.verdict(
-        earlier,
-        frontmatter,
-        body,
-        actor,
-        audit=audit,
-        typed=_typed(_record_of(text)),
-    )
+    with _scanned():
+        judged = guard.verdict(
+            earlier,
+            frontmatter,
+            body,
+            actor,
+            audit=audit,
+            typed=_typed(_record_of(text)),
+        )
     write_steps.step("guard")
     if audit or not judged.ok:
         return judged
@@ -691,7 +721,7 @@ def _texts(field: str, value: Any) -> list[str]:
 
 def _marked(body: str, marker: str, heading: str, inner: str, *, after: str = "") -> str:
     """`body` with the section between `marker`'s comments holding `inner`, which a body without the section gets appended."""
-    section = re.compile(rf"(<!-- {marker}:BEGIN -->).*?(<!-- {marker}:END -->)", re.S)
+    section = re.compile(rf"(<!-- {marker}:BEGIN -->).*?(<!-- {marker}:END -->)", re.DOTALL)
     if section.search(body):
         return section.sub(lambda found: f"{found[1]}{inner}{found[2]}", body, count=1)
     return body.rstrip("\n") + f"\n\n## {heading}\n{after}<!-- {marker}:BEGIN -->{inner}<!-- {marker}:END -->\n"
@@ -706,7 +736,7 @@ def _set_text(body: str, field: str, value: Any) -> str:
                 rf"\n*^## {heading}[ \t]*\n\s*<!-- SECTION:{name}:BEGIN -->.*?<!-- SECTION:{name}:END -->[ \t]*\n?",
                 "\n",
                 body,
-                flags=re.M | re.S,
+                flags=re.MULTILINE | re.DOTALL,
             ).rstrip("\n")
             + "\n"
         )
@@ -761,11 +791,11 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
 def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
     """`changes` with the Start Criteria they store: their own and the `operator_answer` one of the ask they carry."""
     ask = changes.get("ask")
-    question = ask.get("question") if isinstance(ask, Mapping) else None
-    if not question and "startCriteria" not in changes:
+    ask = ask if isinstance(ask, Mapping) and ask.get("question") else None
+    if not ask and "startCriteria" not in changes:
         return changes
     held = frontmatter.get("start_criteria") or []
-    return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), question)}
+    return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), ask)}
 
 
 def _append_notes(body: str, text: str) -> str:
@@ -1055,7 +1085,8 @@ def _editor(
     empty priority, milestone, profile or type and an empty references, documentation or modified-files list removes its
     key, a status is spelled as its lane is, a checklist item without a number is new, and `link` reads a doc id in the
     documentation list as its file. A move to the `attention` lane with comment text also writes that text as the task's
-    `## Needs attention` section, the reason the lane's guard reads. `planReason` is no field: a plan rewritten on a task
+    `## Needs attention` section, the reason the lane's guard reads. `answer` is no field: the operator's answer meets
+    the stored question's `operator_answer` criterion. `planReason` is no field either: a plan rewritten on a task
     outside the `unstarted` lanes needs one, and the History records it. A completed task edited into a lane other than `done`
     leaves the archive.
     """
@@ -1072,7 +1103,8 @@ def _editor(
             changes = {**changes, "needsAttention": reason, "ask": _parsed(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
-        changes = {field: value for field, value in changes.items() if field != "planReason"}
+        answer = changes.get("answer")
+        changes = {field: value for field, value in changes.items() if field not in ("planReason", "answer")}
 
         def apply(frontmatter: dict, body: str) -> str:
             if "plan" in changes and not plan_reason:
@@ -1090,16 +1122,16 @@ def _editor(
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
-            # the operator's answer, whose comment records the proven `Operator answer (...)` line that releases the task.
-            answered = any(criteria.proves_answer(text) for text in texts)
+            # the operator's answer, which releases the task.
+            answered = answer is not None
             ungated = not criteria.waits(frontmatter.get("start_criteria") or []) and not _strings(
                 frontmatter.get("dependencies")
             )
             if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
-            # A follow-up ask replaced the question this edit's comment answers, so the new one stays unmet.
-            if criteria.questions(frontmatter.get("start_criteria") or []) == held_question:
-                criteria.meet_answer(frontmatter.get("start_criteria") or [], texts)
+            # A follow-up ask replaced the question this edit's answer answers, so the new one stays unmet.
+            if answer is not None and criteria.questions(frontmatter.get("start_criteria") or []) == held_question:
+                criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
             for text in texts:
                 if len(text) > COMMENT_CAP:
                     raise ValueError(
@@ -1379,7 +1411,7 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
         return (
             shelf.spelled[key]
             if key in shelf.spelled
-            else shelf.spelled.get(migrations.get(key or held.casefold(), ""))
+            else shelf.spelled.get(migrations.get(key or status_key(held), ""))
         )
 
     def lacked(task: str, held: str) -> Written:
@@ -1512,7 +1544,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
 
 def _next_id(view: TaskView, prefix: str, retired: _Retired) -> str:
     """`<prefix>-N` with N one past the highest on the board, its completed, archived and retired tasks included."""
-    number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.I)
+    number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.IGNORECASE)
     highest = max(retired.highest(number), view.highest(prefix))
     return f"{prefix}-{highest + 1}"
 
@@ -1661,21 +1693,22 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     link = _doc_linker(docs_index)
     restore_doc = native_docs.restorer(root, docs_index)
     migrations: Mapping[str, str] = {}
-    labelled: Mapping[str, str] = {}
+    states: Mapping[str, Mapping[str, Any]] = {}
     if "machine" in settings:
         document = read_document(base / str(settings["machine"]))
         migrations = document.get("migrations", {})
-        labelled = {name: spec["label"] for name, spec in document.get("states", {}).items() if spec.get("label")}
+        states = document.get("states", {})
     retired = _Retired()
     view = TaskView()
-    # A board with no stored policy runs no policy code: no guard, profile cell or lane label.
-    guards, matrix, lanes = (guards_of(rows), profile_matrix(rows), rows.lanes) if rows is not None else ([], {}, ())
+    # A board with no governing policy runs no rule code: no guard.
+    guards = guards_of(rows) if rows is not None else []
+    matrix = settings.get("default_profiles", {})
     guard = Guard(
         rules.load(guards),
         _state_from(view),
         pull_of=_pull_of(retired),
         linked=_linked(retired),
-        types=_types(settings),
+        types=get_args(TaskType),
         effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
         warn_actors=_warn_actors(settings),
         dependencies_of=view.dependencies_of,
@@ -1733,7 +1766,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         settings,
         base,
         surfaces,
-        tuple(lane.label or labelled.get(lane.name, lane.name) for lane in lanes if lane.role),
+        _statuses(states),
     )
 
     history = TaskHistory(made.roles.key_of)
@@ -1743,14 +1776,13 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         log: EventLog,
         *,
         drawn: Mapping[str, dict] | None = None,
-        search: SearchIndex | None = None,
         docs: bool = False,
     ) -> None:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
         if docs:  # a doc file added on disk since the last start gets its row
             native_doc_import.import_files(root, docs_index)
-        history.attach(log.engine, drawn=drawn, search=search)
+        history.attach(log.engine, drawn=drawn)
         view.attach(log.engine)
         prime()  # the first id read searches every retired text: no create waits on it
         if settings.get("complete_done"):
@@ -1869,6 +1901,12 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
             return {lane: held[3][lane] for lane in lanes}
 
     return standing
+
+
+def _statuses(states: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+    """The status each labelled, non-final state of the Board machine spells, a hidden one after the rest."""
+    lanes = [spec for spec in states.values() if spec.get("label") and not spec.get("final")]
+    return tuple(spec["label"] for spec in sorted(lanes, key=lambda spec: bool(spec.get("hidden"))))
 
 
 def _state_from(view: TaskView) -> Callable[[str], str | None]:

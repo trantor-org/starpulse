@@ -13,7 +13,6 @@ import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.projector import BATCH, Projector
@@ -26,7 +25,9 @@ __all__ = ["main", "replay"]
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Replay the Tasks the call names in the store the config names; 0 once they are replaced."""
-    parser = argparse.ArgumentParser(prog="starpulse replay", description="fold named Tasks' rows again from their History")
+    parser = argparse.ArgumentParser(
+        prog="starpulse replay", description="fold named Tasks' rows again from their History"
+    )
     parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
     parser.add_argument("--task", action="append", default=[], help="replay this Task; repeatable")
     parser.add_argument("--first", type=int, help="replay the Tasks with an Event at or after this position")
@@ -60,13 +61,12 @@ def replay(
     last: int | None = None,
 ) -> list[str]:
     """Replace the row of each Task in `tasks`, and of each with an Event at a position from `first` to `last`, with one
-    folded from its whole History, and its search row; the Tasks replaced."""
+    folded from its whole History; the Tasks replaced."""
     engine = store_engine(url)
     try:
         store = EventStore(engine)
         named = {*tasks, *_ranged(store, first, last)}
-        search = SearchIndex.open(engine)
-        return Projector(engine, store, search, log=EventLog(url, engine=engine), drawn=machines).rebuild(named)
+        return Projector(engine, store, log=EventLog(url, engine=engine), drawn=machines).rebuild(named)
     finally:
         engine.dispose()
 

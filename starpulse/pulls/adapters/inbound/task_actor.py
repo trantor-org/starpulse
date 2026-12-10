@@ -61,8 +61,6 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.markdown import (
-    ANSWER_COMMENT,
-    answer_session,
     attention_reason,
 )
 from starpulse.board.model.rollup import checks_verdict
@@ -109,7 +107,6 @@ from starpulse.pulls.model.task_actor.derivation import (
     FAULT_NEXT,
     TERMINAL,
     epoch,
-    successor_url,
 )
 
 if TYPE_CHECKING:  # annotation only: the pull store and the event log open the database stack
@@ -149,6 +146,12 @@ HOLDER_RESUME = "HOLDER_RESUME"
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 _REFUSAL_CHARS = 300
+
+
+def _refusal_step(refusal: str) -> str:
+    return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
+
+
 _CRITERION_CHARS = 200
 #: The deliver states after its pull request opened.
 _DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
@@ -460,7 +463,7 @@ class TaskActor:
         read: TaskReader = lambda _task: None,
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         idle: Callable[[str, str], None] | Literal["in-process"] | None = None,
-        resume: Callable[[str], None] | None = None,
+        resume: Callable[..., None] | None = None,
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
         session_gone: Callable[[str], bool] = lambda _session: False,
@@ -481,7 +484,6 @@ class TaskActor:
         head: Callable[[str, int], str | None] | None = None,
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
         checks: Callable[[dict[str, Any]], None] | None = None,
-        closing: Callable[[str, int], Sequence[str] | None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
         create: Callable[[str, str], str | None] | None = None,
@@ -499,13 +501,6 @@ class TaskActor:
         #: Each incident type's default scope (`[bridge.incidents.<type>]`).
         self._incidents = incidents
         self._main_green = main_green
-        #: Reads the comments of a pull request that closed unmerged, whose closing one may name the merged pull request
-        #: that superseded it; None reads none. Per pull request, the stored record's `updatedAt` it was read at and the
-        #: comments, None while the read runs off the lock: a read that fails or answers None reads as no comment.
-        self._closing = closing
-        # a closed pull request's version, its newest comment naming a successor, and whether that read stands
-        self._closings: dict[str, tuple[str, tuple[str, ...] | None, bool]] = {}
-        self._successors: dict[str, str] = {}  # each closed pull request's named successor, watched for its merge
         #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read
         #: or a read that left them pending, for a record that holds no rollup or a pending one: an event lost before it was
         #: stored leaves none, and a rollup GitHub settled while its event was skipped (a read-model refold), dropped or
@@ -1313,13 +1308,9 @@ class TaskActor:
             # an answer out of Needs attention is no new delivery: work merged while parked stays shipped
             if agent["state"] == roles.working and left != roles.attention:
                 kept["work_floor"] = entered
-                kept["open_at_floor"] = [
-                    url
-                    for url in agent.get("prs", ())
-                    if (record := pull_record(self._store, url)) and record["state"] == "OPEN"
-                ]
+                kept["floor_summary"] = (agent.get("final_summary") or "").strip()
             elif agent["state"] not in (roles.working, roles.attention):
-                kept["work_floor"] = kept["open_at_floor"] = None
+                kept["work_floor"] = kept["floor_summary"] = None
             self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
         self._watch(name, agent)
         for url in agent.get("prs", ()):
@@ -1691,10 +1682,7 @@ class TaskActor:
     def _read_pulls(self) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""
         touched = self._link_branches() | self._link_incident_fixes()
-        watched = {url: set(names) for url, names in self._by_pr.items()}
-        for closed, successor in self._successors.items():  # its merge closes the tasks the closed one asked about
-            watched.setdefault(successor, set()).update(self._by_pr.get(closed, ()))
-        for url, names in watched.items():
+        for url, names in tuple(self._by_pr.items()):
             if self._pull_states.get(url) != (state := self._pull_state(url)):
                 self._pull_states[url] = state
                 touched |= names
@@ -1924,48 +1912,6 @@ class TaskActor:
         except Exception:  # the in-memory answer still stands; the next version's read stores again
             logger.exception("task actor: cannot store whether %s#%s merges", repo, number)
 
-    def _closing_comments(self, url: str) -> tuple[str, ...] | None:
-        """The comments of `url`, a pull request that closed unmerged, at its stored version; None while their read runs
-        on a thread of its own, whose hand-in derives the tasks citing it."""
-        if not self._closing:
-            return ()
-        record = self._record(url)
-        version = record["updatedAt"] or ""
-        held = self._closings.get(url, ("", None, False))
-        shown = held[1] if held[0] == version else None
-        if held[0] == version and held[2]:
-            return shown
-        self._closings[url] = (version, shown, True)  # a read runs: a failed one is read again on the next derivation
-        threading.Thread(
-            target=self._settle_closing,
-            args=(url, version, record["repo"], record["number"], self._closing),
-            name="task-actor-closing",
-            daemon=True,
-        ).start()
-        return shown
-
-    def _settle_closing(
-        self, url: str, version: str, repo: str, number: int, read: Callable[[str, int], Sequence[str] | None]
-    ) -> None:
-        try:
-            comments = read(repo, number)
-        except Exception as error:  # a failed read shows as no comment, so the task is asked, and is read again
-            logger.warning("task actor: cannot read the comments of %s: %s", url, error)
-            comments = None
-        named = None if comments is None else tuple(text for text in comments if successor_url(text, repo))[-1:]
-
-        def settle() -> bool:
-            held = self._closings.get(url)
-            if not held or held[0] != version:
-                return False
-            shown = (held[1] or ()) if named is None else named
-            self._closings[url] = (version, shown, named is not None)
-            if named:
-                self._successors[url] = successor_url(named[0], repo) or ""
-            return shown != held[1]
-
-        self._hand_in(url, "closing read", settle)
-
     def _own_prs(self, agent: dict[str, Any]) -> list[str]:
         return agent["delivered"]
 
@@ -2099,7 +2045,7 @@ class TaskActor:
             target = self._moves.get((agent["state"], event))
             try:
                 held = FACTS.get(fact, lambda *_: None)(self._port, agent)
-                if held is not None and fact in _ASKS and self._answered(agent, held[1]):
+                if held is not None and fact in _ASKS and derivation.answer_to(agent, held[1]) is not None:
                     continue
             except Exception as error:
                 return self._fault(agent, f"fact {fact}", error)
@@ -2122,6 +2068,15 @@ class TaskActor:
             if (
                 released and fact not in _OWN_ENTRIES and self._park_on_covering(name)
             ):  # before it moves in to park again
+                return False
+            if (
+                released
+                and fact not in _OWN_ENTRIES
+                and not self._session_live(name)
+                and not self._room(name, "resume")
+            ):
+                logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
+                self._unsettled = True  # `capacity_changed` derives it again once room frees
                 return False
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
@@ -2554,13 +2509,10 @@ class TaskActor:
         its claim told the holder through the task topic, and a resume on top costs the answering session a turn."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            texts = self._comments(agent) if agent else None
-        # the move out of Needs attention comments after the answer it followed
-        moves = (derivation.DISPATCHED_NOTE, derivation.ANSWERED_NOTE)
-        newest = next((text for text in reversed(texts or ()) if not text.startswith(moves)), "")
-        if ANSWER_COMMENT.match(newest):
-            return
-        self.holder_settled(name)
+            answer = derivation.answer_key(agent) if agent else None
+            spent = answer is not None and self._memory.of(name).get("spent_answer") == answer
+        if not spent:
+            self.holder_settled(name)
 
     def rebooted(self, name: str, boot: float) -> None:
         """`name` lost its session to the host boot at `boot`, no fault of the task's: its one resume is whole again, once
@@ -2610,8 +2562,9 @@ class TaskActor:
             if wait_ended and name in self._awake:
                 return
             reentered = parked and entered
-            if not operators and self._memory.of(name).get("resumed") == _OPERATOR_RESUME:
-                self._memory.keep(name, resumed=None)  # Review's try, not the working lane's
+            if not operators and isinstance(self._memory.of(name).get("resumed"), str):
+                # a lane's mark, "operator" or an older "review"; the working lane's is True
+                self._memory.keep(name, resumed=None)
             owed = not operators and self._memory.has(name, "release_due")
             if owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
                 self._memory.keep(name, release_due=None, resumed=None)
@@ -2800,7 +2753,7 @@ class TaskActor:
             answered = False
             if parked and not rebound:
                 key = derivation.answer_key(agent)
-                answered = key is not None and not same_session(session, answer_session(key))
+                answered = key is not None and not same_session(session, derivation.answer_session(agent))
                 if not answered and _unstarted_why(session) in derivation.question(agent):
                     logger.info(
                         "task actor: a dispatch of %s to %s was not acted on: the replay of the dispatch it is parked for"
@@ -2859,7 +2812,9 @@ class TaskActor:
         answer being progress no earlier resume answered. One citing the holder's own session tells nobody."""
         with self._lock:
             blocked = self._park_on_covering(name) or bool(self._covering_blockers(name))  # parked now, or already
-        if same_session(self._holder(name), answer_session(section)):
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if agent and same_session(self._holder(name), derivation.answer_session(agent)):
             return
         if self._idle is None or self._port.alive(name) is not False:
             self._wake_answered(name)
@@ -3152,8 +3107,9 @@ class TaskActor:
         return parked, locked
 
     def start_failed(self, only: str = "") -> None:
-        """A Ready task, or an In Progress one the operator started, could not be started: park it in Needs
-        attention with the reason, then take the failure back. A task that left those lanes meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
+        """A Ready task, an In Progress one the operator started, or a Review one a policy's session start failed for, could not
+        be started: park it in Needs attention with the reason, then take the failure back. A task that left those lanes
+        meanwhile keeps its lane. A retry after a locked board names its `only` task, so a
         lock that persists never multiplies the scan's timers."""
         if self._log is None:
             return
@@ -3162,9 +3118,10 @@ class TaskActor:
                 continue
             with self._lock:
                 agent = self._feed.task(name, lean=True)
+                roles = self._feed.roles
                 if (
                     agent is not None
-                    and agent["state"] in (self._feed.roles.ready, self._feed.roles.working)
+                    and agent["state"] in (roles.ready, roles.working, roles.review)
                     and not start_requests.held_elsewhere(reason)  # the task runs: nothing to park
                     and not self._attend(
                         name,
@@ -3201,9 +3158,12 @@ class TaskActor:
             return True
         self._blocked.add(name)
         self._await_headroom(start_requests.waiting(self._log)[name]["dimension"])
-        # the card draws "waiting for room" from its own read; a working holder waits for none
+        # the card draws "waiting for room" from its own read; a working holder waits for none. A session that ended
+        # with a tool use its last event heard leaves the name in `_awake`, so an ended placement overrules it.
+        placed = self._feed.machine_task(HARNESS_MACHINE, name)
+        working = name in self._awake and not (placed and placed["state"] == "ended")
         with self._lock:
-            self._memory.keep(name, slot_wanted=None if name in self._awake else True)
+            self._memory.keep(name, slot_wanted=None if working else True)
         return False
 
     def _await_headroom(self, dimension: str) -> None:
@@ -3272,8 +3232,17 @@ class TaskActor:
             self._send_pick(name)
         elif verb == _LIMIT:
             self._send_limit(name)
+        elif self._released_waiting(name):
+            with self._lock:
+                self.touch([TaskTouched(name, Trigger.ON_IDLE, "room")])  # derives the release again, now admitted
         else:
             self.holder_ended(name)
+
+    def _released_waiting(self, name: str) -> bool:
+        """Whether `name` is still in Waiting, its release held for room."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        return agent is not None and agent["state"] == self._feed.roles.waiting
 
     def _send_launch(self, name: str) -> None:
         """Start a session on an unheld task the operator moved to In Progress, once Sessions has room for it."""
@@ -3300,7 +3269,9 @@ class TaskActor:
 
         def act() -> None:
             try:
-                policy.run(entry, moment, self.policy_start)
+                # The task may have moved while this waited its turn or was retried: act on it as it stands now.
+                if fresh := policy.resolve(entry):
+                    policy.run(entry, fresh, self.policy_start)
             except Exception as error:
                 if "database is locked" in str(error):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -3352,8 +3323,11 @@ class TaskActor:
         row = usage_limits.stopped(log).get(name)
         with self._lock:
             now = self._feed.task(name, lean=True)
-        if row is None or now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
-            self._end_limit(name, log)
+        if row is None:
+            self._stop_waiting(name)
+            return
+        if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+            self._end_limit(name, log, row)
             return
         waited = name in start_requests.waiting(log)  # a second stop while it waits says nothing new
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
@@ -3366,11 +3340,11 @@ class TaskActor:
             if not waited:
                 self._apply(name, {}, wait)
         else:
-            self._end_limit(name, log)
+            self._end_limit(name, log, row)
 
-    def _end_limit(self, name: str, log: EventLog) -> None:
+    def _end_limit(self, name: str, log: EventLog, row: dict[str, Any]) -> None:
         self._stop_waiting(name)
-        usage_limits.settle(log, name)
+        usage_limits.settle(log, name, row["at"])
 
     def _send_pick(self, name: str) -> None:
         """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the
@@ -3498,8 +3472,9 @@ class TaskActor:
         """What the board observed of a task that went idle with no progress, for the ask that names it."""
         if self._own_prs(agent):
             return "its linked pull request has not changed since the nudge, so nothing moved it"
-        phase = self._feed.machine_task("deliver", name)  # lane-rule: the deliver phase declares no role to find it by
-        shipped = f"its deliver is at {phase['state']}" if phase else "no deliver ran"
+        delivery = self._feed.delivery_phase
+        phase = self._feed.machine_task(delivery, name) if delivery else None
+        shipped = f"its {delivery} is at {phase['state']}" if phase else f"no {delivery or 'delivery'} ran"
         return f"{shipped} and no pull request has its branch, so nothing shipped"
 
     def _asking(self, name: str) -> bool:
@@ -3548,11 +3523,14 @@ class TaskActor:
             self._start_session_of(name)
 
     def _start_session_of(self, name: str) -> None:
-        """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, which takes
-        a dead holder's claim and leaves the task in its lane."""
+        """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, whose
+        new session the resumer pins in place of a dead holder, leaving the task in its lane."""
         if self._resumer is None:
             raise ValueError("no session-start service is configured")
-        self._resumer(name)
+        if refusal := self._refused.get(name):  # an unheld task's resume is told why its Review move was refused
+            self._resumer(name, text=_refusal_step(refusal))
+        else:
+            self._resumer(name)
 
     def _wake_released(self, name: str, lane: str | None) -> None:
         """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
@@ -3574,7 +3552,7 @@ class TaskActor:
         """What a holder is woken with: the recorded Review refusal, else its open phase and state, then each open
         criterion by number and text."""
         refusal = self._refused.get(name)
-        step = f"{refusal[:_REFUSAL_CHARS]}; fix it and push" if refusal else self._phase_step(name)
+        step = _refusal_step(refusal) if refusal else self._phase_step(name)
         if opened := open_criteria(agent.get("criteria", ())):
             step += "; open criteria: " + "; ".join(f"#{n} {text[:_CRITERION_CHARS]}" for n, text in opened)
         return step
@@ -3652,17 +3630,20 @@ class TaskActor:
         options: Sequence[str] = DEFAULT_OPTIONS,
         again: Callable[[], None] | None = None,
     ) -> bool:
-        """Park `name` in Needs attention; False only when the board's lock held the write up; `again` retries it."""
+        """Park `name` in Needs attention; False only when the board's lock held the write up. `again` retries it; with
+        none, the park itself is tried again while the task stays in its lane, a derive being no retry of an event's park."""
         agent = self._feed.task(name, lean=True)
         attention = self._feed.roles.attention
         if agent is None or attention is None:
             return True
+        lane, explicit = agent["state"], again is not None
+        again = again or (lambda: self._attend_again(name, lane, why, what, ask, options))
         conflicting = derivation.pr_conflicting(self._port, agent)
         reason = attention_reason(
             f"{name} {what}",
-            why,
+            f"{why}. {conflicting[1]} Rebase it on origin/main first" if conflicting else why,
             options,
-            f"{conflicting[1]} Rebase it on origin/main first. {ask}" if conflicting else ask,
+            ask,
         )
         written = self._apply(
             name,
@@ -3672,7 +3653,16 @@ class TaskActor:
         )
         if not written.ok and not written.transient:
             self._unmoved(name, f"{name} {what}: {why}: not parked: {written.output}")
+        longest = max(LOCK_BACKOFF_S, default=None)
+        if written.transient and not explicit and longest is not None and name not in self._lock_tries:
+            _later(longest, again)  # the backoffs ran out with no timer armed: a lock that long retries
         return not written.transient
+
+    def _attend_again(self, name: str, lane: str, why: str, what: str, ask: str, options: Sequence[str]) -> None:
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and agent["state"] == lane:
+                self._attend(name, why, what, ask, options)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
         name = data["id"]
@@ -3743,9 +3733,8 @@ class TaskActor:
                 found = PULL_URL.fullmatch(url)
                 event = "pull request record" if not state else "mergeable" if unjudged else "checks"
                 return {"event": event, **({"pr": int(found[2])} if found else {})}
-        delivery = self._feed.machine_task(
-            "deliver", name
-        )  # lane-rule: the deliver phase declares no role to find it by
+        opening = self._feed.delivery_phase
+        delivery = self._feed.machine_task(opening, name) if opening else None
         if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
             return {"event": "deliver machine"}
         for machine in self._awaiting:
@@ -3782,14 +3771,6 @@ class TaskActor:
     def _texts(self, agent: dict[str, Any]) -> list[str]:
         comments = (self._read(agent["id"]) or {}).get("comments") or []
         return [str(comment.get("text") or "") for comment in comments]
-
-    def _answered(self, agent: dict[str, Any], ask: str) -> bool:
-        """Whether the operator already answered this very ask: an `Operator answer` comment follows the last time the
-        task carried `ask`, so parking the task on it again would put the question to them twice. A new ask (another
-        pull request, another reason) is a new question."""
-        texts = self._texts(agent)
-        asked = [index for index, text in enumerate(texts) if text.strip() == ask.strip()]
-        return bool(asked) and any(ANSWER_COMMENT.match(text) for text in texts[asked[-1] + 1 :])
 
     def _write(
         self,

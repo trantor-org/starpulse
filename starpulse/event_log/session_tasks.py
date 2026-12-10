@@ -1,23 +1,65 @@
 """The task each session was dispatched to: the board binds a session to a task as it publishes the dispatch, and the
-session's spend bills to it. A session keeps its first binding, and one the board never dispatched has none."""
+session's spend bills to it. A session keeps its first binding, and one the board never dispatched has none. The row
+also holds the session's newest dispatch, which is where a restart reads whether a task was ever dispatched to and
+which dispatch its session has not ended."""
 
-from sqlalchemy import Connection, Engine, select
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import TypeAdapter
+from sqlalchemy import Connection, Engine, or_, select
 from sqlalchemy.dialects import sqlite
 
+from starpulse.contracts.harness import Harness, SessionId
+from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import session_tasks
 
-__all__ = ["bind", "bound"]
+__all__ = ["bind", "bound", "newest_dispatch", "started"]
+
+_SESSION = TypeAdapter(SessionId)
 
 
-def bind(engine: Engine, harness: str, session: str, task: str, at: float | None = None) -> None:
-    """Bind `session` of `harness` to `task`, dispatched at `at`, unless it is bound already. A blank `session` binds nothing."""
+def bind(
+    engine: Engine,
+    harness: str,
+    session: str,
+    task: str,
+    at: float | None = None,
+    profile: str | None = None,
+    dispatch: Mapping[str, Any] | None = None,
+) -> None:
+    """Bind `session` of `harness` to `task`, dispatched at `at` on the `profile` its start carried, unless it is bound
+    already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
+
+    A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
+    session bound to the task already takes it in place of its last."""
     if not session:
         return
+    newest = (
+        {
+            "dispatch_name": dispatch.get("session"),
+            "replaces": dispatch.get("replaces"),
+            "rebind": bool(dispatch.get("rebind")),
+            "dispatched_at": at,
+        }
+        if dispatch is not None
+        else {}
+    )
+    insert = sqlite.insert(session_tasks).values(
+        harness=Harness(harness).value,
+        session=_SESSION.validate_python(session),
+        task=task,
+        at=at,
+        profile=profile or None,
+        **newest,
+    )
     with engine.begin() as db:
         db.execute(
-            sqlite.insert(session_tasks)
-            .values(harness=harness, session=session, task=task, at=at)
-            .on_conflict_do_nothing()
+            insert.on_conflict_do_update(
+                index_elements=["harness", "session"], set_=newest, where=session_tasks.c.task == task
+            )
+            if newest
+            else insert.on_conflict_do_nothing()
         )
 
 
@@ -30,3 +72,35 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
         )
     ).first()
     return (None, None) if row is None else (row.task, row.at)
+
+
+def _of(task: str) -> Any:
+    return or_(session_tasks.c.task == task, session_tasks.c.task == task_uuid.of(task))
+
+
+def started(engine: Engine, task: str) -> bool:
+    """Whether a session was ever dispatched to `task`."""
+    found = select(session_tasks.c.session).where(_of(task), session_tasks.c.dispatched_at.is_not(None)).limit(1)
+    with engine.connect() as db:
+        return db.execute(found).first() is not None
+
+
+def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:
+    """`{session, replaces, rebind, at}` of the newest dispatch to `task` after `since` and up to `until`, else None."""
+    c = session_tasks.c
+    found = (
+        select(c.dispatch_name, c.replaces, c.rebind, c.dispatched_at)
+        .where(_of(task), c.dispatched_at <= until, c.dispatched_at > since)
+        .order_by(c.dispatched_at.desc())
+        .limit(1)
+    )
+    with engine.connect() as db:
+        row = db.execute(found).first()
+    if row is None:
+        return None
+    return {
+        "session": row.dispatch_name or "",
+        **({"replaces": row.replaces} if row.replaces else {}),
+        **({"rebind": True} if row.rebind else {}),
+        "at": row.dispatched_at,
+    }

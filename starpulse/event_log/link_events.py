@@ -13,7 +13,6 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.wake import StopEvent
-lazy from starpulse.event_log.event_log import Tail
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry, EventLog
@@ -48,6 +47,8 @@ def follow(
         except Exception:  # an ask that fails is dropped, and its sender stops waiting for the answer
             logger.exception("%s: answering %s failed", stream, entry.fields.get("request"))
 
-    thread = threading.Thread(target=Tail.live(log, stream).run, args=(handle, stop), name=name, daemon=True)
+    thread = threading.Thread(
+        target=log.read(name, [stream], live=True).run, args=(handle, stop), name=name, daemon=True
+    )
     thread.start()
     return thread

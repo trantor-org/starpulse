@@ -46,7 +46,7 @@ def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
 
     def change(request: Request) -> HarnessConfig:
-        return put_harnesses(client(request), whole(request), settings)
+        return put_harnesses(client(request), whole(request), settings, api.services.scheduler)
 
     return [
         ReadRoute("/doctor", doctor, op=Op("The contract report", BODIES["doctor"])),

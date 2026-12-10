@@ -33,7 +33,6 @@ if TYPE_CHECKING:
         role_of,
         writers_of,
     )
-    from starpulse.machine_engine.model.replay import Report, Violation, check_events, check_lanes
     from starpulse.machine_engine.model.runner import Machine as RunningMachine
     from starpulse.machine_engine.model.runner import State, Transition, machine_class
     from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
@@ -72,10 +71,6 @@ _EXPORTS = {
     "refuse_unlisted": ("starpulse.machine_engine.model.machine_definition", "refuse_unlisted"),
     "role_of": ("starpulse.machine_engine.model.machine_definition", "role_of"),
     "writers_of": ("starpulse.machine_engine.model.machine_definition", "writers_of"),
-    "Report": ("starpulse.machine_engine.model.replay", "Report"),
-    "Violation": ("starpulse.machine_engine.model.replay", "Violation"),
-    "check_events": ("starpulse.machine_engine.model.replay", "check_events"),
-    "check_lanes": ("starpulse.machine_engine.model.replay", "check_lanes"),
     "Qualify": ("starpulse.machine_engine.model.workflow_names", "Qualify"),
     "RunningMachine": ("starpulse.machine_engine.model.runner", "Machine"),
     "State": ("starpulse.machine_engine.model.runner", "State"),
@@ -99,18 +94,14 @@ __all__ = [
     "MachineDefinitionError",
     "Path",
     "Qualify",
-    "Report",
     "RunningMachine",
     "State",
     "Step",
     "TraceViolation",
     "Transition",
     "Verdict",
-    "Violation",
     "Writer",
     "bypasses",
-    "check_events",
-    "check_lanes",
     "conform",
     "describe",
     "dominators",

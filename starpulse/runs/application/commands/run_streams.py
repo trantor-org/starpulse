@@ -10,16 +10,15 @@ from typing import Any
 
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log import readers
+from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.store import EventStore, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.wake import StopEvent
 from starpulse.runs.model import run_events
 
 SUBJECT = "run"
 #: The writer of an entry no producer posted: a run adapter's.
 ADAPTER = "adapter"
-#: The checkpoint name of the position `record_run_streams` has reached in `runs:events`.
-CHECKPOINT = "run-streams"
 
 
 class RunStreams:
@@ -73,19 +72,11 @@ class RunStreams:
 
 
 def record_run_streams(streams: RunStreams, log: EventLog, stop: StopEvent) -> None:
-    """Copy the log's run entries into `streams` until `stop`, from the entry after the last one recorded (the oldest retained when none).
+    """Copy the log's run entries into `streams` until `stop`, from the entry after the last one its durable reader acked.
 
-    The position is kept after every entry, so a restart does not read each retained entry's stream again. An entry
-    read twice (a transient failure, a crash between the append and the save) repeats nothing: `RunStreams.record` skips
-    an entry the stream holds. A database that cannot be reached is the sink down, not the entry bad, so the entry is
-    read again on the next poll.
+    An entry read twice (a transient failure, a crash between the append and the ack) repeats nothing:
+    `RunStreams.record` skips an entry the stream holds. A database that cannot be reached is the sink down, not the
+    entry bad, so the entry is tried again.
     """
-    checkpoints = log.checkpoints
-    position, _ = checkpoints.load(CHECKPOINT)
-    tail = log.tail(run_events.STREAM, after=position)
-
-    def record(entry: Entry) -> None:
-        streams.record(entry.event_id, entry.fields)
-        checkpoints.save(CHECKPOINT, entry.id)
-
-    tail.run(record, stop, transient=(OperationalError,))
+    reader = log.read(readers.RUN_STREAMS, [run_events.STREAM])
+    reader.run(lambda entry: streams.record(entry.event_id, entry.fields), stop, transient=(OperationalError,))

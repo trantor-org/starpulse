@@ -18,7 +18,7 @@ from urllib.parse import quote
 import yaml
 
 from starpulse.contracts.adapters import RunsSink, RunStatus
-from starpulse.event_log.event_log import EventLog, Tail
+from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
 from starpulse.runs.adapters.outbound.resync import follow_resync
@@ -109,7 +109,11 @@ def _graph(definition: dict, ran: list[dict]) -> list[dict]:
     steps: list[dict] = []
     taken: set[int] = set()
     for key, name, needs in jobs:
-        mine = [j for j in ran if j["name"] in (name, key) or (j["name"] not in declared and j["name"].startswith(f"{name} ("))]
+        mine = [
+            j
+            for j in ran
+            if j["name"] in (name, key) or (j["name"] not in declared and j["name"].startswith(f"{name} ("))
+        ]
         taken.update(j["id"] for j in mine)
         steps.extend(_job_steps(name, [named.get(n, n) for n in needs], mine))
     for job in ran:
@@ -346,7 +350,9 @@ def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = Non
     reader = GitHubRuns(runs, Repository(transport, repo))
 
     def read() -> None:
-        tail = Tail.live(log, run_events.STREAM)  # before the listing: what it holds is not replayed
+        tail = log.read(
+            "github-runs", [run_events.STREAM], live=True
+        )  # before the listing: what it holds is not replayed
         reader.reconcile()
         tail.run(lambda entry: reader.handle_entry(str(entry.id), entry.fields), stop)
 

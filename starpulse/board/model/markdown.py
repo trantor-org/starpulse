@@ -54,34 +54,11 @@ ARCHIVED_PREFIX = "Archived:"
 DEPENDENCY_REMOVED = "Removed dependency on"
 #: The line a close with a reason ends on: who asked, written by the server.
 REQUESTED_BY = "Requested by:"
-NO_MERGE = "No merge needed:"
 #: A comment the reopening check writes once its failure clears without a change: the earlier merge is the delivery again.
 REOPEN_CLEARED = "Reopen cleared:"
 #: The opener of the comment a close to Done with a reason writes, its reason after it and a
 #: `REQUESTED_BY` line naming the writer: a board's Done guard may admit a close only beside it.
 CLOSE_REASON = "Closed with a reason:"
-#: A comment recording the operator's answer: `backlog-task answer`'s line, or the audit comment of a relayed answer.
-ANSWER_COMMENT = re.compile(r"\W*Operator answer\b")
-#: What precedes an answer's choice: its opening words, or the option a relayed decision card names `Chosen:`.
-_CHOICE = r"\A\W*Operator answer\b(?:\s*(?:\([^)]*\))?:|.*?(?<!Not )\bChosen:)\s*"
-#: An answer comment choosing to archive.
-ARCHIVE_ANSWER = re.compile(_CHOICE + r"archive\b", re.IGNORECASE | re.DOTALL)
-#: An answer comment choosing to redeliver.
-REDELIVER_ANSWER = re.compile(_CHOICE + r"redeliver\b", re.IGNORECASE | re.DOTALL)
-#: An answer comment choosing to wait.
-WAIT_ANSWER = re.compile(_CHOICE + r"wait\b", re.IGNORECASE | re.DOTALL)
-
-#: A transcript-proven citation, `{harness}:{session}#{uuid}` with the session captured: an `agent:` one is an agent's own words.
-PROVEN_CITATION = r"(?!agent:)\w+:([\w-]+)#[\w-]+"
-_OPERATOR_ANSWER = re.compile(rf"(?m)^Operator answer \({PROVEN_CITATION}\): ")
-
-
-def answer_session(answer: str) -> str:
-    """The session the last `Operator answer` line of an answer comment cites, else empty."""
-    cited = _OPERATOR_ANSWER.findall(answer)
-    return cited[-1] if cited else ""
-
-
 _BLOCKER = re.compile(r"Blocker:\s*\w")
 _OPTIONS = re.compile(r"Options:\s*\w")
 

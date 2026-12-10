@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from starpulse.board.model.feed.shared import BoardStore, logger
+from starpulse.event_log import readers
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -40,31 +41,20 @@ class InstanceRuns:
 
 
 class Followed(Protocol):
-    """What `follow` needs of a feed: to be told the stream is not reached yet and where it ends."""
+    """What `follow` needs of a feed: to be told the stream is not reached yet."""
 
     def await_stream(self) -> None: ...
-
-    def expect(self, last_id: str) -> None: ...
 
 
 @runtime_checkable
 class Resumable(Protocol):
-    """A feed that keeps its state across restarts (`PushedRuns`), so a reader of its stream resumes after a cursor."""
+    """A feed that keeps its state across restarts (`PushedRuns`), so it restores what it saved before it reads its stream."""
 
-    def resume(self, store: BoardStore, stream: str, retained: Callable[[int], bool]) -> int | None: ...
+    def resume(self, store: BoardStore, stream: str) -> int | None: ...
 
     def keep_saved(self, stop: StopEvent, debounce: float = ...) -> None: ...
 
-
-def retained(log: EventLog, stream: str) -> Callable[[int], bool]:
-    """Whether the log still holds every `stream` row after a saved position: `Tail`'s gap rule, and a position the
-    log has not reached yet (the database was replaced) is no position of this log."""
-
-    def retained(after: int) -> bool:
-        oldest = log.oldest()
-        return oldest is not None and oldest - 1 <= after <= (log.last(stream) or 0)
-
-    return retained
+    def checkpoint(self) -> None: ...
 
 
 def follow(
@@ -77,23 +67,20 @@ def follow(
 ) -> threading.Thread:
     """Read `stream` of the event log into `feed` through `handle(entry_id, fields)` on a daemon thread and return it.
 
-    A feed that keeps its state (`Resumable`) restores the Board the last run saved in the log and reads only the
-    entries after the cursor it reflects, then keeps saving it until `stop`. With no saved Board, or one the log no
-    longer covers, the feed replays from the oldest entry the log retains: hourly reconciles keep the latest state
-    of every task inside the retention. The feed turns ready once the newest entry `stream` held when it started
-    has been read. While the database cannot be reached the feed is not ready and the start retries every
-    `RETRY_DELAY`; a later outage is `Tail.run`'s to retry. `stop` ends the reader.
+    The feed reads as the durable reader `readers.board_feed(stream)`, so it is given each entry published since the
+    last one it acked, and none before: the stream keeps nothing a consumer did not ask for. A feed that keeps its
+    state (`Resumable`) restores the state the last run saved in the log first, saves it after each batch and before the
+    batch is acked, and keeps saving it until `stop` (a prune changes it with no entry). While the database cannot be
+    reached the start retries every `RETRY_DELAY`; a later outage is `Reader.run`'s to retry. `stop` ends the reader.
     """
     feed.await_stream()
     stop = stop or StopEvent()
 
     def run() -> None:
-        after = None
         while not stop.is_set():
             try:
-                last = log.last(stream)
                 if isinstance(feed, Resumable):
-                    after = feed.resume(log.checkpoints, stream, retained(log, stream))
+                    feed.resume(log.checkpoints, stream)
                 break
             except Exception as exc:  # the database is unreachable; the next attempt retries
                 logger.warning("StarPulse: cannot reach the event log for %s, retrying: %s", stream, exc)
@@ -101,13 +88,14 @@ def follow(
                 stop.wait(RETRY_DELAY)
         else:
             return
-        feed.expect(str(last or 0))
         if isinstance(feed, Resumable) and not stop.is_set():  # a saver begun after `stop` is one nothing waits for
             threading.Thread(target=feed.keep_saved, args=(stop,), name="board-state", daemon=True).start()
-        # no cursor replays the whole retention
-
-        tail = log.tail(stream, after=after)
-        tail.run(lambda entry: handle(str(entry.id), entry.fields), stop)
+        reader = log.read(readers.board_feed(stream), [stream])
+        reader.run(
+            lambda entry: handle(str(entry.id), entry.fields),
+            stop,
+            after_batch=feed.checkpoint if isinstance(feed, Resumable) else None,
+        )
 
     thread = threading.Thread(target=run, name="board-feed", daemon=True)
     thread.start()

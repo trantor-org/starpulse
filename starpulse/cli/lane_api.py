@@ -94,7 +94,9 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         properties[key] = _resolved(document, parameter.get("schema", {}))
         if parameter.get("required"):
             required.append(key)
-    body = _resolved(document, operation.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {}))
+    body = _resolved(
+        document, operation.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
+    )
     whole = bool(body) and "properties" not in body
     if whole:
         properties[_BODY] = body

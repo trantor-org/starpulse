@@ -23,6 +23,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.wake import StopEvent
+from starpulse.pulls.adapters.inbound import pull_deliveries
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
     Publisher,
@@ -30,7 +31,6 @@ from starpulse.pulls.adapters.inbound.delivery import (
     follow_events,
     keep_metrics,
 )
-from starpulse.pulls.adapters.inbound import pull_deliveries
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -53,7 +53,6 @@ class Delivery:
         start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
         *,
         state: Bucket,
-        resume: bool = False,
     ) -> None:
         self._config = config
         self._state = state
@@ -62,8 +61,6 @@ class Delivery:
         self._stop = StopEvent()
         #: The task actor of the running loops, None while none runs.
         self._actor: Any = None
-        #: Whether the replay resumes after the cursor the replays before kept (`follow_events`).
-        self._resume = resume
 
     def start(self) -> None:
         """Start the loops of the running config, each ending when `stop` is called. Raises `ValueError` as
@@ -87,8 +84,7 @@ class Delivery:
         if projected:
             projection = RecordProjection(pulls, feed, projected)
             handlers = {MACHINE_STREAM: projection.handle, JOBS_STREAM: projection.handle_job}
-            follow_events(log, feed, handlers, stop, resume=self._resume)
-            self._resume = True  # a reload resumes after this replay's cursor
+            follow_events(log, feed, handlers, stop)
         self._actor = actor
         if actor:
             keep_metrics(log, lambda: actor.exposition() + pulls.timings.exposition(), stop, actor.turned)
@@ -171,13 +167,12 @@ def start(
     store = PullStore(log.engine)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
-    # a store that holds records was built by the replays before; a new or wiped one rebuilds from the whole retention.
-    # Read before any loop writes a record, `pull_deliveries.start` included.
-    resume = bool(store.repos())
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
-    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, resume=resume)
+    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state)
     if config.github:  # a delivery writes its record whether or not a task cites the pull request
-        pull_deliveries.start(config, log.engine, stop, store, log.signal_wake, delivery.merge_received, delivery.main_checked)
+        pull_deliveries.start(
+            config, log.engine, stop, store, log.signal_wake, delivery.merge_received, delivery.main_checked
+        )
     stop.listen(delivery.stop)
     delivery.start()
     if stop.is_set():  # `listen` does not call for a stop already set, and a stop during `start` met the old loops
@@ -196,6 +191,7 @@ def main(
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
+    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
     kept: Callable[[EventLog], None] | None = None,
@@ -210,6 +206,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = args.config.parent if args.config else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
+    relay(log, config)
     stop = StopEvent()
     state, saved = buckets(config)
     if kept is not None:

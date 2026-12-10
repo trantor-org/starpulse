@@ -25,7 +25,7 @@ from starpulse.runtime.hold import (
     boot_token,
 )
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
-from starpulse.runtime.nats_server import bridge_commands
+from starpulse.runtime.nats_server import CHILD, bridge_commands
 from starpulse.runtime.supervisor import Supervisor, intake_commands, worker_commands
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
@@ -92,7 +92,11 @@ def main(argv: list[str] | None = None) -> None:
     if adopted and "contexts" not in adopted:
         forget_old_starts(config, args)
     wiring.prepare(parser, args, config)
-    commands = {**worker_commands(args.config), **intake_commands(config, args.config), **bridge_commands(config, args.config)}
+    commands = {
+        **worker_commands(args.config),
+        **intake_commands(config, args.config),
+        **bridge_commands(config, args.config),
+    }
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
     # the github child and the contexts child are handed the webhook and Claude Code OTLP sockets, which outlive them: a
@@ -135,7 +139,12 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         supervisor.stop()
     if refused:  # the child printed the reason on the stderr it shares with this process
-        parser.exit(1, f"serve: the {refused[0]} worker refused the config\n")
+        why = (
+            "NATS is required and its server did not start"
+            if refused[0] == CHILD
+            else f"the {refused[0]} worker refused the config"
+        )
+        parser.exit(1, f"serve: {why}\n")
 
 
 if __name__ == "__main__":

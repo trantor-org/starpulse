@@ -2,15 +2,9 @@
 model and raises the `Refusal` of what it will not do."""
 
 from collections.abc import Callable, Mapping
-from hashlib import sha256
-from typing import Any
 
-from sqlalchemy import Connection
-
-from starpulse.board.adapters import policy_store
-from starpulse.board.model.policy_diff import policy_of
 from starpulse.contracts.api.dto.errors import Refusal, refusal
-from starpulse.contracts.api.dto.machine_definition import MachineRecord, PolicyRows
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage, MachineRow
 from starpulse.contracts.api.dto.requests import (
     ArchiveMachineOp,
@@ -22,7 +16,7 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.store.machine_registry import TASK_MACHINE, StaleBase, StrandedTasks, active_versions
+from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
@@ -42,21 +36,6 @@ def known_machines(documents: Callable[[], Documents] | None, store: MachineStor
 def stored_name(name: str, known: Documents) -> str:
     """The name the store keys `name` by: the one its document declares, as `review_fix.yaml` declares `ReviewFix`."""
     return str(known[name].get("name", name)) if name in known else name
-
-
-def _policy_version(db: Connection, machine: str) -> str | None:
-    """The policy version `machine`'s rows are at: only the Board's machine holds rows."""
-    return policy_store.version(db) if machine == TASK_MACHINE else None
-
-
-def _revision(definition: str | None, policy: str | None) -> str | None:
-    """The `hash` a record answers and a save names as its `base`: the definition's, or over a stored policy, one of both."""
-    return sha256(f"{definition} {policy}".encode()).hexdigest() if definition and policy else definition
-
-
-def _revising(machine: str) -> Callable[[Connection, str | None], str | None]:
-    """`_revision` of a definition hash and the policy rows `db`'s transaction sees for `machine`."""
-    return lambda db, definition: _revision(definition, _policy_version(db, machine))
 
 
 def _stored(store: MachineStore | None) -> Documents:
@@ -80,26 +59,21 @@ def machines_list(query: Mapping[str, list[str]], store: MachineStore | None) ->
 
 def record_inputs(store: MachineStore | None) -> object:
     """What `machine_record` reads, as a value that stays equal while its answer does, read without loading a definition
-    of the store's. The `policies` rows follow from it: the stored policy's version."""
-    return store.read(lambda db: (active_versions(db), keyed_ids(db), policy_store.version(db))) if store else None
+    of the store's."""
+    return store.read(lambda db: (active_versions(db), keyed_ids(db))) if store else None
 
 
-def machine_record(
-    name: str, policies: Callable[[], Mapping[str, Any]] | None, store: MachineStore | None
-) -> MachineRecord:
-    """`name`'s definition in the structured shape, the Board's with the governing `policies` rows, and the `hash` of
-    what the store runs it under, definition and rows; 404 for a name the store holds no active machine of."""
+def machine_record(name: str, store: MachineStore | None) -> MachineRecord:
+    """`name`'s definition in the structured shape and the `hash` of what the store runs it under; 404 for a name the
+    store holds no active machine of."""
     known = _stored(store)
     if name not in known:
         raise refusal(404, {"error": f"{name} is not a machine here"})
-    # Read before the rows: a policy written between the two makes this base stale, never one that covers unseen rows.
-    policy = store.read(lambda db: _policy_version(db, name)) if store else None
-    rows = policies() if policies and name == TASK_MACHINE else {}
     digest = store.active_hash(name) if store else None
     if store and digest:
         # the version the hash names, not one a write since replaced
         known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
-    return MachineRecord.model_validate(record(name, known, rows) | {"hash": _revision(digest, policy)})
+    return MachineRecord.model_validate(record(name, known) | {"hash": digest})
 
 
 def _held(store: MachineStore | None) -> MachineStore:
@@ -118,18 +92,6 @@ def _refusal(error: Exception) -> Refusal:
     return refusal(422, {"error": str(error)})
 
 
-def _written(
-    request: MachineRecord, known: Documents, replaces: str | None = None
-) -> tuple[dict[str, Any], Callable[[Any], None] | None]:
-    if request.policies and request.name != TASK_MACHINE:
-        raise ValueError(f"only the {TASK_MACHINE} machine holds policy rows")
-    doc = document(request, known, replaces)
-    if not request.policies:
-        return doc, None
-    policy = policy_of(PolicyRows.model_validate(request.policies).model_dump())
-    return doc, lambda db: policy_store.write(db, policy)
-
-
 def create_machine(
     request: MachineRecord, documents: Callable[[], Documents] | None, store: MachineStore | None
 ) -> MachineAccepted:
@@ -137,8 +99,8 @@ def create_machine(
     an active machine of the name, 422 for a definition or rows that do not validate."""
     store = _held(store)
     try:
-        doc, within = _written(request, known_machines(documents, store))
-        revision = store.create(doc, within, _revising(doc["name"]))
+        doc = document(request, known_machines(documents, store))
+        revision = store.create(doc)
     except (MachineDefinitionError, StaleVersion, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)
@@ -153,10 +115,10 @@ def put_machine(
     store = _held(store)
     try:
         known = known_machines(documents, store)
-        doc, within = _written(request, known, name)
+        doc = document(request, known, name)
         stored = stored_name(name, known)
         doc |= {"name": stored_name(request.name, known)}
-        revision = store.put(stored, doc, request.base, within, _revising(stored))
+        revision = store.put(stored, doc, request.base)
     except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)

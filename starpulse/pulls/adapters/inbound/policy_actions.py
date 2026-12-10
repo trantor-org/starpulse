@@ -18,12 +18,12 @@ from typing import Any
 
 from sqlalchemy import select
 
+from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, moved_by
+from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, chain_depth, chained, moved_by
 from starpulse.event_log import events, moments
-from starpulse.event_log.conformance_monitor import escape_label
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.fold import replay
@@ -35,11 +35,14 @@ from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
-__all__ = ["ACTIONS_METRIC", "Moment", "PolicyActions"]
+__all__ = ["ACTIONS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
 
 logger = logging.getLogger(__name__)
 
 ACTIONS_METRIC = "starpulse_policy_actions_total"
+SKIPPED_METRIC = "starpulse_policy_actions_skipped_total"
+#: How many policy actions may follow one another from a moment no policy action caused; a moment this deep acts on nothing.
+MAX_CHAIN = 3
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
@@ -90,6 +93,7 @@ class PolicyActions:
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
         self._counted: Counter[tuple[str, str, str, str]] = Counter()  # (policy, binding, action, outcome) -> actions
+        self._skipped: Counter[tuple[str, str]] = Counter()  # (policy, binding) -> runs the chain limit refused
         self._counting = threading.Lock()
         self._events = EventStore(log.engine)
 
@@ -99,9 +103,10 @@ class PolicyActions:
         if not (policies := [each for each in self._policies.governing() if each.document.get("on")]):
             return
         task, raised, pull = moment
+        depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, policies, pull, starts)
+            self._raise(source, hook, task, policies, pull, starts, depth)
 
     def resolve(self, entry: Entry) -> Moment | None:
         """The task a moment names as its row stands, the hook points it raises and the pull request it names."""
@@ -149,6 +154,7 @@ class PolicyActions:
         policies: Sequence[PolicyVersion],
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
+        depth: int,
     ) -> None:
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         for policy in policies:
@@ -159,8 +165,13 @@ class PolicyActions:
                 clauses = binding.get("condition", {}).get("all", [])
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
+                if depth >= MAX_CHAIN:
+                    with self._counting:
+                        self._skipped[name, binding["name"]] += 1
+                    continue
                 action = binding["action"]
-                failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
+                with chained(depth + 1):  # what the action writes is a moment one action deeper
+                    failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
                 if failed is not None:
                     logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
                 with self._counting:
@@ -171,6 +182,7 @@ class PolicyActions:
         and outcome."""
         with self._counting:
             counted = sorted(self._counted.items())
+            skipped = sorted(self._skipped.items())
         return [
             f"# HELP {ACTIONS_METRIC} Actions the task actor took for a policy binding, by outcome.",
             f"# TYPE {ACTIONS_METRIC} counter",
@@ -178,6 +190,12 @@ class PolicyActions:
                 f'{ACTIONS_METRIC}{{policy="{escape_label(policy)}",binding="{escape_label(binding)}",'
                 f'action="{action}",outcome="{outcome}"}} {count}'
                 for (policy, binding, action, outcome), count in counted
+            ),
+            f"# HELP {SKIPPED_METRIC} Runs of a policy binding the chain limit refused, by policy and binding.",
+            f"# TYPE {SKIPPED_METRIC} counter",
+            *(
+                f'{SKIPPED_METRIC}{{policy="{escape_label(policy)}",binding="{escape_label(binding)}"}} {count}'
+                for (policy, binding), count in skipped
             ),
         ]
 
@@ -334,7 +352,15 @@ class PolicyActions:
         if machine == BOARD:
             with moved_by(event):
                 return self._edit(task["id"], {"status": target})
-        posted = events.publish(machine, event, actor=TASK_ACTOR, task=task["id"], event_id=event_id, log=self._log)
+        posted = events.publish(
+            machine,
+            event,
+            actor=TASK_ACTOR,
+            task=task["id"],
+            event_id=event_id,
+            data={"depth": chain_depth()},
+            log=self._log,
+        )
         if posted is None:
             return "the log refused the event"
         left[machine] = target

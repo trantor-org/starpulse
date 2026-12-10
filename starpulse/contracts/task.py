@@ -108,8 +108,8 @@ ALIASES: dict[str, dict[str, str]] = {
 #: Per surface, the fields it holds that are not task data: a write's own controls, a view's derived values, a row's
 #: bookkeeping.
 EXTRA: dict[str, frozenset[str]] = {
-    "create": frozenset({"ref", "task", "skill", "duplicateQueries", "blocks"}),
-    "edit": frozenset({"appendNotes", "planReason"}),
+    "create": frozenset({"ref", "task", "skill", "blocks"}),
+    "edit": frozenset({"appendNotes", "planReason", "answer"}),
     "response": frozenset(
         {
             "model",

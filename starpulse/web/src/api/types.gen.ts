@@ -512,7 +512,6 @@ export interface paths {
          *       runs: [TaskRun!]!
          *       sessions: [TaskSession!]!
          *       spendSplits: [SpendSplit!]!
-         *       matches(words: String!): [SearchMatch!]!
          *     }
          *     ```
          */
@@ -661,7 +660,7 @@ export interface components {
              * @description The harness the scheduler starts sessions on.
              * @default null
              */
-            harness?: string;
+            harness?: components["schemas"]["Harness"];
             /**
              * @description On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.
              * @default null
@@ -798,13 +797,22 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** Binding */
+        /**
+         * Binding
+         * @description A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.
+         *     A refusal's condition is when it refuses; an action's is when it acts.
+         */
         Binding: {
             name: string;
-            hook: components["schemas"]["TransitionHook"] | components["schemas"]["TaskChangeHook"];
+            hook: components["schemas"]["TransitionHook"] | components["schemas"]["TaskChangeHook"] | components["schemas"]["FactHook"] | components["schemas"]["WriteHook"];
             /** @default null */
-            condition?: components["schemas"]["Condition"] | null;
-            action: components["schemas"]["SendMessageAction"] | components["schemas"]["StartSessionAction"] | components["schemas"]["PostEventAction"] | components["schemas"]["SetTaskFieldAction"] | components["schemas"]["OpenIncidentAction"] | components["schemas"]["PauseSessionAction"] | components["schemas"]["ResumeSessionAction"] | components["schemas"]["StopSessionAction"] | components["schemas"]["PostPullRequestStatusAction"] | components["schemas"]["ClosePullRequestsAction"] | components["schemas"]["MergePullRequestsAction"] | components["schemas"]["RunCommandAction"];
+            condition?: components["schemas"]["Condition"] | {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** @default null */
+            action?: (components["schemas"]["SendMessageAction"] | components["schemas"]["StartSessionAction"] | components["schemas"]["PostEventAction"] | components["schemas"]["SetTaskFieldAction"] | components["schemas"]["OpenIncidentAction"] | components["schemas"]["PauseSessionAction"] | components["schemas"]["ResumeSessionAction"] | components["schemas"]["StopSessionAction"] | components["schemas"]["PostPullRequestStatusAction"] | components["schemas"]["ClosePullRequestsAction"] | components["schemas"]["MergePullRequestsAction"] | components["schemas"]["RunCommandAction"]) | null;
+            /** @default null */
+            refuse?: components["schemas"]["Refusal"] | null;
         };
         /**
          * BlastRadius
@@ -1012,7 +1020,7 @@ export interface components {
             /** @default null */
             status?: string | null;
             /** @default null */
-            type?: string | null;
+            type?: ("spike" | "story" | "bug" | "chore" | "incident" | "check" | "retro") | null;
             /** @default null */
             source?: string | null;
             /** @default null */
@@ -1021,11 +1029,6 @@ export interface components {
             duplicateSearch?: string | null;
             /** @default null */
             duplicateResolution?: string | null;
-            /**
-             * @description Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`.
-             * @default null
-             */
-            duplicateQueries?: string[] | null;
             /** @default null */
             follows?: string | null;
             /** @default null */
@@ -1073,7 +1076,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             /**
              * @description File the task as held by `session`: the task actor pins that session and moves the task to In Progress.
              * @default false
@@ -1423,6 +1426,19 @@ export interface components {
             warnings?: string[] | null;
         };
         /**
+         * FactHook
+         * @description A fact the task actor derives from stored data, becoming true while the task is in `lane` (a lane key).
+         */
+        FactHook: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            point: "fact";
+            lane: string;
+            fact: string;
+        };
+        /**
          * FieldFault
          * @description One fault of a body: where it is, what is wrong, and the kind of fault.
          */
@@ -1600,7 +1616,7 @@ export interface components {
         GraphSchedulerHarnessSessions: {
             use: number;
             limit: number;
-            harness: string;
+            harness: components["schemas"]["Harness"];
         };
         /**
          * GraphSessionActivity
@@ -1791,8 +1807,6 @@ export interface components {
             sessions: components["schemas"]["TaskSession"][];
             /** @description The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split. */
             spendSplits: components["schemas"]["SpendSplit"][];
-            /** @description Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it. */
-            matches: components["schemas"]["SearchMatch"][];
         };
         /**
          * GraphqlBadRequest
@@ -1921,9 +1935,15 @@ export interface components {
             /** @default null */
             errors?: components["schemas"]["GraphqlError"][] | null;
         };
+        /**
+         * Harness
+         * @description A harness arrives with its adapter in a release, so its name is one of these and no other.
+         * @enum {string}
+         */
+        Harness: "claude-code" | "cursor";
         /** HarnessBody */
         HarnessBody: {
-            name: string;
+            name: components["schemas"]["Harness"];
             label: string;
             sessions: boolean;
             reason: string | null;
@@ -1936,7 +1956,7 @@ export interface components {
          * @description A harness as `PUT /api/harnesses` takes it, whole, as GET answers it: an unknown key is refused.
          */
         HarnessBodyRequest: {
-            name: string;
+            name: components["schemas"]["Harness"];
             label: string;
             sessions: boolean;
             reason: string | null;
@@ -1979,7 +1999,6 @@ export interface components {
          */
         Harnesses: {
             tiers: string[];
-            selected: string;
             harnesses: components["schemas"]["HarnessBody"][];
         };
         /**
@@ -2035,7 +2054,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             type: string;
             key: string;
             /** @default  */
@@ -2277,7 +2296,7 @@ export interface components {
          * MachineRecord
          * @description A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
          *     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-         *     Board's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.
+         *     Board's `layout`. `skill` and `hash` are read only, `base` is written only.
          */
         MachineRecord: {
             name: string;
@@ -2301,10 +2320,6 @@ export interface components {
             launches?: {
                 [key: string]: components["schemas"]["JsonValue"];
             }[];
-            /** @default {} */
-            policies?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
             parents: components["schemas"]["MachineLink"][];
             children: components["schemas"]["MachineLink"][];
             /** @default {} */
@@ -2652,6 +2667,17 @@ export interface components {
             kind: "open_incident";
             type: string;
             key: string;
+        };
+        /**
+         * OperatorAnswer
+         * @description The operator's answer to the ask a task stores: the transcript turn that proves it, their words and the choice
+         *     they name. It meets the task's `operator_answer` criterion.
+         */
+        OperatorAnswer: {
+            citation: string;
+            words: string;
+            /** @enum {string} */
+            choice: "archive" | "redeliver" | "wait" | "other";
         };
         /**
          * OperatorAsk
@@ -3299,6 +3325,16 @@ export interface components {
             id: string;
             key: string;
         };
+        /**
+         * Refusal
+         * @description The outcome of a rule: the write is refused with `reason` (and `skill` to invoke) unless `unless_actor` made it.
+         */
+        Refusal: {
+            reason: string;
+            /** @default  */
+            skill?: string;
+            unless_actor?: string[];
+        };
         /** Reopened */
         Reopened: {
             task: string;
@@ -3495,7 +3531,7 @@ export interface components {
          */
         SchedulerChange: {
             enabled: boolean;
-            harness: string;
+            harness: components["schemas"]["Harness"];
             /** @default null */
             quietHours?: components["schemas"]["QuietHours"] | null;
             /** @default null */
@@ -3572,7 +3608,7 @@ export interface components {
          * @description A harness whose admission is paused until `until` after a usage or credit limit.
          */
         SchedulerPause: {
-            harness: string;
+            harness: components["schemas"]["Harness"];
             /** @description When admission for this harness may resume, in epoch seconds. */
             until: number;
             reason: string;
@@ -3604,7 +3640,7 @@ export interface components {
          * @description The session cap the selected harness runs under and where it comes from.
          */
         SchedulerSessionCap: {
-            harness: string;
+            harness: components["schemas"]["Harness"];
             limit: number;
             /**
              * @description `admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds.
@@ -3613,16 +3649,6 @@ export interface components {
             source: "admin" | "starpulse.toml";
             /** @description What `starpulse.toml` gives this harness, which clearing the Admin cap returns to. */
             configLimit: number;
-        };
-        /**
-         * SearchMatch
-         * @description One field of a task holding a searched word.
-         */
-        SearchMatch: {
-            /** @description `task`, `title`, `description`, `criteria`, `notes` or `comments`. */
-            field: string;
-            /** @description The field's text around the words, cut with `…`. */
-            snippet: string;
         };
         /** SendMessageAction */
         SendMessageAction: {
@@ -3905,7 +3931,7 @@ export interface components {
         /**
          * StartCriterion
          * @description One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
-         *     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent
+         *     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), or a `check` an agent
          *     judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.
          */
         StartCriterion: {
@@ -3917,6 +3943,10 @@ export interface components {
             subject: string;
             met?: boolean;
             evidence?: string;
+            session?: string;
+            words?: string;
+            /** @enum {string} */
+            choice?: "archive" | "redeliver" | "wait" | "other";
             ask?: string;
             commit?: string;
             acceptMet?: boolean;
@@ -4080,7 +4110,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             /** @default null */
             reason?: string | null;
             /**
@@ -4169,6 +4199,7 @@ export interface components {
             brief?: components["schemas"]["Brief"];
             appendNotes?: string;
             planReason?: string;
+            answer?: components["schemas"]["OperatorAnswer"];
             /** @constant */
             archived?: false;
             /** @constant */
@@ -4204,7 +4235,7 @@ export interface components {
             /** @default null */
             status?: string | null;
             /** @default null */
-            type?: string | null;
+            type?: ("spike" | "story" | "bug" | "chore" | "incident" | "check" | "retro") | null;
             /** @default null */
             source?: string | null;
             /** @default null */
@@ -4213,11 +4244,6 @@ export interface components {
             duplicateSearch?: string | null;
             /** @default null */
             duplicateResolution?: string | null;
-            /**
-             * @description Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`.
-             * @default null
-             */
-            duplicateQueries?: string[] | null;
             /** @default null */
             follows?: string | null;
             /** @default null */
@@ -4265,7 +4291,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             /**
              * @description File the task as held by `session`: the task actor pins that session and moves the task to In Progress.
              * @default false
@@ -4300,7 +4326,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             /** @default null */
             reason?: string | null;
             /**
@@ -4361,7 +4387,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             base?: components["schemas"]["EditBase"];
             changes?: components["schemas"]["TaskChanges"];
             /** @default null */
@@ -4418,7 +4444,7 @@ export interface components {
             /** @default null */
             session?: string | null;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             base?: components["schemas"]["EditBase"];
             changes?: components["schemas"]["TaskChanges"];
             /** @default null */
@@ -4454,7 +4480,7 @@ export interface components {
          */
         TaskSession: {
             /** @description The board's harness, the one every session runs in: a pin records none of its own. */
-            harness: string;
+            harness: components["schemas"]["Harness"];
             session: string;
             /** @description When the session was first pinned to the task, epoch seconds. */
             pinned_at: number;
@@ -4481,12 +4507,12 @@ export interface components {
         };
         /**
          * TaskStartRequest
-         * @description `POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`.
+         * @description `POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`.
          */
         TaskStartRequest: {
             profile: string;
             /** @default null */
-            harness?: string | null;
+            harness?: components["schemas"]["Harness"] | null;
             /** @default null */
             mode?: string | null;
             /** @default null */
@@ -4739,6 +4765,28 @@ export interface components {
             query: string;
         };
         /**
+         * WriteHook
+         * @description A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it
+         *     (`create`); no key at all, or `write`, is every write. A state is a name, a label or a key.
+         */
+        WriteHook: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            point: "write";
+            /** @default null */
+            to?: string | string[] | null;
+            /** @default null */
+            from?: string | string[] | null;
+            /** @default false */
+            while?: boolean;
+            /** @default false */
+            create?: boolean;
+            /** @default false */
+            write?: boolean;
+        };
+        /**
          * Writer
          * @description Who fires a Board event: a runs workflow (by `<instance>/<workflow>` name), `operator` or `agent`.
          */
@@ -4803,6 +4851,7 @@ export type DomainDag = components['schemas']['DomainDag'];
 export type DomainProcess = components['schemas']['DomainProcess'];
 export type EditBase = components['schemas']['EditBase'];
 export type Edited = components['schemas']['Edited'];
+export type FactHook = components['schemas']['FactHook'];
 export type FieldFault = components['schemas']['FieldFault'];
 export type FlowSnapshot = components['schemas']['FlowSnapshot'];
 export type Forbidden = components['schemas']['Forbidden'];
@@ -4824,6 +4873,7 @@ export type GraphqlNotFound = components['schemas']['GraphqlNotFound'];
 export type GraphqlRequest = components['schemas']['GraphqlRequest'];
 export type GraphqlResponse = components['schemas']['GraphqlResponse'];
 export type GraphqlTooLarge = components['schemas']['GraphqlTooLarge'];
+export type Harness = components['schemas']['Harness'];
 export type HarnessBody = components['schemas']['HarnessBody'];
 export type HarnessBodyRequest = components['schemas']['HarnessBodyRequest'];
 export type HarnessTier = components['schemas']['HarnessTier'];
@@ -4875,6 +4925,7 @@ export type Occurrence = components['schemas']['Occurrence'];
 export type OccurrencePage = components['schemas']['OccurrencePage'];
 export type OccurrencePull = components['schemas']['OccurrencePull'];
 export type OpenIncidentAction = components['schemas']['OpenIncidentAction'];
+export type OperatorAnswer = components['schemas']['OperatorAnswer'];
 export type OperatorAsk = components['schemas']['OperatorAsk'];
 export type Pack = components['schemas']['Pack'];
 export type PackSource = components['schemas']['PackSource'];
@@ -4899,6 +4950,7 @@ export type ReadyComponent = components['schemas']['ReadyComponent'];
 export type ReadyReport = components['schemas']['ReadyReport'];
 export type RecentRun = components['schemas']['RecentRun'];
 export type Ref = components['schemas']['Ref'];
+export type Refusal = components['schemas']['Refusal'];
 export type Reopened = components['schemas']['Reopened'];
 export type RequiredCheck = components['schemas']['RequiredCheck'];
 export type Rerun = components['schemas']['Rerun'];
@@ -4923,7 +4975,6 @@ export type SchedulerPause = components['schemas']['SchedulerPause'];
 export type SchedulerRead = components['schemas']['SchedulerRead'];
 export type SchedulerSession = components['schemas']['SchedulerSession'];
 export type SchedulerSessionCap = components['schemas']['SchedulerSessionCap'];
-export type SearchMatch = components['schemas']['SearchMatch'];
 export type SendMessageAction = components['schemas']['SendMessageAction'];
 export type SessionActivity = components['schemas']['SessionActivity'];
 export type SetTaskFieldAction = components['schemas']['SetTaskFieldAction'];
@@ -4981,6 +5032,7 @@ export type UnsupportedMedia = components['schemas']['UnsupportedMedia'];
 export type Verdict = components['schemas']['Verdict'];
 export type ViewKeep = components['schemas']['ViewKeep'];
 export type ViewShown = components['schemas']['ViewShown'];
+export type WriteHook = components['schemas']['WriteHook'];
 export type Writer = components['schemas']['Writer'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -8294,7 +8346,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400 */
+            /** @description A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays` or `pull` is refused with 400 */
             200: {
                 headers: {
                     [name: string]: unknown;

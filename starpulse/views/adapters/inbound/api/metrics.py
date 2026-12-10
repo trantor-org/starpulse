@@ -23,7 +23,8 @@ def render(api: Api) -> str:
     services = api.services
     gauges = (
         services.actor_metrics,
-        services.lane_metrics,
+        services.alert_owner_metrics,
+        services.flow_metrics,
         services.autopilot_metrics,
         services.storage_metrics,
         services.bridge_metrics,
@@ -34,6 +35,7 @@ def render(api: Api) -> str:
         services.board_flow_metrics,
         services.child_cpu_metrics,
         services.follower_wake_metrics,
+        services.outbox_metrics,
         services.github_metrics,
         api.snapshots.metrics,
         api.page_gauge,

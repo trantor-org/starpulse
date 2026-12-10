@@ -9,8 +9,9 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.tables import checkpoints, events, settings, worker_state
+from starpulse.event_log.tables import checkpoints, settings, worker_state
 from starpulse.event_log.wake import StopEvent
+
 
 def read_value(connection: sqlite3.Connection, sql: str) -> Any:
     """What `sql` returns, or None while a table it names does not exist yet."""
@@ -75,10 +76,6 @@ class Signals:
     def _notify(self) -> None:
         with self._moved:
             self._moved.notify_all()
-
-
-#: The newest event id: what a follower of the events table reads.
-HEAD = f"SELECT max(id) FROM {events.name}"
 
 
 def setting(key: str) -> str:

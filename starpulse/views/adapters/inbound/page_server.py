@@ -14,6 +14,7 @@ import socket
 import ssl
 import sys
 import threading
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,9 @@ DRAIN_S = 8.0
 #: request threads and the loop thread contending, a 0.1 ms read waited 69 ms at the median and 528 ms at p95 for the
 #: GIL at 5 ms, and 13 ms and 52 ms at 0.5 ms: the same interval the contexts worker sets for its SQLite threads.
 SWITCH_INTERVAL_S = 0.0005
+
+#: Seconds a stopping server keeps a connection it took before the stop that has sent no request yet, under `DRAIN_S`.
+FIRST_REQUEST_S = 1.0
 
 
 def _survive_cancelled_streams() -> None:
@@ -103,6 +107,33 @@ def _tolerate_tls_close_race() -> None:
     TCPServer._close = _close  # type: ignore[method-assign]
 
 
+def _answer_a_connection_taken_before_the_stop() -> None:
+    """Make a connection that has sent no request when the server stops wait `FIRST_REQUEST_S` for it, once per process.
+
+    Hypercorn closes every idle connection as it stops, and a connection is idle from the accept until its first
+    request is read: one taken just before a reload's stop, whose request is still on the wire, would be closed
+    unanswered. Its first request cancels the wait and is answered; the connection closes after that answer."""
+    idle_timeout = TCPServer._idle_timeout
+    if getattr(idle_timeout, "waits_for_a_first_request", False):
+        return
+    asked: weakref.WeakSet[TCPServer] = weakref.WeakSet()
+
+    async def _idle_timeout(self: TCPServer) -> None:
+        if self in asked:
+            return await idle_timeout(self)
+        asked.add(self)
+        try:
+            await asyncio.wait_for(self.context.terminated.wait(), self.config.keep_alive_timeout)
+            # adr-exempt: handshake
+            await asyncio.sleep(FIRST_REQUEST_S)
+        except TimeoutError:
+            pass
+        await asyncio.shield(self._initiate_server_close())
+
+    setattr(_idle_timeout, "waits_for_a_first_request", True)  # noqa: B010
+    TCPServer._idle_timeout = _idle_timeout  # type: ignore[method-assign]
+
+
 class PageServer:
     """Serves `app` on its own thread until `stop`.
 
@@ -129,6 +160,7 @@ class PageServer:
             if not file.is_file():
                 raise FileNotFoundError(f"{key} {file} does not exist")
         _tolerate_tls_close_race()
+        _answer_a_connection_taken_before_the_stop()
         self.app, self.stopping, self.serving, self._drain_s = app, stopping, serving, drain_s
         self.socket = (
             listening if listening is not None else socket.create_server(address or ("127.0.0.1", 0), backlog=BACKLOG)

@@ -3,10 +3,10 @@
     starpulse config check
     starpulse doctor
     starpulse skills list
-    starpulse skills install --claude
+    starpulse skills install --claude-code
     starpulse help --agent
 
-`serve`, `worker`, `reload`, `import-history`, `import-board` and `conform` are listed for `--help` and run in their own
+`serve`, `worker`, `reload`, `import-history` and `import-board` are listed for `--help` and run in their own
 parsers (`__main__`). The board is reached through the lane-scoped MCP tools (`starpulse mcp`) or the HTTP API
 (`starpulse.cli.agent_wire`), never a CLI verb.
 
@@ -101,7 +101,7 @@ def _skills_list(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[s
 
 def _skills_install(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
 
-    harnesses = [harness for harness in skill_install.HARNESS_DIRS if getattr(args, harness)]
+    harnesses = [harness for harness in skill_install.HARNESS_DIRS if getattr(args, harness.replace("-", "_"))]
     if not harnesses:
         flags = ", ".join(f"--{harness}" for harness in skill_install.HARNESS_DIRS)
         raise agent_wire.CliError("usage", f"choose the harness to install for: {flags}")
@@ -202,7 +202,7 @@ def _manifest(parser: argparse.ArgumentParser) -> dict[str, Any]:
             for verb, leaf in _leaves(parser)
             if leaf.get_default(
                 "run"
-            )  # `serve`, `worker`, `import-history`, `import-board`, `conform` and `reload` are listed for `--help` but read no running server
+            )  # `serve`, `worker`, `import-history`, `import-board` and `reload` are listed for `--help` but read no running server
         ],
     }
 
@@ -212,7 +212,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="starpulse",
         description="StarPulse: the process and ops verbs. The board is reached through the MCP tools or the HTTP API.",
-        epilog="`starpulse serve` runs the server, `starpulse worker pulls` runs the pull request delivery loops alone, `starpulse worker scheduler` runs the scheduler alone, `starpulse import-history` adds earlier lane changes to the store, `starpulse conform` replays the recorded history against the machines the project declares and `starpulse reload` replaces the serve children whose code changed; each has its own --help.",
+        epilog="`starpulse serve` runs the server, `starpulse worker pulls` runs the pull request delivery loops alone, `starpulse worker scheduler` runs the scheduler alone, `starpulse import-history` adds earlier lane changes to the store, `starpulse reload` replaces the serve children whose code changed; each has its own --help.",
     )
     verbs = parser.add_subparsers(dest="command", required=True, metavar="command")
     # Listed so `--help` shows how to start the server; `__main__` hands these words to their own parsers before this one.
@@ -226,9 +226,6 @@ def _parser() -> argparse.ArgumentParser:
         "import-history", help="add a board's earlier lane changes to the store, once each", add_help=False
     )
     verbs.add_parser("import-board", help="import the board and its recorded runs, verified by replay", add_help=False)
-    verbs.add_parser(
-        "conform", help="replay the recorded history against the machines the project declares", add_help=False
-    )
     verbs.add_parser(
         "reload",
         help="replace the serve children whose code changed, reload those whose config changed",

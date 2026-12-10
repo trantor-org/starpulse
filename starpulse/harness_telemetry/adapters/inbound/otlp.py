@@ -11,10 +11,10 @@ neither itself.
 
 `receiver` serves the export over OTLP/HTTP:
 
-POST /v1/logs   an OTLP/HTTP logs export as JSON (`http/json`), plain or gzipped. Answers 200 `{}`
-                whatever the consumer does with it: a consumer fault is logged and the stream stays
-                silent, and a retry would only replay it. A body that is not JSON is 400, a protobuf
-                body 415, a body over 8 MiB 413.
+POST /v1/logs   an OTLP/HTTP logs export as JSON (`http/json`), plain or gzipped. Answers 200 `{}` once the
+                intake stream acked it (`otel.py`), 503 while it cannot so the exporter retries, and 413 for an
+                export the stream will never take. A fault of the machine-event consumer is logged and still
+                answered 200. A body that is not JSON is 400, a protobuf body 415, a body over 8 MiB 413.
 POST /v1/hooks/stop
                 a Claude Code `Stop` hook's input as JSON, the one source of a settle: the session, the turn
                 (`prompt_id`) and the background tasks it still runs. Answers 200 `{}` like a logs export; a body
@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Any
+
+from starpulse.event_log.stream import Rejected, Unavailable
 
 __all__ = [
     "ASSISTANT_RESPONSE",
@@ -200,16 +202,16 @@ def parse_stop(payload: dict[str, Any]) -> list[LogEvent]:
 
 def receiver(
     ingest: Callable[[list[LogEvent]], None],
-    on_export: Callable[[dict[str, Any]], object] | None = None,
+    on_export: Callable[[bytes], object] | None = None,
     metrics: tuple[str, Callable[[], bytes]] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """A request handler that parses each logs export and hands its events to `ingest`, one call per POST, and each
     usage-limit report to `limited`.
 
-    `on_export`, when given, is called with the decoded export itself, for a consumer that reads more than `ingest`'s
-    events; one that raises is logged and the export is still ingested, and answered 200 all the same. `metrics`, when given, is the
-    content type and renderer of the exposition `GET /metrics` answers."""
+    `on_export`, when given, is called with each logs export's decoded body before `ingest`, and publishes it to the
+    intake stream: `Unavailable` answers 503 and `Rejected` 413, and nothing is ingested, so the exporter's retry
+    replays the whole export. `metrics`, when given, is the content type and renderer of the exposition `GET /metrics` answers."""
 
     class Handler(BaseHTTPRequestHandler):
         def _reply(self, status: int, body: bytes = b"{}", content_type: str = "application/json") -> None:
@@ -253,7 +255,7 @@ def receiver(
             except OSError, EOFError, zlib.error, ValueError:
                 self._reply(400)
                 return
-            if not isinstance(payload, dict) and self.path != LOGS:
+            if not isinstance(payload, dict):
                 self._reply(400)
                 return
             if self.path == LIMIT:
@@ -265,12 +267,18 @@ def receiver(
                 self._reply(200)
                 return
             logs = self.path == LOGS
-            events = (parse if logs else parse_stop)(payload) if isinstance(payload, dict) else []
-            if on_export is not None and logs and isinstance(payload, dict):
+            events = (parse if logs else parse_stop)(payload)
+            if on_export is not None and logs:
                 try:
-                    on_export(payload)
-                except Exception:
-                    log.exception("export consumer failed on an export of %d events", len(events))
+                    on_export(raw)
+                except Unavailable:
+                    log.exception("export of %d events was not published", len(events))
+                    self._reply(503)
+                    return
+                except Rejected:
+                    log.exception("export of %d events was refused by the stream", len(events))
+                    self._reply(413)
+                    return
             try:
                 ingest(events)
             except Exception:

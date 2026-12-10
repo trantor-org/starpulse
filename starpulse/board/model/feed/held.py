@@ -56,6 +56,7 @@ RULES: dict[str, tuple[str, ...]] = {
     "reading": ("snapshot",),
     "graphs": ("build",),
     "roles": ("build",),
+    "delivery_phase": ("build",),
 }
 
 

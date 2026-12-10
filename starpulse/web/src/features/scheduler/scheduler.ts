@@ -249,7 +249,7 @@ function parse(body: unknown): SchedulerState | null {
   if (cap === undefined) return null;
   const limits = capacityLimits(status.capacityLimits);
   if (limits === undefined) return null;
-  const harness = typeof status.harness === "string" && status.harness ? status.harness : "claude";
+  const harness = typeof status.harness === "string" && status.harness ? status.harness : "claude-code";
   return {
     on: status.enabled,
     harness,
@@ -378,7 +378,7 @@ export class SchedulerStore {
 
   /** Ask the server to start sessions on another harness; a refusal leaves the pick as it was and names why. */
   setHarness(harness: string): Promise<void> {
-    return this.put({ harness });
+    return this.put({ harness: harness as Admin["harness"] }); // the server refuses a name outside the harness enum
   }
 
   /** Let Claude sessions start on an account at its usage cap, or stop; a refusal keeps the setting and names why. */

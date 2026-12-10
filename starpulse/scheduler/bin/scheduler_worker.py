@@ -148,6 +148,7 @@ def main(
     hold: Callable[[threading.Event, Callable[[], None]], None],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
+    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -158,6 +159,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = args.config.parent if args.config else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
+    relay(log, config)
     stop = StopEvent()
     try:
         reload_config = start(

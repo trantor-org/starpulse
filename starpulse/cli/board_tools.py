@@ -5,8 +5,11 @@ A function raises `agent_wire.CliError`; its tool answers that as an error docum
 """
 
 import argparse
+import json
 import re
 import tomllib
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -37,10 +40,9 @@ __all__ = [
 ]
 
 SEARCH_LIMIT = 100
-_SEARCH = (
-    "query Search($q: String!, $days: Int) { tasks(filter: {similarTo: $q, finishedWithinDays: $days}) "
-    "{ items { id title state labels matches(words: $q) { field snippet } } } }"
-)
+#: The task search the board's tasks are searched through: memory-search's, which indexes them apart from its docs.
+SEARCH_URL = "http://127.0.0.1:8937"
+SEARCH_SECONDS = 15.0
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
 _LANE_TRACE = "query($id: ID!) { task(id: $id) { path: lanePath { at from to } plan_revisions: planRevisions } }"
 _MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { path { at event state } steps } } }"
@@ -53,7 +55,7 @@ def _before(task: str, before: str) -> bool:
 
 
 def search(
-    base: str,
+    url: str,
     words: str,
     *,
     limit: int = 10,
@@ -61,8 +63,8 @@ def search(
     labels: Sequence[str] = (),
     before: str | None = None,
 ) -> dict[str, Any]:
-    """The tasks the search index ranks nearest `words`, best first, as `{task, title, lane, matches}`: `matches` is
-    each field holding a word, with the text around it."""
+    """The tasks the search service at `url` ranks nearest `words` in meaning, best first, as `{task, title, lane, score,
+    matches}`: `matches` is the field of the task's nearest piece, with the text around the words."""
     if not 0 < limit <= SEARCH_LIMIT or days is not None and days < 1 or before and not _KEY.match(before):
         raise agent_wire.CliError(
             "usage",
@@ -70,17 +72,29 @@ def search(
         )
     if not words.strip():
         raise agent_wire.CliError("refused", "search needs at least one word to find")
+    body = {"query": words, "limit": SEARCH_LIMIT if before else limit, "labels": list(labels)} | (
+        {} if days is None else {"finished_within_days": days}
+    )
+    request = urllib.request.Request(
+        f"{url.rstrip('/')}/tasks/search",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
     try:
-        data = agent_wire.graphql(base, _SEARCH, {"q": words, "days": days}, whole=True)
-    except agent_wire.CliError as failed:
-        if isinstance(failed.__cause__, TimeoutError):  # a search waits for the query vector: slow, not unreachable
-            raise agent_wire.CliError("unavailable", f"slow search at {base}: timed out after 10s") from failed
-        raise
-    hits = [
-        {"task": task["id"], "title": task["title"], "lane": task["state"], "matches": task["matches"]}
-        for task in data["tasks"]["items"]
-        if all(label in task["labels"] for label in labels) and (not before or _before(task["id"], before))
-    ]
+        with urllib.request.urlopen(request, timeout=SEARCH_SECONDS) as response:
+            found = json.load(response)["results"]
+    except urllib.error.HTTPError as refused:
+        try:
+            said = json.load(refused)["error"]
+        except ValueError, KeyError, TypeError:
+            said = str(refused)
+        raise agent_wire.CliError("unavailable", f"the task search at {url} failed: {said}") from refused
+    except TimeoutError as slow:  # a search waits for the query vector: slow, not unreachable
+        raise agent_wire.CliError("unavailable", f"slow search at {url}: timed out after {SEARCH_SECONDS:g}s") from slow
+    except OSError as down:
+        raise agent_wire.CliError("unavailable", f"the task search at {url} is unreachable: {down}") from down
+    hits = [hit for hit in found if not before or _before(hit["task"], before)]
     return {"query": words, "hits": hits[:limit]}
 
 
@@ -263,7 +277,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
 
     return {
         "board_search": _tool(
-            "The tasks the search index ranks nearest the words, best first, each with the text its words matched.",
+            "The tasks the task search ranks nearest the words in meaning, best first, each with the text of its nearest piece.",
             {"query": text},
             {
                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT, "description": "default 10"},
@@ -272,7 +286,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
                 "before": {**text, "description": "keep tasks of this key's prefix created ahead of it"},
             },
             lambda a: search(
-                base,
+                environ.get("MEMORY_SEARCH_URL", SEARCH_URL),
                 a["query"],
                 limit=a.get("limit", 10),
                 days=a.get("finished_within_days"),

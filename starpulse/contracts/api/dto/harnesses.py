@@ -1,6 +1,7 @@
 """`/api/harnesses`."""
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.harness import Harness
 
 
 class HarnessTier(_Api):
@@ -13,7 +14,7 @@ class HarnessTier(_Api):
 
 
 class HarnessBody(_Api):
-    name: str
+    name: Harness
     label: str
     sessions: bool
     reason: str | None
@@ -37,6 +38,4 @@ class Harnesses(_Api):
     """`GET /api/harnesses`: the tiers in order and each harness with its models and efforts."""
 
     tiers: list[str]
-    selected: str
-    """The harness Autopilot starts, resumes and release-wakes sessions on."""
     harnesses: list[HarnessBody]
