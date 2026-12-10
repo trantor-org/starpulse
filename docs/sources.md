@@ -188,7 +188,10 @@ absent or fails to start, and the inbox keeps every delivery.
    would only claim to re-read pull requests GitHub lists anyway. A merge webhook does not wait on such a
    backlog: the `pulls` consumer claims a `pull_request` `closed` delivery ahead of every older one.
    The `pull-reads` consumer claims only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
-   thread of its own, so a push's compare per open pull request never holds up a `pulls` write.
+   thread of its own, so a push's compare per open pull request never holds up a `pulls` write. A push to a base branch
+   also asks GitHub whether each open pull request it may have moved still merges. GitHub sends no delivery for that, so
+   when the answer differs from the record's for the same head, the consumer posts the `github-pull-request` machine's
+   `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
 
 The page's `/metrics` serves, per consumer, `starpulse_github_pending_rows{consumer}`,
 `starpulse_github_oldest_due_seconds{consumer}` (the age of its oldest pending row that is due) and

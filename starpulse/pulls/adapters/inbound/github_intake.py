@@ -24,6 +24,7 @@ from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, Retr
 from starpulse.pulls.adapters.inbound.pull_deliveries import HANDLED as PULLS_HANDLED
 from starpulse.pulls.adapters.inbound.pull_deliveries import handle, read
 from starpulse.pulls.adapters.inbound.pull_facts import Kept, unkept
+from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
@@ -78,8 +79,8 @@ class GitHubAdapter:
     """GitHub's webhook deliveries at `/ingest/github`. `settings` and `secret` are the listener's: the allowlists and
     the App's webhook secret. The consumers' collaborators are the inbox consumers': `ingest` and `links` for the machine
     events (`checks` for a head's rollup), `pulls` for the pull request records (`merged` and `checked` tell the task actor
-    of a merge and a finished main checks run, `kept` names a base's required checks), and `reads` for the reads of a pull request and a push; without `reads`
-    there is no `pull-reads` consumer."""
+    of a merge and a finished main checks run, `kept` names a base's required checks), and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
+    CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer."""
 
     name = "github"
     tables: Sequence[Table] = ()
@@ -104,6 +105,7 @@ class GitHubAdapter:
         self._settings, self._secret = settings, secret
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
+        self._conflicts = Conflicts(ingest, links)
         self.consumers: Mapping[str, Sequence[str]] = {
             "events": _kinds(EVENTS_HANDLED),
             "pulls": _kinds(PULLS_HANDLED),
@@ -124,4 +126,4 @@ class GitHubAdapter:
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
-            read(self._pulls, self._reads, delivery, self._clock(), self._clock)
+            read(self._pulls, self._reads, delivery, self._clock(), self._clock, judged=self._conflicts)

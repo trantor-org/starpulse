@@ -18,6 +18,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board
+from starpulse.event_log import events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
@@ -32,11 +33,32 @@ from starpulse.pulls.adapters.inbound.delivery import (
     keep_metrics,
 )
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
+from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
+from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
 
 logger = logging.getLogger(__name__)
+
+
+class _LogIngest:
+    """The `Ingest` of an event this worker posts: the log takes it with no HTTP hop, and answers 0 when it refuses."""
+
+    def __init__(self, log: EventLog) -> None:
+        self._log = log
+
+    def post(self, event: dict[str, Any]) -> int:
+        cursor = events.publish(
+            event["machine"],
+            event["type"],
+            actor=event["actor"],
+            task=event["subject"],
+            event_id=event["id"],
+            data=event["data"],
+            log=self._log,
+        )
+        return 0 if cursor is None else 201
 
 
 class Delivery:
@@ -171,7 +193,14 @@ def start(
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state)
     if config.github:  # a delivery writes its record whether or not a task cites the pull request
         pull_deliveries.start(
-            config, log.engine, stop, store, log.signal_wake, delivery.merge_received, delivery.main_checked
+            config,
+            log.engine,
+            stop,
+            store,
+            log.signal_wake,
+            delivery.merge_received,
+            delivery.main_checked,
+            Conflicts(_LogIngest(log), PullLinks(feed)),
         )
     stop.listen(delivery.stop)
     delivery.start()
