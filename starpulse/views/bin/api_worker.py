@@ -83,9 +83,7 @@ lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
 
@@ -155,7 +153,7 @@ def serve_page(
     try:
         log = EventLog(url)
         host.relay(log, config)
-        # the page is drawn from the Task read model the projector folds, so no task file is read here
+        # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
     except (StoreNotMigrated, ValueError) as exc:
@@ -205,9 +203,6 @@ def serve_page(
             producer_tokens,
             log,
             {**feed.machines, **GITHUB_MACHINES},
-            placed=Projector(
-                log.engine, EventStore(log.engine), log=log, drawn=feed.machines, keys=board.keys
-            ).place_through,
         )
         if producer_tokens
         else None

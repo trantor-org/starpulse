@@ -189,7 +189,7 @@ def _targets(step: Step) -> tuple[tuple[str, str], ...]:
 
 
 class CiTrail:
-    """Publishes each task's pull request steps to `machine:events`, once each, for the Board child's projector to fold."""
+    """Publishes each task's pull request steps to `machine:events`, once each, for each process's append writer to place."""
 
     def __init__(self, log: EventLog, clock: Callable[[], float] = time.time) -> None:
         self._log = log

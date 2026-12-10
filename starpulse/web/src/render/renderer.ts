@@ -1355,6 +1355,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       loop.wake();
     },
     follow(view) {
+      if (view !== reads) resync(); // the other view's read is not this one's sky: the one handed over next is placed as a page load
       reads = view;
       stream?.view(view);
     },

@@ -14,7 +14,7 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 
 class RowWriter:
     """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments and card fields
-    in the caller's transaction. The row remembers the position it folded to, so the projector skips them."""
+    in the caller's transaction. The row remembers the position it folded to, so a second fold skips them."""
 
     def __init__(self, drawn: Mapping[str, dict] | None = None) -> None:
         self._drawn = drawn

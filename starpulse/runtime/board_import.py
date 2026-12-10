@@ -18,11 +18,13 @@ import dataclasses
 import json
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from starpulse.board.adapters.board_import import import_board
-from starpulse.board.adapters.task_parity import scanned
+from starpulse.board.adapters.native import _record_of
+from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.store import EventStore
 from starpulse.runs.application.commands.run_streams import RunStreams
@@ -54,7 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"the board does not assemble: {exc}")
     history = history_store(config, base, machines)
     lanes = history.lane_entries()
-    filed = {item.task.lower(): item.record for item in scanned(Path(board.source))}
+    filed = {(record["id"] or path.stem).lower(): record for path, record in _scanned(Path(board.source))}
     records = {task: filed[task.lower()] for task in dict.fromkeys(lane[1] for lane in lanes) if task.lower() in filed}
     runs: list[
         tuple[str, dict]
@@ -68,6 +70,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = import_board(live, records, lanes, runs, RunStreams(live).record)
     print(json.dumps({**dataclasses.asdict(report), "verified": report.ok}))
     return 0 if report.ok else 1
+
+
+def _scanned(root: Path) -> Iterator[tuple[Path, Mapping[str, Any]]]:
+    """Every open, completed and archived task file under `root` with its record."""
+    for folder, _ in _FOLDERS:
+        for path in sorted((root / folder).glob("*.md")):
+            yield path, _record_of(path.read_text())
 
 
 if __name__ == "__main__":

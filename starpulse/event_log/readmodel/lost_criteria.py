@@ -11,7 +11,6 @@ from sqlalchemy import Connection, Engine, select
 
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
-from starpulse.event_log.readmodel.projector import YIELD
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.store.event_store import MIGRATION
@@ -23,6 +22,8 @@ __all__ = ["restore", "restored"]
 _FAMILY, _STAMP = "lost-criteria", stamp_of("0113")
 #: Tasks read and written under one hold of the write lock, so a live writer waits for one batch, never the whole store.
 _BATCH = 100
+#: How long a batch leaves the write lock free: longer than SQLite's longest busy-retry sleep, so a waiting writer takes it.
+YIELD = 0.2
 
 
 def restored(engine: Engine) -> bool:
@@ -65,7 +66,7 @@ def _restore(db: Connection, store: EventStore, uuid: str) -> bool:
         return False
     if current:  # History lists the ones added again a second time, so it records the list the Task now holds
         edit = NewEvent("FieldsEdited", {"changes": {"criteria": [*given]}}, MIGRATION, MIGRATION)
-        [stored] = store.append("task", stream, row["version"], [edit], connection=db, legacy=row["legacy"])
+        [stored] = store.append("task", stream, row["version"], [edit], connection=db, legacy=row["legacy"], fold=False)
         apply(row, stored)
         position = stored.position
     row["criteria"] = given

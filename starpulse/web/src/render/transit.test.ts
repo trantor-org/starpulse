@@ -406,6 +406,25 @@ describe("placeBranches", () => {
     expect([...off]).toEqual([]);
   });
 
+  it("places the Star Map's sky as it stands after the Kanban's was held, gliding nothing onto its branches", () => {
+    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
+    const full = live(), kanban = { ...full, flows: full.flows.filter((f) => ["board", "harness", "ci"].includes(f.name)) };
+    const build = (snap: Snapshot) => sc.build({ S: sky.merge(snap), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    run(build(full), 0, 3);
+    // away: the Kanban's read holds the sky, and the frame back draws it as a page load
+    T.resyncBranches();
+    const held = build(kanban);
+    T.placeBranches(held, 10);
+    expect(held.tasks.filter((k) => k.h)).toEqual([]);
+    // the Star Map's read is handed over: read as a page load again
+    T.resyncBranches();
+    const scene = build(full), phased = scene.tasks.filter((k) => k.h);
+    expect(phased.length).toBeGreaterThan(0);
+    expect(T.placeBranches(scene, 10.1), "still animating").toBe(false);
+    expect(phased.filter((k) => k.moving)).toEqual([]);
+    expect(T.offLine(scene, 0.5)).toEqual([]);
+  });
+
   it("places a branch once and grows it out square from where its parent's tip has reached", () => {
     vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
     const clock = vi.spyOn(performance, "now").mockReturnValue(0);

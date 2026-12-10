@@ -167,6 +167,21 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
+  it("places the Star Map's sky as it stands when it is handed over after the Kanban's was held", async () => {
+    const r = await open();
+    r.show(false);
+    r.follow("kanban");
+    push.handlers!.snapshot(snap("in_progress"));
+    r.show(true);
+    r.follow("star-map");
+    await frames(); // the frame back draws the Board held from the Kanban's read
+    push.handlers!.snapshot(snap("review")); // the Star Map's read, handed over
+    const did = await frames();
+    expect(did.indexOf("resync")).toBeGreaterThanOrEqual(0);
+    expect(did.indexOf("resync")).toBeLessThan(did.indexOf("place"));
+    r.stop();
+  });
+
   it("places what changed while another level was open as it stands on returning to the Board", async () => {
     const r = await open();
     // a level change snapshots the canvas onto a fresh one, which draws with the same stub

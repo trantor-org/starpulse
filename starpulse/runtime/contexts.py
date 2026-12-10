@@ -176,7 +176,7 @@ def default_starters(
     )
     from starpulse.runtime.assembly import history_store as build_history_store
     from starpulse.runtime.config import load
-    from starpulse.runtime.read_model_follow import follow
+    from starpulse.runtime.row_follow import follow
 
     history_store = _SharedStore(build_history_store)
     shared = _SharedBoard(names, lambda: worker_board(config, base, log, stop), stop)
@@ -311,22 +311,17 @@ def default_starters(
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:
-            from starpulse.event_log.readmodel.projector import Projector
-            from starpulse.event_log.store import EventStore
             from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
             from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
             from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
             from starpulse.runtime.assembly import declared
 
-            board, machines, *_ = declared(config, base)
+            machines = declared(config, base)[1]
             events = CloudEventsIngest(
                 {p.name: p for p in config.producers},
                 ingest_tokens(config.producers, os.environ),
                 log,
                 {**machines, **GITHUB_MACHINES},
-                placed=Projector(
-                    log.engine, EventStore(log.engine), log=log, drawn=machines, keys=board.keys
-                ).place_through,
             )
         return worker.start(
             config.bridge.port,

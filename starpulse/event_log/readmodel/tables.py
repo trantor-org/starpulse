@@ -1,5 +1,5 @@
 """The Task read model's tables. Only this package imports them (the `readmodel-table-private` import contract), so
-every row is written by the projector and read through `ReadModel`."""
+every row is written with its Events and read through `ReadModel`."""
 
 import uuid
 

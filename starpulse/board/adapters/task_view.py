@@ -28,7 +28,7 @@ _FOREVER = 1e18
 
 class TaskView:
     """Reads each task's stored row once, then folds only the Events appended since; a reader sees a row at the head it
-    read, never the projector's lag. A task with no stored row is replayed from its History."""
+    read, never a fold's lag. A task with no stored row is replayed from its History."""
 
     def __init__(self) -> None:
         self._engine: Engine | None = None
@@ -88,7 +88,7 @@ class TaskView:
         store, model = self._store, self._model
         if store is None or model is None:
             return 0
-        number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.I)
+        number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.IGNORECASE)
         with self._lock:
             aliases = list(self._aliases)
             held, after = self._highest.get(prefix, (0, 0))

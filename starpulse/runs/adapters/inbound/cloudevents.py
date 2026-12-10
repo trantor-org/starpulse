@@ -49,8 +49,6 @@ from starpulse.runs.model import run_events
 from starpulse.runs.model.config import MAX_BATCH
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from sqlalchemy import Connection
-
     from starpulse.event_log.event_log import EventLog
     from starpulse.runs.model.config import Producer
 
@@ -84,7 +82,6 @@ class CloudEventsIngest:
         log: EventLog,
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
-        placed: Callable[[Connection, dict[str, Any], int], None] | None = None,
     ) -> None:
         self._producers, self._tokens, self._log, self._machines, self._clock = (
             producers,
@@ -93,7 +90,6 @@ class CloudEventsIngest:
             machines,
             clock,
         )
-        self._placed = placed
 
     def owner(self, authorization: str | None) -> str | None:
         """The producer the bearer token belongs to, or None."""
@@ -124,19 +120,12 @@ class CloudEventsIngest:
             return refused.status, {"error": str(refused)}
         write_steps.step("check")
         for stream, event_id, fields in entries:
-            then = self._placing(fields) if stream == STREAM else None
-            if self._log.publish(stream, fields, event_id=event_id, then=then) is None:
+            if self._log.publish(stream, fields, event_id=event_id) is None:
                 return 503, {"error": "the event log did not take the event; send it again"}
         if any(stream == run_events.STREAM for stream, _, _ in entries):
             self._log.publish(run_events.RESYNC, {"instance": name})
         write_steps.step("publish")
         return 201, {"accepted": True}
-
-    def _placing(self, fields: dict[str, Any]) -> Callable[[Connection, int], None] | None:
-        """What places the entry on its machine row as it is appended; a failure leaves it to the machine fold."""
-        if (placed := self._placed) is None:
-            return None
-        return lambda db, cursor: placed(db, fields, cursor)
 
     def _entry(self, producer: Producer, event: object, max_data: int = MAX_DATA) -> tuple[str, str, dict[str, Any]]:
         """The stream, event id and fields one CloudEvent appends, or `_Refused` with the reason."""

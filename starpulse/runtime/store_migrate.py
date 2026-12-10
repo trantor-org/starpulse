@@ -14,14 +14,13 @@ import argparse
 import glob
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-    from starpulse.contracts.adapters import TaskKeys
 lazy from sqlalchemy import bindparam, insert, select
 lazy from sqlalchemy.engine import make_url
 
@@ -33,7 +32,6 @@ lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
 lazy from starpulse.event_log.readmodel.lost_criteria import restore as restore_criteria
 lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteria_restored
-lazy from starpulse.event_log.readmodel.projector import Projector
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
@@ -90,7 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
     try:
-        board, machines, *_ = declared(config, base)
+        declared(config, base)
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
     if args.check:
@@ -99,10 +97,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if done else 1
     maintain(
         url,
-        machines,
         base=base,
         state_dir=config.scheduler.state_dir,
-        keys=board.keys,
         board_name=config.bridge.board,
         fold=True,
         inbox_files=config.github.inbox_files if config.github else None,
@@ -139,11 +135,9 @@ def settled(url: str) -> bool:
 
 def maintain(
     url: str,
-    machines: Mapping[str, dict],
     *,
     base: Path | None = None,
     state_dir: str | None = None,
-    keys: TaskKeys | None = None,
     board_name: str | None = None,
     fold: bool = False,
     inbox_files: str | None = None,
@@ -155,10 +149,9 @@ def maintain(
     With `inbox_files` (a glob for the old GitHub inbox databases) it copies their rows into the store once and leaves the files.
 
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
-    With `fold` (the `starpulse migrate` run) it folds the Task History and the `machine:events` the store holds past
-    the read model's checkpoints, placing machine tasks with `keys`, then runs the migration steps over the open Tasks
-    and folds what they append, and once per store gives back the criteria revision 0113 deleted
-    (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
+    With `fold` (the `starpulse migrate` run) it runs the migration steps over the open Tasks (and gives an archived
+    `kind-decide` Task its kind), each Event folding onto its row as it is appended, and once per store gives back the
+    criteria revision 0113 deleted (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
     a migration, and `starpulse replay` repairs a named Task.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
@@ -166,20 +159,16 @@ def maintain(
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if fold:
-            projector = Projector(engine, EventStore(engine), log=log, drawn=machines, keys=keys)
-            projector.catch_up()
             report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
             logger.info(
                 "migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy)
             )
             if report.legacy:
                 logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
-            projector.catch_up()
             logger.info(
                 "migrate: gave %d tasks back the criteria their History records",
                 restore_criteria(engine),
             )
-            projector.restate_all()
             _record_refold(engine)
         if base is not None:
             import_files(log, base, base / (state_dir or ""))

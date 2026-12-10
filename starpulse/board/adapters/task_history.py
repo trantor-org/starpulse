@@ -320,7 +320,7 @@ class TaskHistory:
 
     def attach(self, engine: Engine, *, drawn: Mapping[str, dict] | None = None) -> None:
         """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
-        fields of the row it writes, as the projector would."""
+        fields of the row it writes, with its Events."""
         self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn)
 
     def recorded(
@@ -350,8 +350,8 @@ class TaskHistory:
 
     def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
         """Append to each task's History a `FieldsEdited` of its `actor_memory`, every one in one transaction, and the rows
-        with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (the
-        projector has not folded it) or all of them when the append fails."""
+        with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (it
+        holds an older version) or all of them when the append fails."""
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return set(memories)
@@ -368,7 +368,7 @@ class TaskHistory:
                         left.add(task)
                         continue
                     new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
-                    written = store.append(KIND, task, head, [new], connection=db, legacy=row["legacy"])
+                    written = store.append(KIND, task, head, [new], connection=db, legacy=row["legacy"], fold=False)
                     appended += written
                     held[written[0].subject_id] = (row, seq)
                 self._writer.write_memories(db, appended, held)
@@ -384,7 +384,7 @@ class TaskHistory:
         events = [self._new("TaskImported", seed(record, 0.0), OPERATOR)]
         if archived:
             events.append(self._new("Archived", {}, OPERATOR))
-        store.append(KIND, task, 0, events)
+        self._saved(task, 0, events)
         return True
 
     def backfilled(self, task: str, record: Record) -> bool:
@@ -398,7 +398,7 @@ class TaskHistory:
             changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}
         ):
             return False
-        store.append(KIND, task, head, [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
+        self._saved(task, head, [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
         return True
 
     def settle(self, task: str, archived: bool) -> bool:
@@ -407,8 +407,16 @@ class TaskHistory:
         head = store.head(KIND, task) if store else 0
         if store is None or not head or replay(store.read(KIND, task), strict=False)["archived"] == archived:
             return False
-        store.append(KIND, task, head, [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
+        self._saved(task, head, [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
         return True
+
+    def _saved(self, task: str, head: int, events: list[NewEvent]) -> None:
+        """Append `events` to `task`'s History over `head` and save its row, and card fields with them."""
+        assert self._store is not None and self._engine is not None
+        with self._engine.begin() as db:
+            appended = self._store.append(KIND, task, head, events, connection=db, fold=False)
+            row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
+            self._writer.write(db, appended, row, seq)
 
     def append(
         self,
@@ -425,8 +433,8 @@ class TaskHistory:
         `head` the History has moved past raises `StaleVersion`.
 
         The row, its criteria and card fields are saved in the transaction that appends, from the row read
-        and the Events appended, so a read finds them at once and the projector skips the Events. A row behind the History
-        (the projector has not folded it) is replayed instead, and left to the projector. The row lists its comments only
+        and the Events appended, so a read finds them at once. A row behind the History
+        is replayed instead and left as it is. The row lists its comments only
         when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
         a move it fails to record is refused."""
         store, engine = self._store, self._engine
@@ -473,7 +481,7 @@ class TaskHistory:
                     else:
                         new = [self._new(kind, payload, actor) for kind, payload in batch]
                         at, record = (prepared[1], prepared[2]) if prepared else (time.time(), None)
-                        appended = store.append(KIND, task, held, new, at=at, connection=db, legacy=legacy)
+                        appended = store.append(KIND, task, held, new, at=at, connection=db, legacy=legacy, fold=False)
                         if write:
                             self._writer.write(db, appended, row, seq)
                         if record is not None:

@@ -10,17 +10,25 @@ running Board writer repaints a replaced row at the Task's next Event or its res
 import argparse
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
-lazy from starpulse.event_log.event_log import EventLog, store_engine
+from sqlalchemy import Engine
+
+lazy from starpulse.event_log.event_log import store_engine
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel.projector import BATCH, Projector
+lazy from starpulse.event_log.readmodel import card_fields, rows
+lazy from starpulse.event_log.readmodel.fold import Row, fold_into
 lazy from starpulse.event_log.store import EventStore
+lazy from starpulse.event_log.store.board_tables import TASK_MACHINE
+lazy from starpulse.event_log.store.state_rows import state_index
+lazy from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
 __all__ = ["main", "replay"]
+
+BATCH = 500
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -66,9 +74,25 @@ def replay(
     try:
         store = EventStore(engine)
         named = {*tasks, *_ranged(store, first, last)}
-        return Projector(engine, store, log=EventLog(url, engine=engine), drawn=machines).rebuild(named)
+        return _rebuilt(engine, store, machines, named)
     finally:
         engine.dispose()
+
+
+def _rebuilt(engine: Engine, store: EventStore, drawn: Mapping[str, dict], tasks: Collection[str]) -> list[str]:
+    """Replace each named Task's row with one folded from its whole History, reading and saving under the write lock so no
+    Event folds between the two; it touches no other Task."""
+    held: dict[str, tuple[Row | None, int]] = {}
+    with engine.begin() as db:
+        db.exec_driver_sql("BEGIN IMMEDIATE")
+        states = state_index(db, TASK_MACHINE)
+        for task in tasks:
+            fold_into(store.read_in(db, "task", task), held, lambda _: (None, 0), states=states)
+        rows.save_all(db, held, replaced=held)
+        replaced = [row["id"] if row else stream for stream, (row, _) in held.items()]
+        roles = StateRoles.of_drawn(drawn["board"]) if "board" in drawn else None
+        card_fields.restate_phase(db, replaced, drawn, roles)
+    return sorted(replaced)
 
 
 def _ranged(store: EventStore, first: int | None, last: int | None) -> set[str]:

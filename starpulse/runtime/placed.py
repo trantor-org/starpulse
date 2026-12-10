@@ -1,7 +1,7 @@
 """A read model over a temporary SQLite database, holding the tasks an adapter's `BoardTask` records place.
 
 The adapter kit and the tests draw a `BoardFeed` from it: a record becomes the History Events the Board writer's files
-become in a served board, and the Projector folds them into the rows the feed reads."""
+become in a served board, and the append folds them into the rows the feed reads."""
 
 import contextlib
 import hashlib
@@ -32,9 +32,9 @@ from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.migration_steps import block_criteria
 from starpulse.event_log.readmodel.fold import replay
-from starpulse.event_log.readmodel.projector import Projector
+from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.readmodel.signals import EVENTS
+from starpulse.event_log.readmodel.signals import FOLDED_ROWS
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.event_log.store.state_rows import index as index_states
@@ -175,7 +175,7 @@ def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: fl
 
 class Placed:
     """The Events and read model of one temporary database; `put` and `retract` place a record as the board's files would
-    and fold it, so a `BoardFeed` over `read_model` draws it."""
+    as rows, so a `BoardFeed` over `read_model` draws it."""
 
     def __init__(
         self,
@@ -197,7 +197,7 @@ class Placed:
         known = roles or (StateRoles.of_drawn(drawn) if machines else StateRoles.of_statuses(DEFAULT_STATUSES))
         self.roles = known
         adopt_board(self.log.engine, drawn, known)
-        self.projector = Projector(self.log.engine, self.events, log=self.log, drawn=machines, keys=keys)
+        self._placer = MachinePlacer(machines or {}, keys, known)
         self.read_model = ReadModel(self.log.engine)
         #: Closes the log and removes the files: when the feed that reads the read model is collected, or on `close`.
         self.close = weakref.finalize(self.read_model, _discard, self.log, None if kept else directory)
@@ -213,10 +213,10 @@ class Placed:
         return self.feed
 
     def follow(self, stop: StopEvent) -> threading.Thread:
-        """Fold on each wake of the log until `stop`: what a write instance's Board writer appends."""
+        """Tell the feed of each row change until `stop`: what a write instance's Board writer saves."""
         thread = threading.Thread(
             target=self.log.run_on_wake,
-            args=(stop, self.fold, "the read model pass failed", EVENTS),
+            args=(stop, self.fold, "the read model pass failed", FOLDED_ROWS),
             name="placed-follow",
             daemon=True,
         )
@@ -262,12 +262,12 @@ class Placed:
         self.fold()
 
     def catch_up(self) -> None:
-        """Fold what was appended."""
+        """Place the machine events the log holds on their tasks, as the append writer of each process does."""
         with self._folding:
-            self.projector.catch_up()
+            place_logged(self.log.engine, self._placer)
 
     def fold(self) -> None:
-        """Fold what was appended and tell the feed's subscribers."""
+        """Place the machine events appended and tell the feed's subscribers of the rows that changed."""
         with self._folding:
             self.catch_up()
             if self.feed is not None:

@@ -587,6 +587,7 @@ class TaskActor:
         self._wall = wall
         #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
         self._awake: set[str] = set()
+        self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
         #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
         self._quiet: dict[str, float] = {}
         #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
@@ -2073,17 +2074,21 @@ class TaskActor:
                 released
                 and fact not in _OWN_ENTRIES
                 and not self._session_live(name)
-                and not self._room(name, "resume")
+                and not self._room(name, "resume", reserve=True)
             ):
                 logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
                 self._unsettled = True  # `capacity_changed` derives it again once room frees
                 return False
+            if released and fact not in _OWN_ENTRIES:
+                self._admitted.add(name)  # its slot is reserved: `_release` asks for none
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
+                self._unreserve(name)
                 continue
             self._tried[name] = sent
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
+                self._unreserve(name)
                 if fact in _FREEZES:
                     self._freeze(agent, fact)
                 return False
@@ -2112,6 +2117,7 @@ class TaskActor:
                 if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 return True
+            self._unreserve(name)
             if self._tried.get(name) != sent:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:
@@ -3138,11 +3144,14 @@ class TaskActor:
                     continue  # the failure stays until the retry parks the task
             start_requests.forgive(self._log, name)
 
-    def _room(self, name: str, verb: str, slot: bool = True, keep: bool = False) -> bool:
+    def _room(self, name: str, verb: str, slot: bool = True, keep: bool = False, reserve: bool = False) -> bool:
         """Whether Sessions has room for the process `name`'s `verb` start runs; `slot` is whether it counts against the
-        session cap. A refused one waits, and `capacity_changed` sends it once room frees."""
+        session cap. A refused one waits, and `capacity_changed` sends it once room frees. `reserve` holds an admitted
+        one's slot until the board counts it, so the next check does not admit another into the same slot."""
         try:
-            admitted = self._capacity is None or self._log is None or self._capacity.admit(name, verb, slot, keep)
+            admitted = (
+                self._capacity is None or self._log is None or self._capacity.admit(name, verb, slot, keep, reserve)
+            )
         except Exception as error:
             if "database is locked" not in str(error):
                 raise
@@ -3171,6 +3180,11 @@ class TaskActor:
         if dimension in HEADROOM and not self._room_armed:
             self._room_armed = True
             self._deadlines.arm(_ROOM, self._wall() + _START_BOUND_S)
+
+    def _unreserve(self, name: str) -> None:
+        self._admitted.discard(name)
+        if self._capacity is not None:
+            self._capacity.release(name)
 
     def _stop_waiting(self, name: str) -> None:
         if self._capacity is None:
@@ -3907,6 +3921,7 @@ class TaskActor:
         if self._faults.get(name) == (lane, fault):
             return False
         self._faults[name] = (lane, fault)
+        self._unreserve(name)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
         if self._moves.get((lane, "ACTOR_FAULT")) is None:
             self._unmoved(name, fault)
@@ -4015,7 +4030,9 @@ class TaskActor:
         # hook killed at its timeout does not prove none did (its start goes on without it), so the release stays owed
         # until one is heard, and `holder_ended` resumes it once the start bound has passed. Parking on a timeout
         # would leave that session running on a Waiting task.
-        if not self._session_live(name) and not self._room(name, "resume"):
+        admitted = name in self._admitted
+        self._admitted.discard(name)  # the board counts the slot from here
+        if not self._session_live(name) and not admitted and not self._room(name, "resume"):
             logger.info("task actor: %s is released and its session waits for room", name)
             return  # `holder_ended` starts it, as the release is still owed
         try:

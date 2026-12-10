@@ -39,8 +39,7 @@ The `starpulse.board.Board` the server holds says:
 task file: a move, assignee change, new task, edit or archive appends to that stream, and a task is read back for the task
 view (priority, description, acceptance criteria, plan, notes and definition of done) from it alone, on the board page, the
 API and the `board_query` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or `archive/tasks/`;
-`starpulse import-board` and `starpulse parity` alone read a legacy file there, and `parity --import --remove`, once no
-task is missing a History, removes the files left, once, and a rerun does nothing (no deploy runs it). An archive appends `Archived` after a reason is added to
+`starpulse import-board` alone reads a legacy file there. An archive appends `Archived` after a reason is added to
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.
 A move, edit or reopen out of Done returns a completed task to its lane, and a restore does the same for a
 task whose status already left Done, which the board would otherwise hold as archived.
@@ -103,7 +102,7 @@ with its `n` keeps it, one without takes the next after the highest `n` given, s
 numbered from 1). `appendNotes` adds a line to the end of the notes, a non-blank
 `comment` adds a comment, and `read` returns the comments as `{created, text}`, which an edit cannot set. `complete(task)`
 refuses a task that is not Done and archives one that is.
-`starpulse.board.adapters.native_scan` is the one-shot scan of the legacy task files that `import-board` and `parity` read (no directory watch runs; the `interval` setting is retired), puts every task in the team named by its `config.yml`'s
+`starpulse.board.adapters.native_scan` is the one-shot scan of the legacy task files that `import-board` reads (no directory watch runs; the `interval` setting is retired), puts every task in the team named by its `config.yml`'s
 `project_name` (a project that sets none is refused, so no task lands in a default team), takes
 the machine from the project's own statuses (any lane reaches any other, unless `machine` names a machine file
 whose states are those lanes and whose `writers` reserve a move to an actor, such as `operator`); the native board's

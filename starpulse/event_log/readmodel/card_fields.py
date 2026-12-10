@@ -19,7 +19,7 @@ def restate_phase(
     db: Connection, touched: Collection[str], drawn: Mapping[str, dict] | None, roles: StateRoles | None
 ) -> None:
     """Set each of `touched`'s phase, substate and skill flow from the machine rows it holds; null off the working lane.
-    Nothing for a projector built with no machines to read them from."""
+    Nothing without machines to read them from."""
     if not touched or drawn is None or roles is None:
         return
     touched = list(touched)

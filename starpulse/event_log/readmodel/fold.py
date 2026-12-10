@@ -246,7 +246,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     a row persisted without the field would never fold it again.
 
     On a row a skipped legacy event left legacy, an Event naming history that event held is passed over, so one such
-    Event cannot stall the projector; a row with no legacy Event refuses it. A strict fold refuses a Task field this
+    Event cannot stall a fold; a row with no legacy Event refuses it. A strict fold refuses a Task field this
     release does not hold on a legacy row too, so a batch rolls back rather than persisting a row that dropped it."""
     rule = _RULES.get(event.type)
     if rule is None:
