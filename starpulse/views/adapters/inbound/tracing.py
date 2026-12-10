@@ -27,7 +27,7 @@ def install(processor: SpanProcessor) -> None:
     provider = TracerProvider()  # its resource reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES
     provider.add_span_processor(processor)
     trace.set_tracer_provider(provider)
-    _tracers[:] = [provider.get_tracer("starpulse")]
+    _tracers[:] = [trace.get_tracer_provider().get_tracer("starpulse")]  # the provider that won, as request spans use
     event.listen(Engine, "before_cursor_execute", _began)
     event.listen(Engine, "after_cursor_execute", _ended)
     event.listen(Engine, "handle_error", _failed)

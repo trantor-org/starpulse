@@ -367,6 +367,9 @@ def install_stamp() -> tuple[int, int] | None:
     return stat.st_ino, stat.st_mtime_ns
 
 
+_LOADED = install_stamp()  # taken as the code loads, before the startup requests a replacing install could land in
+
+
 def _repository(directory: Path) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
     done = subprocess.run(  # noqa: S603 - a fixed argv
@@ -490,7 +493,6 @@ def main(argv: list[str]) -> int:
         return api_tools(document, lane is not None and lane not in _unworked(base), held=task is not None)
 
     writer = {"actor": "agent", **writer_of(os.environ)}
-    started = install_stamp()
     tools = LaneTools(
         task,
         lambda: served_lanes(base),
@@ -502,7 +504,7 @@ def main(argv: list[str]) -> int:
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
         {**command_tools(root, task), **board_tools.tools(base, os.environ)},
-        lambda: install_stamp() != started,
+        lambda: install_stamp() != _LOADED,
     )
     lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0
