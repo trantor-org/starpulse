@@ -90,6 +90,17 @@ settings = Table(
     Column("updated_at", Float, nullable=False),
 )
 
+#: An adapter's settings, one row per adapter name: whether it runs and the settings its kind validates. A secret is
+#: held by the name of its environment variable, never its value. A missing row means the adapter is off.
+adapter_config = Table(
+    "adapter_config",
+    metadata,
+    Column("name", String, primary_key=True),
+    Column("enabled", Boolean, nullable=False),
+    Column("settings", JSON, nullable=False),
+    Column("updated_at", Float, nullable=False),
+)
+
 #: What a worker keeps for others to read: its projection, status, beat and metrics, one row per name. `version` rises
 #: with each write, so a reader that remembers the version it applied knows when to read again. Operator settings stay
 #: in `settings`.

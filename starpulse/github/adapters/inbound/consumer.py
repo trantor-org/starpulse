@@ -168,7 +168,7 @@ def start(
 
     Returns the context's reload, which has nothing to re-read."""
     if config.github is None:
-        raise ValueError("no [github] table in the config")
+        raise ValueError("the github adapter is not enabled")
     queue = SqlQueue(engine, CONSUMER, only=HANDLED)
     publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")

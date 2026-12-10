@@ -6,14 +6,9 @@
 from pathlib import Path
 
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.location import DEFAULT_FILE, database_url
 
-#: The file a config without `database_url` keeps its history in, beside the config.
-DEFAULT_FILE = "starpulse-history.sqlite"
-
-
-def database_url(configured: str | None, directory: Path) -> str:
-    """The configured URL, else a SQLite file `DEFAULT_FILE` in `directory`."""
-    return configured or f"sqlite:///{(directory / DEFAULT_FILE).resolve()}"
+__all__ = ["DEFAULT_FILE", "database_url", "open_event_log"]
 
 
 def open_event_log(configured: str | None, path: Path | None) -> EventLog:

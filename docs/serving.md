@@ -759,24 +759,32 @@ applied_by = "pin-bump"
 # [project.commands]
 # deliver = ["./bin/ship", "{task}"]
 # test = ["make", "test", "{args}"]
-
-# Optional: have `serve` run the Claude Code receiver (see docs/sources.md); every key is optional.
-# [claude_code]
-# host = "0.0.0.0"         # the address to bind (default 127.0.0.1)
-# port = 4321              # the port to bind (default 4318)
-# redactor = "pkg.mod:redact"  # the filter a shell command's text passes through before it is stored; none stores only a hash
-
-# Optional: have `serve` run the GitHub intake listener (see docs/sources.md); the secret and one of organisation or repositories are required.
-# [github]
-# secret_env = "GITHUB_WEBHOOK_SECRET"   # the environment variable that holds the App's webhook secret
-# organisation = "acme"                  # accept every repository this owner has
-# repositories = ["solo/tool"]           # accept these owner/name repositories as well
-# inbox_files = "/old/inbox/*.sqlite"   # a glob for the old inbox database files `starpulse migrate` copies into the store once (unset: none)
-# max_body_bytes = 5242880               # a larger body is answered 413 (default 5 MiB)
-# host = "127.0.0.1"                     # the address to bind (default 127.0.0.1)
-# port = 8767                            # the port to bind (default 8767)
-# reconcile_token_env = "GITHUB_APP_TOKEN"  # the environment variable that holds the token the listener redelivers failed deliveries with at start (unset: none)
 ```
+
+### Adapters
+
+An adapter is one row of the store's `adapter_config` table: `name`, `enabled`, and `settings` as the adapter reads them. The
+rows replace the `[github]` and `[claude_code]` tables of `starpulse.toml`, which `serve` and every worker now refuse at load
+(`[github] removed: adapters are configured through the Admin API`). The Admin API writes them:
+
+```
+GET /api/admin/adapters          every adapter the server knows, enabled or not: {items: [{name, enabled, settings}], total}
+GET /api/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
+PUT /api/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; omitted `settings` keep the stored ones
+```
+
+A write is checked before it is stored: 422 names the setting the adapter cannot run (a missing secret, an unknown key, a port out
+of range) and stores nothing. A secret is held by the name of its environment variable (`secret_env`, `reconcile_token_env`), never
+its value; a setting that cannot be such a name is refused. A running core opens an enabled adapter's `/ingest/<name>` route after its
+consumers exist and closes it before they are deleted. The `github` and `claude_code` listeners that `serve` starts read their row
+as `serve` starts: change it, then restart `serve` (or the child). `starpulse init --adapter github --github-organisation acme`
+scaffolds an install with the row already written in the store beside `starpulse.toml`; `--github-secret-env` names the secret's
+variable (default `GITHUB_WEBHOOK_SECRET`) and `--github-repository owner/name` adds a repository.
+
+| Adapter | Settings (all optional unless noted) |
+| --- | --- |
+| `github` | `secret_env` (required), `organisation` or `repositories` (one required), `inbox_files`, `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env` |
+| `claude_code` | `host` (127.0.0.1), `port` (4318), `key`, `branch`, `key_format`, `redactor` |
 
 ### Runs adapters
 
@@ -790,7 +798,7 @@ than 60s).
 
 ### Settings reference
 
-The board, `[scheduler]`, `[analytics]`, `[project]`, `[claude_code]` and `[github]` are described by the examples above and
+The board, `[scheduler]`, `[analytics]` and `[project]` are described by the examples above and
 by [Scheduler](#scheduler); `[level]` by the flow graph it draws. Every other setting is described below, generated from the
 models in `starpulse/runtime/config_model.py`, which the loader takes its keys and defaults from: edit a description there, run
 `python -m starpulse.runtime.config_reference`, and commit the result. CI fails when this section differs from the models.
@@ -803,7 +811,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
-- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or `[bridge]` listener on the same host and port is refused at load.
+- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `github` or `claude_code` adapter or the `[bridge]` listener on the same host and port is refused at load.
 - `reload_port` (whole number, 1 or more, default `8768`): The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same config. Give each config on one machine its own; a port another listener holds stops `serve` at start.
 - `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
@@ -831,8 +839,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
 - `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention.
-- `claude_code` (table): Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).
-- `github` (table): Runs the GitHub intake listener in the `contexts` child: it saves each signed webhook delivery to the `github_inbox` table before it answers (see docs/sources.md).
 - `bridge` (`[bridge]` table): The NATS server `serve` supervises, which it requires (see The NATS server).
 
 #### IncidentReachFile

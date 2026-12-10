@@ -215,7 +215,7 @@ def start(
     *,
     cursor: PassCursor,
 ) -> Callable[[], None]:
-    """The `github` context: serve `[github]` on threads until `stop` is set, which closes the listener. `engine` opens
+    """The `github` context: serve the `github` adapter on threads until `stop` is set, which closes the listener. `engine` opens
     the main store, whose inbox tables it saves to; the store's owner disposes it. `listening` is the socket `serve` holds for it, which outlives this context's replacement.
 
     It then asks GitHub, on a thread, to redeliver each delivery with no 2xx attempt (`client` reads the App's deliveries,
@@ -226,7 +226,7 @@ def start(
     re-read: the table is a restart block."""
     settings: GitHub | None = config.github
     if settings is None:
-        raise ValueError("the github context needs a [github] table")
+        raise ValueError("the github context needs the github adapter enabled")
     secret = os.environ.get(settings.secret_env)
     if not secret:
         raise ValueError(f"github: the environment variable {settings.secret_env} holds no webhook secret")

@@ -56,7 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="starpulse github", description=__doc__)
     parser.add_argument("action", choices=["requeue", "dismiss", "purge", "retire", "replay", "blame"])
     parser.add_argument("delivery_id", nargs="?", help="the X-GitHub-Delivery id of the dead delivery")
-    parser.add_argument("--config", type=Path, help="the starpulse.toml with the [github] table, as `serve` reads it")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="the starpulse.toml whose store holds the enabled github adapter, as `serve` reads it",
+    )
     parser.add_argument(
         "--consumer",
         help="the inbox consumer whose dead delivery to settle (`events`), or whose deliveries to replay (`pulls`)",
@@ -79,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         path = discover(args.config)
         config = load(path)
         if config.github is None:
-            raise ValueError("no [github] table in the config")
+            raise ValueError("the github adapter is not enabled")
         log = open_event_log(config.database_url, path)
         urgent = URGENT if args.consumer == CONSUMER else ()  # a retire keeps the merges the backlog holds
         queue = SqlQueue(log.engine, args.consumer, urgent=urgent)

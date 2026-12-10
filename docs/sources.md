@@ -9,8 +9,9 @@ through the event log of the history database the server reads, so give it the s
 (`starpulse-history.sqlite` beside that file; without one, the working directory's). Port 4318, OpenTelemetry's
 default, is often taken: `--port` moves the receiver, and the endpoint below follows it.
 
-`starpulse serve` runs the receiver itself, as a thread of its `contexts` child, when `starpulse.toml` holds a
-`[claude_code]` table (`host`, `port`, `redactor`; see [Serving](serving.md)): it restarts with that child under its
+`starpulse serve` runs the receiver itself, as a thread of its `contexts` child, when the `claude_code` adapter is enabled
+(`host`, `port`, `redactor`, set through the Admin API or `starpulse init --adapter claude_code`; see
+[Adapters](serving.md#adapters)): it restarts with that child under its
 memory limit and closes its port when `serve` stops, and no second process or unit is needed.
 
 ```sh
@@ -133,9 +134,9 @@ A session's fold counts them as each skill case ends, in `starpulse_skill_cases_
 
 ## Save GitHub webhook deliveries
 
-A `[github]` table (`secret_env`, `organisation` or `repositories`, `inbox_files`, `max_body_bytes`, `host`, `port`, `reconcile_token_env`; see
-[Serving](serving.md)) makes `serve` run a listener in the `contexts` child for a GitHub App's webhook. Without the
-table none runs. Point the App's webhook URL at the listener, set its secret in the environment variable `secret_env`
+Enabling the `github` adapter (settings `secret_env`, `organisation` or `repositories`, `inbox_files`, `max_body_bytes`, `host`, `port`,
+`reconcile_token_env`; see [Adapters](serving.md#adapters)) makes `serve` run a listener in the `contexts` child for a GitHub
+App's webhook. Without it none runs. Point the App's webhook URL at the listener, set its secret in the environment variable `secret_env`
 names, and the listener answers each POST in this order:
 
 1. A missing or non-numeric `Content-Length` is 400, a body over `max_body_bytes` is 413, and a body that stops
@@ -159,7 +160,7 @@ faces GitHub forward only `POST`.
 
 ### Turn saved deliveries into machine events
 
-With a `[github]` table and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
+With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
 `actors = ["github"]`), `serve` also runs the `github-events` context: the `events` consumer, which reads the inbox and
 publishes one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
 `port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment the context is
@@ -216,7 +217,7 @@ the listener's dedup makes a repeat harmless. A pass that finishes with every re
 `redelivery` key of the `github` NATS key-value bucket. The read runs on its own thread, so a slow GitHub does not delay
 the listener.
 
-It runs with `reconcile_token_env` in `[github]` set; without it the start logs a warning and asks for nothing. GitHub
+It runs with `reconcile_token_env` set in the `github` adapter's settings; without it the start logs a warning and asks for nothing. GitHub
 accepts only the App's own JWT on `/app/...`, so each request is signed with a nine-minute RS256 JWT minted from
 `GH_APP_ID` and the key file at `GH_APP_PRIVATE_KEY_PATH`. With either unset, or when GitHub answers an error, the start
 logs `github start: redelivery failed` with the cause; a redelivery GitHub refuses logs its path. Each start that read the

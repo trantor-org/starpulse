@@ -77,7 +77,7 @@ def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
 
 
 def intake_commands(config: Config, config_path: Path | None) -> dict[str, list[str]]:
-    """The `github` child `serve` supervises when `config` has a `[github]` table: the webhook listener alone in its
+    """The `github` child `serve` supervises when `config` has the github adapter enabled: the webhook listener alone in its
     process, so it waits on no Board fold and shares no GIL with the contexts. A rehearsal has none, as its listener
     would take the live port."""
     if not config.github or rehearsing():

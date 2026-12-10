@@ -458,8 +458,8 @@ class ConfigFile(_Table):
         ge=1,
         le=65535,
         description=(
-            "The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or "
-            "`[bridge]` listener on the same host and port is refused at load."
+            "The port `serve` listens on. The `--port` flag overrides it. A `github` or `claude_code` adapter or "
+            "the `[bridge]` listener on the same host and port is refused at load."
         ),
     )
     reload_port: int = Field(
@@ -617,14 +617,6 @@ class ConfigFile(_Table):
             "(the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in "
             "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention."
         ),
-    )
-    claude_code: dict[str, Any] | None = Field(
-        default=None,
-        description="Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).",
-    )
-    github: dict[str, Any] | None = Field(
-        default=None,
-        description="Runs the GitHub intake listener in the `contexts` child: it saves each signed webhook delivery to the `github_inbox` table before it answers (see docs/sources.md).",
     )
     bridge: BridgeFile = Field(
         default_factory=BridgeFile,

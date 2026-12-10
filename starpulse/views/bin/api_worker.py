@@ -44,6 +44,8 @@ from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
 from starpulse.event_log.outbox_metrics import metrics_of as outbox_metrics_of
 from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.intake.configured import Adapters
+from starpulse.intake.catalog import CATALOG
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.machine_engine.model.transitions import Table
@@ -233,6 +235,7 @@ def serve_page(
     services = Services(
         machines=MachineStore(log.engine),
         policy_registry=PolicyRegistry(log.engine),
+        adapters=Adapters(log.engine, CATALOG),
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
         harness=config.harness,
