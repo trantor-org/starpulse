@@ -124,6 +124,8 @@ class SessionLedger:
                 stays.compacted(db, bound, fold.compacted)
             db.commit()
         self._ledgers.put(key, encode(fold.held))
+        # A crash after the put and before these observations loses them; observing first would count them twice when
+        # the export is delivered again. A case metric may miss a case, never count one twice.
         skill_cases.observe(fold.finished, unfinished=False)
         skill_cases.observe(fold.cut_short, unfinished=True)
         if self._counting:
