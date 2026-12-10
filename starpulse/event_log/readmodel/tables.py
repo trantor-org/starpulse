@@ -135,18 +135,6 @@ Index(
     sqlite_where=text("archived = 1"),
 )
 
-#: Dead: the names each Task answered to besides its key, which `tasks.id` and `tasks.aliases` now give. Nothing writes or
-#: reads it; a later release drops it.
-board_keys = Table(
-    "board_keys",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("token", String, nullable=False, unique=True),
-    Column("task_id", String, nullable=False),
-    Column("kind", String, nullable=False),
-    Index("ix_board_keys_task", "task_id"),
-)
-
 #: One row per (machine, task): the state the task holds on that lifecycle machine, how many steps put it there, its
 #: newest steps and when the machine last placed it; the task's own details are read from the tasks table. `trail` is
 #: the JSON a list sends, each step's `state`, `event`, `at` and `id`; `step_data` holds what each step carried, in the

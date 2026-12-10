@@ -52,11 +52,34 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(
-        ("board_keys", "action_runs", "learned_steps", "lane_changes"),
-        "dead",
-    ),
+    **dict.fromkeys(("action_runs", "learned_steps", "lane_changes"), "dead"),
 }
+
+#: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
+#: release before it reads none of them.
+UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
+
+#: The `settings` keys and `worker_state` names declared unread, by table: a migration may delete their rows, and no
+#: other's, once the release before it names none of them in a module that reads either table. A term ending `*` is a
+#: prefix.
+UNREAD_KEYS = {
+    "settings": frozenset(
+        {
+            "skill_cost_cursor",
+            "slice_metrics_cursor",
+            "signal_folds_revision",
+            "task_spend_cursor",
+            "conformance:checkpoint",
+            "derived_stamp:*",
+            "github_inbox_carried",
+            "comment_parity_reconciled",
+            "event_log_archive_restored",
+            "migrate_parity_ledger",
+        }
+    ),
+    "worker_state": frozenset({"pulls.cursor", "pulls.task_actor_checkpoint"}),
+}
+
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
