@@ -391,14 +391,3 @@ lane_changes = Table(
     Index("ix_lane_changes_task_uuid", "task_uuid", "observed_at"),
     Index("ix_lane_changes_observed", "observed_at", "id"),
 )
-#: Dead: nothing writes or reads it (a pushed workflow's steps live in memory); a later release drops it.
-learned_steps = Table(
-    "learned_steps",
-    metadata,
-    uuid_id(),
-    seq_column("learned_steps"),
-    Column("workflow", String, nullable=False),
-    Column("step", String, nullable=False),
-    Column("depends", Text, nullable=False),
-    Index("ux_learned_steps", "workflow", "step", unique=True),
-)
