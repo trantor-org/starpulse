@@ -365,8 +365,8 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`, or it delivers none and its final summary is recorded. A delivered pull request
-    that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
+    sequence has no `deliver`. A delivering task with criteria never closes here: its pull request or an archive does. A delivered
+    pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
@@ -381,11 +381,13 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
         # handed-off one a follow-up task delivers
         return None
-    if (ships_pr or not ticks) and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
+    if not ticks and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
+    if ships_pr and ticks:
+        return None  # a delivering task closes through its pull request: a final summary can precede the push
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
 
