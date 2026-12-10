@@ -101,6 +101,7 @@ from starpulse.views.adapters.inbound.api.tasks import stored_record, stored_rec
 from starpulse.views.adapters.inbound.api.writing import refused
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.queries.responses import spend_response, task_pulls
+from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.encoding import encode, milestone_done, recent_settled
 
 #: The resolver of each field a type answers, by the type's model: `Types` attaches them to the Strawberry fields.
@@ -826,8 +827,9 @@ def _task_prefix(info: strawberry.Info) -> str:
 
 
 @board("layout")
-def _layout() -> list[dict]:
-    return []
+async def _layout(info: strawberry.Info) -> list[dict]:
+    feed = info.context["feed"]
+    return await _worker(info, board_layout, feed.machines, feed.roles.wire().get("lanes"))
 
 
 def _link(link: dict) -> dict:

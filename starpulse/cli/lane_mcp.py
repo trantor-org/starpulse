@@ -33,11 +33,11 @@ from jsonschema.exceptions import best_match
 from mcp.types import TextContent, ToolListChangedNotification
 from pydantic import Field
 
-lazy from starpulse.cli import agent_commands, agent_wire, board_tools
+lazy from starpulse.board.model.lane_surface import lanes_of
+lazy from starpulse.cli import agent_commands, agent_wire, board_tools, mcp_reexec
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
-lazy from starpulse.board.model.lane_surface import lanes_of
 lazy from starpulse.contracts.task_keys import native_keys
 
 __all__ = [
@@ -52,8 +52,8 @@ __all__ = [
 ]
 
 _REPLACED = (
-    "this server runs starpulse code its .venv has since replaced, so it may refuse what the tree now allows; "
-    "reconnect it with /mcp (or restart the session) to run the installed code"
+    "this server runs starpulse code its .venv has since replaced and could not restart itself on the installed code; "
+    "reconnect it with /mcp (or restart the session)"
 )
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -372,8 +372,8 @@ _LOADED = install_stamp()  # taken as the code loads, before the startup request
 
 def _repository(directory: Path) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
-    done = subprocess.run(  # noqa: S603 - a fixed argv
-        ["git", "-C", str(directory), "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607
+    done = subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", "--path-format=absolute", "--git-common-dir"],
         capture_output=True,
         text=True,
         check=False,
@@ -466,12 +466,12 @@ def main(argv: list[str]) -> int:
     `board_incident` when the board cannot be read, or no tool and the reason when it cannot start."""
 
     root = Path.cwd()
-    branch = subprocess.run(  # noqa: S603 - a fixed argv
+    branch = subprocess.run(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"],
         capture_output=True,
         text=True,
         cwd=root,
-        check=False,  # noqa: S607
+        check=False,
     ).stdout.strip()
     base = agent_wire.server_url(None, os.environ)
     try:
@@ -493,6 +493,7 @@ def main(argv: list[str]) -> int:
         return api_tools(document, lane is not None and lane not in _unworked(base), held=task is not None)
 
     writer = {"actor": "agent", **writer_of(os.environ)}
+    reexec = mcp_reexec.keep_session()
     tools = LaneTools(
         task,
         lambda: served_lanes(base),
@@ -504,7 +505,7 @@ def main(argv: list[str]) -> int:
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
         {**command_tools(root, task), **board_tools.tools(base, os.environ)},
-        lambda: install_stamp() != _LOADED,
+        lambda: install_stamp() != _LOADED and not reexec(),  # a re-exec that took never returns
     )
     lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0
