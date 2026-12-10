@@ -8,18 +8,17 @@ from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column,
 
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
-from starpulse.event_log.tables import point_spend, stays, traces
+from starpulse.event_log.tables import point_spend, stays
 
 #: Each written durable table that names a task.
 TABLES = (
     "machine_events",
     "stays",
     "point_spend",
-    "traces",
     "trajectory_tasks",
 )
 #: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.
-_BY_ID = (stays.name, point_spend.name, traces.name, machine_tasks.name)
+_BY_ID = (stays.name, point_spend.name, machine_tasks.name)
 
 
 def of(key: str | None | ColumnElement) -> ColumnElement[str]:
