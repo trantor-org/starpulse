@@ -65,7 +65,7 @@ class Scheduler:
     unsized_points: int = 3
     """The points a task with no `size` field counts as."""
     state_dir: str | None = None
-    """Where the files the switch and the run ledger were kept in before the store are imported from, relative to the config's directory; none: beside the config."""
+    """Where the file the switch was kept in before the store are imported from, relative to the config's directory; none: beside the config."""
     tier_weights: Mapping[str, float] = field(default_factory=partial(dict, fast=1, standard=2, deep=4))
     """What a point costs on each agent tier: a task's demand starts from its points times its tier's weight."""
     priority_matrix: Mapping[str, float] = field(default_factory=partial(dict, _MATRIX))

@@ -1,6 +1,6 @@
 """Admission: whether a Ready task fits the capacity left, and in what order the tasks that fit go.
 
-A task's demand is priced by what a task of its tier and size has drawn. A `BLOCKER` task goes first and holds the room
+A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
 the order of the task's `tier` field's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
 on it directly, the deepest critical path and the id; nothing but the field picks a task's tier, and no dependents lift
@@ -8,7 +8,7 @@ crosses tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every ot
 headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
 choice and parks for the operator.
 
-The rule is pure over the sampler's readings, the policy, the run ledger and the board's tasks; the loop that acts on it
+The rule is pure over the sampler's readings, the policy and the board's tasks; the loop that acts on it
 is not here. It reads the headroom it is given, so a caller that starts a task passes the readings
 again, with that task's demand in them, before deciding the next.
 """
@@ -23,12 +23,9 @@ from starpulse.contracts.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, dependency_closure, holds
 from starpulse.scheduler.model.config import DIMENSIONS, Scheduler
 from starpulse.scheduler.model.inputs import points
-from starpulse.scheduler.model.ledger import Ledger
 from starpulse.scheduler.model.sampler import Reading
 
-#: Runs of one tier and size it takes before their measured demand replaces the prior.
-MIN_RUNS = 3
-#: Percent of CPU and of memory one point at tier weight 1 is priced at, until runs measure it.
+#: Percent of CPU and of memory one point at tier weight 1 is priced at.
 PERCENT_PER_UNIT = 1.0
 #: Why a task whose profile names no tier the policy weighs is refused: a session needs a profile to run on.
 NO_PROFILE = "no agent profile"
@@ -59,25 +56,14 @@ def tier_of(task: Mapping[str, Any]) -> str:
     return match[1] if match else ""
 
 
-def demand(
-    task: Mapping[str, Any],
-    policy: Scheduler,
-    ledger: Ledger,
-    means: dict[tuple[str, int], dict[str, float] | None] | None = None,
-) -> dict[str, float]:
-    """What `task` draws on each dimension: the mean peak of past runs of its tier and size once `MIN_RUNS` exist, else
-    its prior: its points times its tier's weight as a share of CPU and memory, one session, its points of review.
+def demand(task: Mapping[str, Any], policy: Scheduler) -> dict[str, float]:
+    """What `task` draws on each dimension: its points times its tier's weight as a share of CPU and memory, one
+    session, its points of review.
 
     A tier with no weight prices at the dearest, so a task of an unknown profile never fits where a known one would not.
-    `means` keeps what the ledger answered per tier and size, for a caller pricing many tasks in one pass.
     """
-    tier, size = tier_of(task), points(task, policy.unsized_points)
-    means = {} if means is None else means
-    if (tier, size) not in means:
-        means[tier, size] = ledger.measured(tier, size, MIN_RUNS)
-    if (measured := means[tier, size]) is not None:
-        return dict(measured)
-    percent = size * policy.tier_weights.get(tier, max(policy.tier_weights.values())) * PERCENT_PER_UNIT
+    size = points(task, policy.unsized_points)
+    percent = size * policy.tier_weights.get(tier_of(task), max(policy.tier_weights.values())) * PERCENT_PER_UNIT
     return {"cpu": percent, "memory": percent, "sessions": 1, "review": size}
 
 
@@ -217,7 +203,6 @@ def decide(
     lane: str,
     readings: Collection[Reading],
     policy: Scheduler,
-    ledger: Ledger,
     *,
     log: bool = True,
     refusals_logged: dict[str, str | None] | None = None,
@@ -249,11 +234,10 @@ def decide(
     reserved = dict.fromkeys(DIMENSIONS, 0.0)
     held = dict.fromkeys(DIMENSIONS, 0.0)  # what the blockers need, kept from every other Ready task
     workable = [task for task in tasks if task["workable"] and task["state"] == lane]
-    means: dict[tuple[str, int], dict[str, float] | None] = {}
 
     # the blockers first, so the room they hold is known; the decisions last, after the room the others take is known
     for task in sorted(workable, key=lambda task: (not _blocker(task), _leftover(task))):
-        need = demand(task, policy, ledger, means)
+        need = demand(task, policy)
         first = _blocker(task)
         room = {
             name: headroom[name] - (0 if first else held[name]) - (reserved[name] if _leftover(task) else 0)

@@ -2,7 +2,7 @@
 
 Opening a store runs none of this (`HistoryStore` refuses one the chain has not reached), so a new or upgraded store is
 migrated here before `serve` opens it. Besides the schema and the summaries it moves the operator state once kept in
-files (the scheduler switch, the run ledger) into the store, each once: the file is logged as
+files (the scheduler switch) into the store, each once: the file is logged as
 imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at the chain's head and nothing to import.
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
-lazy from sqlalchemy import bindparam, column, insert, select, table
 lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.event_log.event_log import EventLog, store_engine
@@ -29,17 +28,15 @@ lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked,
 lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel import task_uuid
 lazy from starpulse.event_log.readmodel.lost_criteria import restore as restore_criteria
 lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteria_restored
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
-lazy from starpulse.event_log.tables import scheduler_runs
 lazy from starpulse.github.adapters.outbound.carry_over import carry_over
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
-lazy from starpulse.scheduler.model import ledger, toggle
+lazy from starpulse.scheduler.model import toggle
 
 __all__ = ["RETIRED_SUFFIX", "main", "maintain", "settled"]
 
@@ -193,12 +190,11 @@ def _record_refold(engine: Engine) -> None:
 def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
     """Move the files that held operator state before it lived in the store into it, each once, then retire them.
 
-    A setting a store already holds wins over its file, and a store that already holds runs ignores the ledger file; the
-    file is retired either way, so an old one cannot come back after a reset.
+    A setting a store already holds wins over its file; the file is retired either way, so an old one cannot come back
+    after a reset.
     """
 
     _import_setting(log, toggle.KEY, state_dir / toggle.TOGGLE_FILE, "enabled")
-    _import_runs(log.engine, state_dir / ledger.LEDGER_FILE)
 
 
 def _carry_inbox(log: EventLog, pattern: str) -> None:
@@ -225,25 +221,6 @@ def _import_setting(log: EventLog, key: str, file: Path, field: str) -> None:
     if value is not None and log.setting(key) is None:
         log.set_setting(key, value, updated_at=written)
         logger.info("migrate: imported %s from %s", key, file)
-    _retire(file)
-
-
-def _import_runs(engine: Engine, file: Path) -> None:
-
-    try:
-        text = file.read_text()
-        written = file.stat().st_mtime
-    except FileNotFoundError:
-        return
-    rows = [{**json.loads(line), "recorded_at": written} for line in text.splitlines() if line.strip()]
-    held = table("tasks", column("id"))
-    with engine.begin() as db:
-        if rows and db.execute(select(scheduler_runs.c.seq).limit(1)).first() is None:
-            of = task_uuid.of(bindparam("task"))
-            kept = [row for row in rows if db.execute(select(held.c.id).where(held.c.id == of), row).first()]
-            if kept:  # a run of a task no row holds names nothing, and its key would refuse it
-                db.execute(insert(scheduler_runs).values(task_id=of), kept)
-            logger.info("migrate: imported %d of %d scheduler runs from %s", len(kept), len(rows), file)
     _retire(file)
 
 

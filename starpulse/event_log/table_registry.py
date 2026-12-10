@@ -25,7 +25,6 @@ _DURABLE = (
     "checkpoints",
     "settings",
     "adapter_config",
-    "scheduler_runs",
     "retired_tasks",
     "pull_requests",
     "machine_versions",
@@ -53,6 +52,7 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
     **dict.fromkeys(("action_runs", "lane_changes", "traces"), "dead"),
+    **dict.fromkeys(("scheduler_runs",), "dead"),
 }
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
@@ -90,7 +90,6 @@ READERS: dict[str, str] = {
     "checkpoints": "each log reader's resume position and each derived family's stamp",
     "settings": "operator settings",
     "worker_state": "worker status and the series `/metrics` relays",
-    "scheduler_runs": "scheduler admission and its run metrics",
     "retired_tasks": "task reads of a retired task",
     "pull_requests": "the task's pull request state",
     "machine_versions": "the machine registry",

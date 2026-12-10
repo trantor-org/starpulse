@@ -60,6 +60,8 @@ export interface KanbanTask {
   awaiting?: { event: string; pr?: number | null } | null;
   /** The task actor holds the task's resume: with no `awaiting` event, it waits for room to start a session. */
   waitingForRoom?: boolean | null;
+  /** What a Waiting task waits on: its open event start criteria, as `subject` or `subject @ commit`. */
+  waitsOn?: string[];
   /** The verdict on each Board column the task may move to, by state id; a column absent here has no transition. */
   moves: Record<string, Move>;
   /** When the task entered its column, epoch seconds; 0 when the server gave no time. */
@@ -233,6 +235,9 @@ export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
 
 /** What a held working card says of its session: the event the task awaits, else how long it has sat idle since its last turn, `unknown` when no running session holds the task, nothing while it works. */
 export type SessionChip = { kind: "awaiting"; what: string } | { kind: "slot" } | { kind: "idle"; age: string } | { kind: "unknown" };
+
+const waitsOn = (a: RawTask, roles: Roles): string[] =>
+  a.state === roles.waiting ? (a.start_criteria ?? []).filter((c) => c.kind === "event" && c.gate !== "stop" && !c.met).map((c) => (c.commit ? `${c.subject} @ ${c.commit.replace(/^([0-9a-f]{8})[0-9a-f]+$/, "$1")}` : c.subject)) : [];
 
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   const a = t.sessionActivity;
@@ -410,7 +415,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id) ?? storedPhase(sky.flows, a),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

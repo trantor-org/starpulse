@@ -709,7 +709,7 @@ applied_by = "pin-bump"
 # lane = "to_do"          # the lane whose tasks are eligible; unset: the board's initial lane
 # review_lane = "qa"     # the lane whose tasks' points are the review load; unset: the board's lane that waits on a pull request
 # unsized_points = 3      # the points a task with no `size-N` label counts as, a whole number of 1 or more
-# state_dir = "state"     # where `starpulse migrate` imports the older switch and run-ledger files from, relative to this file; unset: beside it
+# state_dir = "state"     # where `starpulse migrate` imports the older switch file from, relative to this file; unset: beside it
 # [scheduler.tier_weights]  # what a point costs on each agent tier; a tier left out keeps its weight
 # fast = 1
 # standard = 2
@@ -1097,12 +1097,11 @@ sends the browser's own zone with the times.
 ### Admission
 
 `scheduler.admission.decide` answers, for each workable task in the eligible lane, whether it fits and where it ranks. It is
-a pure function of the open tasks, the sampler's readings, the `[scheduler]` policy and the run ledger.
+a pure function of the open tasks, the sampler's readings, the `[scheduler]` policy.
 
 - **Demand.** A task draws `size points x its tier's weight` percent of CPU and of memory, one session, and its points of
   review. The tier is the middle word of its profile (`@agent-standard-high` is `standard`); a tier with no weight, or no
-  profile, prices at the dearest weight. Once 3 runs of the same tier and size are in the ledger, their mean peak replaces
-  that prior.
+  profile, prices at the dearest weight. Past runs never change the price.
 - **Fit.** A task whose profile names no tier with a weight is refused as `no agent profile`, since its session would
   run on whatever model the harness defaults to. Any other task is admitted only if its demand is at most the headroom
   (limit less use) on every dimension; otherwise the decision names the first dimension it overfits, in the order
@@ -1119,11 +1118,11 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   `StarPulse scheduler: <task> admitted|refused (<dimension> full|no agent profile) enforced_rank=<n>`.
   The rank numbers the admitted tasks from 1; a refused task has none.
 
-The run ledger is the history store's `scheduler_runs` table (migration 0016, renamed by 0028), one row per finished run, keyed by a UUID `id` with its position in `seq`: its task (`task_id`), tier,
-points, outcome, duration in seconds, the peak demand it drew on each dimension and the epoch second it was recorded. Event-log pruning never deletes
-it, and the store's snapshot carries it. The ledger file of that older name (`LEDGER_FILE` in `scheduler/model/ledger.py`) in `state_dir` when set, else beside the config, is imported by `starpulse migrate`
-once into an empty table, each run stamped with the file's modification time, then renamed to the same name plus `.imported`. While
-the store cannot be read the ledger measures nothing, so admission prices every task at its declared demand.
+Each ended run is observed on `/metrics`, by `tier`, `points` and `outcome`: `starpulse_autopilot_runs_total`, the
+`starpulse_autopilot_run_seconds` histogram of its duration, and `starpulse_autopilot_run_peak_cpu_percent` and
+`starpulse_autopilot_run_peak_memory_percent` of the most CPU and memory it drew. The loop keeps the exposition in the
+store and the Page API relays it, so a restart starts the series from zero. The `scheduler_runs` table is dead: nothing
+reads or writes it, and the next release drops it.
 
 ### Session capacity
 
@@ -1178,7 +1177,7 @@ box. The built-in starter starts only Claude: with another harness selected it r
 multiplexer (herdr) sets `session_start_url` to a service that starts them there.
 
 When a run's task leaves the eligible lane and `in_progress`, the loop writes its outcome (the lane it went to), duration and
-peak to the ledger. When the harness session stops while the task is still in those lanes, the run is written as
+peak on `/metrics`. When the harness session stops while the task is still in those lanes, the run is written as
 `session-ended` and the task is held out of admission until a person or the sweep moves it; a later tool or start on the
 same session revives that run instead of starting another.
 The scheduler never moves a task for an idle session. The sampler period (60 seconds) is the only timer; it finishes

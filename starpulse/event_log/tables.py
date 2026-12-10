@@ -114,9 +114,8 @@ worker_state = Table(
     Column("updated_at", Float, nullable=False),
 )
 
-#: The scheduler's run ledger: one row per finished run, the labelled data admission learns demand from. `peak` is the
-#: demand the run drew per capacity dimension; `recorded_at` is the epoch second the run was recorded (a run imported
-#: from the old JSONL file carries that file's modification time). Event-log pruning never touches it.
+#: The scheduler's retired run ledger, classed dead: nothing writes or reads it, since a run is a `/metrics` observation
+#: and admission prices a task by its prior. The release after the one that stopped using it drops it.
 scheduler_runs = Table(
     "scheduler_runs",
     metadata,
