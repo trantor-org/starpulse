@@ -59,8 +59,8 @@ CLASSES: dict[str, str] = {
 #: release before it reads none of them.
 UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
 
-#: The `settings` keys and `worker_state` names declared unread, by table: a migration may delete their rows, and no
-#: other's, once the release before it names none of them in a module that reads either table. A term ending `*` is a
+#: The `settings` keys, `worker_state` names and `checkpoints` names declared unread, by table: a migration may delete
+#: their rows, and no other's, once the release before it names none of them in a module that reads the table. A term ending `*` is a
 #: prefix.
 UNREAD_KEYS = {
     "settings": frozenset(
@@ -78,6 +78,7 @@ UNREAD_KEYS = {
         }
     ),
     "worker_state": frozenset({"pulls.cursor", "pulls.task_actor_checkpoint"}),
+    "checkpoints": frozenset({"read-model:tasks", "read-model:machine-tasks", "read-model:search-comments"}),
 }
 
 
