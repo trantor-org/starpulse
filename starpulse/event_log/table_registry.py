@@ -51,7 +51,7 @@ _DURABLE = (
 CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
-    **dict.fromkeys(("action_runs", "lane_changes", "traces"), "dead"),
+    **dict.fromkeys(("action_runs", "lane_changes"), "dead"),
     **dict.fromkeys(("scheduler_runs",), "dead"),
 }
 

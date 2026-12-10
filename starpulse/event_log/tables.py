@@ -271,28 +271,6 @@ doc_index = Table(
     Index("ix_doc_index_key", "key"),
 )
 
-#: One case's Trace: the skill one session executed on one task, its main-thread Activities in order (adjacent repeats
-#: collapsed) and their `cluster_key`, so two cases of the same distinctive work share a key. Written by the session
-#: ledger when the case ends, or `unfinished` when its session ended first; the trace clusters read it (`traces`), and
-#: the task detail reads one task's by its `task_id`.
-traces = Table(
-    "traces",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("harness", String, nullable=False),
-    Column("session", String, nullable=False),
-    Column("task_id", String, task_key(), nullable=False),
-    Column("skill", String, nullable=False),
-    Column("started_at", Float, nullable=False),
-    Column("ended_at", Float, nullable=False),
-    Column("activities", JSON, nullable=False),
-    Column("cluster_key", String, nullable=False),
-    Column("unfinished", Boolean, nullable=False),
-    UniqueConstraint("harness", "session", "task_id", "skill", "started_at"),
-    Index("ix_traces_cluster_key", "cluster_key"),
-    Index("ix_traces_task_id", "task_id", "started_at"),
-)
-
 #: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it). `spend`
 #: is, per model and effort, the Model step count, the four token classes and the WTE the Stay held before spend moved to
 #: `point_spend` (`[]` for none; null when unknown, for a state entered before this table); nothing adds to it.
