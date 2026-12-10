@@ -330,7 +330,7 @@ class TelemetryLog:
         step_seconds.unassigned(self._ledger.apply(list(found)))
 
     def close(self, harness: str, session: str) -> None:
-        """Store the case `session` left open as an unfinished Trace; fails open like `publish`."""
+        """Count the case `session` left open as unfinished; fails open like `publish`."""
         try:
             self._ledger.close(harness, session)
         except SQLAlchemyError, Unavailable:

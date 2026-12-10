@@ -202,18 +202,6 @@ class TaskSkill(_Api):
     )
 
 
-class Trace(_Api):
-    """One case of a task: a skill one of its sessions ran on it, and the Activities its main thread performed."""
-
-    session: str
-    skill: str | None = Field(None, description="Null for work under no skill.")
-    activities: list[str] = Field(..., description="In order, adjacent repeats collapsed.")
-    clusterKey: str = Field(..., description="Equal ordered Activities give an equal key.")
-    startedAt: float = Field(..., description="Seconds since the epoch the case began.")
-    endedAt: float = Field(..., description="Seconds since the epoch of the case's last step.")
-    finished: bool = Field(..., description="False when the session ended inside the case.")
-
-
 class Ref(_Api):
     """A reference to another board item: stored by `id`, its `key` filled in on read."""
 
@@ -353,9 +341,6 @@ class GraphTask(_Api):
     stays: list[Stay] = Field(
         ...,
         description="Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.",
-    )
-    traces: list[Trace] = Field(
-        ..., description="Each case of the task's sessions, oldest first, as stored when it ended."
     )
     moves: list[GraphMove] = Field(
         ..., description="The verdict on each column the task may move to, judged by the board's guards now."

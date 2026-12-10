@@ -127,8 +127,9 @@ as its tool name. Claude Code caps each `tool_input` string over 512 characters,
 including the directory after `--project` or `--directory`. The path a file tool read or wrote is kept raw and cut at read time to an *area*, its first two
 components below an `[analytics]` root. A session the board never dispatched has steps with no task.
 
-Nothing in the server groups those activities now: the offload and correction reports read the stored Traces in
-process and group them themselves.
+A session's fold counts them as each skill case ends, in `starpulse_skill_cases_total{skill,outcome}`,
+`starpulse_skill_case_seconds{skill}`, `starpulse_skill_case_activities{skill}` and
+`starpulse_skill_activity_total{skill,activity}`; no row of a case is kept.
 
 ## Save GitHub webhook deliveries
 

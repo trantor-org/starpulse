@@ -411,10 +411,8 @@ PUT /api/policies/{name}
 DELETE /api/policies/{name}
                    Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
                    back under the same `id`
-POST /graphql      a Task's history is six fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
-                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}],
-                   `traces` [{session, skill, activities, clusterKey, startedAt, endedAt, finished}], each case of the
-                   task's sessions oldest first, read by the task's UUID from the Trace rows its session ledger stored, and
+POST /graphql      a Task's history is five fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
+                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}], and
                    `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
                    output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
                    `machine` is null, read by the task's UUID from its Stay rows; spend is stored once per Trajectory point

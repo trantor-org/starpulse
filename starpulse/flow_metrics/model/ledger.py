@@ -42,7 +42,9 @@ _CALLS = {"tool", "skill", "decision"}
 class Folded(NamedTuple):
     """`state`, what to store for the session; `rows`, the step rows this fold holds, settled then open, the first
     `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
-    ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a bound session."""
+    ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a bound session;
+    `closed`, the cases this fold's settled rows ended, each reported by the one fold that ends it, and `cut_short`, the
+    case a session that ended left open (it ends with the session, so a second end reports none)."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
@@ -50,6 +52,8 @@ class Folded(NamedTuple):
     settled: int
     done: dict[str, Any]
     compacted: tuple[float, ...] = ()
+    closed: tuple[dict[str, Any], ...] = ()
+    cut_short: dict[str, Any] | None = None
 
 
 def _carry() -> dict[str, Any]:
@@ -161,21 +165,22 @@ def apply(
         "cut": cut,
         "carry": carry,
     }
-    after = _done_with(done, settled) if settled else done
+    before = done or _nothing()
+    cases = cases_of(settled, before["case"]) if settled or ended else []
+    left = None if ended else cases.pop() if cases else None
+    cut_short = cases.pop() if ended and cases else None
+    after = _done_with(before, settled, left) if settled or ended else done
     if after:
         stored["done"] = after
-    before = done or _nothing()
     compacted = tuple(s.time for s in fresh if s.kind == "compaction") if bound else ()
-    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted)
+    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted, tuple(cases), cut_short)
 
 
-def _done_with(done: dict[str, Any] | None, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    held = done or _nothing()
-    cases = cases_of(rows, held["case"])
+def _done_with(held: dict[str, Any], rows: list[dict[str, Any]], case: dict[str, Any] | None) -> dict[str, Any]:
     return {
         "calls": session_totals(steps_of(rows), held["calls"]),
         "cost": cost_of(rows, held["cost"]),
-        "case": cases[-1] if cases else None,
+        "case": case,
     }
 
 

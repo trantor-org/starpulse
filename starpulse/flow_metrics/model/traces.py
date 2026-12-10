@@ -1,22 +1,15 @@
 """A case's Trace: the skill one session executed on one task and the Activities its main thread performed, in order.
 
 A case is a run of one session's main-thread steps that name the same task and the same skill; it ends when another
-skill loads or another task is named, or when its session ends. Two cases are the same distinctive work when their
-ordered Activities are equal once adjacent repeats are collapsed, so a case that ran `git status` three times in a row
-shares its key with one that ran it once.
+skill loads or another task is named, or when its session ends. Adjacent repeats of an Activity are collapsed, so a
+case that ran `git status` three times in a row performed it once.
 """
 
-import hashlib
 from typing import Any
 
 from starpulse.flow_metrics.model.steps import NO_SKILL
 
-__all__ = ["cases_of", "cluster_key"]
-
-
-def cluster_key(activities: list[str]) -> str:
-    """The stable id of the work `activities` name, in order."""
-    return hashlib.sha1(f"trace|{' > '.join(activities)}".encode()).hexdigest()[:12]
+__all__ = ["cases_of"]
 
 
 def cases_of(rows: list[dict[str, Any]], before: dict[str, Any] | None = None) -> list[dict[str, Any]]:

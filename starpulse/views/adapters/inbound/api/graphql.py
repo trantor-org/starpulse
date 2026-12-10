@@ -654,7 +654,7 @@ async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.In
 
 
 #: The fields the task's id alone answers: its spend reads its Stays by that id, its split-out members the read
-#: model's members records, its creation, lane path, machine path, stays, traces, events, sessions and plan revisions
+#: model's members records, its creation, lane path, machine path, stays, events, sessions and plan revisions
 #: the History, its machine tasks the machines' agents, its moves the board's rules over its stub row, its pull requests the stored row's.
 _ID_ONLY = frozenset(
     {
@@ -668,7 +668,6 @@ _ID_ONLY = frozenset(
         "planRevisions",
         "events",
         "stays",
-        "traces",
         "sessions",
         "moves",
         "prs",
@@ -1234,11 +1233,6 @@ async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
             return {card["id"]: feed.links(card["id"]) for card in cards}
 
     return await _listed(agent, info, "links", read)
-
-
-@task("traces")
-async def _traces(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return await _worker(info, info.context["api"].history.traces, _history_key(agent["id"], info.context["feed"]))
 
 
 @task("events")
