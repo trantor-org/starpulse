@@ -171,6 +171,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
       {!compact && (
         <div className="foot">
           {holds > 0 && <span className="holds" title={`holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}>⛓{holds}</span>}
+          {task.waitsOn?.map((w) => <span key={w} className="who sess" title="The Waiting task resumes when this event arrives.">awaiting {w}</span>)}
           {task.openDeps > 0 && <span className="dep" title={`${task.openDeps} open ${task.openDeps === 1 ? "dependency" : "dependencies"}`}>⧗{task.openDeps}</span>}
           {cross?.map((d) => (
             // a button of its own on the card: it opens the blocker, so the click, press and keys that would open or lift the card stop here

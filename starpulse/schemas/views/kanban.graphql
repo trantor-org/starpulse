@@ -11,6 +11,7 @@ fragment KanbanCard on Task {
   sessionActivity { state last_turn_at }
   awaiting { event pr }
   waitingForRoom
+  startCriteria
   frozen { by at reason }
   skill { name states current next { kind name } }
   phase substate

@@ -80,6 +80,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   previousLane: string | null;
   sessionActivity: RawTask["session_activity"];
   waitingForRoom: boolean | null;
+  startCriteria?: RawTask["start_criteria"];
   phase: string | null;
   substate: string | null;
 };
@@ -110,9 +111,9 @@ const pullOf = (p: GqlPull): Pull => ({
 const dependencyOf = ({ task, criterion }: GqlTask["dependencies"][number]) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
-const taskOf = ({ model, prs, previousLane, sessionActivity, waitingForRoom, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
+const taskOf = ({ model, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
   ...t, stored: { phase, substate }, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom,
+  previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
 });
 const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model, state: s.state, title: s.title });
 

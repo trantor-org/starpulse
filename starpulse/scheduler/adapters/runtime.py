@@ -15,12 +15,12 @@ from typing import Any
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
+from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import review_points, sessions_held
-from starpulse.scheduler.model.ledger import Ledger
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.sampler import Crossing, Reading, Sampler
 from starpulse.scheduler.model.session_caps import SessionCapSetting
@@ -204,7 +204,7 @@ def build(
 ) -> Runtime:
     """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed`, on the local probe unless given another.
 
-    With `start` it also builds the dispatch loop over it, admitting from `lane` and keeping its run ledger
+    With `start` it also builds the dispatch loop over it, admitting from `lane` and observing each run on `/metrics`
     beside the switch; a capacity crossing then wakes it. Without it there is only the switch and the sampler.
     """
     loop: Loop | None = None
@@ -254,7 +254,7 @@ def build(
             policy=policy,
             toggle=toggle,
             sampler=sampler,
-            ledger=Ledger(log),
+            runs=RunMetrics(log),
             start=start,
             lane=lane,
             merged=merged,

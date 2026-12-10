@@ -7,7 +7,7 @@ import { kanbanTasks } from "./kanbanModel";
 import { RENAMED_NAMES, RENAMED_ROLES } from "./rolesFixtures";
 
 const machine = { states: Object.entries(RENAMED_NAMES).map(([id, name]) => ({ id, name })), transitions: [] } as never;
-const snapshot = (agents: { id: string; state: string; previous?: string }[]): Snapshot => ({
+const snapshot = (agents: { id: string; state: string; previous?: string; start_criteria?: unknown[] }[]): Snapshot => ({
   graphs: ["board"], dags: [], flows: [{ name: "board", machine, agents: agents.map((a) => ({ title: a.id, model: "", ...a })) }],
   pulls: {}, settled: {}, error: null, now: 600, roles: RENAMED_ROLES,
 }) as unknown as Snapshot;
@@ -52,5 +52,15 @@ describe("the cards drawn from a snapshot with renamed States", () => {
     it("drop every Done card when the Kanban keeps none, whatever the Star Map keeps", () => {
       expect(ids({ starmap: { keep: "hours", hours: 720 }, kanban: { keep: "off", hours: 24 } })).toEqual(["OPEN"]);
     });
+  });
+
+  it("name the open event criteria of a card in the waiting State and no other", () => {
+    const start_criteria = [
+      { id: "e1", kind: "event", gate: "start", subject: "deploy.applied", met: false },
+      { id: "e2", kind: "event", gate: "start", subject: "done", met: true },
+    ];
+    const cards = kanbanTasks(merge(snapshot([{ id: "T-1", state: "parked", start_criteria }, { id: "T-2", state: "todo", start_criteria }])));
+
+    expect(cards.map((c) => c.waitsOn)).toEqual([["deploy.applied"], []]);
   });
 });

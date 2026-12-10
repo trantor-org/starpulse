@@ -1,5 +1,5 @@
 """Sessions' capacity as each process that starts a session composes it: the scheduler's settings give the limits, and
-its run ledger with the board feed the slot holders, as no context imports both."""
+its in-flight runs with the board feed the slot holders, as no context imports both."""
 
 from collections.abc import Callable
 

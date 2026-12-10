@@ -4,7 +4,7 @@ It wakes on events, never on a dispatch timer: a task entering the eligible lane
 session stopping, the toggle turning on, a capacity dimension crossing its limit (`wake`) and the feed's `scheduler`
 status of a sample that leaves room for a task admission turned away. Each wake is one `tick`:
 
-1. a run whose task left the eligible lane and In Progress is finished and written to the ledger (its outcome is the
+1. a run whose task left the eligible lane and In Progress is finished and observed on `/metrics` (its outcome is the
    lane it went to, its duration and its resource peak); a session that stops while the task is still in those lanes is
    finished as `session-ended` and held out of admission until the task leaves them;
 2. while the switch is on and the clock is outside the quiet hours, `decide` ranks the Ready tasks and the loop starts the first admitted, then decides again over
@@ -25,7 +25,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
@@ -38,6 +38,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine
+from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.admission import (
     REGRESSION,
     Decision,
@@ -52,7 +53,6 @@ from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.harness_setting import DEFAULT as DEFAULT_HARNESS
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import STALE_S, points
-from starpulse.scheduler.model.ledger import Ledger, RunRecord
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
 from starpulse.scheduler.model.settings import SETTINGS
@@ -148,14 +148,14 @@ class Loop:
         policy: Scheduler,
         toggle: Toggle,
         sampler: Sampler,
-        ledger: Ledger,
+        runs: RunMetrics,
+        log: EventLog,
         start: Callable[..., str],
         lane: str,
         merged: Callable[[Mapping[str, Any]], bool] = lambda agent: False,
         clock: Callable[[], float] = time.time,
         quiet_hours: Callable[[], QuietHours | None] = lambda: None,
         room: Callable[[], bool] = lambda: True,
-        log: EventLog | None = None,
         harness: HarnessSetting | None = None,
         transcript: Callable[[str], float | None] = lambda session: None,
         end: Callable[[str], None] = lambda task: None,
@@ -165,7 +165,7 @@ class Loop:
         self._policy = policy
         self._toggle = toggle
         self._sampler = sampler
-        self._ledger = ledger
+        self._runs = runs
         self._start = start
         self._lane = lane
         self._merged = merged
@@ -176,7 +176,7 @@ class Loop:
         self._transcript = transcript
         self._end = end
         self._log = log
-        self._state = SchedulerState(log) if log is not None else None
+        self._state = SchedulerState(log)
         self._running: dict[str, _Run] = {}
         self._starts: dict[str, float] = {}
         self._kept: dict[str, Any] = {}
@@ -233,7 +233,7 @@ class Loop:
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
-        if self._log is not None and task in start_requests.waiting(self._log):
+        if task in start_requests.waiting(self._log):
             return False  # its start waits for room: no session yet, so no slot, and it did not claim the task
         if state == self._working:
             run.claimed = True
@@ -265,7 +265,7 @@ class Loop:
 
     def _waiting(self) -> set[str]:
         """The tasks whose start Sessions keeps waiting for room; the task actor sends each."""
-        return set(start_requests.waiting(self._log)) if self._log is not None else set()
+        return set(start_requests.waiting(self._log))
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -350,7 +350,7 @@ class Loop:
 
     def settings_held(self) -> AbstractContextManager[None]:
         """Within the block each setting the loop reads comes from one read of them all."""
-        return self._log.holding(SETTINGS) if self._log is not None else nullcontext()
+        return self._log.holding(SETTINGS)
 
     def tick(self, admit: bool = True) -> list[str]:
         """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started.
@@ -379,8 +379,6 @@ class Loop:
     def note_failed(self) -> None:
         """Keep each start the task actor newly failed for the next tick, from the thread that follows the failures: the
         actor forgives a failure once it parked the task, so a tick that read them later could miss one."""
-        if self._log is None:
-            return
         failed = start_requests.failed(self._log)
         for task, reason in failed.items():
             if self._noted.get(task) != reason:
@@ -529,8 +527,6 @@ class Loop:
     def _restore(self) -> None:
         """Load the in-flight runs, a stopped one marked, and the start times the last process saved; a missing or unreadable
         row is an empty set."""
-        if self._state is None:
-            return
         now = self._clock()
         agents = self._open_agents()
         for task, fields in self._state.inflight().items():
@@ -543,8 +539,6 @@ class Loop:
 
     def _remember(self) -> None:
         """Write start times first so a crash before the in-flight row still leaves the cooldown."""
-        if self._state is None:
-            return
         now = self._clock()
         self._starts = {
             task: at for task, at in self._starts.items() if task in self._running or now - at < START_COOLDOWN
@@ -626,13 +620,10 @@ class Loop:
         else:
             self._parked.pop(task, None)
         self._remember()
-        record = RunRecord(
-            task, run.tier, run.points, outcome, now - run.started_at, {**run.peak, "sessions": 1, "review": run.points}
-        )
         try:
-            self._ledger.record(record)
+            self._runs.observe(run.tier, run.points, outcome, now - run.started_at, run.peak)
         except Exception:  # the store is a database: any failure to write must not stop the loop
-            logger.exception("StarPulse scheduler: cannot record the run of %s", task)
+            logger.exception("StarPulse scheduler: cannot observe the run of %s", task)
 
     def _counted(self, task: str) -> bool:
         """Whether the sampler already counts the task's session: its harness machine is active."""
@@ -683,7 +674,6 @@ class Loop:
             lane or self._lane,
             readings,
             self._policy,
-            self._ledger,
             log=log,
             refusals_logged=self._refusals_logged if lane is None else None,
             incidents=self._feed.open_incidents(),
@@ -841,9 +831,7 @@ class Loop:
             return started
         self._slots_logged = False
         last: tuple[list[Reading], list[Decision]] | None = None
-        skipped = (
-            set(start_requests.failed(self._log)) if self._log is not None else set()
-        )  # the task actor parks these
+        skipped = set(start_requests.failed(self._log))  # the task actor parks these
         while readings := self.readings():
             tasks, decisions = self._decide(readings, skipped)
             last = (readings, decisions)
@@ -873,7 +861,7 @@ class Loop:
                 if self._selected_paused(now):
                     break
                 skipped.add(picked.task)
-                if self._log is not None and not start_requests.transient(str(exc)):
+                if not start_requests.transient(str(exc)):
                     start_requests.fail(self._log, picked.task, str(exc), exc.board_fault)
                 continue
             self._began(picked, agent, session, harness, now)
@@ -925,7 +913,7 @@ class Loop:
             tier_of(agent),
             points(agent, self._policy.unsized_points),
             now,
-            demand(agent, self._policy, self._ledger),
+            demand(agent, self._policy),
             self._use(),
             harness=self.selected_harness(),
         )
@@ -955,7 +943,7 @@ class Loop:
         if resume is None:
             return
         record(
-            self._ledger.log,
+            self._log,
             "usage_limit",
             self._paused.get(harness, {}).get("until"),
             resume,
@@ -1021,7 +1009,7 @@ class Loop:
         if key in self._kept:
             return self._kept[key]
         try:
-            self._kept[key] = self._ledger.log.state(key)[1]
+            self._kept[key] = self._log.state(key)[1]
         except Exception:  # an unreadable store holds nothing back
             logger.exception("StarPulse scheduler: cannot read %s", key)
             return None
@@ -1030,6 +1018,6 @@ class Loop:
     def _keep_state(self, key: str, value: Any) -> None:
         self._kept[key] = value
         try:
-            self._ledger.log.put_state(key, value)
+            self._log.put_state(key, value)
         except Exception:  # a failed write must not stop the loop
             logger.exception("StarPulse scheduler: cannot write %s", key)

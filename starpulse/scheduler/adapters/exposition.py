@@ -1,16 +1,15 @@
-"""The autopilot's switch, ledger, tallies and last capacity sample, and the incidents holding Ready work, as series on the server's `/metrics`.
+"""The autopilot's switch, tallies, ended runs and last capacity sample, and the incidents holding Ready work, as series on the server's `/metrics`.
 
 Each is read from the store or the board feed on every scrape, so a server that does not run the loop shows the same counts the loop
 wrote there.
 """
 
-from sqlalchemy import func, select
-
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.tables import scheduler_runs
+from starpulse.event_log.kept_text import kept_text
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
+from starpulse.scheduler.adapters.run_metrics import STATE as RUN_METRICS
 from starpulse.scheduler.model.admission import GATES, holding
 from starpulse.scheduler.model.state import SchedulerState
 from starpulse.scheduler.model.toggle import KEY as SWITCH_KEY
@@ -18,8 +17,6 @@ from starpulse.scheduler.model.toggle import KEY as SWITCH_KEY
 
 def autopilot_exposition(log: EventLog) -> str:
     """The `starpulse_autopilot_*` series as exposition text."""
-    with log.engine.connect() as db:
-        runs = db.execute(select(func.count()).select_from(scheduler_runs)).scalar() or 0
     tally = log.state(TALLY_KEY)[1] or {}
     gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
     switched = log.setting_updated_at(SWITCH_KEY) or 0
@@ -33,9 +30,6 @@ def autopilot_exposition(log: EventLog) -> str:
             "# HELP starpulse_autopilot_switch_changed_timestamp_seconds Unix time the autopilot switch was last written.",
             "# TYPE starpulse_autopilot_switch_changed_timestamp_seconds gauge",
             f"starpulse_autopilot_switch_changed_timestamp_seconds {int(switched)}",
-            "# HELP starpulse_autopilot_ledger_runs Rows in the StarPulse autopilot run ledger.",
-            "# TYPE starpulse_autopilot_ledger_runs gauge",
-            f"starpulse_autopilot_ledger_runs {runs}",
             "# HELP starpulse_autopilot_decisions_total Admission verdicts the autopilot has logged.",
             "# TYPE starpulse_autopilot_decisions_total counter",
             *(
@@ -65,6 +59,7 @@ def autopilot_exposition(log: EventLog) -> str:
             "# HELP starpulse_autopilot_sampled_timestamp_seconds When the scheduler last sampled capacity.",
             "# TYPE starpulse_autopilot_sampled_timestamp_seconds gauge",
             *([f"starpulse_autopilot_sampled_timestamp_seconds {int(sample[1])}"] if sample else []),
+            *kept_text(log, RUN_METRICS)().splitlines(),
             "",
         ]
     )

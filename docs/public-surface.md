@@ -74,7 +74,7 @@ Archived-or-missing dependencies, the size points of the longest chain behind an
 longest chain behind a task with no open dependency, and the sessions ever pinned) and `starpulse_board_task_{backward_moves,rework_moves}`
 (moves to an earlier lane, and send-backs out of Review or Done, in the trailing 30 days).
 `starpulse_autopilot_enabled` (0/1), `starpulse_autopilot_switch_changed_timestamp_seconds` (when the `scheduler.enabled`
-switch was last written), `starpulse_autopilot_ledger_runs` (rows in the run ledger) and
+switch was last written), `starpulse_autopilot_runs_total`, `starpulse_autopilot_run_seconds` and the `starpulse_autopilot_run_peak_{cpu,memory}_percent` histograms (each ended run, by `tier`, `points` and `outcome`) and
 `starpulse_autopilot_decisions_total{verdict="admitted|refused"}` (verdicts the loop has logged, kept in the store), `starpulse_autopilot_held_starts{verb}` (session starts
 waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{task,verb}`
 (when each was first refused), and `starpulse_autopilot_sampled_timestamp_seconds` (the last capacity sample; no series before the first) read the store on each scrape.
