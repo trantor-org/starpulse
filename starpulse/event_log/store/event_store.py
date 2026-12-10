@@ -1,6 +1,7 @@
 """The event store's envelope, its append and its read."""
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -28,6 +29,7 @@ from starpulse.event_log import fixed_sql, moments
 from starpulse.event_log.store.tables import NEWEST_EVENT, stream_events
 lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 
+logger = logging.getLogger(__name__)
 _EVENTS = f'"{stream_events.name}"'
 _OF_STREAM = (
     stream_events.c.subject_kind == bindparam("kind"),
@@ -325,8 +327,9 @@ class EventStore:
                     with db.begin_nested():
                         fold_appended(db, stored)  # and the row they leave
                 except OperationalError as error:
-                    if "no such table" not in str(error):
+                    if "no such table: tasks" not in str(error):
                         raise  # a store that predates its rows (a migration's append) has none to save
+                    logger.warning("%s %s appended with no task rows to fold onto: %s", subject_kind, subject_id, error)
         return stored
 
     def _insert(

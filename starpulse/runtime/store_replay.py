@@ -4,7 +4,8 @@ The one repair an operator runs when a Task's row is wrong. No start, deploy, re
 a table's shape changes by a migration. It replaces the rows of the Tasks named, or of those with an Event at a position
 in `--first` to `--last`, in one write transaction, and touches no other Task, no machine row and no checkpoint. A
 running Board writer repaints a replaced row at the Task's next Event or its restart. It prints one JSON line:
-`replayed`, the Tasks replaced. The exit code is 2 for a config that cannot be read or a call naming no Task.
+`replayed`, the Tasks replaced, and `unreplaced`, the Tasks named that have no History. The exit code is 1 when any is
+unreplaced, and 2 for a config that cannot be read or a call naming no Task.
 """
 
 import argparse
@@ -32,7 +33,7 @@ BATCH = 500
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Replay the Tasks the call names in the store the config names; 0 once they are replaced."""
+    """Replay the Tasks the call names in the store the config names; 0 once they are all replaced."""
     parser = argparse.ArgumentParser(
         prog="starpulse replay", description="fold named Tasks' rows again from their History"
     )
@@ -55,9 +56,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         board, machines, *_ = declared(config, base)
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
-    tasks = replay(database_url(config.database_url, base), machines, tasks=args.task, first=args.first, last=args.last)
-    print(json.dumps({"replayed": tasks}))
-    return 0
+    replaced, unreplaced = replay(
+        database_url(config.database_url, base), machines, tasks=args.task, first=args.first, last=args.last
+    )
+    print(json.dumps({"replayed": replaced, "unreplaced": unreplaced}))
+    return 1 if unreplaced else 0
 
 
 def replay(
@@ -67,14 +70,14 @@ def replay(
     tasks: Sequence[str] = (),
     first: int | None = None,
     last: int | None = None,
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """Replace the row of each Task in `tasks`, and of each with an Event at a position from `first` to `last`, with one
-    folded from its whole History; the Tasks replaced."""
+    folded from its whole History; the Tasks replaced, and the Tasks named that have no History."""
     engine = store_engine(url)
     try:
         store = EventStore(engine)
         named = {*tasks, *_ranged(store, first, last)}
-        return _rebuilt(engine, store, machines, named)
+        return _rebuilt(engine, store, machines, named), sorted(task for task in named if not store.head("task", task))
     finally:
         engine.dispose()
 

@@ -113,6 +113,8 @@ is public for the names listed here:
   `waiting(like)` returns each not-yet-due `(Entry, last error, due time)` whose error is `like` a pattern;
   `requeue(delivery_id)` and `dismiss(delivery_id)` return whether a row changed.
 - `starpulse.github.adapters.outbound.inbox`: the `github_inbox` table and `SqlInbox`.
+- `starpulse.github.adapters.outbound.facts`: `InboxFacts(path)`, which reads the GitHub inbox file read-only for what its deliveries say about a commit, `parse_body(body)`, a delivery body as a dict or `None`, and `SUBJECT_PATHS` with `dig(payload, path)`, where each event's body names the commit or thing it is about, for a consumer outside the package.
+- `starpulse.github.ports.facts`: the `Facts` protocol `InboxFacts` implements: `completed_checks`, `delivered` and `deployment_states`.
 - `starpulse.github.ports.events`: `Entry`, the `delivery` and its `attempts`, and the `Queue` protocol.
 - `starpulse.github.model.events`: `CONSUMER`, the queue name the GitHub inbox consumer registers under, for a consumer outside the package.
 - `starpulse.github.model.delivery`: `Delivery`, a stored GitHub webhook delivery, for a consumer outside the package that builds one in its tests.
