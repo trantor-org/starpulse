@@ -375,7 +375,7 @@ def _archive_one(
     feed: BoardFeed, archive: TaskArchiver, edit: TaskEditor, task: str, reason: str, who: Who
 ) -> Archived:
     """Archive one `task` for `delete_task`."""
-    if (agent := held_task(feed, task)) is None:
+    if (agent := held_task(feed, task, lean=True)) is None:
         if feed.is_archived(task):
             return Archived(task=task, requested=False)  # a retry of a write that applied
         raise not_held(feed, task)

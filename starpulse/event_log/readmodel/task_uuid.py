@@ -13,7 +13,6 @@ from starpulse.event_log.tables import point_spend, scheduler_runs, stays, trace
 #: Each written durable table that names a task.
 TABLES = (
     "machine_events",
-    "lane_changes",
     "scheduler_runs",
     "stays",
     "point_spend",

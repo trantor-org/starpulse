@@ -62,15 +62,15 @@ RETRY_AFTER_S = 3
 RELEASED_ASSIGNEE = "released"
 
 
-def held_task(feed: BoardFeed, task: str) -> dict | None:
+def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
     """The open task `task` as the feed holds it (a cold done task as its stub), waiting up to `REPLAY_WAIT_S` for a
-    replay that has not placed it.
+    replay that has not placed it. A `lean` answer judges none of the task's moves: for a caller that reads its state.
 
     A restarted instance serves before it has read its stream, when a task it holds is absent only because the replay
     has not reached it; the wait ends at the replay, and a feed that is not replaying answers at once.
     """
-    if (agent := feed.held(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
-        agent = feed.held(task)
+    if (agent := feed.held(task, lean=lean)) is None and feed.wait_replayed(REPLAY_WAIT_S):
+        agent = feed.held(task, lean=lean)
     return agent
 
 

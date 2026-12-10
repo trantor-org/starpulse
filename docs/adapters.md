@@ -32,7 +32,7 @@ The `starpulse.board.Board` the server holds says:
   and `archived: false` restoring; `DELETE /api/docs/<id>` archives; `POST /api/docs/batch` applies `create`, `patch` and `archive` ops in order).
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it
-  places into StarPulse's own store (`machine_events`, `lane_changes`), and the page reads that
+  places into StarPulse's own store (`machine_events`, the `board` machine for a lane change), and the page reads that
   store: a `Board` has no history of its own.
 
 `starpulse.board.adapters.native`, the default, holds a task only in its History (the `task` event stream) and writes no
