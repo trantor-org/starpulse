@@ -2070,29 +2070,25 @@ class TaskActor:
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
             released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
-            if (
-                released and fact not in _OWN_ENTRIES and self._park_on_covering(name)
-            ):  # before it moves in to park again
+            reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
+            if reserved and self._park_on_covering(name):  # before it moves in to park again
                 return False
-            if (
-                released
-                and fact not in _OWN_ENTRIES
-                and not self._session_live(name)
-                and not self._room(name, "resume", reserve=True)
-            ):
+            if reserved and not self._session_live(name) and not self._room(name, "resume", reserve=True):
                 logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
                 self._unsettled = True  # `capacity_changed` derives it again once room frees
                 return False
-            if released and fact not in _OWN_ENTRIES:
+            if reserved:
                 self._admitted.add(name)  # its slot is reserved: `_release` asks for none
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
-                self._unreserve(name)
+                if reserved:
+                    self._unreserve(name)
                 continue
             self._tried[name] = sent
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
-                self._unreserve(name)
+                if reserved:
+                    self._unreserve(name)
                 if fact in _FREEZES:
                     self._freeze(agent, fact)
                 return False
@@ -2121,7 +2117,8 @@ class TaskActor:
                 if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 return True
-            self._unreserve(name)
+            if reserved:
+                self._unreserve(name)
             if self._tried.get(name) != sent:
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:
@@ -2633,6 +2630,7 @@ class TaskActor:
                     resume_held=True,
                     unreachable=True if unreachable else None,
                     entered=True if entered else None,
+                    **({"release_due": True} if owed else {}),  # still owed: the send at room asks again
                 )
             return
         with self._lock:
