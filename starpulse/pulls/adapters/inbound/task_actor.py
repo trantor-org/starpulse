@@ -3655,8 +3655,8 @@ class TaskActor:
         attention = self._feed.roles.attention
         if agent is None or attention is None:
             return True
-        lane, explicit = agent["state"], again is not None
-        again = again or (lambda: self._attend_again(name, lane, why, what, ask, options))
+        lane, explicit, entered = agent["state"], again is not None, derivation.entered(agent)
+        again = again or (lambda: self._attend_again(name, (lane, entered), why, what, ask, options))
         conflicting = derivation.pr_conflicting(self._port, agent)
         reason = attention_reason(
             f"{name} {what}",
@@ -3703,10 +3703,13 @@ class TaskActor:
         ask, options = asking
         return self._attend(name, why, what, ask, options, again=again)
 
-    def _attend_again(self, name: str, lane: str, why: str, what: str, ask: str, options: Sequence[str]) -> None:
+    def _attend_again(
+        self, name: str, visit: tuple[str, float], why: str, what: str, ask: str, options: Sequence[str]
+    ) -> None:
+        """Retry a park the board's lock held up, while the task is still in the visit (lane and entry time) it began in."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is not None and agent["state"] == lane:
+            if agent is not None and (agent["state"], derivation.entered(agent)) == visit:
                 self._attend(name, why, what, ask, options)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
