@@ -55,6 +55,11 @@ def stored_sql(key: str) -> str:
 
 
 @cache
+def held(db: Connection, key: str) -> bool:
+    """Whether a Task row holds the UUID `key` names: a row written for it is kept by the key to that row."""
+    return db.execute(select(tasks.c.uuid).where(tasks.c.uuid == of(key))).first() is not None
+
+
 def _renames() -> tuple[Executable, ...]:
     """The statements that rename a task's key to its UUID in each table that names one, built once: building them
     costs more than running them."""

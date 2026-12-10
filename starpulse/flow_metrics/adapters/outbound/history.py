@@ -21,7 +21,6 @@ from sqlalchemy import (
     Engine,
     Table,
     bindparam,
-    create_engine,
     func,
     or_,
     select,
@@ -34,7 +33,7 @@ from sqlalchemy.dialects import sqlite
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events
 from starpulse.event_log.checkpoints import Checkpoints
-from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event
+from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import fold, task_uuid
@@ -226,7 +225,7 @@ class HistoryStore:
     """
 
     def __init__(self, url: str, machines: Mapping[str, dict], engine: Engine | None = None) -> None:
-        self.engine = engine or create_engine(url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT})
+        self.engine = engine or store_engine(url, _SQLITE_BUSY_TIMEOUT)
         sa_event.listen(self.engine, "connect", _sqlite_tune)
         self._machines = machines
         require_migrated(self.engine)
@@ -266,10 +265,10 @@ class HistoryStore:
             if written.rowcount:
                 self._moved(db, task, row, before and before[1], _depth(fields))
                 at = row["occurred_at"]
-                if task:
+                if task and task_uuid.held(db, task):  # the Trajectory and the Stays go with their task's row
                     trajectory_points.add(db, task, row["machine"], row["event"], state, version, at)
-                if task and state is not None:
-                    stays.enter(db, task, row["machine"], state, at, before)
+                    if state is not None:
+                        stays.enter(db, task, row["machine"], state, at, before)
 
     def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
         """Count the move the event takes, from the state its machine's row holds for the task or run (or its pull
@@ -383,6 +382,8 @@ class HistoryStore:
     def _fold_lane(
         self, db: Connection, event_id: str, task: str, status: str, at: float, actor: str | None = None
     ) -> bool:
+        if not task_uuid.held(db, task):  # a lane no row holds is the lane of no task
+            return False
         states = state_index(db, TASK_MACHINE)
         status = states.key_of(status) or status
         name, slash, _ = event_id.partition("/")
@@ -420,7 +421,9 @@ class HistoryStore:
                 status = states.key_of(lane) or lane
                 name, slash, _ = event_id.partition("/")
                 source = name if slash else ""
-                if last.get((source, task)) == status:
+                if last.get((source, task)) == status or not task_uuid.held(
+                    db, task
+                ):  # a task no row holds has no lane
                     continue
                 last[source, task] = status
                 if _holds_move(db, task, name if slash and name else None, status, at):

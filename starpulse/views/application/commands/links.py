@@ -107,7 +107,7 @@ class _Named(NamedTuple):
 
 def _task(tasks: ReadModel, token: str, read: TaskReader, store: EventStore) -> _Named:
     """The UUID and handle of the task `token` names; raises `LinkRefused` for none or for one with no UUID. A task whose History lacks a UUID its file holds is
-    stamped with the file's, so the read model carries it from then on."""
+    stamped with the file's and refused this once: a link is kept by the row of that UUID, which the read model folds from the stamp."""
     if (found := tasks.task(token)) is None:
         raise LinkRefused("unknown-task", {"error": f"{token} is not on the board"})
     handle = str(found["id"])
@@ -115,6 +115,9 @@ def _task(tasks: ReadModel, token: str, read: TaskReader, store: EventStore) -> 
         if not (uuid := str((read(handle) or {}).get("uuid") or "")):
             raise LinkRefused("unknown-task", {"error": f"{handle} has no UUID yet: a link is keyed by it"})
         stamp_task(store, handle, uuid)
+        raise LinkRefused(
+            "unknown-task", {"error": f"{handle} was stamped with its UUID just now: send the link again"}
+        )
     return _Named(uuid, handle)
 
 

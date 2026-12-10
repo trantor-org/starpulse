@@ -7,10 +7,11 @@ its life.
 
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
+from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 
 __all__ = ["held"]
@@ -29,7 +30,7 @@ def held(url: str) -> Policy | None:
         and not Path(target.database).exists()
     ):
         return None
-    engine = create_engine(url)
+    engine = store_engine(url)
     try:
         with engine.connect() as db:
             seen = inspect(db)

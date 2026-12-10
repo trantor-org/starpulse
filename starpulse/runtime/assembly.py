@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -15,7 +15,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.bindings import Policy
 from starpulse.board.model.seam import ENGINE_WRITERS, TASK_ACTOR, Board
 from starpulse.event_log import events as machine_events
-from starpulse.event_log.event_log import EventLog, write_in_append
+from starpulse.event_log.event_log import EventLog, store_engine, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -250,7 +250,7 @@ def github_metrics(config: Any, base: Path) -> Callable[[], str]:
     settings = config.github
     if settings is None:
         return lambda: ""
-    gauges = Backlogs(functools.partial(backlogs, create_engine(database_url(config.database_url, base))))
+    gauges = Backlogs(functools.partial(backlogs, store_engine(database_url(config.database_url, base))))
 
     def read() -> str:
         try:
