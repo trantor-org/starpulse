@@ -11,6 +11,7 @@ import { laneContent } from "../features/level/machineScroll";
 import { rankRows } from "../features/level/machineRows";
 import { ledgerOf, type Ledger, type Tie } from "../features/level/ledger";
 import type { Viewport } from "../features/level/ledgerScroll";
+import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, RAMP } from "./palette";
@@ -715,10 +716,10 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
  * `moon`, a sub-state and its tasks `sub`. Every state takes the same one, busy or empty; MOONS moons sit on its ring where machines map.
  */
 const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38, moon: 18, sub: 16 };
-/** The least dot and ring gap a Board state's tasks keep, so a pointer can pick one: a state too full for its band at this gap widens it. */
-const ROOM = 8;
-/** How far past task1 a Board state's band widens to hold `n` tasks ROOM apart round a sun `d` larger than SUN_R; none while they fit. */
-const widen = (n: number, d: number) => Math.max(0, rings(n, FOOT.task0 + d, ROOM, ROOM).outer - FOOT.task1 - d);
+/** The least dot and ring gap a Board state's tasks pack to inside its band, in sky units: a fuller state adds rings, never a wider band. */
+const LEAST_GAP = 2.5;
+/** The count a Board sun reserves room for whatever it holds: four digits, and four more on a state that counts the day's arrivals. */
+const COUNT_ROOM = 9999;
 /** The machines a Board state's ring holds before the rest page: its primary and the MOONS - 1 on the page. */
 export const MOONS = 8;
 /** The Board's greatest zoom: the sun is today's size, so a Board of a few states grows to fill the canvas only this far. */
@@ -730,16 +731,16 @@ const ZOOM_MIN = 0.05;
 let searched: { key: string; at: number; rows: number; k: number; grow: boolean } | null = null;
 /**
  * The dot and ring gaps that hold `n` bodies in rings from r0 out to r1: a fuller body adds rings inside its band, closer together, never past it,
- * and never closer than `least`.
+ * and never closer than LEAST_GAP.
  */
-function pack(n: number, r0: number, r1: number, gap: number, ringGap: number, least = 2.5) {
-  for (let g = gap; g >= 3; g -= 0.5)
+function pack(n: number, r0: number, r1: number, gap: number, ringGap: number) {
+  for (let g = gap; g >= LEAST_GAP; g -= 0.5)
     for (let m = 1; m < 64; m++) {
       const rg = m > 1 ? Math.min(ringGap, (r1 - r0) / (m - 1)) : ringGap;
-      if (rg < least - 0.01) break;
+      if (rg < LEAST_GAP - 0.01) break;
       if (rings(n, r0, g, rg).outer <= r1 + 0.01) return { gap: g, ringGap: rg };
     }
-  return { gap: 3, ringGap: 2.5 };
+  return { gap: LEAST_GAP, ringGap: LEAST_GAP };
 }
 /** The Board's type scale at zoom k: a state's name is 0.45 of its sun's screen radius, 12 to 20 px, against the 13 px it is drawn at. */
 const labelScale = (k: number) => Math.min(20, Math.max(12, 0.45 * SUN_R * k)) / 13;
@@ -846,18 +847,16 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     };
     // One sky unit is `1 / k` screen pixels at the Board's zoom k, so a name printed at a screen size takes F sky units a pixel.
     let F = 1;
-    // A state's footprint is fixed until its tasks would sit closer than ROOM, when its band widens by just enough: the sun and its `n` tasks in
-    // rings packed into the band round it. Its machines are drawn only while they run, as branches off it (transit.ts), so they reserve no ring of
-    // their own.
+    // A state's footprint is fixed, whatever it holds: the sun and its tasks in rings packed into the band round it, the way `pack` fits them.
+    // Its machines are drawn only while they run, as branches off it (transit.ts), so they reserve no ring of their own.
     const FREE = SUN_R + 7, MOON_RING = 104;
-    const footprint = (moons: boolean, n: number, d: number) => {
-      const more = widen(n, d);
+    const footprint = (moons: boolean, d: number) => {
       if (!moons) {
-        const band = FOOT.task1 + d + more, R = band + 6;
+        const band = FOOT.task1 + d, R = band + 6;
         return { moonR: band, R, reach: [R, R] as [number, number], band };
       }
-      const side = MOON_RING + d + more + 12 + textW("x".repeat(NAME_MAX), 9.5) * F;
-      return { moonR: MOON_RING + d + more, R: MOON_RING + d + more + 22, reach: [side, side] as [number, number], band: FOOT.task1 + d + more };
+      const side = MOON_RING + d + 12 + textW("x".repeat(NAME_MAX), 9.5) * F;
+      return { moonR: MOON_RING + d, R: MOON_RING + d + 22, reach: [side, side] as [number, number], band: FOOT.task1 + d };
     };
     // A state's primary machine whose states open child machines is drawn as its phases: each phase's steps are its child's states.
     const phasesOf = (sid: string) => {
@@ -883,9 +882,9 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       }),
     );
     const radius = (st: (typeof states)[number], sunR: number) => {
-      const { fs, ps, here } = held.get(st.id)!, foot = footprint(false, here.length, sunR - SUN_R);
+      const { fs, ps, here } = held.get(st.id)!, foot = footprint(false, sunR - SUN_R);
       // the sky is laid out from the footprint the machines' moons once reserved, so the suns keep the places the Board has always given them
-      const was = footprint(fs.length > 0, here.length, sunR - SUN_R), lay = { R: was.R, reach: fs.length ? was.reach : null };
+      const was = footprint(fs.length > 0, sunR - SUN_R), lay = { R: was.R, reach: fs.length ? was.reach : null };
       return { r: sunR, R: foot.R, band: foot.band, lay, ps, here };
     };
     // The grid: the Board's tiers are its cells, in order, in `rows` lines of them wrapping left to right, a tier's states stacked top to
@@ -1005,10 +1004,11 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     // The Board laid out at zoom `k` in `rows` lines: the sky is the canvas over `k`, and the layout holds when no two cells meet and every
     // line fits
     let grow = true;
-    const texts = Object.fromEntries(states.map((st) => [st.id, sunTexts(st.name, tally({ n: stateCount(S, st.id), today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [] }))]));
+    // each sun is sized for the longest count it can read, at the largest Admin text size, so neither a task's move nor the text size moves it
+    const texts = Object.fromEntries(states.map((st) => [st.id, sunTexts(st.name, tally({ n: COUNT_ROOM, today: daily(st) ? COUNT_ROOM - 1 : undefined, subs: SUBS[st.id] || [] }))]));
     const lay = (grid: Grid, k: number, rows: number) => {
       const ls = labelScale(k);
-      F = (ls * ((ctx.scale ?? 100) / 100)) / k;
+      F = (ls * (SCALE.max / 100)) / k;
       // each sun grows on its own to the least room that holds its text at this type size (until `grow` is off), and prints the fewest lines that
       // fit it; a sun held at SUN_R that no breaking fits prints none
       const need = (id: string) => (grow ? Math.max(SUN_R, F * Math.min(...texts[id].map((t) => t.r))) : SUN_R);
@@ -1051,7 +1051,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
         .reduce((a, b) => (b.k > a.k + 1e-9 ? b : a));
     // most live deltas leave the canvas, the grids and what each state is sized and named from as they were, so the last search stands while
     // they match
-    const key = JSON.stringify([W, H, ctx.scale, grids, states.map((st) => [st.id, held.get(st.id)!.fs.length > 0, held.get(st.id)!.here.length, texts[st.id]])]);
+    const key = JSON.stringify([W, H, grids, states.map((st) => [st.id, held.get(st.id)!.fs.length > 0, texts[st.id]])]);
     if (searched?.key !== key) {
       // the suns' growth is kept only while it costs the Board little of its zoom: a Board whose names would swell the suns, and with them every
       // ring and branch, to shrink the rest to specks keeps the suns at their fixed size, hiding each name its sun cannot hold
@@ -1074,7 +1074,9 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     scene.clipped = true;
     scene.labelScale = L.ls;
     scene.px = (ctx.scale ?? 100) / 100 / best.k;
-    const sized = L.sized, picks = L.picks, ps = L.ps, hb = scene.h - 40;
+    const sized = L.sized, ps = L.ps, hb = scene.h - 40, now = L.ls * scene.px;
+    // a sun prints the fewest lines of its own name and count that its sun holds at the page's own text size, which never takes more than it reserved
+    const picks = Object.fromEntries(states.map((st) => [st.id, sunTexts(st.name, tally({ n: stateCount(S, st.id), today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [] })).find((t) => t.r * now <= sized[st.id].r + 1e-6)?.lines ?? []]));
     for (const st of states) {
       const p = ps.find((q) => q.id === st.id)!, { x, y } = p, { ps: phs, here, band: outer } = sized[st.id], r = ease(`${st.id}.r`, sized[st.id].r), R = ease(`${st.id}.R`, sized[st.id].R);
       const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, moonR: 0, visR: 0, edge: R, text: picks[st.id], reach: [R, R], loops: [] };
@@ -1090,7 +1092,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
           else if (m) hOf.set(a, { machine: q.flow, steps: m, j: Math.max(0, m.indexOf(q.state)), config: [q.state], ring1: !phs.length || phs.some((p) => p.child.machine === q.flow), skill: skillOf(S.flows, q.flow), side: sd && { machine: sd.child.machine, steps: sd.steps.map((x) => x.id), j: Math.max(0, sd.steps.findIndex((x) => x.id === "pr_opened")), skill: skillOf(S.flows, sd.child.machine) } });
         }
       const free = (byState[st.id] || []).filter((a) => !hOf.has(a) && (!a.today || here.includes(a)));
-      const fit = pack(free.length, r0, r1, 11, 12, ROOM), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : sized[st.id].r;
+      const fit = pack(free.length, r0, r1, 11, 12), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : sized[st.id].r;
       g.moonR = ease(`${st.id}.moonR`, outer + 16);
       g.edge = ease(`${st.id}.edge`, f0 ? Math.max(52 + d, ring + 10) : ring + 10);
       g.visR = outer + 7; // a task hopping in orbits on the outer edge

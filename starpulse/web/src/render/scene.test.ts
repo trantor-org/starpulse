@@ -217,22 +217,22 @@ describe("a Board state's task rings", () => {
     sky.S.today = { done: Array.from({ length: n }, (_, i) => ({ id: `PROJ-${i}`, title: "t", state: "done", model: "", today: true })) };
     return build(sky, { kind: "board" });
   };
-  it("spreads a crowded state's tasks over a wider band, so no two dots or rings sit closer than a pointer can tell apart (TASK-8741)", () => {
-    const scene = withDone(376), done = scene.tasks.filter((k) => k.host === scene.galaxies.done), radii = scene.galaxies.done.rings!;
+  it("packs a crowded state's tasks into its band, dots and rings no closer than 2.5 apart, whatever the count", () => {
+    const scene = withDone(376), done = scene.tasks.filter((k) => k.host === scene.galaxies.done), radii = scene.galaxies.done.rings!, r = scene.galaxies.done.r;
     const perRing = radii.map((R) => done.filter((k) => k.R === R).length);
 
     expect(done).toHaveLength(376);
-    radii.slice(1).forEach((R, i) => expect(R - radii[i]).toBeGreaterThanOrEqual(8 - 1e-9));
-    radii.forEach((R, i) => expect((2 * Math.PI * R) / perRing[i]).toBeGreaterThanOrEqual(8));
+    expect(radii[0]).toBe(r + 14);
+    expect(radii[radii.length - 1]).toBeLessThanOrEqual(r + 38 + 1e-6);
+    radii.slice(1).forEach((R, i) => expect(R - radii[i]).toBeGreaterThanOrEqual(2.5 - 1e-9));
+    radii.forEach((R, i) => expect((2 * Math.PI * R) / perRing[i]).toBeGreaterThanOrEqual(2.5 - 1e-9));
   });
-  it("keeps a quiet state's footprint, its tasks on the one ring nearest the sun", () => {
-    const quiet = withDone(5), busy = withDone(376);
-
-    const r = quiet.galaxies.done.r;
+  it("keeps one footprint for a quiet state and a busy one", () => {
+    const quiet = withDone(5), busy = withDone(376), r = quiet.galaxies.done.r;
 
     expect(quiet.galaxies.done.rings).toEqual([r + 14]);
     expect(quiet.galaxies.done.R).toBe(r + 44);
-    expect(busy.galaxies.done.R).toBeGreaterThan(busy.galaxies.done.r + 44);
+    expect(busy.galaxies.done.R).toBe(quiet.galaxies.done.R);
   });
 });
 
@@ -246,14 +246,23 @@ describe("a Board state's sun", () => {
 });
 
 describe("a Board laid out at the values it shows", () => {
-  it("lays a Board out the same whichever Board was laid before it, so a remembered zoom never leaks between inputs", () => {
+  it("lays a Board out the same whichever Board was laid before it, and whatever its tasks count", () => {
     const quiet = withTasks(boardSky(), { ready: 2 }), busy = withTasks(boardSky(), { ready: 150, done: 400 });
-    const at = (s: Scene) => Object.fromEntries(Object.entries(s.galaxies).map(([id, g]) => [id, [g.x, g.y, g.r]]));
+    const at = (s: Scene) => ({ w: s.w, px: s.px, places: Object.fromEntries(Object.entries(s.galaxies).map(([id, g]) => [id, [g.x, g.y, g.r, g.R]])) });
     const first = at(build(busy, { kind: "board" })), other = at(build(quiet, { kind: "board" }));
 
     expect(at(build(busy, { kind: "board" }))).toEqual(first);
     expect(at(build(quiet, { kind: "board" }))).toEqual(other);
-    expect(other).not.toEqual(first);
+    expect(other).toEqual(first);
+  });
+  it("lays a Board out the same at every Admin text size, the names kept clear at the largest", () => {
+    const at = (scale: number) => {
+      const s = build({ ...boardSky(), scale }, { kind: "board" });
+      return { w: s.w, places: Object.fromEntries(Object.entries(s.galaxies).map(([id, g]) => [id, [g.x, g.y, g.r, g.R]])) };
+    };
+
+    expect(at(85)).toEqual(at(150));
+    expect(at(100)).toEqual(at(150));
   });
   it("carries each state's place, and the sky's width, as the renderer eases them", () => {
     const sky = withTasks(boardSky(), { ready: 150, done: 400 }), full = build(sky, { kind: "board" });
@@ -414,116 +423,116 @@ describe("a Board path's route", () => {
       expect(routes).toMatchInlineSnapshot(`
         {
           "1280x720": [
-            "new>ready 152.524766,350.060482",
-            "new>blocked 255.85884,296.270071",
-            "new>waiting 250,370",
-            "new>in_progress 330,330",
-            "ready>in_progress 530,490",
-            "ready>blocked 293.656643,422.494063",
-            "ready>waiting 294.583598,571.328444",
-            "ready>archived 290,170",
-            "blocked>ready 293.656643,422.494063",
-            "blocked>in_progress 569.043111,322.521017",
-            "blocked>archived 570,250",
-            "waiting>ready 294.583598,571.328444",
-            "waiting>in_progress 547.184923,395.449136",
-            "waiting>archived 530,650",
-            "in_progress>blocked 569.043111,322.521017",
-            "in_progress>review 713.880551,360.324842",
-            "in_progress>done 801.343629,198.355468",
-            "in_progress>needs_attention 552.540985,137.941344",
-            "in_progress>archived 810,410",
-            "review>done 863.540292,352.270697",
-            "review>in_progress 713.880551,360.324842",
-            "review>archived 857.840628,507.095405",
-            "needs_attention>ready 305.490533,321.526425",
-            "needs_attention>in_progress 552.540985,137.941344",
-            "needs_attention>archived 490,370",
-            "done>completed 1023.213838,201.701739",
+            "new>ready 123.111112,258.500002",
+            "new>blocked 207.222224,201.39815",
+            "new>waiting 210,250",
+            "new>in_progress 291.333336,144.296298",
+            "ready>in_progress 490,290",
+            "ready>blocked 233.659817,297.09741",
+            "ready>waiting 239.941021,419.759078",
+            "ready>archived 450,250",
+            "blocked>ready 233.659817,297.09741",
+            "blocked>in_progress 427.006856,219.902595",
+            "blocked>archived 530,210",
+            "waiting>ready 239.941021,419.759078",
+            "waiting>in_progress 410,330",
+            "waiting>archived 570,170",
+            "in_progress>blocked 427.006856,219.902595",
+            "in_progress>review 512.430745,267.080003",
+            "in_progress>done 582.666672,144.296298",
+            "in_progress>needs_attention 420.725652,97.240927",
+            "in_progress>archived 690,370",
+            "review>done 621.666673,258.500002",
+            "review>in_progress 512.430745,267.080003",
+            "review>archived 615.322228,372.703707",
+            "needs_attention>ready 210,210",
+            "needs_attention>in_progress 420.725652,97.240927",
+            "needs_attention>archived 530,250",
+            "done>completed 750.888896,144.296298",
           ],
           "1280x720 crowded": [
-            "new>ready 152.524766,350.060482",
-            "new>blocked 255.85884,296.270071",
-            "new>waiting 250,370",
-            "new>in_progress 330,330",
-            "ready>in_progress 490,490",
-            "ready>blocked 293.656643,422.494063",
-            "ready>waiting 294.583598,571.328444",
-            "ready>archived 330,170",
-            "blocked>ready 293.656643,422.494063",
-            "blocked>in_progress 569.043111,322.521017",
-            "blocked>archived 610,250",
-            "waiting>ready 294.583598,571.328444",
-            "waiting>in_progress 547.184923,395.449136",
-            "waiting>archived 570,650",
-            "in_progress>blocked 569.043111,322.521017",
-            "in_progress>review 713.880551,360.324842",
-            "in_progress>done 801.343629,198.355468",
-            "in_progress>needs_attention 552.540985,137.941344",
-            "in_progress>archived 810,410",
-            "review>done 863.540292,352.270697",
-            "review>in_progress 713.880551,360.324842",
-            "review>archived 890,490",
-            "needs_attention>ready 305.490533,321.526425",
-            "needs_attention>in_progress 552.540985,137.941344",
-            "needs_attention>archived 490,330",
-            "done>completed 1023.213838,201.701739",
+            "new>ready 123.111112,258.500002",
+            "new>blocked 207.222224,201.39815",
+            "new>waiting 170,210",
+            "new>in_progress 291.333336,144.296298",
+            "ready>in_progress 450,290",
+            "ready>blocked 233.659817,297.09741",
+            "ready>waiting 239.941021,419.759078",
+            "ready>archived 530,250",
+            "blocked>ready 233.659817,297.09741",
+            "blocked>in_progress 427.006856,219.902595",
+            "blocked>archived 490,210",
+            "waiting>ready 239.941021,419.759078",
+            "waiting>in_progress 450,370",
+            "waiting>archived 530,170",
+            "in_progress>blocked 427.006856,219.902595",
+            "in_progress>review 512.430745,267.080003",
+            "in_progress>done 582.666672,144.296298",
+            "in_progress>needs_attention 420.725652,97.240927",
+            "in_progress>archived 690,370",
+            "review>done 621.666673,258.500002",
+            "review>in_progress 512.430745,267.080003",
+            "review>archived 615.322228,372.703707",
+            "needs_attention>ready 210,210",
+            "needs_attention>in_progress 420.725652,97.240927",
+            "needs_attention>archived 450,290",
+            "done>completed 750.888896,144.296298",
           ],
           "1920x1080": [
-            "new>ready 126.444246,291.06",
-            "new>blocked 213.275944,244.017978",
-            "new>waiting 213.275944,330.899185",
-            "new>in_progress 330,250",
-            "ready>in_progress 530,370",
-            "ready>blocked 244.244283,349.562552",
-            "ready>waiting 245.828907,474.649705",
-            "ready>archived 290,130",
-            "blocked>ready 244.244283,349.562552",
-            "blocked>in_progress 470.907056,265.455748",
-            "blocked>archived 610,250",
-            "waiting>ready 245.828907,474.649705",
-            "waiting>in_progress 450,370",
-            "waiting>archived 450,530",
-            "in_progress>blocked 470.907056,265.455748",
-            "in_progress>review 587.459394,299.200948",
-            "in_progress>done 661.284097,163.345872",
-            "in_progress>needs_attention 457.846721,114.173746",
-            "in_progress>archived 770,410",
-            "review>done 712.02211,291.25229",
-            "review>in_progress 587.459394,299.200948",
-            "review>archived 707.201364,420.847235",
-            "needs_attention>ready 254.593528,266.539348",
-            "needs_attention>in_progress 457.846721,114.173746",
-            "needs_attention>archived 490,330",
-            "done>completed 848.237262,165.854697",
+            "new>ready 219.812743,438.527899",
+            "new>blocked 343.063249,376.138144",
+            "new>waiting 330,450",
+            "new>in_progress 530,410",
+            "ready>in_progress 650,650",
+            "ready>blocked 401.172567,540.098988",
+            "ready>waiting 400.550455,721.936501",
+            "ready>archived 490,210",
+            "blocked>ready 401.172567,540.098988",
+            "blocked>in_progress 742.700881,412.760876",
+            "blocked>archived 810,370",
+            "waiting>ready 400.550455,721.936501",
+            "waiting>in_progress 713.938688,501.694395",
+            "waiting>archived 690,810",
+            "in_progress>blocked 742.700881,412.760876",
+            "in_progress>review 924.974892,454.788387",
+            "in_progress>done 1027.368725,251.793547",
+            "in_progress>needs_attention 719.960235,177.305426",
+            "in_progress>archived 1130,570",
+            "review>done 1105.356906,446.074668",
+            "review>in_progress 924.974892,454.788387",
+            "review>archived 1102.799315,642.67815",
+            "needs_attention>ready 414.898313,409.106191",
+            "needs_attention>in_progress 719.960235,177.305426",
+            "needs_attention>archived 690,450",
+            "done>completed 1295.671556,254.465556",
           ],
           "1920x1080 crowded": [
-            "new>ready 126.444246,291.06",
-            "new>blocked 213.275944,244.017978",
-            "new>waiting 250,330",
-            "new>in_progress 330,250",
-            "ready>in_progress 490,370",
-            "ready>blocked 244.244283,349.562552",
-            "ready>waiting 245.828907,474.649705",
-            "ready>archived 330,130",
-            "blocked>ready 244.244283,349.562552",
-            "blocked>in_progress 470.907056,265.455748",
-            "blocked>archived 610,250",
-            "waiting>ready 245.828907,474.649705",
-            "waiting>in_progress 530,370",
-            "waiting>archived 530,530",
-            "in_progress>blocked 470.907056,265.455748",
-            "in_progress>review 587.459394,299.200948",
-            "in_progress>done 661.284097,163.345872",
-            "in_progress>needs_attention 457.846721,114.173746",
-            "in_progress>archived 730,370",
-            "review>done 712.02211,291.25229",
-            "review>in_progress 587.459394,299.200948",
-            "review>archived 707.201364,420.847235",
-            "needs_attention>ready 254.593528,266.539348",
-            "needs_attention>in_progress 457.846721,114.173746",
-            "needs_attention>archived 450,290",
-            "done>completed 848.237262,165.854697",
+            "new>ready 219.812743,438.527899",
+            "new>blocked 343.063249,376.138144",
+            "new>waiting 330,450",
+            "new>in_progress 530,410",
+            "ready>in_progress 730,610",
+            "ready>blocked 401.172567,540.098988",
+            "ready>waiting 400.550455,721.936501",
+            "ready>archived 450,210",
+            "blocked>ready 401.172567,540.098988",
+            "blocked>in_progress 742.700881,412.760876",
+            "blocked>archived 810,370",
+            "waiting>ready 400.550455,721.936501",
+            "waiting>in_progress 713.938688,501.694395",
+            "waiting>archived 890,330",
+            "in_progress>blocked 742.700881,412.760876",
+            "in_progress>review 924.974892,454.788387",
+            "in_progress>done 1027.368725,251.793547",
+            "in_progress>needs_attention 719.960235,177.305426",
+            "in_progress>archived 1130,570",
+            "review>done 1105.356906,446.074668",
+            "review>in_progress 924.974892,454.788387",
+            "review>archived 1130,650",
+            "needs_attention>ready 414.898313,409.106191",
+            "needs_attention>in_progress 719.960235,177.305426",
+            "needs_attention>archived 690,410",
+            "done>completed 1295.671556,254.465556",
           ],
         }
       `);
@@ -769,11 +778,11 @@ describe("the Board's tiers", () => {
   });
 
   it("draws a state at one footprint and sun, busy or empty", () => {
-    const busy = tiered(1920, 1080, DEFAULT_TIERS, (snap) => {
+    const quiet = tiered(1920, 1080).galaxies, busy = tiered(1920, 1080, DEFAULT_TIERS, (snap) => {
       snap.flows[0].agents = Array.from({ length: 64 }, (_, i) => ({ id: `ready-${i}`, title: "t", state: "ready", model: "", labels: [] }));
     }).galaxies;
 
-    expect([busy.ready.R, busy.ready.r, busy.ready.moonR]).toEqual([busy.review.R, busy.review.r, busy.review.moonR]);
+    expect([busy.ready.R, busy.ready.r, busy.ready.moonR, busy.ready.x, busy.ready.y]).toEqual([quiet.ready.R, quiet.ready.r, quiet.ready.moonR, quiet.ready.x, quiet.ready.y]);
     expect(busy.ready.n).toBe(64);
   });
 
@@ -810,7 +819,7 @@ describe("the Board's tiers", () => {
       // the nominal sun the type scale reads: the drawn suns grow past it to hold their names
       return { label: s.labelScale! * 13, sun: SUN_R * zoom(s, W) };
     };
-    const small = px(1366, 768), mid = px(2560, 1440), big = px(3840, 2160);
+    const small = px(1366, 768), mid = px(3440, 1440), big = px(5120, 2880);
 
     expect(small.label).toBeCloseTo(12);
     expect(mid.label).toBeCloseTo(0.45 * mid.sun);
@@ -1024,8 +1033,8 @@ describe("Board paths", () => {
     const names = (snap: Snapshot) => { for (const st of snap.flows[0].machine.states) st.name = st.id.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "); };
     const rs = Object.values(build({ ...savedBoardSky(1920, 1080, names), scale: 100 }, { kind: "board" }).galaxies).map((g) => g.r);
 
-    expect(Math.min(...rs)).toBe(SUN_R);
-    expect(Math.max(...rs)).toBeGreaterThan(SUN_R);
+    expect(Math.min(...rs)).toBeGreaterThanOrEqual(SUN_R);
+    expect(Math.min(...rs)).toBeLessThan(Math.max(...rs));
   });
 
   describe("sunTexts", () => {
@@ -1067,14 +1076,22 @@ describe("Board paths", () => {
   });
 
   it("bow as one path when a pair is joined both ways, and run straight when it is one way", () => {
-    const scene = build(savedBoardSky(1920, 1080), { kind: "board" }), mid = (e: Curve) => ({ x: (e.p0.x + e.p1.x) / 2, y: (e.p0.y + e.p1.y) / 2 });
+    // four states in a row, so no name or sun is in the way of the one-way path from New to Ready
+    const scene = build(savedBoardSky(1920, 1080, (snap) => {
+      const m = snap.flows[0].machine;
+      m.states = m.states.filter((q) => ["new", "ready", "in_progress", "review"].includes(q.id));
+      m.transitions = [["new", "ready"], ["in_progress", "review"], ["review", "in_progress"]].map(([source, target]) => ({ source, target, event: `${source}_${target}` }));
+      m.mainLine = ["new", "ready", "in_progress", "review"];
+    }), { kind: "board" }), mid = (e: Curve) => ({ x: (e.p0.x + e.p1.x) / 2, y: (e.p0.y + e.p1.y) / 2 });
     const edge = (s: string, t: string) => scene.bEdges.find((e) => e.source === s && e.target === t) as unknown as Curve;
     const off = (e: Curve) => Math.hypot(e.c.x - mid(e).x, e.c.y - mid(e).y);
 
     expect(off(edge("review", "in_progress"))).toBeGreaterThan(1);
     const there = edge("review", "in_progress"), back = edge("in_progress", "review");
     for (const [p, q] of [[back.p0, there.p1], [back.c, there.c], [back.p1, there.p0]]) expect([p.x, p.y]).toEqual([expect.closeTo(q.x, 6), expect.closeTo(q.y, 6)]);
-    expect(off(edge("new", "ready"))).toBeLessThan(1);
+    // the rims of two suns of unequal size are not each other's midpoints, so the straight path is judged against the suns' centres
+    const [n, r] = [scene.galaxies.new, scene.galaxies.ready], straight = edge("new", "ready");
+    expect(Math.hypot(straight.c.x - (n.x + r.x) / 2, straight.c.y - (n.y + r.y) / 2)).toBeLessThan(1);
   });
 
   // New, Ready and Review stacked in one tier, Done alone in the next
