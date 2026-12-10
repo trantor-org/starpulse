@@ -18,6 +18,7 @@ import os
 import shutil
 import socket
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -77,6 +78,7 @@ from starpulse.views.adapters.outbound.storage_metrics import (
 )
 from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
+from starpulse.views.model.board_layout import board_layout
 from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
@@ -162,6 +164,10 @@ def serve_page(
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
     feed.read_lanes(store.lane_rows)
+    # the Board is laid out once at start, so the first read of the board finds it held
+    threading.Thread(
+        target=board_layout, args=(feed.machines, feed.roles.wire().get("lanes")), name="board-layout", daemon=True
+    ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
     board.attach(log, drawn=feed.machines, docs=True)
