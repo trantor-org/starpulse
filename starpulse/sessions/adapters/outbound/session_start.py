@@ -53,7 +53,11 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
             with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
                 session = json.load(response).get("url")
         except urllib.error.HTTPError as exc:
-            raise StartFailedError(exc.read().decode(errors="replace").strip() or str(exc)) from exc
+            # a 400 is the request the board built, a 5xx the service: neither is the task's
+            board_fault = exc.code == 400 or exc.code >= 500
+            raise StartFailedError(
+                exc.read().decode(errors="replace").strip() or str(exc), board_fault=board_fault
+            ) from exc
         except (OSError, ValueError) as exc:
             refused = isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)  # nothing took the start
             raise StartFailedError(

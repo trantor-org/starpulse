@@ -23,9 +23,9 @@ from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.queue import SqlQueue
 from starpulse.github.adapters.outbound.rest import RateLimited, connect
 from starpulse.github.model.events import CONSUMER, HANDLED, REFUSED, cloudevent, facts_of, run_event_of
-from starpulse.github.ports.events import Entry, Ingest, Links, OpenWake, Published, Queue, Stop, Wake
+from starpulse.github.ports.events import Entry, Ingest, Links, OpenWake, Published, Queue, Settles, Stop, Wake
 
-__all__ = ["consume", "follow", "run", "start"]
+__all__ = ["consume", "follow", "one", "run", "start"]
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ FALLBACK_S = 3600.0
 RECORD_EVERY = 10
 
 
-def _post(queue: Queue, ingest: Ingest, delivery_id: str, events: list[dict[str, Any]]) -> bool:
+def _post(queue: Settles, ingest: Ingest, delivery_id: str, events: list[dict[str, Any]]) -> bool:
     for event in events:
         status = ingest.post(event)
         if status != 201:
@@ -47,8 +47,8 @@ def _post(queue: Queue, ingest: Ingest, delivery_id: str, events: list[dict[str,
     return True
 
 
-def _one(
-    queue: Queue,
+def one(
+    queue: Settles,
     ingest: Ingest,
     links: Links,
     entry: Entry,
@@ -98,7 +98,7 @@ def consume(
         with queue.batch():
             for entry in entries:
                 try:
-                    _one(queue, ingest, links, entry, checks)
+                    one(queue, ingest, links, entry, checks)
                 except Exception:
                     logger.exception("github events: %s", entry.delivery.delivery_id)
                     queue.fail(entry.delivery.delivery_id, "consumer error")

@@ -124,7 +124,7 @@ class RawTask(_Api):
         default=None,
         description="The reply a send-back hold still waits on from an In Progress task's holder; null when none holds it.",
     )
-    slot_held: bool | None = Field(
+    waiting_for_room: bool | None = Field(
         default=None,
         description="A card whose start or resume the task actor holds until there is room for its session; null otherwise.",
     )

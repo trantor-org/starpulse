@@ -37,12 +37,13 @@ class RetryPolicy:
 
 class Event(NamedTuple):
     """What a consumer's `apply` is given: the CloudEvent's attributes and the payload as it was posted (JSON parsed,
-    anything else as bytes)."""
+    anything else as bytes), and which delivery of it this is (`attempt`, the last one being `RetryPolicy.attempts`)."""
 
     id: str
     type: str
     subject: str
     data: Any
+    attempt: int = 1
 
 
 class PermanentError(Exception):

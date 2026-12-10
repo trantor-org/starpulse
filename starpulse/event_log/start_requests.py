@@ -79,15 +79,26 @@ def adopt_gated_launches(log: EventLog) -> None:
     log.put_state("starts.wanted", {})
 
 
+def _rows(log: EventLog) -> dict[str, dict[str, Any]]:
+    _, kept = log.state(FAILED)
+    rows = kept.items() if isinstance(kept, dict) else ()
+    return {task: row if isinstance(row, dict) else {"reason": row} for task, row in rows if row}
+
+
 def failed(log: EventLog) -> dict[str, str]:
     """Each task whose start the scheduler could not make, with the reason; the task actor parks it and takes it back."""
-    _, kept = log.state(FAILED)
-    return {task: reason for task, reason in kept.items() if isinstance(reason, str)} if isinstance(kept, dict) else {}
+    return {task: row["reason"] for task, row in _rows(log).items() if isinstance(row.get("reason"), str)}
 
 
-def fail(log: EventLog, task: str, reason: str) -> None:
-    """Hand the task actor a start that failed, so the task parks in Needs attention with `reason`."""
-    log.put_state_entry(FAILED, task, reason)
+def board_faults(log: EventLog) -> frozenset[str]:
+    """The tasks of `failed` whose start failed on the board's own fault, not the task's."""
+    return frozenset(task for task, row in _rows(log).items() if row.get("board_fault"))
+
+
+def fail(log: EventLog, task: str, reason: str, board_fault: bool = False) -> None:
+    """Hand the task actor a start that failed, so it parks the task with `reason`: in Waiting on the next deploy for a
+    `board_fault`, else in Needs attention."""
+    log.put_state_entry(FAILED, task, {"reason": reason, "board_fault": board_fault})
 
 
 def forgive(log: EventLog, task: str) -> None:

@@ -19,7 +19,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -49,7 +49,9 @@ __all__ = [
     "apply_merge",
     "consume",
     "consume_reads",
+    "handle",
     "head_moved",
+    "read",
     "start",
 ]
 
@@ -301,6 +303,25 @@ def apply(
     return True
 
 
+def handle(
+    store: PullStore,
+    delivery: Delivery,
+    received_at: float,
+    clock: Callable[[], float] = time.time,
+    merged: Callable[[float], None] | None = None,
+    checked: Callable[[], None] | None = None,
+    kept: Kept = unkept,
+) -> bool:
+    """Apply one delivery received at `received_at`, and say whether it wrote, or was a finished main checks run handed to
+    `checked`; a merge is handed to `merged` as `consume` says."""
+    merges = delivery.event == "push" or (delivery.event, delivery.action) in URGENT
+    handover = partial(merged, received_at) if merged is not None and merges else None
+    if checked is not None and _main_checked(delivery):
+        checked()
+        return True
+    return apply(store, delivery, clock(), handover, kept)
+
+
 def consume(
     queue: Queue,
     store: PullStore,
@@ -319,14 +340,8 @@ def consume(
         for entry in entries:
             delivery = entry.delivery
             delivery_id = delivery.delivery_id
-            merges = delivery.event == "push" or (delivery.event, delivery.action) in URGENT
-            handover = partial(merged, entry.received_at) if merged is not None and merges else None
             try:
-                if checked is not None and _main_checked(delivery):
-                    checked()
-                    queue.complete(delivery_id)
-                    continue
-                wrote = apply(store, delivery, clock(), handover, kept)
+                wrote = handle(store, delivery, entry.received_at, clock, merged, checked, kept)
             except Exception:
                 logger.exception("github pulls: %s", delivery_id)
                 queue.fail(delivery_id, "consumer error")
@@ -335,6 +350,22 @@ def consume(
                 queue.complete(delivery_id)
             else:
                 queue.skip(delivery_id, "no-field")
+
+
+def read(
+    store: PullStore,
+    reads: PullReads,
+    delivery: Delivery,
+    now: float,
+    clock: Callable[[], float] = time.time,
+    burst: Sequence[Delivery] = (),
+) -> None:
+    """Make the reads `delivery` names (`refresh`), first opening the record of a `pull_request` delivery whose write never landed."""
+    if delivery.event == "pull_request" and not store.find(
+        delivery.repository, json.loads(delivery.body)["pull_request"]["number"]
+    ):
+        apply(store, delivery, now)
+    refresh(store, reads, delivery, clock(), burst)
 
 
 def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Callable[[], float] = time.time) -> None:
@@ -380,13 +411,7 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                     if entry.delivery.event == "push"
                     else []
                 )
-                if entry.delivery.event == "pull_request" and not store.find(
-                    entry.delivery.repository, json.loads(entry.delivery.body)["pull_request"]["number"]
-                ):
-                    apply(
-                        store, entry.delivery, now
-                    )  # the write that opens the record never landed: this delivery opens it
-                refresh(store, reads, entry.delivery, clock(), burst)
+                read(store, reads, entry.delivery, now, clock, burst)
             except Exception:
                 logger.exception("github pull reads: %s", entry.delivery.delivery_id)
                 for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:

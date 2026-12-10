@@ -6,7 +6,7 @@ engine an inbox is built on is the one that opens that store.
 
 import time
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 
 from sqlalchemy import Column, Float, Index, Integer, LargeBinary, MetaData, String, Table, literal_column, select
 from sqlalchemy.dialects import postgresql, sqlite
@@ -41,8 +41,6 @@ github_inbox = Table(
     Index("github_inbox_fact", "repository", "event", "action", "received_at"),
 )
 INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
-#: Ids in one `IN (...)`, under SQLite's bound-variable limit.
-_CHUNK = 500
 
 
 def _reason(error: SQLAlchemyError) -> str:
@@ -78,17 +76,6 @@ class SqlInbox:
                 return db.execute(statement).rowcount == 1
         except SQLAlchemyError as error:
             raise InboxError(_reason(error)) from None
-
-    def known(self, delivery_ids: Collection[str]) -> set[str]:
-        """The `delivery_ids` that have a row, whoever saved it."""
-        wanted = list(delivery_ids)
-        found: set[str] = set()
-        with self.engine.connect() as db:
-            for start in range(0, len(wanted), _CHUNK):
-                chunk = wanted[start : start + _CHUNK]
-                rows = db.execute(select(github_inbox.c.delivery_id).where(github_inbox.c.delivery_id.in_(chunk)))
-                found.update(rows.scalars())
-        return found
 
     def received_at(self, delivery_id: str) -> float | None:
         """When the inbox saved `delivery_id`, None for no row."""

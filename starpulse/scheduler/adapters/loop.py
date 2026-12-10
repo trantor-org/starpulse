@@ -874,7 +874,7 @@ class Loop:
                     break
                 skipped.add(picked.task)
                 if self._log is not None and not start_requests.transient(str(exc)):
-                    start_requests.fail(self._log, picked.task, str(exc))
+                    start_requests.fail(self._log, picked.task, str(exc), exc.board_fault)
                 continue
             self._began(picked, agent, session, harness, now)
             started.append(picked.task)

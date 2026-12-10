@@ -369,6 +369,11 @@ def start_delivery(
             awaits=config.awaits,
             log=log,
             publish=_incident_publisher(config),
+            deployed=(
+                f"starpulse.{config.bridge.board}.deploy.{config.board_fault_deploy}.applied"
+                if config.board_fault_deploy
+                else ""
+            ),
             create=owner_creator(board, ACTOR),
             remember=board.remember,
             incidents=config.bridge.incidents,

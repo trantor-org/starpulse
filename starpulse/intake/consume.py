@@ -81,7 +81,7 @@ class Consumer:
         except (ValueError, KeyError) as exc:
             return self._dead_letter(message, f"not a CloudEvent: {exc}")
         try:
-            self._adapter.apply(self._name, event, self._store)
+            self._adapter.apply(self._name, event._replace(attempt=message.metadata.num_delivered), self._store)
         except PermanentError as exc:
             return self._dead_letter(message, str(exc), event.id)
         except Exception as exc:

@@ -162,7 +162,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "awaiting": ("actor_memory", "assignee", "active"),
     "resumeHeld": ("actor_memory",),
     "replyOwed": ("actor_memory",),
-    "slotHeld": ("actor_memory",),
+    "waitingForRoom": ("actor_memory",),
     "updatedAt": ("updated_at",),
     "startCriteria": ("start_criteria",),
     "ask": ("ask",),
@@ -1010,8 +1010,8 @@ def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list
     return out
 
 
-@task("slotHeld")
-def _slot_held(agent: strawberry.Parent[dict]) -> bool | None:
+@task("waitingForRoom")
+def _waiting_for_room(agent: strawberry.Parent[dict]) -> bool | None:
     return True if agent.get("resume_held") or agent.get("slot_wanted") else None
 
 

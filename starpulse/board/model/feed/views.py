@@ -82,7 +82,7 @@ _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 _VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies", "actor_memory"})
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
-CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "pauseReason", "slotHeld"}
+CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "pauseReason", "waitingForRoom"}
 
 
 def _project(value: Any, shape: Shape | None) -> Any:
@@ -389,7 +389,7 @@ class ViewMethods:
             return self._activity(row.assignee) if held else None
         if name == "pauseReason":
             return pause_reason(from_json(row.ask)) if row.ask else ""
-        if name == "slotHeld":
+        if name == "waitingForRoom":
             return True if row.resume_held or row.slot_wanted else None  # any lane: a held resume waits for room too
         awaited = from_json(row.awaited) if held and row.awaited else None
         return awaited if isinstance(awaited, dict) else None

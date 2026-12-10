@@ -1377,7 +1377,7 @@ type Task {
   """
   The task actor holds the task's start or resume until there is room for its session.
   """
-  slotHeld: Boolean
+  waitingForRoom: Boolean
 
   """Who froze the task, when and why; null for a task no one froze."""
   frozen: Frozen

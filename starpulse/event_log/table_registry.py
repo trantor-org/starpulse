@@ -53,7 +53,7 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
     **dict.fromkeys(
-        ("leases", "board_keys", "action_runs", "learned_steps", "lane_changes"),
+        ("board_keys", "action_runs", "learned_steps", "lane_changes"),
         "dead",
     ),
 }

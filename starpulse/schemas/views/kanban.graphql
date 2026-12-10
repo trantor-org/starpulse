@@ -10,7 +10,7 @@ fragment KanbanCard on Task {
   previousLane
   sessionActivity { state last_turn_at }
   awaiting { event pr }
-  slotHeld
+  waitingForRoom
   frozen { by at reason }
   skill { name states current next { kind name } }
   phase substate

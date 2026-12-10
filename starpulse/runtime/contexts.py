@@ -367,8 +367,9 @@ def default_starters(
     def github(own: threading.Event) -> Callable[[], None]:
         from starpulse.event_log.event_log import unpooled_engine
         from starpulse.github.adapters.inbound import listener
+        from starpulse.runtime import buckets
 
-        return listener.start(config, own, unpooled_engine(log.engine), listening)
+        return listener.start(config, own, unpooled_engine(log.engine), listening, cursor=buckets.github(config))
 
     def github_events(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.ingest import Producer

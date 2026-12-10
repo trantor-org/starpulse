@@ -610,6 +610,14 @@ class ConfigFile(_Table):
             "restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room."
         ),
     )
+    board_fault_deploy: str | None = Field(
+        default=None,
+        description=(
+            "The deploy component whose `applied` event releases a task whose session start failed on a board fault "
+            "(the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in "
+            "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention."
+        ),
+    )
     claude_code: dict[str, Any] | None = Field(
         default=None,
         description="Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).",
