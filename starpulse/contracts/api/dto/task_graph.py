@@ -594,6 +594,44 @@ class GraphMachine(Machine):
     name: str
 
 
+class BoardPoint(_Api):
+    x: float
+    y: float
+
+
+class BoardSunLine(_Api):
+    text: str
+    size: float = Field(..., description="The line's text size, in sky units.")
+    y: float = Field(..., description="The line's centre, as an offset from the sun's centre.")
+    sub: bool = Field(..., description="True for the task count's line, false for a name's.")
+
+
+class BoardPlace(_Api):
+    id: str = Field(..., description="The Board state's id.")
+    x: float
+    y: float
+    r: float = Field(..., description="The sun's radius, in sky units.")
+    R: float = Field(..., description="The state's footprint radius, in sky units.")
+    lines: list[BoardSunLine] = Field(..., description="The state's name broken into lines, then its count's.")
+
+
+class BoardRoute(_Api):
+    source: str
+    target: str
+    bends: list[BoardPoint] = Field(..., description="The Board path's bends from its source's edge to its target's.")
+
+
+class BoardLevel(_Api):
+    """The Board laid out in `lines` lines of states."""
+
+    lines: int
+    width: float = Field(..., description="The sky's width, in sky units.")
+    height: float = Field(..., description="The sky's height, in sky units.")
+    zoom: float = Field(..., description="The zoom this line count holds down to.")
+    states: list[BoardPlace]
+    paths: list[BoardRoute]
+
+
 class GraphBoard(_Api):
     """What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job."""
 
@@ -609,6 +647,9 @@ class GraphBoard(_Api):
     )
     dags: list[DagBody] = Field(..., description="Every runs workflow, as `GET /api/jobs` lists it.")
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
+    layout: list[BoardLevel] = Field(
+        ..., description="The Board laid out for each line count; empty until the server computes it."
+    )
 
 
 class HealthComponent(_Api):

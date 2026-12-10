@@ -43,6 +43,69 @@ type Board {
 
   """The error a runs instance reported, null when none."""
   error: String
+
+  """
+  The Board laid out for each line count; empty until the server computes it.
+  """
+  layout: [BoardLevel!]!
+}
+
+"""The Board laid out in `lines` lines of states."""
+type BoardLevel {
+  lines: Int!
+
+  """The sky's width, in sky units."""
+  width: Float!
+
+  """The sky's height, in sky units."""
+  height: Float!
+
+  """The zoom this line count holds down to."""
+  zoom: Float!
+  states: [BoardPlace!]!
+  paths: [BoardRoute!]!
+}
+
+type BoardPlace {
+  """The Board state's id."""
+  id: String!
+  x: Float!
+  y: Float!
+
+  """The sun's radius, in sky units."""
+  r: Float!
+
+  """The state's footprint radius, in sky units."""
+  R: Float!
+
+  """The state's name broken into lines, then its count's."""
+  lines: [BoardSunLine!]!
+}
+
+type BoardPoint {
+  x: Float!
+  y: Float!
+}
+
+type BoardRoute {
+  source: String!
+  target: String!
+
+  """The Board path's bends from its source's edge to its target's."""
+  bends: [BoardPoint!]!
+}
+
+type BoardSunLine {
+  text: String!
+
+  """The line's text size, in sky units."""
+  size: Float!
+
+  """The line's centre, as an offset from the sun's centre."""
+  y: Float!
+
+  """True for the task count's line, false for a name's."""
+  sub: Boolean!
 }
 
 """The sentence of a skill that sends a session down a transition."""
