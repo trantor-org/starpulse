@@ -53,7 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
     history = history_store(config, base, machines)
-    lanes = history.lane_changes()
+    lanes = history.lane_entries()
     filed = {item.task.lower(): item.record for item in scanned(Path(board.source))}
     records = {task: filed[task.lower()] for task in dict.fromkeys(lane[1] for lane in lanes) if task.lower() in filed}
     runs: list[

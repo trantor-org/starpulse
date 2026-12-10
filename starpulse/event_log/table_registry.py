@@ -21,7 +21,6 @@ _DURABLE = (
     "task_criteria",
     "task_comments",
     "machine_tasks",
-    "lane_changes",
     "stream_events",
     "checkpoints",
     "settings",
@@ -54,7 +53,7 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(_DURABLE, "durable"),
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
     **dict.fromkeys(
-        ("leases", "board_keys", "action_runs", "learned_steps"),
+        ("leases", "board_keys", "action_runs", "learned_steps", "lane_changes"),
         "dead",
     ),
 }
@@ -62,8 +61,7 @@ CLASSES: dict[str, str] = {
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
-    "machine_events": "machine state and session delivery",
-    "lane_changes": "lane history and the board import",
+    "machine_events": "machine state, lane history, the board import and session delivery",
     "stream_events": "the event store's optimistic-concurrency writes and projections",
     "checkpoints": "each log reader's resume position and each derived family's stamp",
     "settings": "operator settings",

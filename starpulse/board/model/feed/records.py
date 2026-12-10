@@ -74,11 +74,13 @@ class RecordsMixin:
             logger.warning("StarPulse: cannot record the lane change of %s: %s", task_id, exc)
 
     @contextlib.contextmanager
-    def recording_moves(self, who: tuple[str, str, str]) -> Iterator[None]:
+    def recording_moves(self, who: tuple[str, str, str]) -> Iterator[set[tuple[str, str]]]:
         """Record each move a write inside appends to a Task's History in that append's transaction, naming `who`, so
-        the move and its lane row land together: a process that ends before `record_written` still left the row."""
+        the move and its lane row land together: a process that ends before `record_written` still left the row.
+        Yields the `(task, lane)` of each move so recorded, which `record_written` then has no need to record again."""
+        recorded: set[tuple[str, str]] = set()
         if self._lanes is None:
-            yield
+            yield recorded
             return
         logged: list[bool] = []
 
@@ -87,21 +89,25 @@ class RecordsMixin:
 
             def record(connection: Connection) -> bool:
                 logged.append(change(connection))
+                recorded.add(self._lane_key(task_id, lane))
                 return logged[-1]
 
             return record
 
         with lane_writes.recording(recorder):
-            yield
+            yield recorded
         if any(logged):
             self._lane_log.committed()
+
+    def _lane_key(self, task_id: str, lane: str) -> tuple[str, str]:
+        return (self._keys.canonical(task_id) if self._keys else task_id), self._roles.key_of(lane) or lane
 
     def _lane_change(
         self, task_id: str, lane: str, at: float, who: tuple[str, str, str]
     ) -> Callable[[Connection | None], bool]:
         """The record of `task_id`'s move to `lane` at `at` by `who`, run in a connection's transaction or its own; True
         when it logged a `lane_events` entry."""
-        task_id, lane = self._keys.canonical(task_id) if self._keys else task_id, self._roles.key_of(lane) or lane
+        task_id, lane = self._lane_key(task_id, lane)
         kind = "" if self._lane_log is None else str((self._read_model.task(task_id) or {}).get("type") or "")
         event = None if self._lane_log is None else lane_events.change(task_id, lane, at, *who, kind=kind)
         lanes = self._lanes
@@ -121,10 +127,11 @@ class RecordsMixin:
         its id is new, and the creator's own lock orders the ids."""
         with self.recording_of(task) if task else contextlib.nullcontext():
             write_steps.step("feed")
-            with self.recording_moves(who):
+            with self.recording_moves(who) as recorded:
                 written = write()
             write_steps.step("announce")
-            if written.ok and written.lane:
-                self.record_written(task or written.output, written.lane, written.at or time.time(), who)
+            moved = task or written.output
+            if written.ok and written.lane and self._lane_key(moved, written.lane) not in recorded:
+                self.record_written(moved, written.lane, written.at or time.time(), who)
                 write_steps.step("record")
         return written

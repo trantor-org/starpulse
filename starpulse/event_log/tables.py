@@ -197,7 +197,11 @@ machine_events = Table(
     Column("machine_version", String),
     Index("ix_machine_events_task_uuid", "task_uuid", "machine", "occurred_at"),
     Index("ix_machine_events_run", "run", "machine", "occurred_at"),
+    Index("ix_machine_events_machine", "machine", "occurred_at"),
 )
+
+#: The machine whose events are a task's lane moves: `event` is `to_<lane>` and `state` the lane entered.
+BOARD_MACHINE = "board"
 
 #: The machines whose events keep no history: a harness session's or task's state stands on its `machine_tasks` row and a
 #: pull request's checks on its `pull_requests` row, and their moves are counted on `/metrics`.
@@ -380,7 +384,8 @@ session_tasks = Table(
     Index("ix_session_tasks_task", "task", "dispatched_at"),
 )
 
-#: Each task's lane moves.
+#: Dead: nothing writes or reads it. Its rows were copied into `machine_events` as the `board` machine's events by revision
+#: a8d4c2e6f0b1, which is where a task's lane moves live now; a later release drops it.
 lane_changes = Table(
     "lane_changes",
     metadata,
@@ -388,7 +393,6 @@ lane_changes = Table(
     Column("event_id", String, nullable=False, unique=True),
     Column("old_status", String),
     Column("new_status", String, nullable=False),
-    #: The id of the `machine_states` row `new_status` is, null for a lane the Board machine lacks.
     Column("state_id", String(36), nullable=True),
     Column("observed_at", Float, nullable=False),
     Column("actor", String),

@@ -22,7 +22,7 @@ from starpulse.event_log.store import EventStore, NewEvent
 
 __all__ = ["Report", "import_board"]
 
-#: A lane change as `HistoryStore.lane_changes` lists it: `(event_id, task, lane, at)`.
+#: A lane change as `HistoryStore.lane_entries` lists it: `(event_id, task, lane, at)`.
 Lane = tuple[str, str, str, float]
 #: A recorded run entry: its event id and its `runs:events` fields.
 Run = tuple[str, dict[str, Any]]
@@ -113,7 +113,7 @@ class Report:
 
 
 def _spelling(name: object) -> str:
-    """A lane's id, the form `HistoryStore.lane_changes` lists: `In Progress` is `in_progress`."""
+    """A lane's id, the form `HistoryStore.lane_entries` lists: `In Progress` is `in_progress`."""
     return str(name or "").lower().replace(" ", "_").replace("-", "_")
 
 

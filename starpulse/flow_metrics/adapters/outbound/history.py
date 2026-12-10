@@ -4,7 +4,8 @@
 StarPulse owns these tables and creates them on first use.
 
 Each `machine:events` entry (task- or run-keyed) is written here by the transaction that appends it to the event
-log (`write_machine`), and a board adapter that reads a stream may record each lane change it reads.
+log (`write_machine`), and a board adapter that reads a stream may record each lane change it reads, as a
+`machine_events` row of the `board` machine.
 `POST /graphql` reads the paths back through `lane_path` and `machine_path`.
 """
 
@@ -14,16 +15,18 @@ from contextlib import nullcontext
 from typing import Any
 
 from sqlalchemy import (
+    Alias,
+    ColumnElement,
     Connection,
     Engine,
     Table,
     bindparam,
     create_engine,
+    func,
     or_,
     select,
     tuple_,
     union_all,
-    update,
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import sqlite
@@ -39,8 +42,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import STATE_ONLY_MACHINES, pull_requests
-from starpulse.event_log.tables import lane_changes as _lane_changes
+from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.flow_metrics.adapters.outbound import machine_moves, stays, trajectory_points
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
@@ -53,17 +55,14 @@ __all__ = ["HistoryStore", "machine_row", "machine_steps"]
 
 logger = logging.getLogger(__name__)
 
-#: The flow a lane change is reported under, as stays and trajectory points name the Board.
-_BOARD_FLOW = "board"
-
 #: How long a write waits on another process's write lock, in seconds. Every worker opens the store at `serve` start,
 #: and one migrating a large history holds the lock for seconds.
 _SQLITE_BUSY_TIMEOUT = 60.0
 #: How many event ids one statement asks the lane history for, under SQLite's limit on bound parameters.
 _TASKS_PER_QUERY = 500
 #: A path's order: by time, and the earlier insert first when two rows share one.
-_LANE_ORDER = (_lane_changes.c.observed_at, _lane_changes.c.id)
 _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.id)
+_LANE = _machine_events.c.machine == BOARD_MACHINE
 #: The UUID of the task a written row names, built once for the same reason.
 _TASK_UUID = task_uuid.of(bindparam("task_key"))
 #: A key's newest row on a machine, the later of its newest by task and by run: each read in index order, and built
@@ -85,14 +84,36 @@ _NEWER = union_all(
 _NEWEST = select(_NEWER).order_by(_NEWER.c.occurred_at.desc(), _NEWER.c.id.desc()).limit(1)
 
 
+def _source(event_id: ColumnElement) -> ColumnElement:
+    """The source a lane row's `<source>/<id>` event id names, empty for a board's own."""
+    return func.substr(event_id, 1, func.instr(event_id, "/") - 1)
+
+
+def _left(row: Alias | Table) -> ColumnElement:
+    """The lane the task stood in before `row`'s move: the state of its newest earlier lane row of the same source."""
+    p = _machine_events.alias("earlier")
+    return (
+        select(p.c.state)
+        .where(
+            p.c.machine == BOARD_MACHINE,
+            p.c.task_uuid == row.c.task_uuid,
+            _source(p.c.event_id) == _source(row.c.event_id),
+            tuple_(p.c.occurred_at, p.c.id) < tuple_(row.c.occurred_at, row.c.id),
+        )
+        .order_by(p.c.occurred_at.desc(), p.c.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
 #: A task's last lane: its latest observation, the later insert on a tie.
 def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str, float] | None:
     """The status and time of the task's latest lane change; with a `source_name`, of the change that source sent."""
-    c = _lane_changes.c
+    c = _machine_events.c
     query = (
-        select(c.new_status, c.observed_at)
-        .where(c.task_uuid == task_uuid.of(task))
-        .order_by(c.observed_at.desc(), c.id.desc())
+        select(c.state, c.occurred_at)
+        .where(_LANE, c.task_uuid == task_uuid.of(task))
+        .order_by(c.occurred_at.desc(), c.id.desc())
         .limit(1)
     )
     if source_name is not None:
@@ -103,40 +124,41 @@ def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str,
 
 def _holds_move(db: Connection, task: str, source_name: str | None, status: str, at: float) -> bool:
     """Whether the history holds the task's move into `status` at `at`: a second writer of the move adds nothing."""
-    c = _lane_changes.c
-    query = select(c.id).where(c.task_uuid == task_uuid.of(task), c.new_status == status, c.observed_at == at).limit(1)
+    c = _machine_events.c
+    query = (
+        select(c.id).where(_LANE, c.task_uuid == task_uuid.of(task), c.state == status, c.occurred_at == at).limit(1)
+    )
     if source_name is not None:
         query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
     return db.execute(query).first() is not None
 
 
-def _rechain(db: Connection, tasks: Iterable[str]) -> None:
-    """Chain each task's rows, per source, off the row before them: imported rows older than live ones sit in front."""
-    c = _lane_changes.c
-    held = select(c.id, c.task_uuid, c.event_id, c.old_status, c.new_status).where(
-        c.task_uuid.in_([task_uuid.of(task) for task in tasks])
-    )
-    rows = db.execute(held.order_by(c.task_uuid, *_LANE_ORDER))
-    before: dict[tuple[str, str], str | None] = {}
-    for id_, uuid, event_id, old, new in rows.all():
-        key = uuid, event_id.partition("/")[0] if "/" in event_id else ""
-        if old != before.get(key):
-            db.execute(update(_lane_changes).where(c.id == id_).values(old_status=before.get(key)))
-        before[key] = new
-
-
 def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
     """The `event_ids` the lane history holds."""
-    c = _lane_changes.c
+    c = _machine_events.c
     held: set[str] = set()
     for start in range(0, len(event_ids), _TASKS_PER_QUERY):
         held.update(
-            db.execute(select(c.event_id).where(c.event_id.in_(event_ids[start : start + _TASKS_PER_QUERY]))).scalars()
+            db.execute(
+                select(c.event_id).where(_LANE, c.event_id.in_(event_ids[start : start + _TASKS_PER_QUERY]))
+            ).scalars()
         )
     return held
 
 
-def lane_changes(rows: list[tuple[float, str | None, str, str | None]]) -> list[dict]:
+def _lane_row(event_id: str, status: str, at: float, actor: str | None) -> dict[str, Any]:
+    """The `board` machine event of a task entering lane `status` at `at`: it is the lane, and the event names it."""
+    return {
+        "event_id": event_id,
+        "machine": BOARD_MACHINE,
+        "event": f"to_{status}",
+        "actor": actor,
+        "occurred_at": at,
+        "state": status,
+    }
+
+
+def _lane_hops(rows: list[tuple[float, str | None, str, str | None]]) -> list[dict]:
     """`{at, from, to}` for each `(at, old, new, actor)` row that changed lane, with `by` where a write named its actor."""
     return [
         {"at": at, "from": old, "to": new, **({"by": actor} if actor else {})}
@@ -371,19 +393,15 @@ class HistoryStore:
         left = None if last is None else states.key_of(last) or last
         if left == status or _holds_move(db, task, source, status, at):
             return False
-        change = self._insert(_lane_changes).values(
-            event_id=event_id,
-            task_uuid=task_uuid.of(task),
-            old_status=last,
-            new_status=status,
-            state_id=states.resolve(None, status),
-            observed_at=at,
-            actor=actor,
-            machine_version=recorded_version(db, TASK_MACHINE),
-        )
-        if db.execute(change.on_conflict_do_nothing().returning(_lane_changes.c.id)).first() is None:
+        move = {
+            **_lane_row(event_id, status, at, actor),
+            "task_uuid": _TASK_UUID,
+            "machine_version": recorded_version(db, TASK_MACHINE),
+        }
+        written = db.execute(self._insert(_machine_events).values(move).on_conflict_do_nothing(), {"task_key": task})
+        if not written.rowcount:
             return False
-        stays.enter(db, task, _BOARD_FLOW, status, at, None if previous is None else (previous[1], left or ""))
+        stays.enter(db, task, BOARD_MACHINE, status, at, None if previous is None else (previous[1], left or ""))
         return True
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
@@ -391,7 +409,7 @@ class HistoryStore:
 
         A change is written as the board's own event id names it, so one the store holds is not written again, and a
         move the store holds under another id (task, lane, time) or a change into the lane its task was already in
-        adds nothing. Changes may be older than the rows the store holds, so the touched tasks are chained again.
+        adds nothing. Each is a `board` machine event, and the lane a task left is read from the row before it.
         """
         ordered = sorted(changes, key=lambda change: change.at)
         ids = [change.event_id for change in ordered]
@@ -408,26 +426,22 @@ class HistoryStore:
                 last[source, task] = status
                 if _holds_move(db, task, name if slash and name else None, status, at):
                     continue
-                row = {
-                    "event_id": event_id,
-                    "task_uuid": task_uuid.of(task),
-                    "old_status": None,
-                    "new_status": status,
-                    "state_id": states.resolve(None, status),
-                    "observed_at": at,
-                }
-                db.execute(self._insert(_lane_changes).values(row).on_conflict_do_nothing())
-            _rechain(db, {task for _, task in last})
+                row = _lane_row(event_id, status, at, None) | {"task_uuid": _TASK_UUID}
+                db.execute(self._insert(_machine_events).values(row).on_conflict_do_nothing(), {"task_key": task})
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
 
     def lane_rows(self, since: float | None = None) -> list[tuple[str, float, str | None, str]]:
         """`(task, at, from, to)` for every lane change of every task at or after epoch `since` (None: all), oldest
         first."""
-        c = _lane_changes.c
-        query = select(task_uuid.key_of(c.task_uuid), c.observed_at, c.old_status, c.new_status).order_by(*_LANE_ORDER)
+        c = _machine_events.c
+        query = (
+            select(task_uuid.key_of(c.task_uuid), c.occurred_at, _left(_machine_events), c.state)
+            .where(_LANE)
+            .order_by(*_STEP_ORDER)
+        )
         if since is not None:
-            query = query.where(c.observed_at >= since)
+            query = query.where(c.occurred_at >= since)
         with self.engine.connect() as db:
             rows = db.execute(query).all()
         return [tuple(row) for row in rows]
@@ -443,11 +457,13 @@ class HistoryStore:
         moves = self._read(trajectory_points.events(since)) + self._read(runs)
         return sorted(moves, key=lambda move: move[2])
 
-    def lane_changes(self) -> list[tuple[str, str, str, float]]:
+    def lane_entries(self) -> list[tuple[str, str, str, float]]:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
-        c = _lane_changes.c
+        c = _machine_events.c
         return self._read(
-            select(c.event_id, task_uuid.key_of(c.task_uuid), c.new_status, c.observed_at).order_by(*_LANE_ORDER)
+            select(c.event_id, task_uuid.key_of(c.task_uuid), c.state, c.occurred_at)
+            .where(_LANE)
+            .order_by(*_STEP_ORDER)
         )
 
     def _read(self, query):
@@ -460,20 +476,20 @@ class HistoryStore:
 
     def lane_paths(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `lane_path`, read for all of them in two statements: the UUID each key names, then their lane changes."""
-        c, keys = _lane_changes.c, list(dict.fromkeys(tasks))
+        c, keys = _machine_events.c, list(dict.fromkeys(tasks))
         if not keys:
             return {}
         paths: dict[str, list[tuple]] = {task: [] for task in keys}
         with self.engine.connect() as db:
             uuids = dict(zip(db.execute(select(*(task_uuid.of(task) for task in keys))).one(), keys, strict=True))
             rows = db.execute(
-                select(c.task_uuid, c.observed_at, c.old_status, c.new_status, c.actor)
-                .where(c.task_uuid.in_(uuids))
-                .order_by(*_LANE_ORDER)
+                select(c.task_uuid, c.occurred_at, _left(_machine_events), c.state, c.actor)
+                .where(_LANE, c.task_uuid.in_(uuids))
+                .order_by(*_STEP_ORDER)
             ).all()
         for uuid, *row in rows:
             paths[uuids[uuid]].append(tuple(row))
-        return {task: lane_changes(found) for task, found in paths.items()}
+        return {task: _lane_hops(found) for task, found in paths.items()}
 
     def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
         """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
@@ -529,13 +545,13 @@ class HistoryStore:
         machine, from its stored point, and each lane the task entered (machine `board`, no event), with the state and
         machine version stored when it was recorded. A row recorded before they were kept is placed on the drawn machine, and has no version."""
         uuid = task_uuid.of(task)
-        lane = _lane_changes.c
+        lane = _machine_events.c
         with self.engine.connect() as db:
             moves = trajectory_points.of_task(db, task)
             lanes = db.execute(
-                select(lane.observed_at, lane.new_status, lane.machine_version)
-                .where(lane.task_uuid == uuid)
-                .order_by(*_LANE_ORDER)
+                select(lane.occurred_at, lane.state, lane.machine_version)
+                .where(_LANE, lane.task_uuid == uuid)
+                .order_by(*_STEP_ORDER)
             ).all()
         tables = {
             name: Transitions(machine) for name, machine in self._machines.items() if name in {m.machine for m in moves}
@@ -549,7 +565,7 @@ class HistoryStore:
                 {"at": at, "machine": machine, "event": event, "state": states.get(machine, stored), "version": version}
             )
         points += [
-            {"at": at, "machine": _BOARD_FLOW, "event": None, "state": state, "version": version}
+            {"at": at, "machine": BOARD_MACHINE, "event": None, "state": state, "version": version}
             for at, state, version in lanes
         ]
         return sorted(points, key=lambda point: point["at"])
@@ -561,7 +577,7 @@ class HistoryStore:
         now: dict[str, dict] = {}
         for point in self.trajectory(task):
             machine, state = point["machine"], point["state"]
-            if machine != _BOARD_FLOW and now.get(machine, {}).get("state") != state:
+            if machine != BOARD_MACHINE and now.get(machine, {}).get("state") != state:
                 now[machine] = {"machine": machine, "state": state, "since": point["at"]}
         if (agent := self._board.machine_task("harness", task)) is not None:  # a machine that keeps no history
             now["harness"] = {"machine": "harness", "state": agent["state"], "since": agent["active"]}

@@ -13,6 +13,7 @@ from sqlalchemy import Engine, event
 
 _ENDPOINTS = ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
 _STATEMENT_CHARS = 500
+_tracers: list[trace.Tracer] = []  # the installed provider's tracer, looked up once, not per statement
 
 
 def configure(environ: Mapping[str, str]) -> None:
@@ -26,6 +27,7 @@ def install(processor: SpanProcessor) -> None:
     provider = TracerProvider()  # its resource reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES
     provider.add_span_processor(processor)
     trace.set_tracer_provider(provider)
+    _tracers[:] = [provider.get_tracer("starpulse")]
     event.listen(Engine, "before_cursor_execute", _began)
     event.listen(Engine, "after_cursor_execute", _ended)
     event.listen(Engine, "handle_error", _failed)
@@ -33,7 +35,7 @@ def install(processor: SpanProcessor) -> None:
 
 def _began(connection: Any, cursor: Any, statement: str, parameters: Any, context: Any, many: bool) -> None:
     if trace.get_current_span().is_recording():  # a statement outside a request is no span of its own
-        context.sql_span = trace.get_tracer("starpulse").start_span(
+        context.sql_span = _tracers[0].start_span(
             "sql", attributes={"db.system": "sqlite", "db.statement": statement[:_STATEMENT_CHARS]}
         )
 
