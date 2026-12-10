@@ -10,6 +10,7 @@ made again carries it and the server applies the write once; after an answer the
 """
 
 import http.client
+import importlib.metadata
 import json
 import os
 import re
@@ -37,19 +38,23 @@ lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.board.model.lane_surface import lanes_of
-lazy from starpulse.board.model.policy_diff import policy_of
 lazy from starpulse.contracts.task_keys import native_keys
 
 __all__ = [
     "LaneTools",
     "LocalTool",
     "command_tools",
+    "install_stamp",
     "lane_server",
     "main",
     "unavailable_server",
     "served_lanes",
 ]
 
+_REPLACED = (
+    "this server runs starpulse code its .venv has since replaced, so it may refuse what the tree now allows; "
+    "reconnect it with /mcp (or restart the session) to run the installed code"
+)
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -73,10 +78,13 @@ class LaneTools:
         api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
         local: Mapping[str, LocalTool] | None = None,
+        replaced: Callable[[], bool] = lambda: False,
     ) -> None:
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
+        self._replaced = replaced
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
+        self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
 
     def start(self) -> str:
@@ -151,14 +159,19 @@ class LaneTools:
     def _keyed(self, name: str, sent: dict[str, Any], send: Callable[[], tuple[int, Any]]) -> tuple[int, Any]:
         """`send` after giving `sent` a `request_key`: the key of the same call still unanswered, else a new one."""
         call = json.dumps([name, sent], sort_keys=True)
-        sent["request_key"] = self._unanswered.setdefault(call, uuid.uuid4().hex)
+        with self._keying:
+            key = sent["request_key"] = self._unanswered.setdefault(call, uuid.uuid4().hex)
         status, body = send()
         if status < 500:  # a 5xx, a busy 503 among them, says nothing of what an earlier send of the key did
-            self._unanswered.pop(call, None)
+            with self._keying:
+                if self._unanswered.get(call) == key:  # an overlapping call may have answered it and begun a new one
+                    del self._unanswered[call]
         return status, body
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
+        if self._replaced():
+            return _REPLACED, True, False
         if local := self._local.get(name):
             refusal = _refused(local.schema, arguments)
             if refusal:
@@ -253,7 +266,7 @@ def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
 
 
 def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
-    """`command_run` and `command_show` for the repository `root` is a checkout of; `task` fills `{task}` when a call names none."""
+    """`command_run`, `command_show` and `deliver` for the repository `root` is a checkout of; `task` fills `{task}` when a call names none."""
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
         directory = Path(arguments.get("cwd") or root)
@@ -285,7 +298,13 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
             arguments, lambda directory: agent_commands.show(directory, arguments["name"], arguments.get("cwd"))
         )
 
+    def deliver(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        named = {key: arguments[key] for key in ("message", "body", "worktree") if key in arguments}
+        return run({**{k: v for k, v in arguments.items() if k in ("task", "cwd")}, "name": "deliver", "args": named})
+
+    template = found.relative_to(root).as_posix() if (found := agent_commands.pr_template(root)) else None
     text = {"type": "string"}
+    file = {"type": "string", "pattern": r"\S"}
     step = {
         "name": {"type": "string", "description": "the step's name (`deliver`)"},
         "cwd": {"type": "string", "description": "the checkout to run in, as an absolute path (default: the server's)"},
@@ -306,6 +325,27 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
             },
             run,
         ),
+        "deliver": LocalTool(
+            "Commit the staged change, push it, open the task's PR or update the open one, wait for its checks and answer "
+            "as `command_run` of `deliver` does: `pending` true is a required check still running. `message` is the "
+            "commit message file, `body` the PR body file"
+            + (f", which keeps the sections of `{template}` in order." if template else "."),
+            {
+                "type": "object",
+                "required": ["message", "body"],
+                "properties": {
+                    "message": {**file, "description": "the commit message file; relative to `worktree`"},
+                    "body": {**file, "description": "the PR body file; relative to `worktree`"},
+                    "worktree": {
+                        "type": "string",
+                        "description": "the checkout to deliver (default: the git toplevel of `cwd`)",
+                    },
+                    "task": {"type": "string", "description": "the task (default: the task the session holds)"},
+                    "cwd": step["cwd"],
+                },
+            },
+            deliver,
+        ),
         "command_show": LocalTool(
             "What `command_run` of `name` needs before you write its files: the `args` its argv holds and, for a step "
             "with a `{body}`, the project's pull request template.",
@@ -313,6 +353,18 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
             show,
         ),
     }
+
+
+def install_stamp() -> tuple[int, int] | None:
+    """The identity of the installed starpulse build: its RECORD file is written anew by every install."""
+    try:
+        record = importlib.metadata.distribution("starpulse").locate_file(
+            "starpulse-" + importlib.metadata.version("starpulse") + ".dist-info/RECORD"
+        )
+        stat = Path(str(record)).stat()
+    except importlib.metadata.PackageNotFoundError, OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns
 
 
 def _repository(directory: Path) -> str:
@@ -332,7 +384,8 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
     match tool["name"]:
         case "board_park":
             until = arguments["until"].strip()
-            waits = {"dependencies": [until]} if _task_ref(task, until) else {"startCriteria": start_criteria([until])}
+            ref = _task_ref(task, until)
+            waits = {"dependencies": [ref]} if ref else {"startCriteria": start_criteria([until])}
             return {"changes": waits, "comment": arguments["reason"]}
         case "board_defer":
             return {"changes": {"needsAttention": arguments["question"]}}
@@ -340,9 +393,12 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
             return {"base": {"status": lane or ""}, "changes": {"status": tool["to"]}}
 
 
-def _task_ref(task: str, until: str) -> bool:
-    """Whether `until` is a task of `task`'s board, whole or one of its criteria (`<key>#<n>`): it names the prefix `task` does."""
-    return re.fullmatch(rf"{re.escape(task.rpartition('-')[0])}-\d+(\.\d+)*(#\d+)?", until) is not None
+def _task_ref(task: str, until: str) -> str | None:
+    """`until` as the key of a task of `task`'s board, whole or one of its criteria (`<key>#<n>`), in the case the prefix is
+    written in; None when it names no such task."""
+    prefix = task.rpartition("-")[0]
+    named = re.fullmatch(rf"{re.escape(prefix)}-(\d+(?:\.\d+)*(?:#\d+)?)", until, re.IGNORECASE)
+    return f"{prefix}-{named[1]}" if named else None
 
 
 _LANE = "query Lane($ids: [ID!]) { tasks(filter: {ids: $ids}) { items { state } } }"
@@ -380,9 +436,9 @@ def _skill_text(root: Path, name: str) -> str:
 
 
 def served_lanes(base: str) -> dict[str, Any]:
-    """Each lane's surface, read off the Board's policy rows the server at `base` serves."""
+    """Each lane's surface, read off the Board machine the server at `base` serves."""
     _, body = agent_wire.get(base, "/api/machines/Board")
-    return lanes_of(policy_of(body.get("policies", {})))
+    return lanes_of(body)
 
 
 def _unavailable(reason: str) -> int:
@@ -391,9 +447,20 @@ def _unavailable(reason: str) -> int:
     return 0
 
 
+def _incident_only(base: str, reason: str) -> int:
+    """Serve `board_incident` alone, so a board that cannot be read still takes its board-down incident, which publishes
+    straight to NATS."""
+    print(f"starpulse mcp: {reason}", file=sys.stderr)
+    local = {"board_incident": board_tools.tools(base, os.environ)["board_incident"]}
+    tools = LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local)
+    instructions = f"The starpulse tools are unavailable: {reason}. Only board_incident is served."
+    lane_server(tools, instructions).run(transport="stdio", show_banner=False, log_level="warning")
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    """Serve the tools of the task the current branch is for over stdio, every board tool when it is for none, or no tool and
-    the reason when it cannot start."""
+    """Serve the tools of the task the current branch is for over stdio, every board tool when it is for none, only
+    `board_incident` when the board cannot be read, or no tool and the reason when it cannot start."""
 
     root = Path.cwd()
     branch = subprocess.run(  # noqa: S603 - a fixed argv
@@ -407,7 +474,7 @@ def main(argv: list[str]) -> int:
     try:
         prefix = agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
     except agent_wire.CliError as refused:
-        return _unavailable(f"the board's task prefix is unread: {refused}")
+        return _incident_only(base, f"the board's task prefix is unread: {refused}")
     keys = native_keys(prefix)
     task = os.environ.get("STARPULSE_TASK") or keys.for_branch(branch)
     if task is not None:
@@ -423,6 +490,7 @@ def main(argv: list[str]) -> int:
         return api_tools(document, lane is not None and lane not in _unworked(base), held=task is not None)
 
     writer = {"actor": "agent", **writer_of(os.environ)}
+    started = install_stamp()
     tools = LaneTools(
         task,
         lambda: served_lanes(base),
@@ -434,6 +502,7 @@ def main(argv: list[str]) -> int:
         lane_api,
         lambda tool, arguments: send(base, tool, arguments, os.environ),
         {**command_tools(root, task), **board_tools.tools(base, os.environ)},
+        lambda: install_stamp() != started,
     )
     lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
     return 0

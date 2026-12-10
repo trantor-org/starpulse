@@ -6,17 +6,29 @@ consumer filters is dropped on publish, so a consumer is created before the firs
 a consumer that never acks. `lag` is what a consumer has not yet acked.
 """
 
+import asyncio
+import contextlib
+import logging
+import queue
 import time
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+import uuid
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any, TypeVar
 
+from nats.errors import Error as NatsError
 from nats.errors import MaxPayloadError
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
 
-from starpulse.bridge.publisher import Publisher
-from starpulse.event_log.stream import Lag, Rejected
+from starpulse.bridge.publisher import Publisher, Unavailable
+from starpulse.event_log.readers import DURABLE
+from starpulse.event_log.stream import SUBJECT_PREFIX, Inbox, Lag, Received, Rejected, subject_of
+from starpulse.event_log.wake import RETRY_DELAY
 
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 #: Seconds a message waits for a consumer that never acks before the stream drops it.
 MAX_AGE_S = 3 * 24 * 3600.0
 
@@ -37,6 +49,7 @@ def consumer_config(
     *,
     deliver_policy: DeliverPolicy = DeliverPolicy.ALL,
     metadata: Mapping[str, str] | None = None,
+    ack_wait: float | None = None,
 ) -> ConsumerConfig:
     """A durable consumer of `filters` that acks each message explicitly; an empty filter would mean every subject."""
     return ConsumerConfig(
@@ -45,10 +58,11 @@ def consumer_config(
         deliver_policy=deliver_policy,
         ack_policy=AckPolicy.EXPLICIT,
         metadata=dict(metadata) if metadata else None,
+        ack_wait=ack_wait,
     )
 
 
-async def lag(js, stream: str, name: str) -> Lag:  # noqa: ANN001
+async def lag(js, stream: str, name: str) -> Lag:
     """Messages `name` has not acked (not yet delivered or delivered and unacked) and the age of the oldest."""
     try:
         info = await js.consumer_info(stream, name)
@@ -69,14 +83,48 @@ async def lag(js, stream: str, name: str) -> Lag:  # noqa: ANN001
     return Lag(pending, time.time() - oldest)
 
 
-async def _nothing(_js) -> None:  # noqa: ANN001
+async def _nothing(_js) -> None:
     """The stream is declared, with its consumers, before any operation: this one only asks for that."""
 
 
-async def _delete(js, stream: str, names: Sequence[str]) -> None:  # noqa: ANN001
+async def _delete(js, stream: str, names: Sequence[str]) -> None:
     for name in names:
-        with suppress(NotFoundError):
+        with contextlib.suppress(NotFoundError):
             await js.delete_consumer(stream, name)
+
+
+#: How long a reader may hold a delivered message before the stream delivers it again, in seconds.
+READER_ACK_WAIT_S = 300.0
+#: How many messages a reader's consumer fetches at once, and how long the server holds the request open for the first.
+_FETCH = 500
+_FETCH_WAIT_S = 30.0
+#: How long a live reader's consumer survives with no fetch, in seconds, when its reader died without deleting it.
+_LIVE_IDLE_S = 120.0
+
+
+class _Inbox:
+    """The messages a consumer's pump fetched, handed to one reader thread in order."""
+
+    def __init__(self, release: Callable[[], None]) -> None:
+        self._messages: queue.SimpleQueue[Received | None] = queue.SimpleQueue()
+        self._release, self.closed = release, False
+
+    def put(self, received: Received) -> None:
+        self._messages.put(received)
+
+    def get(self, wait: bool = True) -> Received | None:
+        if self.closed:
+            return None
+        try:
+            return self._messages.get(block=wait)
+        except queue.Empty:
+            return None
+
+    def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            self._messages.put(None)  # wakes a reader blocked in `get`
+            self._release()
 
 
 class JetStreamStream:
@@ -104,8 +152,80 @@ class JetStreamStream:
         self._link.run(lambda js: _delete(js, self._name, names))
         self._consumers[:] = [config for config in self._consumers if config.durable_name not in names]
 
+    def run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
+        """Run `operation(jetstream)` on this stream's connection; raises `Unavailable` when the server does not answer."""
+        return self._link.run(operation)
+
+    def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> Inbox:
+        """The inbox of a pump that fetches `consumer`'s messages: the durable consumer declared with the stream, or a
+        consumer of its own that starts at the newest message once this returns, and is deleted with the inbox."""
+        name = f"{consumer}-live-{uuid.uuid4().hex[:12]}" if live else consumer
+
+        async def create(js) -> None:
+            config = consumer_config(name, filters, deliver_policy=DeliverPolicy.NEW, ack_wait=READER_ACK_WAIT_S)
+            await js.add_consumer(self._name, config=replace(config, inactive_threshold=_LIVE_IDLE_S))
+
+        async def delete(js) -> None:
+            with contextlib.suppress(NotFoundError):
+                await js.delete_consumer(self._name, name)
+
+        if live:
+            self._link.run(create)
+        pump = None
+
+        def release() -> None:
+            if pump:
+                pump.cancel()
+            if live:
+                try:
+                    self._link.run(delete)
+                except Unavailable:
+                    logger.warning("consumer %s: not deleted, the server drops it when idle", name)
+
+        inbox = _Inbox(release)
+        pump = self._link.spawn(self._pump(inbox, name, create if live else None))
+        return inbox
+
+    async def _pump(self, inbox: _Inbox, name: str, create: Callable[[Any], Awaitable[None]] | None = None) -> None:
+        """Fetch what `name` is delivered into `inbox` until it closes, binding again after the connection was lost.
+        `create` makes a live consumer again when the server dropped it for idling past `_LIVE_IDLE_S` (the link was down that
+        long); it starts at the newest message, as a live reader's first read did."""
+        sub = None
+        while not inbox.closed:
+            try:
+                sub = sub or await self._link.within(lambda js: js.pull_subscribe_bind(name, self._name))
+                messages = await sub.fetch(_FETCH, timeout=_FETCH_WAIT_S)
+            except TimeoutError:  # nothing arrived within the wait: ask again
+                continue
+            except (NatsError, OSError) as exc:
+                logger.warning("consumer %s: cannot fetch, trying again: %s", name, exc)
+                sub = None
+                if create:  # the same config on a consumer that is still there changes nothing
+                    try:
+                        await self._link.within(create)
+                    except (NatsError, OSError) as again:
+                        logger.warning("consumer %s: cannot create it again, trying again: %s", name, again)
+                # adr-exempt: retry
+                await asyncio.sleep(RETRY_DELAY)
+                continue
+            for message in messages:
+                inbox.put(Received(message.data, lambda message=message: self._link.spawn(message.ack())))
+
     def lag(self, consumer: str) -> Lag:
         return self._link.run(lambda js: lag(js, self._name, consumer))
 
     def consumers(self) -> list[str]:
         return [str(config.durable_name) for config in self._consumers]
+
+
+def events_stream_name(board: str) -> str:
+    return f"starpulse-events-{board}"
+
+
+def events_stream(url: str, board: str) -> JetStreamStream:
+    """`board`'s events stream on the NATS server at `url`, with the consumer of every durable reader declared."""
+    consumers = [
+        consumer_config(name, [subject_of(stream) for stream in streams], ack_wait=READER_ACK_WAIT_S)
+        for name, streams in DURABLE.items()
+    ]
+    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], consumers)

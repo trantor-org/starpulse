@@ -5,20 +5,20 @@ optional `gate` (`start`, the default, or `stop`), `met`, `evidence`, `ask`, `co
 task actor waits on, so the first event of any of them releases the task; no command evaluates them.
 """
 
-import re
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.markdown import PROVEN_CITATION
+if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
+    from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 
 __all__ = [
     "OPERATOR_ANSWER",
     "accepting_met",
+    "answer_of",
     "authored",
     "commits",
     "expect_dates",
     "meet_answer",
-    "proves_answer",
     "questions",
     "stop_entries",
     "subjects",
@@ -29,10 +29,6 @@ __all__ = [
 EVENT = "event"
 OPERATOR_ANSWER = "operator_answer"
 _Entries = Sequence[dict[str, Any]]
-#: A comment that opens as an answer, alone or after the move it requests: one that only quotes the line is none.
-#: Group 1 is the opening of the citation, without which the comment records no answer; group 2 is a proven one
-#: (`PROVEN_CITATION`), never an `agent:` one, which is an agent's own words and meets nothing.
-_ANSWER = re.compile(rf"Operator answer\b( \()?({PROVEN_CITATION}\):)?")
 
 
 def expect_dates(entries: _Entries) -> list[str]:
@@ -51,13 +47,23 @@ def authored(entries: _Entries) -> list[dict[str, Any]]:
     ]
 
 
-def written(held: _Entries, entries: _Entries | None, question: str | None) -> list[dict[str, Any]]:
+def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -> list[dict[str, Any]]:
     """What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event
-    waits; a `question` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
+    waits; an `ask` whose paragraph is not already held unmet adds the unmet `operator_answer` criterion that replaces
+    the earlier one."""
+    from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- a native board loads no pydantic model
+
     replaced = set() if entries is None else {_scope(each) for each in entries} or {(EVENT, "start")}
     added = list(entries or [])
-    if question and not any(_unmet_answer(each) and each["subject"] == question for each in held):
-        entry = {"id": "operator-answer", "kind": OPERATOR_ANSWER, "gate": "start", "subject": question, "met": False}
+    if ask and not any(_unmet_answer(each) and each.get("ask") == render(ask) for each in held):
+        entry = {
+            "id": "operator-answer",
+            "kind": OPERATOR_ANSWER,
+            "gate": "start",
+            "subject": ask["question"],
+            "ask": render(ask),
+            "met": False,
+        }
         added = [*(each for each in added if each["kind"] != OPERATOR_ANSWER), entry]
         replaced.add(_scope(entry))
     return [*(each for each in held if _scope(each) not in replaced), *added]
@@ -72,26 +78,32 @@ def questions(entries: _Entries) -> list[str]:
     return [each["subject"] for each in entries if each["kind"] == OPERATOR_ANSWER]
 
 
-def proves_answer(text: str) -> bool:
-    """Whether `text` opens as a proven cited answer, never an `agent:` one."""
-    found = _ANSWER.match(text.strip())
-    return bool(found and found[2])
+def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:
+    """Mark the unmet `operator_answer` criterion met by `answer`: its line is the evidence, its citation's session and
+    its words and choice are kept as fields."""
+    session = answer["citation"].partition(":")[2].partition("#")[0]
+    line = f"Operator answer ({answer['citation']}): {answer['words']}"
+    for each in held:
+        if _unmet_answer(each):
+            each |= {
+                "met": True,
+                "evidence": line,
+                "session": session,
+                "words": answer["words"],
+                "choice": answer["choice"],
+            }
 
 
-def meet_answer(held: _Entries, comments: Sequence[str]) -> None:
-    """Mark the unmet `operator_answer` criterion met by the first of `comments` that is a proven cited answer, its
-    evidence. Refuse an answer lacking the `(` citation opening, which would leave the answered question unmet; an
-    `agent:` citation records and meets nothing."""
-    unmet = [each for each in held if _unmet_answer(each)]
-    answers = [found for each in comments if (found := _ANSWER.match(each.strip()))]
-    cited = next((found.string for found in answers if found[2]), None)
-    if unmet and answers and not any(found[1] for found in answers):
-        raise ValueError(
-            "this comment lacks the `Operator answer (` citation, so the question would stay unmet: "
-            "record the answer with `backlog-task answer`"
-        )
-    for each in unmet if cited else ():
-        each |= {"met": True, "evidence": cited}
+def answer_of(entries: _Entries, ask: str | None = None) -> dict[str, Any] | None:
+    """The met `operator_answer` criterion, the one that answered `ask` when it is given; None with none."""
+    return next(
+        (
+            each
+            for each in entries
+            if each["kind"] == OPERATOR_ANSWER and each.get("met") and ask in (None, each.get("ask"))
+        ),
+        None,
+    )
 
 
 def answered(entries: _Entries) -> bool:

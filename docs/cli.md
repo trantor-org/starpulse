@@ -1,7 +1,7 @@
 # Command line
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
-`import-history`, `import-board`, `conform`, `machines`, `policy`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
+`import-history`, `import-board`, `machines`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_query`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
 
@@ -37,103 +37,22 @@ and `imported` (the changes the store holds afterwards that it did not before, s
 names the file and line; a flag the command does not allow, a file or config that cannot be read, or a board the config
 does not assemble exits 2.
 
-## Replaying history against the machines
 
-`starpulse conform [--config starpulse.toml] [--since WHEN] [--machine NAME]...` replays the history the config's
-`database_url` holds against the machines the project declares and prints each violation. It is not an agent verb: it
-reads no server and `help --agent` leaves it out. `WHEN` is an ISO date or epoch seconds; `--machine` limits the replay
-to a named machine and may repeat, and a name the project does not declare is a usage error.
-
-The `board` machine is judged on the board's lane changes: a move is a violation when no transition leads from the lane
-the task left to the lane it entered, and a task's first lane is judged from the machine's initial state. Every other
-machine the feed draws is judged on its `machine:events` entries, each task replayed from the initial state: an event no
-transition declares from a state the task may be in is a violation, and the task stays where it was. A task in a final
-state may begin again from the initial one.
-
-It prints one JSON line: `machines` (one `{machine, replayed, violations}` per machine with history, where `replayed` is
-the moves judged and each violation is `{source, move, count, tasks}` with up to five example tasks), `replayed` and
-`violations` (totals). The exit code is 0 when no move is a violation, 1 when one is, and 2 for a flag the command does
-not allow, a config that cannot be read, a board the config does not assemble or an unknown `--machine`. Guards are not
-judged: the history keeps the lane and the event but no facts, so a move is checked by its shape. [Conformance
-violations](serving.md#conformance-violations) counts the same judgment live.
-
-## Showing the board policy
-
-`starpulse policy show [--config starpulse.toml]` prints the board policy that governs, as one JSON line. It is not an agent
-verb: it reads no server and `help --agent` leaves it out. The store holds the policy as eight lists (`lanes`, `routes`,
-`exits`, `watches`, `rules`, `vocabularies`, `profiles`, `tools`) in versioned documents (`policy_versions`;
-`policy_active` names the one in force), empty until a migration writes one. `source` is `database` when any list holds a
-row, else `files`:
-the policy then comes from the board machine (`states`, `events`, `writers`) and the `[board]` settings (`guards`,
-`types`, `default_profiles`) the config names. The other keys are those eight lists, each row with the columns of its table
-(a `lanes` row is `{name, role, position, skill}`). The exit code is 0 once printed, 1 for a store not at the schema head
-(run `starpulse migrate`) and 2 for a flag the command does not allow or a config that cannot be read.
-
-## Exporting and importing machines and policy
-
-The store is the source of the machines and the policy; files are an optional copy. None of these verbs reads a server.
+The store is the source of the machines; files are an optional copy. None of these verbs reads a server.
 
 - `starpulse machines import [PATH ...] [--config starpulse.toml]` activates each `PATH` (default the Board's `[board] machine` file and each file in `.starpulse/machines/`) as its machine's active version and prints `<name> <hash>` per machine. A first install runs it after `starpulse migrate`. Exit 3: the registry refused a file, or the Board's file is not named `Board` (reason on stderr; the files before it stay in, those after it are not read). Exit 4: the Board machine would strand live Tasks; the other files are in and the active Board version stays.
 - `starpulse machines export [--out DIR] [--config starpulse.toml]` writes each active machine as `<name>.yaml` under `DIR` (default `.starpulse/machines/`) and prints one path per line. Importing the export into a fresh store gives the same active set.
-- `starpulse policy export [--out FILE]` writes the governing policy (the store's, else the files') as one JSON document, to stdout by default; `starpulse policy import FILE` makes it the store's active policy and prints its hash. Exit 2: the file is not a policy document.
-
-## Revising the board policy
-
-`starpulse policy revision [--config starpulse.toml] [-m MESSAGE]` writes the data migration that brings the store to the
-policy the operator declares. The operator declares a `starpulse.board.model.policy.Policy` (frozen dataclasses: `Lane`,
-`Route`, `Exit`, `Watch`, `PolicyRule`, `Vocabulary`, `Profile`, `LaneTool`) in a Python file and names it in the config:
-
-```toml
-[board.policy]
-declared = "policy/declared.py:POLICY"   # the file, and the Policy or zero-argument function in it (default POLICY)
-migrations = "policy/migrations"         # the operator's Alembic chain; created on the first run
-version_table = "operator_policy_version"   # optional; this is the default
-```
-
-A chain scaffolded when the default was `starpulse_operator_policy_version` takes one hand edit: set `VERSION_TABLE` in its
-`env.py`, and `version_table` if the config names it, to `operator_policy_version`. `starpulse migrate`, which renames the
-table, exits 2 until then, and the chain refuses to upgrade a store `starpulse migrate` has not reached. A rollback past
-that rename sets both back.
-
-The chain is a second Alembic chain beside StarPulse's, versioned in its own table. Each migration carries `CHANGES`: for every
-table whose rows differ, the rows added, the rows removed, and for each changed row its key and only the columns that differ
-(old and new values), so a one-rule edit writes a migration of tens of lines. Its `upgrade` and `downgrade` apply those rows by
-key, a second run leaves the same rows, and a downgrade restores the prior policy. A row is identified by these columns:
-
-| Table | Key |
-| --- | --- |
-| `lanes` | `name` |
-| `routes` | `event`, `source`, `target` |
-| `exits` | `event`, `actor`, `trigger` |
-| `watches` | `lane`, `fact` |
-| `rules` | `position` (declare positions explicitly; inserting a rule mid-list renumbers the later ones) |
-| `vocabularies` | `name`, `value` |
-| `profiles` | `kind`, `size` |
-| `tools` | `lane`, `tool` |
-
-A table falls back to `{"before": [...], "after": [...]}`, the whole table on each side (the form older migrations hold, which
-stay readable), when a key repeats in it or the keyed rows would not rebuild a side in order: `routes` and `exits` are read in
-insert order, so only rows appended at the end, edited in place or removed from the end stay keyed. The chain's head therefore records the policy
-the store should hold. The first run scaffolds the chain's `env.py` and an `alembic.ini` (`script_location` and the store's `sqlalchemy.url`, password hidden) beside it; apply
-the chain with `alembic -c <migrations>/alembic.ini upgrade head`. A title (`-m`) may hold backslashes and quotes: they are escaped in the migration's docstring.
-
-The verb prints the written migration's path, or says the store already matches and writes nothing; both exit 0. It exits 1
-for a store not at either chain's head, 2 for a flag, config or declaration it cannot read, and 3 for drift: the store holds
-rows the chain never wrote (a hand SQL edit). The drift prints to stderr, a `-` line for each row the chain records and the
-store lacks and a `+` line for each stored row the chain does not record; nothing is written, so the edit is never overwritten.
-Revert the edit, then declare the change and revise again.
 
 ## Serving a lane's tools to the session that holds it
 
-`GET /api/machines/Board` carries the board policy's table rows as `policies` (the database when its tables hold rows,
-else the files), and `starpulse mcp` reads each lane off them: its allowed harness `tools`, its typed `exits` and its
-bound `skill`. An exit tool exists for each event an
+`GET /api/machines/Board` carries the Board machine's `states`, `transitions` and `writers`, and `starpulse mcp` reads each
+lane's typed `exits` off them. An exit tool exists for each event an
 agent may fire from the lane: `board_review`, `board_park(reason, until)`, `board_defer(question)`, and
 `board_<event>` for any other. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
 Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
-harness: a policy exit's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
-the tool's existence, route target and schema come from the policy.
+harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
+the tool's existence, route target and schema come from the machine.
 
 `starpulse mcp` serves those tools to the session over stdio (MCP, one JSON-RPC message a line). It takes its task from
 the `claude/task-<n>-…` branch of the working directory, or `STARPULSE_TASK`, and reads the task's lane on every
@@ -161,6 +80,9 @@ to open.
 
 `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the server's directory.
+
+`deliver` is served in every lane and runs the project's `deliver` step as `command_run` does, with typed arguments:
+`message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 
 `command_run` and `command_show` are served in every lane and run and describe a step of the
 `starpulse.toml` of `cwd` (the server's directory by default), which must be a checkout of the server's repository. A call
@@ -210,7 +132,7 @@ an add, writes no data migration, and misses a new expression index and a change
 that rebuilds a table silently loses its expression indexes: re-create them in the same revision (a test fails a store
 missing a declared index). The revision gets a generated id, so two pull requests
 adding one from the same parent never take the same id. Two
-heads on `main` merge as the policy chain's do: `reconcile-alembic-heads` writes the merge revision. `reconcile-alembic-heads --check`
+heads on `main` merge: `reconcile-alembic-heads` writes the merge revision. `reconcile-alembic-heads --check`
 refuses a revision file the branch adds under an id that was not generated, comparing against the merge-base with
 `origin/main` (`LINT_DIFF_BASE` in CI). Numbered revisions already on `main` keep their names; nothing orders revisions by id.
 
@@ -223,7 +145,7 @@ is not SQLite, which its own backup tool owns. The read lock is held only while 
 
 ## Session folds in the history database
 
-The adapters send each harness signal to the server, which folds it into the session's `ledger`, `calls` and `cost` rows in `signal_folds` and keeps no signal row. Each step and compaction also adds to its task's Trajectory points. No verb fills or reads them: the `signal-folds` follower reads the fold rows, a task's GraphQL `spend` field reads the points inside its Stays, and no prune deletes them.
+The adapters publish each harness export to the server's OTel intake, and its `session-ledger` consumer folds it into the session's ledger (a key in the `ledgers` JetStream bucket, expiring 30 days after its last put) and keeps no signal row. Each step and compaction also adds to its task's Trajectory points. No verb fills or reads them: the `signal-folds` consumer counts the series as it folds, a task's GraphQL `spend` field reads the points inside its Stays, and no prune deletes them.
 
 ## Reloading a running serve
 

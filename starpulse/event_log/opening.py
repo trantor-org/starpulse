@@ -1,15 +1,11 @@
-"""Opening the event log a config names, and the latest machine event of a run, for every context that produces.
+"""Opening the event log a config names, for every context that produces.
 
 `database_url` in the config names the SQLite database; without one it is a file beside the config.
 """
 
 from pathlib import Path
 
-from sqlalchemy import Engine, func, or_, select
-
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import latest_events, machine_events
 
 #: The file a config without `database_url` keeps its history in, beside the config.
 DEFAULT_FILE = "starpulse-history.sqlite"
@@ -28,16 +24,3 @@ def open_event_log(configured: str | None, path: Path | None) -> EventLog:
     holds the default database.
     """
     return EventLog(database_url(configured, path.parent if path else Path.cwd()))
-
-
-def last_run_event(engine: Engine, run: str, task: str | None = None) -> float | None:
-    """Epoch of the latest machine event of run `run`, or of task `task` when given, on `engine`; None when there is
-    none: the harness keys a taskless session's telemetry by its session id and a task-branch session's by its task, so
-    this is when that session last acted."""
-    times = []
-    with engine.connect() as db:
-        for table in (machine_events, latest_events):
-            c = table.c
-            match = (c.run == run) if task is None else or_(c.run == run, c.task_uuid == task_uuid.of(task))
-            times.append(db.execute(select(func.max(c.occurred_at)).where(match)).scalar())
-    return max((at for at in times if at is not None), default=None)

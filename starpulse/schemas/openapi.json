@@ -4490,7 +4490,7 @@
           "graphql"
         ],
         "summary": "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
-        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n  matches(words: String!): [SearchMatch!]!\n}\n```",
+        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  traces: [Trace!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  slotHeld: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n}\n```",
         "operationId": "post_graphql",
         "requestBody": {
           "content": {
@@ -4504,7 +4504,7 @@
         },
         "responses": {
           "200": {
-            "description": "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
+            "description": "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays` or `pull` is refused with 400",
             "content": {
               "application/json": {
                 "schema": {
@@ -5229,10 +5229,9 @@
             "type": "boolean"
           },
           "harness": {
+            "$ref": "#/components/schemas/Harness",
             "default": null,
-            "description": "The harness the scheduler starts sessions on.",
-            "minLength": 1,
-            "type": "string"
+            "description": "The harness the scheduler starts sessions on."
           },
           "fullAccounts": {
             "default": null,
@@ -5528,6 +5527,7 @@
       },
       "Binding": {
         "additionalProperties": false,
+        "description": "A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.\nA refusal's condition is when it refuses; an action's is when it acts.",
         "properties": {
           "name": {
             "minLength": 1,
@@ -5536,8 +5536,10 @@
           "hook": {
             "discriminator": {
               "mapping": {
+                "fact": "#/components/schemas/FactHook",
                 "task_change": "#/components/schemas/TaskChangeHook",
-                "transition": "#/components/schemas/TransitionHook"
+                "transition": "#/components/schemas/TransitionHook",
+                "write": "#/components/schemas/WriteHook"
               },
               "propertyName": "point"
             },
@@ -5547,6 +5549,12 @@
               },
               {
                 "$ref": "#/components/schemas/TaskChangeHook"
+              },
+              {
+                "$ref": "#/components/schemas/FactHook"
+              },
+              {
+                "$ref": "#/components/schemas/WriteHook"
               }
             ]
           },
@@ -5556,73 +5564,97 @@
                 "$ref": "#/components/schemas/Condition"
               },
               {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
                 "type": "null"
               }
             ],
             "default": null
           },
           "action": {
-            "discriminator": {
-              "mapping": {
-                "close_pull_requests": "#/components/schemas/ClosePullRequestsAction",
-                "merge_pull_requests": "#/components/schemas/MergePullRequestsAction",
-                "open_incident": "#/components/schemas/OpenIncidentAction",
-                "pause_session": "#/components/schemas/PauseSessionAction",
-                "post_event": "#/components/schemas/PostEventAction",
-                "post_pull_request_status": "#/components/schemas/PostPullRequestStatusAction",
-                "resume_session": "#/components/schemas/ResumeSessionAction",
-                "run_command": "#/components/schemas/RunCommandAction",
-                "send_message": "#/components/schemas/SendMessageAction",
-                "set_task_field": "#/components/schemas/SetTaskFieldAction",
-                "start_session": "#/components/schemas/StartSessionAction",
-                "stop_session": "#/components/schemas/StopSessionAction"
-              },
-              "propertyName": "kind"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/SendMessageAction"
+                "discriminator": {
+                  "mapping": {
+                    "close_pull_requests": "#/components/schemas/ClosePullRequestsAction",
+                    "merge_pull_requests": "#/components/schemas/MergePullRequestsAction",
+                    "open_incident": "#/components/schemas/OpenIncidentAction",
+                    "pause_session": "#/components/schemas/PauseSessionAction",
+                    "post_event": "#/components/schemas/PostEventAction",
+                    "post_pull_request_status": "#/components/schemas/PostPullRequestStatusAction",
+                    "resume_session": "#/components/schemas/ResumeSessionAction",
+                    "run_command": "#/components/schemas/RunCommandAction",
+                    "send_message": "#/components/schemas/SendMessageAction",
+                    "set_task_field": "#/components/schemas/SetTaskFieldAction",
+                    "start_session": "#/components/schemas/StartSessionAction",
+                    "stop_session": "#/components/schemas/StopSessionAction"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SendMessageAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartSessionAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PostEventAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetTaskFieldAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenIncidentAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PauseSessionAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ResumeSessionAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StopSessionAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PostPullRequestStatusAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ClosePullRequestsAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MergePullRequestsAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RunCommandAction"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/StartSessionAction"
-              },
-              {
-                "$ref": "#/components/schemas/PostEventAction"
-              },
-              {
-                "$ref": "#/components/schemas/SetTaskFieldAction"
-              },
-              {
-                "$ref": "#/components/schemas/OpenIncidentAction"
-              },
-              {
-                "$ref": "#/components/schemas/PauseSessionAction"
-              },
-              {
-                "$ref": "#/components/schemas/ResumeSessionAction"
-              },
-              {
-                "$ref": "#/components/schemas/StopSessionAction"
-              },
-              {
-                "$ref": "#/components/schemas/PostPullRequestStatusAction"
-              },
-              {
-                "$ref": "#/components/schemas/ClosePullRequestsAction"
-              },
-              {
-                "$ref": "#/components/schemas/MergePullRequestsAction"
-              },
-              {
-                "$ref": "#/components/schemas/RunCommandAction"
+                "type": "null"
               }
-            ]
+            ],
+            "default": null
+          },
+          "refuse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Refusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
           "name",
-          "hook",
-          "action"
+          "hook"
         ],
         "title": "Binding",
         "type": "object"
@@ -6237,6 +6269,15 @@
           "type": {
             "anyOf": [
               {
+                "enum": [
+                  "spike",
+                  "story",
+                  "bug",
+                  "chore",
+                  "incident",
+                  "check",
+                  "retro"
+                ],
                 "type": "string"
               },
               {
@@ -6288,21 +6329,6 @@
               }
             ],
             "default": null
-          },
-          "duplicateQueries": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`."
           },
           "follows": {
             "anyOf": [
@@ -6532,7 +6558,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -7575,6 +7601,31 @@
         "title": "Edited",
         "type": "object"
       },
+      "FactHook": {
+        "additionalProperties": false,
+        "description": "A fact the task actor derives from stored data, becoming true while the task is in `lane` (a lane key).",
+        "properties": {
+          "point": {
+            "const": "fact",
+            "type": "string"
+          },
+          "lane": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "fact": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "point",
+          "lane",
+          "fact"
+        ],
+        "title": "FactHook",
+        "type": "object"
+      },
       "FieldFault": {
         "description": "One fault of a body: where it is, what is wrong, and the kind of fault.",
         "properties": {
@@ -8137,7 +8188,7 @@
             "type": "number"
           },
           "harness": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           }
         },
         "required": [
@@ -8617,13 +8668,6 @@
               "$ref": "#/components/schemas/SpendSplit"
             },
             "type": "array"
-          },
-          "matches": {
-            "description": "Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.",
-            "items": {
-              "$ref": "#/components/schemas/SearchMatch"
-            },
-            "type": "array"
           }
         },
         "required": [
@@ -8668,8 +8712,7 @@
           "finishedDependencies",
           "runs",
           "sessions",
-          "spendSplits",
-          "matches"
+          "spendSplits"
         ],
         "title": "GraphTask",
         "type": "object"
@@ -9046,10 +9089,19 @@
         "title": "GraphqlTooLarge",
         "type": "object"
       },
+      "Harness": {
+        "description": "A harness arrives with its adapter in a release, so its name is one of these and no other.",
+        "enum": [
+          "claude-code",
+          "cursor"
+        ],
+        "title": "Harness",
+        "type": "string"
+      },
       "HarnessBody": {
         "properties": {
           "name": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           },
           "label": {
             "type": "string"
@@ -9089,7 +9141,7 @@
         "description": "A harness as `PUT /api/harnesses` takes it, whole, as GET answers it: an unknown key is refused.",
         "properties": {
           "name": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           },
           "label": {
             "type": "string"
@@ -9229,9 +9281,6 @@
             },
             "type": "array"
           },
-          "selected": {
-            "type": "string"
-          },
           "harnesses": {
             "items": {
               "$ref": "#/components/schemas/HarnessBody"
@@ -9241,7 +9290,6 @@
         },
         "required": [
           "tiers",
-          "selected",
           "harnesses"
         ],
         "title": "Harnesses",
@@ -9390,7 +9438,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -10112,7 +10160,7 @@
       },
       "MachineRecord": {
         "additionalProperties": false,
-        "description": "A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with\nits `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the\nBoard's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only.",
+        "description": "A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with\nits `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the\nBoard's `layout`. `skill` and `hash` are read only, `base` is written only.",
         "properties": {
           "name": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
@@ -10172,13 +10220,6 @@
               "type": "object"
             },
             "type": "array"
-          },
-          "policies": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "default": {},
-            "type": "object"
           },
           "parents": {
             "items": {
@@ -11163,6 +11204,35 @@
           "key"
         ],
         "title": "OpenIncidentAction",
+        "type": "object"
+      },
+      "OperatorAnswer": {
+        "additionalProperties": false,
+        "description": "The operator's answer to the ask a task stores: the transcript turn that proves it, their words and the choice\nthey name. It meets the task's `operator_answer` criterion.",
+        "properties": {
+          "citation": {
+            "type": "string"
+          },
+          "words": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "choice": {
+            "enum": [
+              "archive",
+              "redeliver",
+              "wait",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "citation",
+          "words",
+          "choice"
+        ],
+        "title": "OperatorAnswer",
         "type": "object"
       },
       "OperatorAsk": {
@@ -12779,6 +12849,32 @@
         "title": "Ref",
         "type": "object"
       },
+      "Refusal": {
+        "additionalProperties": false,
+        "description": "The outcome of a rule: the write is refused with `reason` (and `skill` to invoke) unless `unless_actor` made it.",
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "skill": {
+            "default": "",
+            "type": "string"
+          },
+          "unless_actor": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "Refusal",
+        "type": "object"
+      },
       "Reopened": {
         "properties": {
           "task": {
@@ -13257,7 +13353,7 @@
             "type": "boolean"
           },
           "harness": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           },
           "quietHours": {
             "anyOf": [
@@ -13529,7 +13625,7 @@
         "description": "A harness whose admission is paused until `until` after a usage or credit limit.",
         "properties": {
           "harness": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           },
           "until": {
             "description": "When admission for this harness may resume, in epoch seconds.",
@@ -13600,7 +13696,7 @@
         "description": "The session cap the selected harness runs under and where it comes from.",
         "properties": {
           "harness": {
-            "type": "string"
+            "$ref": "#/components/schemas/Harness"
           },
           "limit": {
             "type": "number"
@@ -13625,25 +13721,6 @@
           "configLimit"
         ],
         "title": "SchedulerSessionCap",
-        "type": "object"
-      },
-      "SearchMatch": {
-        "description": "One field of a task holding a searched word.",
-        "properties": {
-          "field": {
-            "description": "`task`, `title`, `description`, `criteria`, `notes` or `comments`.",
-            "type": "string"
-          },
-          "snippet": {
-            "description": "The field's text around the words, cut with `\u2026`.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "snippet"
-        ],
-        "title": "SearchMatch",
         "type": "object"
       },
       "SendMessageAction": {
@@ -14462,7 +14539,7 @@
       },
       "StartCriterion": {
         "additionalProperties": false,
-        "description": "One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits\non, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its text), or a `check` an agent\njudges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.",
+        "description": "One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits\non, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), or a `check` an agent\njudges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.",
         "properties": {
           "id": {
             "maxLength": 200,
@@ -14491,6 +14568,21 @@
             "type": "boolean"
           },
           "evidence": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "words": {
+            "type": "string"
+          },
+          "choice": {
+            "enum": [
+              "archive",
+              "redeliver",
+              "wait",
+              "other"
+            ],
             "type": "string"
           },
           "ask": {
@@ -14945,7 +15037,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -15286,6 +15378,9 @@
           "planReason": {
             "type": "string"
           },
+          "answer": {
+            "$ref": "#/components/schemas/OperatorAnswer"
+          },
           "archived": {
             "const": false,
             "type": "boolean"
@@ -15427,6 +15522,15 @@
           "type": {
             "anyOf": [
               {
+                "enum": [
+                  "spike",
+                  "story",
+                  "bug",
+                  "chore",
+                  "incident",
+                  "check",
+                  "retro"
+                ],
                 "type": "string"
               },
               {
@@ -15478,21 +15582,6 @@
               }
             ],
             "default": null
-          },
-          "duplicateQueries": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Words to search the board for a task that does this work: the server searches them, the citations in the text and its meaning, and records what it finds as `duplicateSearch`."
           },
           "follows": {
             "anyOf": [
@@ -15722,7 +15811,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -15808,7 +15897,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -15979,7 +16068,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -16086,7 +16175,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -16178,8 +16267,8 @@
         "description": "One session pinned to a task.",
         "properties": {
           "harness": {
-            "description": "The board's harness, the one every session runs in: a pin records none of its own.",
-            "type": "string"
+            "$ref": "#/components/schemas/Harness",
+            "description": "The board's harness, the one every session runs in: a pin records none of its own."
           },
           "session": {
             "type": "string"
@@ -16245,7 +16334,7 @@
       },
       "TaskStartRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude`.",
+        "description": "`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`.",
         "properties": {
           "profile": {
             "type": "string"
@@ -16253,7 +16342,7 @@
           "harness": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Harness"
               },
               {
                 "type": "null"
@@ -16972,6 +17061,71 @@
           "query"
         ],
         "title": "ViewShown",
+        "type": "object"
+      },
+      "WriteHook": {
+        "additionalProperties": false,
+        "description": "A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it\n(`create`); no key at all, or `write`, is every write. A state is a name, a label or a key.",
+        "properties": {
+          "point": {
+            "const": "write",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "from": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "while": {
+            "default": false,
+            "type": "boolean"
+          },
+          "create": {
+            "default": false,
+            "type": "boolean"
+          },
+          "write": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "point"
+        ],
+        "title": "WriteHook",
         "type": "object"
       },
       "Writer": {

@@ -17,7 +17,7 @@ from starpulse.event_log.wake import StopEvent
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"
 
-#: Set to `{"database_url", "archive_dir"}` as JSON by `starpulse rehearse`: every process it starts then loads the config
+#: Set to `{"database_url", "nats_port", "nats_dir"}` as JSON by `starpulse rehearse`: every process it starts then loads the config
 #: as `config.rehearsal` reshapes it.
 REHEARSE_ENV = "STARPULSE_REHEARSE"
 

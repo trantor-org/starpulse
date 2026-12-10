@@ -136,11 +136,11 @@ def follow_wakes(
 class Remote:
     """`serve`'s stand-in for the scheduler `Runtime` the worker holds: the same setters and status, over the log."""
 
-    def __init__(self, log: EventLog) -> None:
+    def __init__(self, log: EventLog, can_start: Callable[[str], bool] = lambda _: True) -> None:
         self._log = log
         self._toggle = Toggle(log)
         self._quiet_hours = QuietHoursSetting(log)
-        self._harness = HarnessSetting(log)
+        self._harness = HarnessSetting(log, can_start)
         self._session_caps = SessionCapSetting(log)
         self._capacity_limits = CapacityLimitSetting(log)
         self._full_accounts = FullAccountsSetting(log)

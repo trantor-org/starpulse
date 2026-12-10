@@ -1,39 +1,26 @@
-"""The analytics views' per-session folds, read from `signal_folds`, the worker that counts them into the
-skill-cost series, and a task's spend read from its Stays' running totals.
+"""The skill-cost series counted as each session ledger advances, and a task's spend read from its Stays' running totals.
 
-Ingest writes the folds (`flow_metrics.adapters.outbound.session_ledger`), so nothing here folds a signal: `changed`
-reads the stored results, and `catch_up` follows the sessions whose `cost` and `calls` folds were rewritten past
-its cursor (`CURSOR`, a revision of the folds' counter). It adds what each grew since the one last counted (the session's
-`counted` and `counted_calls` rows) to the `skill_cost` series.
+`counting` is what a `SessionLedger` calls once a fold is written: it adds what the session's `cost` and `calls` results
+gained to the skill series (`skill_cost`), then keeps the exposition in the log for the Page API to relay. The ledger
+holds what it counted, so an export folds into the series once whatever the order it is delivered in.
 """
 
-import logging
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, select
-from sqlalchemy.dialects import sqlite
+from sqlalchemy import bindparam, select
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.signals import checkpoint
-from starpulse.event_log.tables import signal_folds
 from starpulse.event_log.tables import stays as stays_table
-from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound import stays
-from starpulse.flow_metrics.adapters.outbound.session_ledger import REVISION, VIEWS, folded_past
+from starpulse.flow_metrics.adapters.outbound.session_ledger import Counting
 from starpulse.flow_metrics.model import cells, spend
 from starpulse.flow_metrics.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost
 
-__all__ = ["CURSOR", "VIEWS", "SignalFolds", "changed"]
+__all__ = ["SignalFolds", "counting"]
 
-log = logging.getLogger(__name__)
-
-#: The settings key holding the revision every fold at or below it has been counted into the skill-cost series.
-CURSOR = "signal-folds:skill-cost"
-_COUNTED = "counted"
-_COUNTED_CALLS = "counted_calls"
 #: The key of each task that entered a board state since `since`.
 _RECENT = (
     select(task_uuid.key_of(stays_table.c.task_id))
@@ -42,42 +29,38 @@ _RECENT = (
 )
 
 
-def changed(events: EventLog, after: int, views: Iterable[str], since: float = 0.0) -> tuple[int, dict[str, list[Any]]]:
-    """The per-session results of the `views` for each session an export advanced past the revision `after` (and with a
-    signal at or after `since`), oldest first, with the revision to pass as `after` next time.
+def counting(events: EventLog, titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> Counting:
+    """What a `SessionLedger` calls to add a fold's growth to the skill series, as the board's tasks (`titled`) name the
+    cells of the tasks it charged."""
 
-    A revision is taken and committed with its fold under one write lock, so a mark taken from this never skips a
-    session; a session an export advanced again comes back."""
-    through = events.checkpoints.load(REVISION)[0] or 0
-    wanted = tuple(views)
-    query = (
-        select(signal_folds.c.view, signal_folds.c.result)
-        .where(
-            signal_folds.c.view.in_(wanted),
-            signal_folds.c.folded_through > after,
-            signal_folds.c.folded_through <= through,
-            signal_folds.c.last_at >= since,
-        )
-        .order_by(signal_folds.c.first_at, signal_folds.c.harness, signal_folds.c.session)
-    )
-    answer: dict[str, list[Any]] = {view: [] for view in wanted}
-    with events.engine.connect() as db:
-        for view, result in db.execute(query):
-            answer[view].append(result)
-    return through, answer
+    def count(
+        before: list[dict[str, Any]],
+        after: list[dict[str, Any]],
+        before_calls: dict[str, Any] | None,
+        after_calls: dict[str, Any],
+    ) -> None:
+        tasks = titled({cost["task"] for cost in after}) if after else {}
+        skill_cost.add(cells.cost_increase(before, after, tasks))
+        skill_cost.add_session(*session_increase(before_calls, after_calls))
+        events.put_state(skill_cost.STATE, skill_cost.exposition())
+
+    return count
 
 
 class SignalFolds:
-    """Counts the sessions' stored cost into the skill-cost series, and reads a task's spend from its Stays."""
+    """Reads a task's spend from its Stays."""
 
     def __init__(
         self,
         events: EventLog,
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         in_cell: Callable[[tuple[str, int], Collection[str]], Mapping[str, Mapping[str, Any]]] | None = None,
+        phase_machine: str | None = None,
     ) -> None:
-        self._titled = titled  # the board's tasks, by id; without it nothing is counted
-        self._events = events
+        self._phase_machine = (
+            phase_machine  # the machine whose states are a task's phases (`spend.phases`); none: no phase rows
+        )
+        self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
         self._in_cell = in_cell or (
             lambda *_: {}
@@ -98,7 +81,7 @@ class SignalFolds:
         peers."""
         titled = self._titled or (lambda _: {})
         mine = titled({task})
-        own = spend.phases(stays.of_tasks(self._engine, [task], live=True)[task])
+        own = spend.phases(stays.of_tasks(self._engine, [task], live=True)[task], self._phase_machine)
         rows = {(task, phase): row for phase, row in own.items()}
         weighed: dict[tuple[str, str], tuple[str, float]] = {}
         peers: dict[str, Mapping[str, Any]] = {}
@@ -109,69 +92,8 @@ class SignalFolds:
             for cell in cells_of:
                 peers |= self._in_cell(cell, among)
         for peer, held in stays.of_tasks(self._engine, list(peers), live=True).items():
-            weighed |= {(peer, phase): (row["profile"], row["wte"]) for phase, row in spend.phases(held).items()}
+            weighed |= {
+                (peer, phase): (row["profile"], row["wte"])
+                for phase, row in spend.phases(held, self._phase_machine).items()
+            }
         return rows, weighed, {**peers, **mine}
-
-    def catch_up(self) -> int:
-        """Count the cost and calls of each session an export advanced past the cursor, and return how many folds that was.
-
-        Each adds the growth of its `cost` fold to the skill series and of its `calls` fold to the session series over
-        the one counted before it, and keeps the fold it counted. The cursor moves to the revision read before the
-        sessions, so a session an export advanced during the pass is the next pass's. Raises when the database does."""
-        if self._titled is None:
-            return 0
-        cursor = self._events.checkpoints.load(CURSOR)[0] or 0
-        through = self._events.checkpoints.load(REVISION)[0] or 0
-        if through <= cursor:
-            return 0
-        columns = ("harness", "session", "first_at", "last_at", "folded_through", "result")
-        with self._engine.connect() as db:
-            rows = db.execute(folded_past("cost", cursor, through, *columns)).all()
-            calls = db.execute(folded_past("calls", cursor, through, *columns)).all()
-        if not rows and not calls:  # no fold moved: the cursor stays, and the rescan reads nothing
-            return 0
-        tasks = self._titled({cost["task"] for row in rows for cost in row.result}) if rows else {}
-        for view, moved in ((_COUNTED, rows), (_COUNTED_CALLS, calls)):
-            for row in moved:
-                with self._engine.begin() as db:
-                    before = self._counted(db, view, row)
-                    if view == _COUNTED:
-                        skill_cost.add(cells.cost_increase(before or [], row.result, tasks))
-                    else:
-                        skill_cost.add_session(*session_increase(before, row.result))
-                    self._keep(db, view, row)
-        self._events.checkpoints.save(CURSOR, through)
-        self._events.put_state(skill_cost.STATE, skill_cost.exposition())
-        return len(rows) + len(calls)
-
-    @staticmethod
-    def _counted(db: Connection, view: str, row: Any) -> Any:
-        return db.execute(
-            select(signal_folds.c.result).where(
-                signal_folds.c.view == view,
-                signal_folds.c.harness == row.harness,
-                signal_folds.c.session == row.session,
-            )
-        ).scalar()
-
-    @staticmethod
-    def _keep(db: Connection, view: str, row: Any) -> None:
-        kept = sqlite.insert(signal_folds).values(
-            view=view,
-            harness=row.harness,
-            session=row.session,
-            first_at=row.first_at,
-            last_at=row.last_at,
-            folded_through=row.folded_through,
-            result=row.result,
-        )
-        db.execute(
-            kept.on_conflict_do_update(
-                index_elements=["view", "harness", "session"],
-                set_={"folded_through": kept.excluded.folded_through, "result": kept.excluded.result},
-            )
-        )
-
-    def follow(self, stop: StopEvent) -> None:
-        """Run `catch_up` each time another process moves the signal revision, until `stop` is set."""
-        self._events.run_on_wake(stop, self.catch_up, "skill cost catch-up failed", checkpoint(REVISION))

@@ -2,7 +2,7 @@
 
 A resolver is attached to the model field it answers, by `Types`; every other field reads its key from the dict a resolver
 returns (`default_resolver`), as graphql-core's default resolver does, so no type holds a dataclass. A `Literal` is a
-`String`, but the run statuses (`JobStatus`) and a dependency's kind are enums; a `dict` is `JSON`.
+`String` and so is a `StrEnum` (a harness), but the run statuses (`JobStatus`) and a dependency's kind are enums; a `dict` is `JSON`.
 """
 
 import enum
@@ -69,6 +69,8 @@ class Types:
         if origin in (Union, UnionType):
             (inner,) = (arg for arg in get_args(tp) if arg is not type(None))
             return self.annotation(inner) | None
+        if isinstance(tp, type) and issubclass(tp, enum.StrEnum):
+            return str
         if isinstance(tp, type) and issubclass(tp, BaseModel):
             return self(tp)
         return tp

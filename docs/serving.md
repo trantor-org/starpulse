@@ -92,7 +92,7 @@ requests it took and closes.
 
 ### Worker processes
 
-`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `lane-metrics` (the unattributed-lane count, the conformance monitor and the lane sweep, whose metrics text the Page API relays), `search` (with an `[search] embeddings_url`) and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
+`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `flow-aggregates` (the done, transition, lane-duration and job-duration series and the no-event gauge, counted from the lane and machine streams and starting at zero with the process, whose text the Page API relays), and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The set of children does not depend on the config: a config naming every run adapter still has two.
 
 The `api` child serves the page and the HTTP API. `serve` binds `--host` and `--port` once (or adopts the socket the service manager passes in), keeps that listening socket for the life of the process and starts `starpulse worker api` with it on the descriptor named by `STARPULSE_LISTEN_FD`. `serve` first builds the page's machines and board from the config and exits 1 with the reason when it cannot, so a bad `starpulse.toml` or `board.yaml` stops `serve` rather than a child that exits at every start; the child serves the page build of the release it runs from (`STARPULSE_STATIC` names another directory, as a test's stub page), so a reload after a merge that rebuilds the page serves the new build. The child reads the Board from the read model the `contexts` child folds and starts no adapter watcher. A reload of the child starts the new one on the same socket, waits until it reports (`STARPULSE_READY_FD`) it is about to serve, or 30 s (`warm`) at most, then stops the old: the old one stops accepting, finishes its in-flight requests (up to 8 s) and exits, so a connection made meanwhile queues in the backlog and none is refused. The child serves the snapshot the Board writer stored and builds none, so a connection that queued across a restart or a reload is answered from the store, never by a build in its request (a 503 with `Retry-After: 1` before the writer has stored one); an agent client (`starpulse` verbs) sends a GET once more when the server answered it with an empty reply.
 
@@ -118,20 +118,21 @@ document).
 
 ### The NATS server
 
-`serve` always supervises the Page API and the contexts worker; unless `[bridge] enabled = false` it supervises a third
+`serve` always supervises the Page API and the contexts worker and a third
 child, `nats`, beside them (`starpulse/runtime/nats_server.py`), and `worker_memory` limits only the two workers. It
 fetches the pinned `nats-server` release for the platform (Linux and macOS `.tar.gz`, Windows `.zip`), checks the archive
 against the SHA-256 pinned beside the version in `nats_server.py`, and keeps the binary in the
 user cache (`$XDG_CACHE_HOME/starpulse`, `~/Library/Caches/starpulse`, `%LOCALAPPDATA%\starpulse`) beside the digest it was
 verified as. It runs on `127.0.0.1:<port>` only, with JetStream on and its store in `store_dir`; the supervisor restarts
 it on exit, and it stops with `serve`. A download that fails its checksum, or a cached binary that no longer matches its
-digest, starts no server: the child exits naming the two digests and is retried with backoff. The first start needs
-network access to GitHub for the download, so an offline install sets `[bridge] enabled = false`; then nothing starts
-and nothing is fetched. A change to `[bridge]` restarts `serve`.
+digest, starts no server: the child exits naming the two digests and is retried with backoff. NATS is required: the first
+start needs network access to GitHub for the download, and a first start that cannot fetch, verify or start the server
+(a port another server holds) refuses the config, and `serve` exits 1 with `serve: NATS is required and its server did
+not start`, the child's reason above it. A change to `[bridge]` restarts `serve`.
 
 ### The bridge
 
-Unless `[bridge] enabled = false`, the `contexts` child also runs the bridge (`starpulse/bridge/`), which publishes the event
+The `contexts` child also runs the bridge (`starpulse/bridge/`), which publishes the event
 log to the NATS server above. It reads `board:lanes`, `machine:events` and `runs:pipelines` in log order from its own checkpoint, `bridge:nats`,
 which it saves after each entry the server acknowledged; a restart resumes at the first entry not published. A first start
 has no checkpoint and starts at the newest entry, so a subscriber is given the latest state and never the history. The
@@ -242,8 +243,10 @@ so a stopped `serve` delivers nothing and the finder's owner task is the record.
 `board_subscribe`, run by a Claude Code session, also registers how to reach it: the inbox socket and token the
 harness gave its process (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`) and its working directory, in an
 owner-only file `starpulse-sessions/<session>.json` beside the config. The token never reaches NATS and no command prints
-it. A session that never ran `board_subscribe` has no registration, is not notified, and keeps its events on its consumer; a
-session subscribes explicitly to be woken, so a change reaches one session before any other.
+it. The `session_register` hook registers a session's inbox too, at its start, each prompt and stop, so a session that never ran
+`board_subscribe` is registered and notified of the subjects it holds (a claim's, an incident's). `board_subscribe` adds
+subjects under the `explicit` origin, so a session subscribes explicitly to be woken by a change it holds no claim on; a
+session registered with no subject keeps its events on its consumer.
 
 Once a second the bridge lists the consumers with messages waiting and, for each registered session, fetches a batch and
 notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Code's adapter
@@ -352,10 +355,7 @@ POST /graphql      `subscription { health { components { name ready detail } bui
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
                    names (none without a build); `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository; `starpulse_snapshot_build_seconds_count` and `_sum`, the snapshots the API built and the
-                   seconds they took (0: it serves the stored one); `starpulse_board_lane_unattributed_total`, the board:lanes entries
-                   any process appended since this one started that name no actor; `starpulse_machine_conformance_violations_total{machine}` and
-                   `starpulse_machine_conformance_events_total{machine}`, the recorded moves of each machine that no
-                   transition declares and all it judged. Also this process's `process_resident_memory_bytes`,
+                   seconds they took (0: it serves the stored one). Also this process's `process_resident_memory_bytes`,
                    `process_threads`, `process_open_fds` and `process_start_time_seconds`, which moves on every
                    restart. With `[board.actor]`, also `starpulse_task_actor_refusals_total` and the
                    `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds` and
@@ -379,18 +379,15 @@ GET /api/machines  {items, total}: a page of the store's active machines by name
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 GET /api/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
-                   transitions, writers, launches, policies, parents, children, layout, next, hash}`, each state, event
+                   transitions, writers, launches, parents, children, layout, next, hash}`, each state, event
                    row, writer and launch a row with its `id`, `event` or `name`, and `parents` and `children` the links
-                   both ways. `skill` is the one its first parent link runs it with (empty when none names one). The
-                   Board's `policies` are the governing policy's table rows, read on each request; `hash` is the `base` of a
-                   write, an opaque token for the store's active version (null when the store holds none), on the Board
-                   covering its stored policy rows too. An unknown name is 404
+                   both ways. `skill` is the one its first parent link runs it with (empty when none names one). `hash` is the `base` of a
+                   write, an opaque token for the store's active version (null when the store holds none). An unknown
+                   name is 404
 POST /api/machines, PUT /api/machines/{name}
                    Write a machine in that same shape: `POST /api/machines` creates it (201; 409 when the name is taken),
-                   `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base`, which on the
-                   Board a policy-row change alone makes, or a stranded live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
-                   schema refuses, a parent link its parent does not hold, or `policies` on a machine other than the
-                   Board is 422
+                   `PUT /api/machines/{name}` writes a new version over `base` (200; 409 on a stale `base` or a stranded live task, 404 for an unknown name). Both reply `{accepted, hash}`; a definition the machine file
+                   schema refuses, or a parent link its parent does not hold is 422
 DELETE /api/machines/{name}
                    Archive a machine, keeping every version: `{machine}` (404 with no active version; 409 for the Board's
                    machine or one an active machine lists as a submachine)
@@ -531,10 +528,9 @@ Task. A `Projector(engine, store)` folds events past its checkpoint (`read-model
 commits its rows and the checkpoint together. The task rows (`tasks`, `task_criteria`, `task_comments`,
 `board_keys`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change folds
 them again, and only a migration changes them. `rebuild(tasks)` is `starpulse replay`'s: it
-folds each named Task from its whole History and replaces that Task's row alone, and given a `SearchIndex` its search row, since the replayed row folds to no position past the search checkpoint; a replay and an incremental fold give the
+folds each named Task from its whole History and replaces that Task's row alone, a replay and an incremental fold give the
 same rows. Consumer cursors in
-`checkpoints` keep their place, and no checkpoint name carries a hash. Given a `SearchIndex` as `search`, the projector also writes each folded Task's search
-row in that transaction, in lane `archived` when the row is archived and not Done (an archived Done Task keeps the `Done` lane); no non-test code constructs it yet, so `serve` does not.
+`checkpoints` keep their place, and no checkpoint name carries a hash.
 
 - `tasks` (migration 0029) has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; the projector skips an event at or before it, so a second
@@ -623,8 +619,6 @@ no checkpoint and holds no writer off.
 ```toml
 # Every top-level key and table is described in the settings reference below; a setting left out takes its default.
 database_url = "sqlite:////var/lib/starpulse/history.sqlite"
-event_log_retention_days = 7   # the default
-event_log_archive_dir = "starpulse-archive"   # the default
 # pull_requests = true
 # webhook_producer = "grafana-alerts"
 # webhook_token_env = "STARPULSE_WEBHOOK_TOKEN"
@@ -642,7 +636,10 @@ type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
-# types = ["spike", "bug"]  # the names a task's `type` may take; a write setting any other is refused with this list in its reason, so with no list any non-empty type is accepted and a board names none of its own
+# Default profiles: the profile a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
+# of size to profile, checked at load: the kind and size must be ones the board allows, and the profile one a harness offers.
+# [board.default_profiles.execute]
+# 2 = "@agent-fast-medium"
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
 # complete_keep_labels = "" # a regex: a Done task with a label that fully matches it stays on the board, Done and writable, where `complete_done` would archive it
 
@@ -670,7 +667,7 @@ type = "native"
 
 # Entry effects: what entering a lane does to a task, whoever moves it (the page, the agent CLI, the task actor, a
 # create). Each fills a front matter field the task holds none of; the one value is `{ matrix = true }`, which
-# reads `[board.default_profiles]` by the task's `kind-*` and `size-*` labels (`profile` only). It runs before the
+# reads `[board.default_profiles]` by the task's `kind-*` and `size-*` labels (`profile` only; a cell naming a profile no harness offers is refused at load). It runs before the
 # lane's guards judge the write, so a Ready guard that wants a profile finds the one the matrix gives.
 # [[board.entry]]
 # lane = "Ready"
@@ -761,18 +758,6 @@ applied_by = "pin-bump"
 # default_repo = "owner/name"                              # no verb reads it now; a config that sets it still loads
 # completion_call = '\.venv/bin/deliver\b'                 # a shell command run after that skill loaded
 
-# Search ranks tasks by meaning alone (see `search` in docs/cli.md). `embeddings_url` is an OpenAI-compatible
-# embeddings endpoint, local or cloud; with it unset, nothing calls out and every search fails saying so.
-# [search]
-# embeddings_url = "http://localhost:8080/v1/embeddings"  # needed to search: POSTed `{model, input}`, answered with `data[].embedding`
-# model = "nomic-embed-text"                             # required with embeddings_url: the model the endpoint is asked for
-# token_env = "EMBEDDINGS_TOKEN"                         # optional: the environment variable holding the endpoint's bearer token
-# rerank_url = "http://localhost:8005/v1/rerank"         # optional: reranks the duplicate search's nearest tasks (no token is sent)
-# rerank_model = "Qwen/Qwen3-Reranker-0.6B"              # required with rerank_url
-# rerank_query = "<Query>: {query}"                      # optional: the instruct template for the query, with its {query} placeholder
-# rerank_document = "<Document>: {document}"             # optional: the template for each candidate, with its {document} placeholder
-# backfill = false                                       # optional: embed only tasks changed while the search worker runs (default true)
-
 # Optional: map the steps a shipped skill names to this project's own command lines (see `command run` in docs/cli.md).
 # Each name maps to an argv, run with no shell. Placeholders: {task}, {worktree}, {NAME} (from --arg NAME=VALUE), and the
 # whole element {args} (the arguments after `--`); write a literal brace as `{{` or `}}`. `starpulse config check` refuses a malformed entry.
@@ -810,7 +795,7 @@ than 60s).
 
 ### Settings reference
 
-The board, `[scheduler]`, `[analytics]`, `[search]`, `[project]`, `[claude_code]` and `[github]` are described by the examples above and
+The board, `[scheduler]`, `[analytics]`, `[project]`, `[claude_code]` and `[github]` are described by the examples above and
 by [Scheduler](#scheduler); `[level]` by the flow graph it draws. Every other setting is described below, generated from the
 models in `starpulse/runtime/config_model.py`, which the loader takes its keys and defaults from: edit a description there, run
 `python -m starpulse.runtime.config_reference`, and commit the result. CI fails when this section differs from the models.
@@ -820,19 +805,17 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 #### Top level
 
 - `database_url` (text): The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
-- `event_log_retention_days` (whole number, 1 or more, default `7`): How long `serve` keeps the event log's rows and untasked machine events: `starpulse event-log prune` (a daily job) prunes older ones, so the tables, a SQLite file and every reader's replay at boot stay bounded. A Done Task's machine events go at any age, and an open Task keeps all of its own. A reader that was down longer than this resumes at the oldest kept row and logs a gap. A whole number of days.
-- `event_log_archive_dir` (text, default `"starpulse-archive"`): Where `starpulse event-log prune` writes each row it prunes, before it deletes the row (see Event log archive): a directory, relative to this file unless absolute.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
-- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or enabled `[bridge]` listener on the same host and port is refused at load.
+- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `[github]`, `[claude_code]` or `[bridge]` listener on the same host and port is refused at load.
 - `reload_port` (whole number, 1 or more, default `8768`): The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same config. Give each config on one machine its own; a port another listener holds stops `serve` at start.
 - `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: nothing can be started.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`. Unset: no series.
-- `harness` (text, default `"claude"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude` is the only one that ships.
+- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
 - `webhook_producer` (text): The `[[producers]]` name `POST /intake/grafana` saves each notice under, once the bearer token `webhook_token_env` names matches: one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run. 503 when the log took nothing, so the sender retries. 404 when this is unset. Needs `webhook_token_env` and the producer's `alert-notice` machine.
@@ -848,14 +831,13 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `level` (table): The flow graph drawn above the Board (`starpulse.flow_metrics.model.level`).
 - `scheduler` (table): The scheduler's policy; every key is optional (see Scheduler).
 - `analytics` (table): What harness telemetry is read against (see docs/sources.md).
-- `search` (table): Names the embeddings service search ranks tasks by meaning through (see `search` in docs/cli.md).
 - `project` (table): The project's own command line for each step a shipped skill names.
 - `sequences` (table of list of text): The phases a task goes through, in order, keyed by task type (`story`, `bug`), with `default` for a type it does not name. A lifecycle machine link that lists `routes` sends a task to the route its sequence names next.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
 - `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `claude_code` (table): Runs the Claude Code OTLP adapter in the `contexts` child, listening on `host`:`port` (see docs/sources.md).
 - `github` (table): Runs the GitHub intake listener in the `contexts` child: it saves each signed webhook delivery to the `github_inbox` table before it answers (see docs/sources.md).
-- `bridge` (`[bridge]` table): The NATS bridge's server that `serve` supervises unless `enabled = false` (see The NATS server).
+- `bridge` (`[bridge]` table): The NATS server `serve` supervises, which it requires (see The NATS server).
 
 #### IncidentReachFile
 
@@ -869,7 +851,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 
 #### [bridge]
 
-- `enabled` (true or false, default `true`): `serve` supervises a `nats-server` (the official release, checked against its pinned checksum) on `127.0.0.1` with JetStream on, as its `nats` child; false: none starts. A change restarts `serve`.
 - `port` (whole number, 1 or more, default `4222`): The port the server listens on, on localhost only.
 - `store_dir` (text): Where JetStream keeps its streams. Default: `starpulse-nats` beside the config.
 - `sessions_dir` (text): Where `board_subscribe` and `register_session` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
@@ -948,7 +929,7 @@ Its attributes are `http.request.method`, `http.route`, `http.response.status_co
 arrived).
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
-an `embed` for a search's vector, and a `sql` for each statement the request ran, with the statement's first 500
+and a `sql` for each statement the request ran, with the statement's first 500
 characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/graphql" && duration > 1s }`.
 A `/graphql` span also carries `graphql.operation.name` and `graphql.operation.type` (`query` or `subscription`), bounded as the
 request metric's `operation` label is: a name a view declares, else the `root.child` fields selected, else `other`, never a
@@ -968,7 +949,7 @@ plus the settings the Autopilot card writes:
 ```json
 {
   "autopilot": false,
-  "harness": "claude",
+  "harness": "claude-code",
   "fullAccounts": false,
   "quietHours": {"start": "22:00", "end": "07:00", "timezone": "America/Phoenix"},
   "sessionCap": null,
@@ -1000,13 +981,13 @@ The scheduler's status is the GraphQL `scheduler` query on `POST /graphql`, `{ s
 ```json
 {
   "enabled": false,
-  "harness": "claude",
+  "harness": "claude-code",
   "sampledAt": 1788307200.5,
   "dimensions": [{"name": "cpu", "use": 35.0, "limit": 80.0}],
   "inFlight": [{"task": "TASK-1", "title": "First", "model": "@agent-standard-high", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
-  "pauses": [{"harness": "claude", "until": 1788344400.0, "reason": "usage limit"}],
-  "sessionsByHarness": [{"harness": "claude", "use": 1.0, "limit": 3.0}, {"harness": "other", "use": 0.0, "limit": 2.0}],
+  "pauses": [{"harness": "claude-code", "until": 1788344400.0, "reason": "usage limit"}],
+  "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}, {"harness": "cursor", "use": 0.0, "limit": 2.0}],
   "needsOperator": [{"task": "TASK-3", "title": "Choose the store"}],
   "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}, {"name": "start-limit", "use": 48, "limit": 48, "count": 3}],
   "gateHistory": [{"at": 1788307200.5, "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}]
@@ -1429,9 +1410,7 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   `active`) with no event to wait on (no open pull request with pending checks, no awaited machine placement), when the
   oldest settled (epoch seconds, 0 when none), and the Ready tasks. The actor rewrites them after each of its turns, so
   a resume that wakes the session clears them; the holder's age is `time()` minus the timestamp, which keeps growing
-  while nothing changes. The `starpulse-idle-holders-block-ready` rule notifies when the oldest has idled over an hour,
-  they are half or more of
-  `starpulse_board_in_progress_tasks`, and Ready work waits; it never moves a task.
+  while nothing changes. The actor nudges an idle holder once, then parks the task.
 - `starpulse_task_actor_hook_since_timestamp_seconds`: when the oldest call still queued or running on the actor's hook
   queue (such as a holder nudge, pin or end, or a release or send-back wake) was queued; 0 when none. A closed-lane end
   handed to its own end threads is not counted. The `starpulse-hook-queue-wait` rule notifies when that is over 600
@@ -1444,36 +1423,11 @@ Each move the actor writes names `starpulse/task-actor` on its `board:lanes` ent
 change when it writes it, in the history and the log in one transaction, and the file scan that places the change
 later finds the lane recorded. The same holds for every write `serve` makes on the native board, under the request's
 actor. A change no such write recorded (a file edited by hand, a write that does not say the lane it
-set) is recorded at its placement as `external`. `GET /metrics` carries `starpulse_board_lane_unattributed_total`, a
-counter of the `board:lanes` entries any process appended since `serve` started that name no actor.
+set) is recorded at its placement as `external`.
 
 With [`alert_owner_prefix`](#settings) set, `GET /metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
 seconds since each open task was created, one series per label `<prefix><alert>` the task carries. A task in the done lane or archived has no series, so the
 `task` label is bounded by what is open now.
-
-
-## Conformance violations
-
-`serve` judges every move against the machine that draws it, as `starpulse conform` ([Replaying history against the
-machines](cli.md#replaying-history-against-the-machines)) does on the stored history, and `GET /metrics` carries two
-counters for each machine the feed draws:
-
-- `starpulse_machine_conformance_events_total{machine}`: the moves judged.
-- `starpulse_machine_conformance_violations_total{machine}`: the moves no transition declares.
-- `starpulse_machine_event_occurrences_total{machine,event}`: the recorded occurrences of each event the machine declares, 0 until one arrives.
-- `starpulse_conformance_replay_remaining_entries`: the entry ids of `board:lanes` and `machine:events` past the monitor's cursors, up to the heads it found at start; falls to 0 as a replay reads on and stays 0 after, absent while the heads are unreadable. The worker keeps the text every 10 seconds before it has caught up, so a value that does not fall means the replay is stuck.
-- `starpulse_board_lane_entered_total{lane}`: the moves into the Board's done lane and into `archived`, a task's first sight in one included, 0 until one arrives. A task entering a lane again counts again, so `increase(...[1d])` is the day's Done count. The counts are saved in the same checkpoint, so a restart neither recounts nor drops a move.
-
-The `board` machine is judged on `board:lanes`, every other machine on `machine:events`. `serve` counts every entry
-the log still retains and follows new ones after, saving the counts, each task's lane and each judged key's states every
-5 minutes in the `conformance:checkpoint` setting. A restart resumes from that checkpoint and reads only the entries
-appended since, so its counts go on from the last ones rather than starting at 0, and an entry pruned from the log
-since the checkpoint stays counted. With no checkpoint, one of another version or of other machines, or one whose last
-entry of a stream the log no longer retains, a restart recounts the retained entries, and the pruned ones leave the
-count. The count of retained entries runs on a background thread, so the
-banner does not wait on it: until it finishes, a scrape shows the counts so far. Every machine has both series from the
-first scrape, at 0 until a move arrives. The first lane seen for a task is placed unjudged, because the log keeps no
-earlier history; the stored-history replay judges it from the initial state. Guards are not judged.
 
 ## History writes
 
@@ -1487,42 +1441,6 @@ writes that row later.
 `starpulse reload` that re-executes `serve` replies first and re-executes after. A caller that has timed out and left
 does not cancel the re-execution: the supervisor has halted and ended its non-socket children by then, so skipping the
 re-execution would leave `contexts` stopped.
-
-## Event log archive
-
-Before `starpulse event-log prune` deletes an event-log row it appends the row to a gzip JSONL file under `event_log_archive_dir`, one
-file per UTC day of the row's `at`, named `YYYY-MM-DD.jsonl.gz`. A later pass that prunes more of a day appends to that
-day's file, which is then several gzip members in a row; `gzip` and DuckDB read them as one stream. A pass writes and
-fsyncs a batch of rows, 1000 at most, before it deletes that batch, so a write that fails (disk full, directory not
-writable) deletes nothing and logs the failure, and the next run retries. A crash between the write and the
-delete archives those rows again, so a reader of the archive keys a line on `(stream, event_id)`: one machine event can leave both a
-`machine:events` line and a `machine_events` line.
-
-The same pass archives machine events from `machine_events` into the same day files, by the UTC day each
-occurred: a Done Task's, whatever their age, and untasked ones older than `event_log_retention_days`. An open Task keeps
-all of its events. A Task's Trajectory and Stays are stored as each event is recorded, so they read whole
-afterward, and no page reads the archive. Such a line has `"stream":"machine_events"`, the row's other columns in
-`fields`, and the time it occurred in `at`. A reader of the event log whose cursor is older than the oldest retained row
-logs a warning naming the gap.
-
-Each event-log line is one JSON object with every column of `events`:
-
-```json
-{"id":1,"stream":"machine:events","event_id":"evt-1","fields":{"machine":"m","event":"A"},"at":1788307200.5}
-```
-
-`at` is seconds since the epoch. Read a day with DuckDB, or with the standard library:
-
-```sql
-SELECT id, stream, event_id, fields, to_timestamp("at") AS at FROM read_json('starpulse-archive/*.jsonl.gz');
-```
-
-```python
-import gzip, json
-
-with gzip.open("starpulse-archive/2026-09-01.jsonl.gz", "rt") as lines:
-    rows = [json.loads(line) for line in lines]
-```
 
 ## The Ledger
 
@@ -1596,8 +1514,8 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   criteria reads the task query's `record`.
 
 The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks
-newest first from one range of `ix_tasks_archived_at`, and `finishedWithinDays` keeps the Done ones that entered a done lane
-in that many days; beside `similarTo` it also keeps the open tasks, and the index ranks only those. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
+newest first from one range of `ix_tasks_archived_at`, and `doneWithinDays` keeps the Done ones that entered a done lane
+in that many days. Task search by meaning is memory-search's (`POST /tasks/search`), not the task query's. A Done task is dated by its `entered` and `created`, never `updated_at`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

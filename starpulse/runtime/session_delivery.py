@@ -47,6 +47,7 @@ from starpulse.bridge.subjects import INCIDENT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog
+from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
 from starpulse.harness_telemetry.model.harness import SESSION_EVENTS, ended_id
@@ -390,7 +391,11 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
 
 
 def exit_watcher(
-    log: EventLog, registry: Registry, harness: SessionHarness, holds: Callable[[str], str | None]
+    log: EventLog,
+    registry: Registry,
+    harness: SessionHarness,
+    holds: Callable[[str], str | None],
+    ledger: SessionLedger,
 ) -> Callable[[], None]:
     """A sync that holds a process descriptor per registered session with a running process: when one exits, a clean
     exit, kill or crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
@@ -408,7 +413,7 @@ def exit_watcher(
             data={"session": session},
             log=log,
         )
-        telemetry_log(log).close(CLAUDE_CODE, session)
+        telemetry_log(ledger).close(CLAUDE_CODE, session)
 
     watch = ExitWatch(ended)
 

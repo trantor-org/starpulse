@@ -8,13 +8,13 @@ import type { Harnesses } from "./start";
 const task = { id: "TASK-1", title: "Trim panels", lane: "ready", assignee: "" } as KanbanTask;
 const HARNESSES: Harnesses = {
   tiers: ["fast", "standard"],
-  harnesses: [{ name: "claude", label: "Claude Code", sessions: true, reason: "", tiers: { fast: { model: "haiku", efforts: [] }, standard: { model: "sonnet", efforts: ["medium", "high"] } } }],
+  harnesses: [{ name: "claude-code", label: "Claude Code", sessions: true, reason: "", tiers: { fast: { model: "haiku", efforts: [] }, standard: { model: "sonnet", efforts: ["medium", "high"] } } }],
 };
 const noop = () => {};
 const draw = (canStart = true, harnesses = HARNESSES) => {
   const host = document.createElement("div");
   host.innerHTML = renderToStaticMarkup(
-    <StartQuestion asking={{ task, pick: { harness: "claude", tier: "standard", effort: "high" } } as never} harnesses={harnesses} names={{ ready: "Ready" }}
+    <StartQuestion asking={{ task, pick: { harness: "claude-code", tier: "standard", effort: "high" } } as never} harnesses={harnesses} names={{ ready: "Ready" }}
       canStart={canStart} pick={noop} start={noop} manual={noop} cancel={noop} />,
   );
   return host;

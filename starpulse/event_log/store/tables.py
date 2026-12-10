@@ -83,8 +83,8 @@ policies = Table(
 )
 
 #: One row per accepted write of a policy, kept: a version is read by its hash, which several writes may share.
-policy_writes = Table(
-    "policy_writes",
+policy_versions = Table(
+    "policy_versions",
     metadata,
     uuid_id(),
     Column("policy_id", String(36), ForeignKey("policies.id"), nullable=False),

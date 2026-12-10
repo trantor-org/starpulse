@@ -3,7 +3,7 @@
     starpulse import-board --config starpulse.toml
 
 Each Task the store's lane history names becomes `TaskImported` of the board's record, its lane changes imported
-`Transitioned` Events; each recorded run entry becomes an Event of its run's stream (`starpulse.board.adapters.board_import`).
+`Transitioned` Events (`starpulse.board.adapters.board_import`). Run entries reach their streams through the `run-streams` reader, so none is imported here.
 It prints one JSON line, the verification report: `tasks`, `imported`, `equal`, `differing` (task to the fields whose
 replay differs), `gaps` (tasks whose lane history ends elsewhere than the board does, imported as the board shows them),
 `reconciled` (tasks whose History fell behind their file, given one `FieldsEdited` that catches it up), `refused`
@@ -21,15 +21,11 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from sqlalchemy import select
-
 from starpulse.board.adapters.board_import import import_board
 from starpulse.board.adapters.task_parity import scanned
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.store import EventStore
-from starpulse.event_log.tables import events
 from starpulse.runs.application.commands.run_streams import RunStreams
-from starpulse.runs.model.run_events import STREAM
 from starpulse.runtime.assembly import declared, history_store
 from starpulse.runtime.config import ConfigError, discover, load
 
@@ -60,11 +56,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     lanes = history.lane_changes()
     filed = {item.task.lower(): item.record for item in scanned(Path(board.source))}
     records = {task: filed[task.lower()] for task in dict.fromkeys(lane[1] for lane in lanes) if task.lower() in filed}
-    with history.engine.connect() as db:
-        rows = db.execute(
-            select(events.c.event_id, events.c.fields).where(events.c.stream == STREAM).order_by(events.c.id)
-        )
-        runs = [(event_id, dict(fields)) for event_id, fields in rows]
+    runs: list[
+        tuple[str, dict]
+    ] = []  # a run entry reaches its stream through the `run-streams` reader, not this import
     if args.dry_run:
         with tempfile.TemporaryDirectory() as scratch:
             store = EventStore(EventLog(f"sqlite:///{Path(scratch) / 'events.sqlite'}").engine)

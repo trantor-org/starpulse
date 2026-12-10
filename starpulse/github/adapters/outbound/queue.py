@@ -24,6 +24,7 @@ from sqlalchemy import (
     and_,
     bindparam,
     exists,
+    false,
     func,
     literal,
     not_,
@@ -50,7 +51,7 @@ github_inbox_state = Table(
     "github_inbox_state",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("github_inbox_id", String),  # no foreign key: a dead row outlives the delivery the purge archived
+    Column("github_inbox_id", String),  # no foreign key: a dead row outlives the delivery the purge removed
     Column("delivery_id", String, nullable=False),
     Column("consumer", String, nullable=False),
     Column("status", String, nullable=False),
@@ -285,7 +286,7 @@ class SqlQueue:
                 state.consumer == self._consumer,
                 state.status == "pending",
                 state.next_attempt_at > self._clock(),
-                or_(*(state.last_error.like(pattern) for pattern in like)),
+                or_(false(), *(state.last_error.like(pattern) for pattern in like)),
             )
             .order_by(inbox.c.seq)
         )
@@ -367,7 +368,7 @@ class SqlQueue:
 
     def requeue(self, delivery_id: str) -> bool:
         """Make a dead row pending again with its attempts spent anew; `False` for a row that is not dead or whose body
-        the purge archived (`restore` it first)."""
+        the purge emptied."""
         with (
             self._engine.begin() as db
         ):  # one statement, so a purge cannot take the body between the check and the move

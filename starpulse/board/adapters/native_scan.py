@@ -14,7 +14,7 @@ import yaml
 
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
-from starpulse.board.model.policy import waits_of
+from starpulse.board.model.bindings import waits_of
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves

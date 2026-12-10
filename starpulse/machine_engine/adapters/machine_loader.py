@@ -103,7 +103,7 @@ def _parse(path: Path) -> dict[str, Any]:
         )
     if watching := _watching(document):
         raise MachineDefinitionError(
-            f"{path}: states {watching} declare `waits:`, which the policy DB holds as watches (`starpulse policy show` prints them)",
+            f"{path}: states {watching} declare `waits:`, which the policy DB holds as watches (the `board-watches` policy)",
             path,
             _line_of(text, ["states", watching[0], "waits"]),
         )

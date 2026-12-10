@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from starpulse.board.model import criteria
 from starpulse.board.model.ask_rules import refusal as ask_refusal
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.markdown import ANSWER_COMMENT
 from starpulse.board.model.seam import (
     LaneRequest,
     TaskEditor,
@@ -258,11 +258,10 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):
         return
-    texts = [str(item.get("text") or "").strip() for item in current.get("comments") or []]
-    asked = [i for i, text in enumerate(texts) if render(stored) in text]
-    answers = [text for text in texts[asked[-1] + 1 if asked else 0 :] if ANSWER_COMMENT.match(text)]
-    if answers:
-        raise refusal(409, {"error": f"this ask is already recorded on the task; act on its answer: {answers[-1]}"})
+    if answered := criteria.answer_of(current.get("startCriteria") or [], render(stored)):
+        raise refusal(
+            409, {"error": f"this ask is already recorded on the task; act on its answer: {answered['evidence']}"}
+        )
 
 
 def _operators_ask(current: dict[str, Any], ask: OperatorAsk) -> dict[str, Any]:
@@ -339,7 +338,11 @@ def park_task(
     # the operator returns it to work
     request = None
     if reason == "operator" and not parked:
-        request, asked = LaneRequest("ask", who.created_by, asked), "Asked to put this in front of the operator."
+        # the comment carries the ask, so `_refused_ask` finds where this ask began and an earlier answer is not its own
+        request, asked = (
+            LaneRequest("ask", who.created_by, asked),
+            f"Asked to put this in front of the operator.\n\n{asked}",
+        )
     elif reason == "until" and requested:
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
     plans = {

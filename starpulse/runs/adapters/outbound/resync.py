@@ -5,7 +5,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.event_log import EventLog, Tail
+from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.model.run_events import RESYNC
 
@@ -21,7 +21,7 @@ def follow_resync(
 ) -> None:
     """Call `relist` once for each batch of `RESYNC` entries naming `instance`, then wait `gap`; the entries that arrive
     meanwhile fold into the next call, and a failed call asks again. Runs on a thread until `stop`; entries before this call are not read."""
-    tail = Tail.live(log, RESYNC)
+    tail = log.read(f"resync-{instance}", [RESYNC], live=True)
     asked = False
 
     def on_entry(entry: Any) -> None:
@@ -41,5 +41,9 @@ def follow_resync(
         stop.wait(gap)  # adr-exempt: debounce
 
     threading.Thread(
-        target=tail.run, args=(on_entry, stop), kwargs={"after_batch": after_batch}, name=f"{instance}-resync", daemon=True
+        target=tail.run,
+        args=(on_entry, stop),
+        kwargs={"after_batch": after_batch},
+        name=f"{instance}-resync",
+        daemon=True,
     ).start()

@@ -1,9 +1,8 @@
-"""What a lane lets its holder call: the lane's allowed tools, its typed exit tools and the skill bound on entry."""
+"""What a lane lets its holder call: its typed exit tools, read off the Board machine's transitions and writers."""
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
-
-from starpulse.board.model.policy import Policy
 
 __all__ = ["ExitTool", "LaneSurface", "lanes_of", "surface"]
 
@@ -49,28 +48,23 @@ _SCHEMAS: dict[str, dict[str, Any]] = {
 _REQUIRED = {"board_park": ["reason", "until"], "board_defer": ["question"]}
 
 
-def surface(policy: Policy, lane: str) -> LaneSurface:
-    """The tools the policy allows `lane`, an exit tool for each event an agent may fire from it, and its bound skill."""
+def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
+    """An exit tool for each event an agent may fire from `lane`, in the structured machine record `machine`."""
     leaving: dict[str, str] = {}
-    for route in policy.routes:
-        if route.source == lane:
-            leaving.setdefault(route.event, route.target)
+    for route in machine["transitions"]:
+        if lane in ([route["from"]] if isinstance(route["from"], str) else route["from"]):
+            leaving.setdefault(route["event"], route["to"])
     exits: dict[str, ExitTool] = {}
-    for exit_ in policy.exits:
-        if exit_.actor == "agent" and exit_.event in leaving:
-            name = _NAMES.get(exit_.event, f"board_{exit_.event.lower()}")
-            exits.setdefault(name, ExitTool(name, exit_.event, leaving[exit_.event], _schema(name)))
-    skills = [row.skill for row in policy.lanes if row.name == lane]
-    return LaneSurface(
-        tools=tuple(tool.tool for tool in policy.tools if tool.lane == lane),
-        exits=tuple(exits.values()),
-        skill=skills[0] if skills else None,
-    )
+    for writer in machine["writers"]:
+        if writer["actor"] == "agent" and writer["event"] in leaving:
+            name = _NAMES.get(writer["event"], f"board_{writer['event'].lower()}")
+            exits.setdefault(name, ExitTool(name, writer["event"], leaving[writer["event"]], _schema(name)))
+    return LaneSurface(exits=tuple(exits.values()))
 
 
-def lanes_of(policy: Policy) -> dict[str, dict[str, Any]]:
+def lanes_of(machine: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Each lane's surface as the JSON `/api/machines` serves, by lane name."""
-    return {lane.name: asdict(surface(policy, lane.name)) for lane in policy.lanes}
+    return {state["id"]: asdict(surface(machine, state["id"])) for state in machine["states"]}
 
 
 def _schema(name: str) -> dict[str, Any]:

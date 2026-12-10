@@ -2,9 +2,9 @@
 keeps each session's consumer on the subjects of the task it holds, applying `subscribe` and `unsubscribe` too, and
 answers for its metrics (`bridge.requests`).
 
-It resumes from its own checkpoint (`bridge:nats`), saved once per batch of acknowledged entries: a write per entry
-queued behind the log's other writers and held the tail minutes behind under load. A crash replays at most one batch,
-which the stream's message ids and the idempotent subscriber absorb. A first start begins at the newest entry. A down server only delays an entry: the publish is retried until it lands.
+It reads the events stream as the durable reader `bridge`, which acks once per batch: a crash replays at most one batch,
+which the stream's message ids and the idempotent subscriber absorb. A first start begins at the first message the stream
+holds. A down server only delays an entry: the publish is retried until it lands.
 """
 
 import logging
@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from starpulse.bridge import down_incidents, ingest
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.delivery import Delivery, JetStreamMailbox, Route
-from starpulse.bridge.durable import JetStreamStream
+from starpulse.bridge.durable import events_stream, events_stream_name
 from starpulse.bridge.intake import STREAM as INTAKE
 from starpulse.bridge.intake import Intake
 from starpulse.bridge.metrics import ConsumerLag, Published
@@ -27,7 +27,6 @@ from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.reach import Reach
 from starpulse.bridge.requests import serve
 from starpulse.bridge.subjects import (
-    CHECKPOINT,
     STREAMS,
     headers_for,
     payload,
@@ -37,35 +36,11 @@ from starpulse.bridge.subjects import (
 )
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
-from starpulse.event_log import outbox
-from starpulse.event_log.event_log import Entry, EventLog, Tail
-from starpulse.event_log.stream import SUBJECT_PREFIX
+from starpulse.event_log import outbox, readers
+from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
-
-
-def _start_position(log: EventLog) -> int | None:
-    """The checkpoint, else the newest bridged entry, saved so a restart before the next entry does not skip one."""
-    position, _ = log.checkpoints.load(CHECKPOINT)
-    if position is None:
-        heads = [head for head in map(log.last, STREAMS) if head is not None]
-        position = max(heads, default=None)
-        if position is not None:
-            log.checkpoints.save(CHECKPOINT, position)
-    return position
-
-
-def _await_start_position(log: EventLog, stop: StopEvent) -> tuple[bool, int | None]:
-    """Whether a start position was read before `stop`, and it: a failed read is logged and retried."""
-    while not stop.is_set():
-        try:
-            return True, _start_position(log)
-        except Exception as exc:  # the log's database is unreachable or locked; the next read retries
-            logger.warning("bridge: cannot read its start position, retrying: %s", exc)
-            # adr-exempt: retry
-            stop.wait(RETRY_DELAY)
-    return False, None
 
 
 def _reconcile(subscriber: Subscriber, stop: StopEvent) -> None:
@@ -90,7 +65,6 @@ def run(
     """Publish and subscribe until `stop` is set; `woke` runs after each entry, when a session's consumer may have news."""
 
     published = published or Published()
-    handled = 0
 
     def handle(entry: Entry) -> None:
         if subject := subject_for(board, entry, subscriber.uuid_of):
@@ -116,25 +90,10 @@ def run(
         except BadRequestError as exc:  # the server refuses this subscription for good; retrying only stalls the tail
             logger.error("bridge: entry %s subscription is refused and skipped: %s", entry.id, exc)
         woke()
-        nonlocal handled
-        handled = entry.id
-
-    def keep() -> None:
-        if handled:
-            try:
-                log.checkpoints.save(CHECKPOINT, handled)
-            except Exception:  # noqa: BLE001 - a lost write only widens the replay; `handled` keeps, so the next batch saves past it
-                logger.warning(
-                    "bridge: the checkpoint was not saved at entry %s, the next batch retries", handled, exc_info=True
-                )
 
     try:
-        started, position = _await_start_position(log, stop)
-        if started:
-            _reconcile(subscriber, stop)
-            Tail(log, "bridge", after=position, streams=STREAMS).run(
-                handle, stop, transient=(Unavailable,), after_batch=keep
-            )
+        _reconcile(subscriber, stop)
+        log.read(readers.BRIDGE, STREAMS).run(handle, stop, transient=(Unavailable,))
     finally:
         publisher.close()
 
@@ -190,16 +149,16 @@ def start(
         ).start()
     wake = delivery.wake if delivery else lambda: None
     published = Published()
-    events_name = f"starpulse-events-{board}"
-    events_stream = JetStreamStream(url, events_name, [f"{SUBJECT_PREFIX}>"])
-    lagged = [(events_name, events_stream, events_stream.consumers)]
+    events_name = events_stream_name(board)
+    events_log = log.stream or events_stream(url, board)
+    lagged = [(events_name, events_log, events_log.consumers)]
     if delivery and mailbox:
         lagged.append((stream, mailbox, delivery.stuck))
     consumer_lag = ConsumerLag(*lagged)
     intake = Intake(url)
     intake_lag = ConsumerLag((INTAKE, intake, intake.consumers), kind="intake")
     threading.Thread(
-        target=outbox.follow, args=(log, events_stream, stop), name="bridge-event-outbox", daemon=True
+        target=outbox.follow, args=(log, events_log, stop), name="bridge-event-outbox", daemon=True
     ).start()
     threading.Thread(
         target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True

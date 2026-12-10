@@ -29,6 +29,7 @@ from starpulse.contracts.api.dto.scheduler import (
 from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion, TaskRun
 from starpulse.contracts.api.dto.transitions import SpendPhase
+from starpulse.contracts.harness import Harness, SessionId
 
 #: A GraphQL `ID`: a string the schema prints as `ID`, not `String`.
 ID = NewType("ID", str)
@@ -183,10 +184,10 @@ class Stay(_Api):
 class TaskSession(_Api):
     """One session pinned to a task."""
 
-    harness: str = Field(
+    harness: Harness = Field(
         ..., description="The board's harness, the one every session runs in: a pin records none of its own."
     )
-    session: str
+    session: SessionId
     pinned_at: float = Field(..., description="When the session was first pinned to the task, epoch seconds.")
 
 
@@ -278,13 +279,6 @@ class SpendSplit(_Api):
     umbrella: ID = Field(..., description="The batch umbrella that was billed.")
     member: str = Field(..., description="The key the member had in the umbrella, such as `M1`.")
     task: ID = Field(..., description="The task the member became.")
-
-
-class SearchMatch(_Api):
-    """One field of a task holding a searched word."""
-
-    field: str = Field(..., description="`task`, `title`, `description`, `criteria`, `notes` or `comments`.")
-    snippet: str = Field(..., description="The field's text around the words, cut with `…`.")
 
 
 class GraphTask(_Api):
@@ -437,10 +431,6 @@ class GraphTask(_Api):
         description="The members split out of this batch umbrella, and the split this task came from: the umbrella's "
         "`spend` still holds their work from before the split.",
     )
-    matches: list[SearchMatch] = Field(
-        ...,
-        description="Each of the task's fields holding a word of `words`, in field order, with the text around them: why a search found it.",
-    )
 
 
 class SettledTask(_Api):
@@ -565,7 +555,7 @@ class JobChange(_Api):
 class GraphSchedulerHarnessSessions(SchedulerHarnessSessions):
     """One harness's sessions in flight against its own session cap."""
 
-    harness: str
+    harness: Harness
 
 
 class SchedulerChange(_Api):
@@ -573,7 +563,7 @@ class SchedulerChange(_Api):
     A field a server without a dispatch loop does not serve is null."""
 
     enabled: bool
-    harness: str
+    harness: Harness
     quietHours: QuietHours | None = None
     sessionCap: SchedulerSessionCap | None = None
     capacityLimits: SchedulerCapacityLimits | None = None

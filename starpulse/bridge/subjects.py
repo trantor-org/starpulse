@@ -18,16 +18,13 @@ from typing import TYPE_CHECKING
 
 from starpulse import contracts
 from starpulse.event_log.incident_scope import token
+from starpulse.event_log.readers import BRIDGE_STREAMS
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry
 
-LANES = "board:lanes"
-MACHINE = "machine:events"
-CLAIMS = "board:claims"
-PIPELINES = "runs:pipelines"
-STREAMS = (LANES, MACHINE, CLAIMS, PIPELINES)
-CHECKPOINT = "bridge:nats"  # the bridge's cursor over `STREAMS`, saved once per batch of acknowledged entries
+STREAMS = BRIDGE_STREAMS
+LANES, MACHINE, CLAIMS, PIPELINES = STREAMS
 KEY_HEADER = "Starpulse-Key"  # the message header that names the task by its key on a subject that carries its UUID
 INCIDENT = "incident."
 INCIDENTS = f"{INCIDENT}>"

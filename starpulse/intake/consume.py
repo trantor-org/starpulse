@@ -1,0 +1,113 @@
+"""An adapter's consumers: each pulls one message at a time from its durable consumer, applies it, and acks it after.
+
+The ack comes only once `apply` returned, which is after the adapter committed, so a crash redelivers rather than loses
+and the adapter's upserts absorb the repeat. A failed apply is delivered again after the adapter's `retry.delay_s`;
+at `retry.attempts` deliveries, or at once for `PermanentError` or a message that is no CloudEvent, the message is published
+to the `intake-dead` stream (kept 30 days, limits retention) and then acked, so one message that never applies does not
+hold back those behind it. A dead letter whose publish fails is delivered again.
+"""
+
+import logging
+from contextlib import suppress
+from typing import Any
+
+from nats.errors import TimeoutError as NatsTimeout
+from nats.js.api import RetentionPolicy, StorageType, StreamConfig
+from sqlalchemy import Engine
+
+from starpulse.bridge.durable import JetStreamStream
+from starpulse.bridge.intake import STREAM
+from starpulse.bridge.publisher import Publisher
+from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.intake import envelope
+from starpulse.intake.metrics import Metrics
+from starpulse.intake.port import Adapter, PermanentError
+
+__all__ = ["DEAD_STREAM", "Consumer", "dead_letters"]
+
+log = logging.getLogger("starpulse.intake")
+DEAD_STREAM = "intake-dead"
+_DEAD_AGE_S = 30 * 24 * 3600.0
+
+
+def dead_letters(url: str) -> Publisher:
+    """The stream a message that never applies is kept on, as `dead.<adapter>.<type>`, for an operator to read."""
+    config = StreamConfig(
+        name=DEAD_STREAM,
+        subjects=["dead.>"],
+        retention=RetentionPolicy.LIMITS,
+        storage=StorageType.FILE,
+        max_age=_DEAD_AGE_S,
+    )
+    return Publisher(url, DEAD_STREAM, ["dead.>"], config=config)
+
+
+class Consumer:
+    """One durable consumer of `adapter`, on a connection of its own: a pull waits on the server for a message, and a
+    publish sharing its connection would wait with it."""
+
+    def __init__(
+        self, intake: JetStreamStream, dead: Publisher, adapter: Adapter, name: str, store: Engine, metrics: Metrics
+    ) -> None:
+        self._intake, self._dead, self._adapter, self._name = intake, dead, adapter, name
+        self._store, self._metrics = store, metrics
+        self._durable = f"{adapter.name}-{name}"
+        self._bound: tuple[Any, Any] | None = None
+
+    async def _pull(self, js: Any, wait: float) -> Any:
+        if self._bound is None or self._bound[0] is not js:
+            self._bound = (js, await js.pull_subscribe_bind(self._durable, STREAM))
+        with suppress(NatsTimeout):
+            return (await self._bound[1].fetch(1, timeout=wait))[0]
+        return None
+
+    def step(self, wait: float) -> bool:
+        """Take at most one message, waiting up to `wait` seconds for it; whether there was one. Raises `Unavailable`."""
+        message = self._intake.run(lambda js: self._pull(js, wait))
+        if message is None:
+            return False
+        outcome = self._apply(message)
+        self._metrics.applied(self._adapter.name, self._name, outcome)
+        if outcome == "retried":
+            self._intake.run(lambda _js: message.nak(delay=self._adapter.retry.delay_s))
+        else:
+            self._intake.run(lambda _js: message.ack_sync())
+        return True
+
+    def _apply(self, message: Any) -> str:
+        try:
+            event = envelope.decode(message.data)
+        except (ValueError, KeyError) as exc:
+            return self._dead_letter(message, f"not a CloudEvent: {exc}")
+        try:
+            self._adapter.apply(self._name, event, self._store)
+        except PermanentError as exc:
+            return self._dead_letter(message, str(exc), event.id)
+        except Exception as exc:
+            log.exception("intake: %s/%s failed applying %s", self._adapter.name, self._name, event.id)
+            if message.metadata.num_delivered >= self._adapter.retry.attempts:
+                return self._dead_letter(message, f"{type(exc).__name__}: {exc}", event.id)
+            return "retried"
+        return "applied"
+
+    def _dead_letter(self, message: Any, reason: str, event_id: str = "") -> str:
+        headers = {"Starpulse-Consumer": self._durable, "Starpulse-Error": reason[:500].replace("\n", " ")}
+        subject = message.subject.replace("intake.", "dead.", 1)
+        try:
+            self._dead.publish(subject, message.data, f"{self._durable}/{message.metadata.sequence.stream}", headers)
+        except Unavailable:
+            log.exception("intake: dead letter %s of %s was not kept", event_id, self._durable)
+            return "retried"
+        log.error("intake: %s gave up on %s: %s", self._durable, event_id or "a message", reason)
+        return "dead"
+
+    def run(self, stop: StopEvent) -> None:
+        """Apply messages until `stop` is set, waiting for a server that is down."""
+        while not stop.is_set():
+            try:
+                self.step(1.0)
+            except Unavailable as exc:
+                log.warning("intake: %s cannot reach the stream, retrying: %s", self._durable, exc)
+                # adr-exempt: retry
+                stop.wait(RETRY_DELAY)

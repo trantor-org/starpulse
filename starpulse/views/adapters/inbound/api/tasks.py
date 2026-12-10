@@ -18,11 +18,9 @@ from starpulse.contracts.api.dto.requests import (
     TaskPatchRequest,
     TaskStartRequest,
 )
-from starpulse.contracts.task_keys import native_keys
 from starpulse.views.adapters.inbound.api.answering import client
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_body
-from starpulse.views.application.commands.duplicates import Duplicates
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
     Onto,
@@ -67,9 +65,6 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
 def routes(api: Api) -> list[ApiRoute]:
     feed, board, services = api.feed, api.board, api.services
     assign, create = board.assign, board.create
-    duplicates = (
-        Duplicates(services.search, feed.roles, board.read, feed.keys or native_keys()) if services.search else None
-    )
 
     def cited(task: str) -> list[dict[str, Any]]:
         return stored_record(api, task)[1].get("record", {}).get("pulls", [])
@@ -116,7 +111,6 @@ def routes(api: Api) -> list[ApiRoute]:
                         raw,
                         create,
                         feed,
-                        duplicates,
                         board,
                         dispatch=services.dispatch,
                         entrypoint=services.entrypoint,
@@ -130,7 +124,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/batch",
             ("POST",),
-            returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create, duplicates))),
+            returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create))),
             op=Op("Create, patch and archive many tasks, in order", BODIES["task_batch"], TaskBatchRequest),
         ),
         WriteRoute(

@@ -14,6 +14,7 @@ _IDENTIFIER = r"^[a-z][a-z0-9_]*$"
 _UUID = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 _RESERVED = ("event", "event_data", "machine", "model", "source", "state", "target", "transition")
 
+
 def _unreserved(name: str) -> str:
     if name in _RESERVED:
         raise ValueError(f"{name} is a name the event carries itself")
@@ -152,7 +153,7 @@ MachineType = Literal["machine", "phase machine", "sub-machine"]
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-    Board's `layout` and governing `policies` rows. `skill` and `hash` are read only, `base` is written only."""
+    Board's `layout`. `skill` and `hash` are read only, `base` is written only."""
 
     name: Annotated[str, Field(pattern=_NAME)]
     type: MachineType
@@ -162,77 +163,9 @@ class MachineRecord(_Request):
     transitions: list[dict[str, JsonValue]]
     writers: list[dict[str, JsonValue]] = []
     launches: list[dict[str, JsonValue]] = []
-    policies: dict[str, JsonValue] = {}
     parents: list[MachineLink]
     children: list[MachineLink]
     layout: dict[str, JsonValue] = {}
     next: MachineNext | SkipJsonSchema[None] = None
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
-
-
-class PolicyLane(_Request):
-    name: str
-    role: str | None
-    position: int
-    skill: str | None = None
-    label: str | None = None
-
-
-class PolicyRoute(_Request):
-    event: str
-    source: str
-    target: str
-    condition: dict[str, JsonValue] | None = None
-
-
-class PolicyExit(_Request):
-    event: str
-    actor: str
-    trigger: str
-
-
-class PolicyWatch(_Request):
-    lane: str
-    fact: str
-    event: str
-    position: int
-
-
-class PolicyRule(_Request):
-    position: int
-    on: dict[str, JsonValue]
-    require: dict[str, JsonValue]
-    reason: str
-    skill: str
-    unless_actor: list[str]
-
-
-class PolicyVocabulary(_Request):
-    name: str
-    value: str
-    position: int
-
-
-class PolicyProfile(_Request):
-    kind: str
-    size: int
-    profile: str
-
-
-class PolicyTool(_Request):
-    lane: str
-    tool: str
-
-
-class PolicyRows(_Request):
-    """The table rows of the whole board policy; a table left out holds no row."""
-
-    lanes: list[PolicyLane] = []
-    routes: list[PolicyRoute] = []
-    exits: list[PolicyExit] = []
-    watches: list[PolicyWatch] = []
-    rules: list[PolicyRule] = []
-    vocabularies: list[PolicyVocabulary] = []
-    profiles: list[PolicyProfile] = []
-    tools: list[PolicyTool] = []

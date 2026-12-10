@@ -132,19 +132,6 @@ def pull_mergeable(repo: str, number: int, timeout: float) -> str | None:
     return None
 
 
-def pull_comments(repo: str, number: int, timeout: float) -> list[str] | None:
-    """The bodies of the first hundred comments on the pull request, oldest first; None when GitHub is unreachable. A
-    pull request closed as superseded names its successor in one (`Superseded by <url>`), which no webhook the
-    store keeps carries."""
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    transport = connect(token, timeout, caller="pull_comments")
-    try:
-        items = get(transport, f"/repos/{repo}/issues/{number}/comments?per_page=100").get("items", [])
-    except OSError:
-        return None
-    return [item.get("body") or "" for item in items]
-
-
 def connect(token: str | None, timeout: float = 30.0, caller: str = "other") -> Transport:
     """A transport to the GitHub API (`GITHUB_API_URL`, else api.github.com), signed in with `token` when there is one.
     Each call is logged under `caller`."""

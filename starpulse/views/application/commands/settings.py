@@ -146,19 +146,22 @@ def admin(
 _HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"selected": <harness name>} and/or {"harnesses": [<harness as GET answers it>, ...]}'
 
 
-def put_harnesses(source: str, raw: bytes, store: HarnessSettings | None) -> Harnesses:
-    """Set the tiers and/or each named harness over the kept config and answer the whole config it keeps; raises its
-    `Refusal`, as of a body that would leave a harness the harness rules refuse, which changes nothing."""
+def put_harnesses(
+    source: str, raw: bytes, store: HarnessSettings | None, runtime: Runtime | Remote | None
+) -> Harnesses:
+    """Set the tiers and/or each named harness over the kept config, and the scheduler's harness for `selected`, and
+    answer the whole config it keeps; raises its `Refusal`, as of a body that would leave a harness the harness rules
+    refuse or the selected harness unable to start sessions, which changes nothing."""
     if store is None:
         raise refusal(404, {"error": "this instance keeps no harness config (harnesses_file)"})
     request = _taken(HarnessesRequest, "The harness config", source, raw)
     if request.tiers is None and request.selected is None and request.harnesses is None:
         raise refusal(400, {"error": _HARNESSES_USAGE})
+    if request.selected is not None and runtime is None:
+        raise refusal(404, {"error": "this instance runs no scheduler"})
     kept = store.current().as_toml()
     if request.tiers is not None:
         kept["tiers"] = request.tiers
-    if request.selected is not None:
-        kept["selected"] = request.selected
     for harness in request.harnesses or ():
         body = harness.model_dump(exclude_none=True)
         kept["harnesses"][body.pop("name")] = body
@@ -166,10 +169,14 @@ def put_harnesses(source: str, raw: bytes, store: HarnessSettings | None) -> Har
         harnesses = parse_harnesses(kept)
     except HarnessError as exc:
         raise refusal(400, {"error": str(exc)}) from exc
-    changes_selection = request.selected is not None or request.harnesses is not None
-    if changes_selection and not getattr(harnesses.harnesses.get(harnesses.selected), "sessions", False):
-        raise refusal(
-            400, {"error": f"selected must name a harness that can start sessions, not {harnesses.selected!r}"}
-        )
+    if runtime is not None and (request.harnesses is not None or request.selected is not None):
+        chosen = request.selected or runtime.settings()["harness"]
+        if not harnesses.can_start(chosen):
+            raise refusal(400, {"error": f"the selected harness must be one that can start sessions, not {chosen!r}"})
     store.write(harnesses)
+    if request.selected is not None and runtime is not None:
+        try:  # reads the config just written, which the check above passed
+            runtime.set_harness(request.selected)
+        except ValueError as exc:
+            raise refusal(400, {"error": str(exc)}) from exc
     return Harnesses.model_validate(harnesses.as_json())

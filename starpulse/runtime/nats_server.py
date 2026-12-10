@@ -1,6 +1,6 @@
 """The NATS bridge's server: the official `nats-server` release, checked and run by `serve` as its `nats` child.
 
-Unless `[bridge] enabled = false`, `serve` supervises `python -m starpulse.runtime.nats_server`, which fetches the pinned
+`serve` supervises `python -m starpulse.runtime.nats_server`, which fetches the pinned
 release's archive for this platform, checks it against the digest pinned in `DIGESTS`, keeps the binary in the user cache
 beside the digest it was verified as, and runs it on localhost only with JetStream on. A binary that no longer matches
 that digest is refused, never fetched over. The child imports StarPulse only for the interpreter path and the watch on
@@ -50,6 +50,8 @@ DEFAULT_BOARD = "trantor"
 DEFAULT_RESUME = ("claude", "--bg", "--resume")
 #: The child's name in `serve`'s children, which its log lines and the closure name it by.
 CHILD = "nats"
+#: Seconds a started server must stay up before it counts as listening: one that dies sooner refused its port or store.
+_SETTLE_S = 2.0
 
 _RELEASE = "https://github.com/nats-io/nats-server/releases/download/{version}/{name}"
 _SYSTEMS = {"Linux": "linux", "Darwin": "darwin", "Windows": "windows"}
@@ -62,9 +64,8 @@ class BridgeError(RuntimeError):
 
 @dataclass(frozen=True)
 class Bridge:
-    """The `[bridge]` table: on unless `enabled = false`."""
+    """The `[bridge]` table. NATS is required: a rehearsal starts its own server on a scratch port and store directory."""
 
-    enabled: bool = True
     port: int = DEFAULT_PORT
     store_dir: str | None = None
     board: str = DEFAULT_BOARD
@@ -176,10 +177,8 @@ def server_command(binary: Path, port: int, store_dir: Path) -> list[str]:
 
 
 def bridge_commands(config: object, config_path: Path | None) -> dict[str, list[str]]:
-    """The `nats` child `serve` supervises when `config` switches the bridge on, else none."""
+    """The `nats` child `serve` supervises."""
     bridge: Bridge = config.bridge  # type: ignore[attr-defined]
-    if not bridge.enabled:
-        return {}
     base = config_path.parent if config_path else Path.cwd()
     store = Path(bridge.store_dir) if bridge.store_dir else base / DEFAULT_STORE
 
@@ -202,7 +201,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         binary = ensure_binary()
     except (BridgeError, OSError) as exc:
-        parser.exit(1, f"nats-server not started: {exc}\n")
+        parser.exit(os.EX_CONFIG, f"nats-server not started: {exc}\n")
     args.store_dir.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen(
         server_command(binary, args.port, args.store_dir),
@@ -211,6 +210,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     from starpulse.runtime.hold import watch_supervisor  # noqa: PLC0415 - ends this process when `serve` dies
 
+    try:
+        code = process.wait(timeout=_SETTLE_S)
+    except subprocess.TimeoutExpired:
+        pass
+    else:  # it never listened, such as a port another server holds
+        parser.exit(os.EX_CONFIG, f"nats-server exited at once (code {code}): is port {args.port} taken?\n")
     signal.signal(signal.SIGTERM, lambda *_: process.terminate())
     watch_supervisor()
     sys.exit(process.wait() or 0)

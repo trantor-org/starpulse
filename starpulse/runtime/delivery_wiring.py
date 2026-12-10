@@ -17,6 +17,7 @@ from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import subject_for
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import link_events, start_intents
 from starpulse.event_log.incident_requests import follow_requested
@@ -29,8 +30,9 @@ from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.installation_token import installation_token
-from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_comments, pull_mergeable
+from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
@@ -41,7 +43,6 @@ from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coales
 from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime.capacity import follow_room, session_capacity
-from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
@@ -136,10 +137,7 @@ def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) 
     return running
 
 
-def _incident_publisher(config: Config) -> Callable[[str, bytes], None] | None:
-    if not config.bridge.enabled:
-        return None
-
+def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
     def publish(subject: str, body: bytes) -> None:
         from starpulse.bridge.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
 
@@ -181,13 +179,28 @@ def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Cal
     return lambda task: start(task, harness=selected())
 
 
-def _resumer(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], None]:
+def _resumer(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    feed: BoardFeed,
+    dispatch: Callable[..., bool],
+) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
-    on the task's profile and takes a dead holder's claim. No `by` marker: the board resumes it, no scheduler pick."""
+    on the task's profile, which the actor pins in place of a holder that is not running (a task in the operator's lanes
+    stays there). No `by` marker: the board resumes it, no scheduler pick."""
     start = starter(config.session_start_url) or builtin_starter(base, harness)
 
-    def resume(task: str) -> None:
-        start(task, harness=selected(), verb="Resume")
+    def resume(task: str, text: str | None = None) -> None:
+        session = start(task, harness=selected(), verb="Resume", **({"text": text} if text else {}))
+        agent = feed.task(task, lean=True) or {}
+        holder = str(agent.get("assignee") or "")
+        if holder and (identity.same_session(holder, session) or identity.current().live(holder)):
+            return  # a running holder keeps its task: the start reused its session
+        rebind = agent.get("state") in (feed.roles.attention, feed.roles.review)
+        if not dispatch(task, session, holder, rebind):
+            raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return resume
 
@@ -202,7 +215,7 @@ def _policy_session(
 
     def session_start(task: str, verb: str, holder: str, profile: str = "") -> None:
         session = start(task, harness=selected(), verb=verb, **({"profile": profile} if profile else {}))
-        if not dispatch(task, session, holder, False):
+        if not dispatch(task, session, holder, False, profile):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return session_start
@@ -288,7 +301,11 @@ def start_delivery(
             config.board_repo,
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
-            hold=lambda task, session: hold_by_link(TaskLinks(log.engine), ReadModel(log.engine))(task, session),
+            hold=lambda task, session: hold_by_link(
+                TaskLinks(log.engine),
+                ReadModel(log.engine),
+                lambda holder: session_ref(harness.name, harness.local_id(holder)),
+            )(task, session),
             link=lambda task, url: deliver_by_branch(
                 TaskLinks(log.engine), ReadModel(log.engine), _change_text, feed.relinked
             )(task, url),
@@ -314,7 +331,14 @@ def start_delivery(
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             idle=IN_PROCESS,
-            resume=_resumer(config, harness, base or Path.cwd(), HarnessSetting(log).get),
+            resume=_resumer(
+                config,
+                harness,
+                base or Path.cwd(),
+                HarnessSetting(log).get,
+                feed,
+                dispatcher(log, harness.local_id),
+            ),
             end=harness.end_with(config.bridge.end),
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
@@ -337,7 +361,6 @@ def start_delivery(
                     caller="task_actor_merge",
                 )
             ).pull,
-            closing=lambda repo, number: pull_comments(repo, number, _MERGEABLE_TIMEOUT),
             checks=_stranded_checks(pulls, log.engine if log is not None else None),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log

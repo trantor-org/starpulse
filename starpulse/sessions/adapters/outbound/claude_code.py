@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
@@ -17,7 +18,7 @@ _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
 
 
 class ClaudeCodeSessions:
-    name = "claude"
+    name: str = Harness.CLAUDE_CODE
     skills_dir = ClaudeHarness.skills_dir
 
     def __init__(self, environ: Mapping[str, str], transcripts: str | None = None) -> None:

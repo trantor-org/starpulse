@@ -1,6 +1,6 @@
 """The one port the event log publishes through, and what a stream answers about a consumer."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import NamedTuple, Protocol
 
 #: The subject an event of `stream` is published on.
@@ -26,9 +26,34 @@ class Lag(NamedTuple):
     oldest_age: float
 
 
+class Received(NamedTuple):
+    """A message a consumer was given: its body, and the call that acks it once the reader's write committed."""
+
+    body: bytes
+    ack: Callable[[], None]
+
+
+class Inbox(Protocol):
+    """One reader's subscription to a consumer of the stream."""
+
+    def get(self, wait: bool = True) -> Received | None:
+        """The next message in stream order. With `wait`, blocks until one arrives and returns None once the inbox is
+        closed; without, returns None when nothing has arrived."""
+        ...
+
+    def close(self) -> None:
+        """End the subscription: a blocked `get` returns None, and a live consumer is gone."""
+        ...
+
+
 class Stream(Protocol):
     def publish(self, subject: str, body: bytes, msg_id: str) -> None:
         """Publish `body` and return once the stream acked it; `msg_id` makes a republish a no-op. Raises `Unavailable`, or `Rejected` for a message it will never take."""
+        ...
+
+    def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> Inbox:
+        """Read `filters` as `consumer`. A durable consumer (the default) was declared with the stream, keeps its place
+        across subscriptions and delivers again what it did not ack; a `live` one starts at the newest message and is gone with its inbox."""
         ...
 
     def lag(self, consumer: str) -> Lag: ...

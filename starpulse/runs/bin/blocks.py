@@ -16,7 +16,6 @@ class RunsConfig(Protocol):
     board: Mapping[str, object]
     runs: tuple[RunsInstance, ...]
     producers: tuple[Producer, ...]
-    event_log_retention_days: int
 
 
 def runs_built_blocks(config: RunsConfig) -> tuple:

@@ -27,6 +27,10 @@ class HarnessSettings:
             logger.warning("harness settings: reading %s failed: %s", KEY, exc)
             return self.declared
 
+    def can_start(self, name: str) -> bool:
+        """Whether the kept config says a session can start on the harness `name`."""
+        return self.read().can_start(name)
+
     def current(self) -> Harnesses:
         """The kept config, or the declared one while none is kept; raises when the store cannot be read, so a write
         never builds on the declared config over a kept one it failed to read."""

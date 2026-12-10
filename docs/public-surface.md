@@ -27,7 +27,7 @@ internal and can change in any release.
   exports.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- `starpulse search QUERY`, read through the `similarTo` filter of the task query in `POST /graphql`: the board's tasks ranked by meaning through an instance-local index of embedded task text ([each verb](cli.md)); the index and its module are internal.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool and `backlog-task create`'s duplicate check read memory-search's task index. The task query's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of `schemas/openapi.json`: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
@@ -40,8 +40,7 @@ internal and can change in any release.
 - The config file's keys, among them
   the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
-  `criteria` and `timeout`, and the `[search]` table's optional `embeddings_url`, `model`, `token_env`,
-  `rerank_url`, `rerank_model`, `rerank_query`, `rerank_document` and `backfill` ([Config file](serving.md#config-file)),
+  `criteria` and `timeout` ([Config file](serving.md#config-file)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which the `machine_lanes` board tool returns.
@@ -61,7 +60,6 @@ when the fact holds; the actor reads the work a merged task still has (its Modif
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
 `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`.
-`starpulse_board_lane_unattributed_total` counts the `board:lanes` entries appended since `serve` started that name no actor.
 The board-flow series carry no task id: `starpulse_board_{lane_moves,created,followups,completed,reopens,sendbacks}_total{lane,type,kind,size}`
 count each lane move when it is appended (`completed` counts each entry into Done, `reopens` Done back to an open lane,
 `sendbacks` Review back to work or Ready), `starpulse_board_{cycle,merge_latency,working,lead}_seconds{type,kind,size}`
@@ -87,10 +85,10 @@ is public for the names listed here:
 - `starpulse.board`: the board the server calls directly (`Board`, `Written`, the writer, task, milestone and doc protocols, and the `NativeScan` scan), the feed the board places tasks on (`BoardFeed`, `BoardStore`, `Followed`, `Resumable`) and `CommitKeys`.
 - `starpulse.contracts`: the board (a `BoardTask` carries `acceptance_criteria` with `acceptance_checked`, `pause_reason` and `notes` beside its `description`), machine-event, CloudEvent (`CloudEvent`, the ingest's and `starpulse event emit`'s model), run-event (`RunEvent`), lane-event (`LaneEvent`), verdict-event (`VerdictEvent`), bridge-message (`BridgeMessage`, the body of every message the NATS bridge publishes), runs (`Dag`, `RecentRun`) records, their JSON Schemas, `EVENT_STREAMS` (the record of each event log stream), and `RunsSink`.
 - The `Task` model in `starpulse/contracts/task.py`, internal to StarPulse and no adapter import, defines once every field a task's requests, Events, read-model rows and responses carry. `ALIASES` maps each name a surface gives a field other than its canonical one (the create and edit bodies' `brief` is the input alias of `description`), and `tests/unit/contracts/test_task_model.py` fails when a surface names a field `Task` lacks or types one differently.
-- `starpulse.event_log`: the database event log readers tail; [Build a consumer](consumers.md) shows a reader that keeps its cursor in its own store.
+- `starpulse.event_log`: the database event log, whose entries readers consume from the events stream; [Build a consumer](consumers.md) shows a reader that keeps its place in its own consumer.
 - `starpulse.flow_metrics`: the history store, and placing a task's events on a machine.
 - `starpulse.harness_telemetry`: loading the harness file or a config in its shape and the tiers and efforts an agent profile names, and decoding Claude Code's OpenTelemetry log export.
-- `starpulse.machine_engine`: loading and validating a machine and the `Registry` of guards and actions, replaying recorded moves (`check_lanes`, `check_events`) and event traces (`conform`, `replay`, `runs`) against it, the paths and gate `bypasses` it generates, how it is described to the page and its workflows are named, and drafting one from a Mermaid state diagram (`draft_machine`).
+- `starpulse.machine_engine`: loading and validating a machine and the `Registry` of guards and actions, replaying event traces (`conform`, `replay`, `runs`) against it, the paths and gate `bypasses` it generates, how it is described to the page and its workflows are named, and drafting one from a Mermaid state diagram (`draft_machine`).
 - `starpulse.runs`: the runs instance a config file declares (`RunsInstance`).
 - `starpulse.sessions`: what an agent session did: the Activity each tool call performed (`activities`, labels with no arguments).
 - `starpulse.runtime.adapter_kit`: the test kit an adapter author runs against their work, and the helpers that serve it.
@@ -120,7 +118,6 @@ is public for the names listed here:
 - `starpulse.github.model.delivery`: `Delivery`, a stored GitHub webhook delivery, for a consumer outside the package that builds one in its tests.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
-- `starpulse.views.adapters.outbound.signal_folds`: `changed(events, after, views, since=0.0)`, the stored per-session results folded past a rowid cursor, for a sink that copies only what changed.
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
 - `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
@@ -138,6 +135,7 @@ is public for the names listed here:
 - `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
 - `starpulse.bridge.subscriber`: `Subscriber(board, rules, store, feed)`, which keeps each holding session's subscription from the log, for that test.
 - `starpulse.testing`: `until(condition, within=)`, the one bounded wait a test makes on a condition, returning as soon as it holds.
+- `starpulse.event_log.memory_stream`: `streamed()`, which gives every event log opened inside it an in-memory events stream fed from its own outbox, and `appended(log, stream)`, the entries of `stream` the log took, for a test that reads the log without a NATS server.
 
 ### Moved in 0.y
 

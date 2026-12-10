@@ -138,18 +138,17 @@ def read_lane(
 _OPENED = ("pr_opened", "ci_green", "pr_ready")
 
 
-def ran_deliver(phase: str | None, substate: str | None) -> bool:
-    """Whether the holder's deliver run is at or past an open pull request, so the task owes a `delivers` link."""
-    return phase == "review_fix" or (
-        phase == "deliver" and substate in _OPENED
-    )  # lane-rule: the deliver phase declares no role to find it by
+def ran_deliver(phase: str | None, substate: str | None, delivery: str | None) -> bool:
+    """Whether the holder's `delivery` run is at or past an open pull request, so the task owes a `delivers` link; a
+    board with no delivery phase (None) owes none."""
+    return delivery is not None and (phase == "review_fix" or (phase == delivery and substate in _OPENED))
 
 
-def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None) -> str:
+def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None, delivery: str | None) -> str:
     """What a task read says of an In Progress task whose holder ran deliver and that has no `delivers` link: its pull request is on no task read."""
     return (
         ""
-        if not ran_deliver(phase, substate) or agent.get("delivered")
+        if not ran_deliver(phase, substate, delivery) or agent.get("delivered")
         else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`command_run` of `deliver`)."
     )
 
@@ -196,7 +195,7 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "ask": agent.get("ask") or None,
         "pause_reason": agent.get("pause_reason", ""),
         "readable": agent.get("readable", ""),
-        "unlinked": _unlinked(agent, phase, substate),
+        "unlinked": _unlinked(agent, phase, substate, snapshot.get("delivery_phase")),
         "source": agent.get("source", ""),
         "follows": agent.get("follows", ""),
         "prs": [pulls.get(url, {"url": url}) for url in agent.get("prs", [])],

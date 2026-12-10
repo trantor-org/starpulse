@@ -3,9 +3,8 @@
 `api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Delivery context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
-`starpulse.runs.bin.adapter_worker`; `search` is the Search context's embedding catch-up, run by
-`starpulse.board.bin.search_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
-`github` is the webhook listener alone, run by `run_contexts` as `conformance` is;
+`starpulse.runs.bin.adapter_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
+`github` is the webhook listener alone, run by `run_contexts`;
 `contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
 
 `pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
@@ -26,6 +25,7 @@ from starpulse.event_log.event_log import use_pool_role
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
+lazy from starpulse.runtime import event_relay
 lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
 lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV
@@ -41,11 +41,9 @@ CONTEXTS = (
     "pulls",
     "scheduler",
     "runs",
-    "search",
     "board",
     *OPT_IN,
     "contexts",
-    "conformance",
     "github",
 )
 
@@ -118,6 +116,7 @@ def main(argv: list[str] | None = None) -> None:
             contract=doctor.contract,
             readiness=_readiness,
             buckets=buckets.both,
+            relay=event_relay.start,
             github_metrics=github_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
@@ -130,7 +129,7 @@ def main(argv: list[str] | None = None) -> None:
     # each context's bin reads its section of the root config, which only the runtime loads
     loader = {"discover": discover, "load": load}
 
-    if args.context in ("contexts", "conformance", "github"):
+    if args.context in ("contexts", "github"):
         from starpulse.runtime.contexts import contexts_of, run_contexts
         from starpulse.runtime.hold import announce_ready, go_event
 
@@ -157,6 +156,7 @@ def main(argv: list[str] | None = None) -> None:
             hold=hold,
             delivered=own_pull_merged,
             rooms=account_room,
+            relay=event_relay.start,
         )
     if args.context == "runs":
         from starpulse.runs.bin import runs_worker
@@ -169,9 +169,9 @@ def main(argv: list[str] | None = None) -> None:
             **loader,
             run_adapters=run_adapters,
             worker_board=worker_board,
-            history_store=history_store,
             state_bucket=buckets.state,
             hold=hold,
+            relay=event_relay.start,
         )
     if (
         args.context in OPT_IN
@@ -189,11 +189,8 @@ def main(argv: list[str] | None = None) -> None:
             worker_board=worker_board,
             state_bucket=buckets.state,
             hold=hold,
+            relay=event_relay.start,
         )
-    if args.context == "search":
-        from starpulse.board.bin import search_worker
-
-        return search_worker.main(argv, parser, **loader, hold=hold)
     if args.context == "board":
         from starpulse.board.bin import board_worker
         from starpulse.runtime import buckets
@@ -204,7 +201,7 @@ def main(argv: list[str] | None = None) -> None:
 
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
-            followers=lambda parser, config: feed_followers(run_adapters(parser, config), buckets.state(config)), hold=hold,
+            followers=lambda parser, config: feed_followers(run_adapters(parser, config), buckets.state(config)), hold=hold, relay=event_relay.start,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
     from starpulse.pulls.bin import pulls_worker
@@ -225,6 +222,7 @@ def main(argv: list[str] | None = None) -> None:
         history_store=history_store,
         start_delivery=partial(start_delivery, base=args.config.parent if args.config else Path.cwd()),
         buckets=buckets.both,
+        relay=event_relay.start,
         hold=hold,
         go=go_event(os.environ),
         prepared=lambda: announce_ready(os.environ),

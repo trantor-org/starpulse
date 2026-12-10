@@ -3,33 +3,31 @@
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, String, bindparam, delete, insert, or_, select, type_coerce
+from sqlalchemy import Connection, Engine, bindparam, delete, insert, select
 
 from starpulse.contracts.adapters import TaskKeys
+from starpulse.event_log import readers
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.readmodel import card_fields, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row, fold_into
 from starpulse.event_log.readmodel.machine_fold import Placer, agent_of, columns_of, event_of
-from starpulse.event_log.readmodel.search_row import SearchIndex, index_row
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import events
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import EventLog, Tail
+    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.reader import Reader
+    from starpulse.event_log.wake import StopEvent
 lazy from starpulse.event_log.events import STREAM
 
 CHECKPOINT = "read-model:tasks"
-#: How far the projector has folded `machine:events` into `machine_tasks`; it commits with each batch's rows.
+#: The checkpoint an earlier release kept the machine fold's position under; the fold is a consumer of the events stream now.
 MACHINE_CHECKPOINT = "read-model:machine-tasks"
-#: How far the search index holds the read model, apart from `CHECKPOINT`: any process may fold a row, and only the one
-#: holding the index writes its search row. The name carries the lane rule, so a rule change reindexes every row.
-SEARCH_CHECKPOINT = "read-model:search-comments"
 BATCH = 500
 #: How long a pass over every task leaves the write lock free between batches: longer than SQLite's longest busy-retry
 #: sleep, so a waiting writer takes it. With no gap, a writer retrying on a timer meets the next batch every time.
@@ -44,7 +42,6 @@ class Projector:
         self,
         engine: Engine,
         store: EventStore,
-        search: SearchIndex | None = None,
         *,
         log: EventLog | None = None,
         drawn: Mapping[str, dict] | None = None,
@@ -53,42 +50,34 @@ class Projector:
     ) -> None:
         self._engine = engine
         self._store = store
-        self._search = search
         self._log = log
         self._keys = keys
         self._drawn = drawn
         #: The roles a card's phase and open-dependency count read: the board's own, unless given. None with no board drawn.
         self._roles = roles or (StateRoles.of_drawn(drawn["board"]) if drawn and "board" in drawn else None)
         self._checkpoints = Checkpoints(engine)
+        self._reader: Reader | None = None
 
     def catch_up(self) -> int:
-        """Fold every Task Event and machine event appended since the last checkpoints and index the rows for search; the
-        number of Task Events folded."""
+        """Fold every Task Event and machine event appended since the last checkpoints; the number of Task Events folded."""
         folded = self.fold_tasks()
         self.fold_machines()
-        self.index()
         return folded
 
     def fold_tasks(self) -> int:
         """Fold every Task Event appended since the last checkpoint; the number folded, so a new Task's row waits for
-        no machine fold or search index.
+        no machine fold.
 
         Each batch commits its rows and the checkpoint together, so a stop between batches resumes at the next Event
         and a stop inside one folds nothing.
         """
         return self._fold_tasks()
 
-    def index(self) -> None:
-        """Make the search index hold every row folded since it last did; nothing without a search index."""
-        if self._search is not None:
-            self._index_changed()
-
     def rebuild(self, tasks: Collection[str]) -> list[str]:
         """Replay: replace each named Task's row with one folded from its whole History; the Tasks replaced.
 
         The one fold that starts from a Task's first Event, run only by `starpulse replay` for an operator. It reads and
-        saves under the write lock, so no Event folds between the two, and it touches no checkpoint and no other Task. Given a
-        search index, it reindexes each replaced row in the same transaction.
+        saves under the write lock, so no Event folds between the two, and it touches no checkpoint and no other Task.
         """
         held: dict[str, tuple[Row | None, int]] = {}
         with self._engine.begin() as db:
@@ -99,10 +88,6 @@ class Projector:
             rows.save_all(db, held, replaced=held)
             replaced = _keys(held)
             self._restate(db, replaced)
-            if self._search is not None:  # a replayed row folds to no later position, so the search checkpoint skips it
-                for row, _ in held.values():
-                    if row is not None:
-                        index_row(self._search, db, row, states)
         return sorted(replaced)
 
     def restate_all(self) -> None:
@@ -122,11 +107,6 @@ class Projector:
 
     def _restate(self, db: Connection, folded: Collection[str]) -> None:
         card_fields.restate_phase(db, folded, self._drawn, self._roles)
-
-    def _tail(self, after: int) -> Tail:
-        from starpulse.event_log.event_log import Tail  # noqa: PLC0415 - the log's stack loads when a log opens
-
-        return Tail(self._log, STREAM, after=after, batch=BATCH)
 
     def _fold_tasks(self) -> int:
         """Fold every Task Event past the checkpoint, a batch at a time; the number folded."""
@@ -160,47 +140,47 @@ class Projector:
         return folded
 
     def fold_machines(self) -> None:
-        """Fold every `machine:events` entry past the machine checkpoint into `machine_tasks`, a batch at a time."""
-        if self._log is None or self._drawn is None:
-            return
-        position, _ = self._checkpoints.load(MACHINE_CHECKPOINT)
-        tail = self._tail(position or 0)
-        while batch := tail.poll_json():
-            placed: dict[tuple[str, str], tuple[dict, int]] = {}
-            with self._engine.begin() as db:
-                self._place(batch, placed, lambda *key: self._load_machine(db, *key))
-                self._save_machines(db, placed)
-                card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
-                self._checkpoints.save(MACHINE_CHECKPOINT, batch[-1][0], conn=db)
+        """Fold every `machine:events` entry the projector's reader has been given into `machine_tasks`, a batch at a time."""
+        if self._follows_machines():
+            self._machine_reader().catch_up_batches(self._fold_machine_batch)
 
-    def place_through(self, db: Connection, machine: str, key: str, through: int) -> None:
-        """Place on its row, and on its card's phase, each `machine:events` entry of one task (or run) `key` that the fold
-        has not, through entry `through`: what an ingest saves in the transaction that appends `through`, so a card's phase
-        never waits on the fold. `db` is that transaction. An append holds the write lock; a resend that appends nothing holds
-        a snapshot SQLite refuses to write over once another commits, so a row is never saved from a stale read. The fold's
-        checkpoint stays put and the row's `seq` makes it skip what is placed here.
+    def follow_machines(self, stop: StopEvent) -> None:
+        """Fold each `machine:events` entry as it arrives, until `stop`."""
+        if self._follows_machines():
+            self._machine_reader().run_batches(self._fold_machine_batch, stop)
 
-        The entries before `through` that the fold has not reached place first, so a step another writer appended is not
-        left out of the trail by one placed ahead of it. Nothing for a projector built with no machines.
+    def _follows_machines(self) -> bool:
+        """Whether this projector draws machines and its log has the events stream to read them from."""
+        return self._log is not None and self._log.stream is not None and self._drawn is not None
+
+    def _machine_reader(self) -> Reader:
+        assert self._log is not None
+        if self._reader is None:
+            self._reader = self._log.read(readers.PROJECTOR, [STREAM])
+        return self._reader
+
+    def _fold_machine_batch(self, batch: Sequence[Entry]) -> None:
+        """Place and save one batch in one transaction; the reader acks it once this returns."""
+        placed: dict[tuple[str, str], tuple[dict, int]] = {}
+        with self._engine.begin() as db:
+            self._place(
+                [(entry.id, entry.fields) for entry in batch], placed, lambda *key: self._load_machine(db, *key)
+            )
+            self._save_machines(db, placed)
+            card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
+
+    def place_through(self, db: Connection, fields: Mapping[str, Any], through: int) -> None:
+        """Place the `machine:events` entry `through`, whose `fields` an ingest appends in the transaction `db`, on its
+        task's (or run's) row and on its card's phase, so a card's phase never waits on the fold. An append holds the
+        write lock; a resend that appends nothing holds a snapshot SQLite refuses to write over once another commits, so
+        a row is never saved from a stale read. The row's `seq` makes the fold skip the entry when it arrives; an entry
+        of that task another writer appended just before and the fold has not reached is left out of the trail, as the
+        fold skips what is at or before the row's `seq`. Nothing for a projector built with no machines.
         """
         if self._drawn is None:
             return
-        fields = events.c.fields
-        position, _ = self._checkpoints.load(MACHINE_CHECKPOINT, conn=db)
-        _, seq = self._load_machine(db, machine, key)
-        unplaced = select(events.c.id, type_coerce(fields, String).label("fields")).where(
-            events.c.stream == STREAM,
-            events.c.id > max(position or 0, seq),
-            events.c.id <= through,
-            fields["machine"].as_string() == machine,
-            or_(fields["task"].as_string() == key, fields["run"].as_string() == key),
-        )
         placed: dict[tuple[str, str], tuple[dict, int]] = {}
-        self._place(
-            [(row.id, row.fields) for row in db.execute(unplaced.order_by(events.c.id))],
-            placed,
-            lambda *at: self._load_machine(db, *at),
-        )
+        self._place([(through, fields)], placed, lambda *at: self._load_machine(db, *at))
         self._save_machines(db, placed)
         card_fields.restate_phase(db, {task for _, task in placed}, self._drawn, self._roles)
 
@@ -212,7 +192,7 @@ class Projector:
 
     def _place(
         self,
-        batch: Sequence[tuple[int, str]],
+        batch: Sequence[tuple[int, Mapping[str, Any]]],
         touched: dict[tuple[str, str], tuple[dict, int]],
         load: Callable[..., tuple[dict | None, int]],
     ) -> None:
@@ -251,7 +231,9 @@ class Projector:
             ),
             values,
         )
-        db.execute(insert(machine_tasks).values(task_id=named), values)
+        kept = [value for value, (agent, _) in zip(values, placed.values(), strict=True) if not agent.get("gone")]
+        if kept:
+            db.execute(insert(machine_tasks).values(task_id=named), kept)
 
     @staticmethod
     def _load_machine(db: Connection, machine: str, task: str) -> tuple[dict | None, int]:
@@ -262,21 +244,6 @@ class Projector:
             )
         ).first()
         return (agent_of(machine, task, row), row.seq) if row else (None, 0)
-
-    def _index_changed(self) -> None:
-        """Make the search index hold every row folded since it last did, by whichever process folded it."""
-        position, _ = self._checkpoints.load(SEARCH_CHECKPOINT)
-        while batch := self._read_after(position or 0):
-            position = batch[-1][1]
-            with self._engine.begin() as db:
-                states = state_index(db, TASK_MACHINE)
-                for row, _ in batch:
-                    index_row(self._search, db, row, states)
-                self._checkpoints.save(SEARCH_CHECKPOINT, position, conn=db)
-
-    def _read_after(self, position: int) -> list[tuple[dict, int]]:
-        with self._engine.connect() as db:
-            return rows.after(db, position, BATCH)
 
 
 def _keys(held: Mapping[str, tuple[Row | None, int]]) -> list[str]:

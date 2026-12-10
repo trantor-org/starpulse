@@ -1,21 +1,25 @@
-"""The key-value buckets of the NATS server `serve` supervises, as the workers and the page open them; with `[bridge] enabled = false` there is no server, and each bucket is `Absent`."""
+"""The key-value buckets of the NATS server `serve` supervises, as the workers and the page open them."""
 
 from typing import Any
 
 from starpulse.bridge.bucket import JetStreamBucket
-from starpulse.event_log.bucket import SAVED, SAVED_TTL_S, STATE, Absent, Bucket
+from starpulse.event_log.bucket import LEDGERS, LEDGERS_TTL_S, SAVED, SAVED_TTL_S, STATE, Bucket
 
 
-def _url(config: Any) -> str:
+def url(config: Any) -> str:
     return f"nats://127.0.0.1:{config.bridge.port}"
 
 
 def state(config: Any) -> Bucket:
-    return JetStreamBucket(_url(config), STATE) if config.bridge.enabled else Absent()
+    return JetStreamBucket(url(config), STATE)
 
 
 def saved(config: Any) -> Bucket:
-    return JetStreamBucket(_url(config), SAVED, ttl=SAVED_TTL_S) if config.bridge.enabled else Absent()
+    return JetStreamBucket(url(config), SAVED, ttl=SAVED_TTL_S)
+
+
+def ledgers(config: Any) -> Bucket:
+    return JetStreamBucket(url(config), LEDGERS, ttl=LEDGERS_TTL_S)
 
 
 def both(config: Any) -> tuple[Bucket, Bucket]:

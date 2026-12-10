@@ -39,9 +39,6 @@ class ActorFacts:
     def record(self, url: str) -> dict[str, Any] | None:
         return self._actor._record(url)
 
-    def closing(self, url: str) -> Sequence[str] | None:
-        return self._actor._closing_comments(url)
-
     def own_prs(self, agent: dict[str, Any]) -> list[str]:
         return self._actor._own_prs(agent)
 
@@ -118,6 +115,10 @@ class ActorFacts:
 
     def open_dependencies(self) -> list[dict[str, Any]]:
         return self._actor._feed.open_tasks({"dependencies"})
+
+    @property
+    def delivery_phase(self) -> str | None:
+        return self._actor._feed.delivery_phase
 
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None:
         return self._actor._feed.machine_task(phase, name)

@@ -1,8 +1,8 @@
-"""Workflows known only from CloudEvents pushed to the ingest: their latest run, and a step graph learned from the steps reported.
+"""Workflows known only from CloudEvents pushed to the ingest: their latest run, and a step graph built from the steps reported.
 
 A pushed workflow has no listing to read its steps from, so each step an entry names joins the graph, with the
-steps it said it waits on. The graph is kept in the history store, so after a restart the workflow is drawn with
-its steps, not started, until the next run reports them again. A step that has never run is not drawn.
+steps it said it waits on. The graph lives in memory and in the saved snapshot (`resume`); with no snapshot it is rebuilt from the steps the
+replayed entries and the next run report. A step that has never run is not drawn.
 
 Entries arrive on the one reader thread; the lock only keeps what `save` writes whole. The feed holds the
 page-facing state, and the workflows with the cursor they reflect are saved in the event log (`resume`), so a restart
@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import Any, Protocol, get_args
+from typing import Any, get_args
 
 from pydantic import BaseModel
 
@@ -27,16 +27,6 @@ from starpulse.runs.model import run_events
 __all__ = ["PUSHED_INSTANCE", "PushRuns"]
 
 logger = logging.getLogger(__name__)
-
-
-class GraphStore(Protocol):
-    """Where learned steps persist: the history store."""
-
-    def record_step(self, workflow: str, step: str, depends: list[str] | None) -> None: ...
-
-    def learned_graphs(self) -> dict[str, dict[str, list[str]]]: ...
-
-    def forget_workflow(self, workflow: str) -> None: ...
 
 
 class PushedRunsSnapshot(BaseModel):
@@ -85,6 +75,8 @@ def _decode(fields: dict) -> _Entry | None:
     return entry if entry.event in run_events.EVENTS and entry.status in get_args(RunStatus) and well_formed else None
 
 
+#: How long a pushed workflow whose last run is older stays on the page.
+RETENTION = 30 * 86400
 #: The statuses of a step that is not over.
 _UNSETTLED = {"not_started", "queued", "running"}
 
@@ -111,7 +103,7 @@ def _outcomes(step: dict, status: str) -> list[str]:
 
 
 def _dag(name: str, steps: dict[str, list[str]]) -> dict[str, Any]:
-    """A workflow with no run yet, drawn with the steps it has learned."""
+    """A workflow with no run yet, drawn with `steps`."""
     return {
         "name": name,
         "status": "not_started",
@@ -131,15 +123,13 @@ class PushRuns:
     def __init__(
         self,
         runs: InstanceRuns,
-        store: GraphStore | None,
         retention: float | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._retention = retention
         self._clock = clock
         self._runs = runs
-        self._store = store
-        self._dags = {name: _dag(name, steps) for name, steps in (store.learned_graphs() if store else {}).items()}
+        self._dags: dict[str, dict[str, Any]] = {}
         self._replay_end: int | None = None
         self._configured: Collection[str] | None = None
         self._lock = threading.Lock()
@@ -154,7 +144,7 @@ class PushRuns:
 
     def _expire(self) -> None:
         """Drop the workflows whose last run started or ended longer ago than the retention: the log no longer holds
-        their entries, so nothing can move them again. A workflow with no run keeps its learned steps."""
+        their entries, so nothing can move them again. A workflow with no run is kept."""
         if self._retention is None:
             return
         floor = iso_utc(self._clock() - self._retention)
@@ -163,9 +153,9 @@ class PushRuns:
         self._drop(old)
 
     def drop_unconfigured(self, instances: Collection[str]) -> None:
-        """Drop the workflows named `<instance>/<workflow>` whose instance is not in `instances`, with their learned
-        steps: a retired producer never pushes again. A bare name is no instance's to drop. `resume` drops again, as
-        the saved workflows it restores may name a retired one."""
+        """Drop the workflows named `<instance>/<workflow>` whose instance is not in `instances`, with them: a retired
+        producer never pushes again. A bare name is no instance's to drop. `resume` drops again, as the saved
+        workflows it restores may name a retired one."""
         self._configured = instances
         with self._lock:
             old = [name for name in self._dags if "/" in name and name.split("/", 1)[0] not in instances]
@@ -182,12 +172,6 @@ class PushRuns:
             self._pruned += 1
             self._saved = -1
         self._unsaved.set()
-        for name in old:
-            if self._store:  # else a restart draws it again from its learned steps
-                try:
-                    self._store.forget_workflow(name)
-                except Exception as exc:  # the store is down; the workflow is dropped from the page all the same
-                    logger.warning("StarPulse: cannot forget the learned steps of %s: %s", name, exc)
 
     def _publish(self) -> None:
         self._expire()
@@ -211,24 +195,20 @@ class PushRuns:
             self._replay_end = None
             self._publish()
 
-    def resume(self, store: BoardStore, stream: str, retained: Callable[[int], bool]) -> int | None:
-        """Restore the workflows `store` saved for `stream` and return the position to read the stream after, else None.
+    def resume(self, store: BoardStore, stream: str) -> int | None:
+        """Restore the workflows `store` saved for `stream` and return the position they reflect, else None.
 
-        None means the reader replays what the stream retains: nothing was saved, `retained(position)` says the stream
-        no longer holds every entry after the saved position, or the saved state is not one this reader can read
-        (it no longer validates as a `PushedRunsSnapshot`). The workflows are saved to `store` under `stream` from now on
-        (`save`, `keep_saved`).
+        None means nothing was saved, or the saved state is not one this reader can read (it no longer validates as a
+        `PushedRunsSnapshot`): the workflows start empty and fill as entries arrive. The workflows are saved to `store`
+        under `stream` from now on (`save`, `keep_saved`).
         """
         self._store_at = (store, stream)
         position, snapshot = store.load(stream, PushedRunsSnapshot)
         if position is None:
-            logger.warning("StarPulse: replaying %s: no saved pushed runs", stream)
-            return None
-        if not retained(position):
-            logger.warning("StarPulse: replaying %s: cursor %s is no longer retained", stream, position)
+            logger.warning("StarPulse: starting %s with no saved pushed runs", stream)
             return None
         if snapshot is None:
-            logger.warning("StarPulse: replaying %s: the saved pushed runs cannot be read", stream)
+            logger.warning("StarPulse: starting %s with its saved pushed runs unreadable", stream)
             return None
         with self._lock:
             # a workflow saved before `rerun` joined the `Dag` contract lacks it, and the page refuses the whole instance
@@ -251,26 +231,38 @@ class PushRuns:
             for name in gone:
                 del self._dags[name]
             self._pruned += 1
-            self._saved = -1  # the saved snapshot still holds them; the next save writes this state at the same position
+            self._saved = (
+                -1
+            )  # the saved snapshot still holds them; the next save writes this state at the same position
         self._unsaved.set()
         self._publish()
 
     def save(self) -> None:
+        """`checkpoint`, except that a store that cannot be written is logged and the save is armed again: the workflows
+        still draw and the next debounce retries."""
+        try:
+            self.checkpoint()
+        except Exception as exc:
+            logger.warning(
+                "StarPulse: cannot save the pushed runs of %s: %s", self._store_at and self._store_at[1], exc
+            )
+            self._unsaved.set()
+
+    def checkpoint(self) -> None:
         """Write the workflows and the position they reflect to the store `resume` was given, unless nothing was read
-        since the last save. A store that cannot be written is logged and the save is armed again."""
+        since the last write. A store that cannot be written raises, so the reader acks no entry the store lacks."""
         if self._store_at is None:
             return
         store, stream = self._store_at
         with self._lock:
-            seen, dags, pruned = (self._seen, dict(self._dags), self._pruned)  # a workflow is replaced, never changed in place
+            seen, dags, pruned = (
+                self._seen,
+                dict(self._dags),
+                self._pruned,
+            )  # a workflow is replaced, never changed in place
         if seen == self._saved:
             return
-        try:
-            store.save(stream, seen, PushedRunsSnapshot(dags=dags))
-        except Exception as exc:  # the store is down; the workflows still draw and the next debounce retries
-            logger.warning("StarPulse: cannot save the pushed runs of %s: %s", stream, exc)
-            self._unsaved.set()
-            return
+        store.save(stream, seen, PushedRunsSnapshot(dags=dags))
         with self._lock:
             if self._pruned == pruned:  # a prune since the copy left the saved state behind; the next save writes it
                 self._saved = seen
@@ -308,8 +300,6 @@ class PushRuns:
 
     def _report_step(self, dag: dict, name: str, depends: list[str] | None, status: str) -> None:
         """Set a step's status and, when the entry names them, its dependencies; a step not yet known joins the graph."""
-        if self._store:
-            self._store.record_step(dag["name"], name, depends)
         steps = [
             {
                 **step,

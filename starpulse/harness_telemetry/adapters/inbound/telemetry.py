@@ -18,21 +18,30 @@ import importlib
 import json
 import logging
 import re
-from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE, Signal, main_thread_source
-from starpulse.harness_telemetry.adapters.inbound.otlp import BRANCH, _attributes, _epoch, _records
-from starpulse.harness_telemetry.model.activity import SHELLS, activities, elide_heredocs, paths
+from starpulse.harness_telemetry.adapters.inbound.otlp import (
+    BRANCH,
+    _attributes,
+    _epoch,
+    _records,
+)
+from starpulse.harness_telemetry.model.activity import (
+    SHELLS,
+    activities,
+    elide_heredocs,
+    paths,
+)
 from starpulse.harness_telemetry.model.intent_classification import intent_label
 
-if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+if TYPE_CHECKING:  # annotation only: the ledger opens the database stack
+    from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 lazy from sqlalchemy.exc import SQLAlchemyError
 
-lazy from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
+lazy from starpulse.event_log.stream import Unavailable
 lazy from starpulse.harness_telemetry.adapters.outbound import step_seconds
 
 __all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]
@@ -307,38 +316,28 @@ def signals(
 
 
 class TelemetryLog:
-    """Where the adapters put the signals an export gave: each export advances its sessions' folds in the event log
-    (`SessionLedger`), and no signal is kept past it.
+    """Where the adapters put the signals an export gave: each export advances its sessions' ledgers (`SessionLedger`),
+    and no signal is kept past it.
 
-    `publish` fails open like the log: a store that cannot be written drops the export's signals, never the export. A
-    replayed export changes no fold.
+    `publish` raises the store's error, so the intake consumer delivers the export again. A replayed export changes no
+    ledger.
     """
 
-    def __init__(self, log: EventLog) -> None:
-        self._events = log
+    def __init__(self, ledger: SessionLedger) -> None:
+        self._ledger = ledger
 
     def publish(self, found: Iterable[Signal]) -> None:
-        found = list(found)
-        try:
-            step_seconds.unassigned(self._ledger().apply(found))
-        except SQLAlchemyError:
-            for harness, count in Counter(signal.harness for signal in found).items():
-                step_seconds.dropped(harness, count)
-            log.warning("session folds unwritable; dropping signals", exc_info=True)
+        step_seconds.unassigned(self._ledger.apply(list(found)))
 
     def close(self, harness: str, session: str) -> None:
         """Store the case `session` left open as an unfinished Trace; fails open like `publish`."""
         try:
-            self._ledger().close(harness, session)
-        except SQLAlchemyError:
+            self._ledger.close(harness, session)
+        except SQLAlchemyError, Unavailable:
             step_seconds.dropped(harness)
             log.warning("session ledger unwritable; its open case is not stored", exc_info=True)
 
-    def _ledger(self):
 
-        return SessionLedger(self._events)
-
-
-def telemetry_log(log: EventLog) -> TelemetryLog:
-    """The `TelemetryLog` of the event log `log`."""
-    return TelemetryLog(log)
+def telemetry_log(ledger: SessionLedger) -> TelemetryLog:
+    """The `TelemetryLog` that advances `ledger`."""
+    return TelemetryLog(ledger)

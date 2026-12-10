@@ -36,7 +36,7 @@ def parents_of(name: str, documents: Documents) -> list[dict[str, Any]]:
     return held + [{"machine": parent, "state": ""} for parent in declared if parent not in linked]
 
 
-def record(name: str, documents: Documents, policies: Mapping[str, Any]) -> dict[str, Any]:
+def record(name: str, documents: Documents) -> dict[str, Any]:
     """`name`'s document in the structured shape, its `skill` that of the first parent link naming one."""
     doc = documents[name]
     parents = parents_of(name, documents)
@@ -49,7 +49,6 @@ def record(name: str, documents: Documents, policies: Mapping[str, Any]) -> dict
         "transitions": _rows(doc["events"], "event"),
         "writers": _rows(doc.get("writers", {}), "event"),
         "launches": [{"name": launch, **declared} for launch, declared in doc.get("launches", {}).items()],
-        "policies": dict(policies),
         "parents": parents,
         "children": [_link(link, link["machine"]) for link in doc.get("submachines", ())],
         "layout": {key: doc[key] for key in _LAYOUT if key in doc},

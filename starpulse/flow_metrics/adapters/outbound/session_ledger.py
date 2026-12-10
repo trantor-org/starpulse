@@ -1,124 +1,65 @@
-"""The sessions' folds as the event log keeps them: `signal_folds`, advanced one export at a time.
+"""The sessions' ledgers, advanced one export at a time and kept in a JetStream key-value bucket.
 
-A session has three rows there: its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export reads), the
-`cost` result the views combine, and `calls`, the totals the session series count
-(`flow_metrics.model.steps.session_totals`), rewritten together with each export that touches it. No per-step result is
-stored. Each rewrite carries a new revision in `folded_through`, taken from one counter in the checkpoints under the write
-lock, so a reader holding the revision it last saw finds every session an export advanced since.
+A session's key (`harness.session`) holds its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export
+reads: the carry, the tail of signals not yet settled and what the settled stretch adds up to), and the `cost` and `calls`
+results the series have counted so far (`counted`, `counted_calls`). No per-step result is stored. The value is
+compressed JSON, so a long tail stays under the server's message limit, and the bucket expires a key 30 days after its
+last put: a session that ends is not deleted, because one resumed under the same id (one in ten is) must find the ledger
+it ended with.
 
-An export reads its session's fold in one snapshot and folds without the store's write lock, so the store's other writers
-go on meanwhile; it takes that lock (`BEGIN IMMEDIATE`) only to write. Instead the exports and `close`s of a process take
-turns, so each folds what the last one stored and a session's arrive in order; all of them come from the one process that
-runs the receiver.
+An export is folded by the OTel intake's `session-ledger` consumer (`intake.otel`), one at a time and in the order
+published; a session's end (`close`) takes the same lock. It reads the session's key, folds, and writes in this order: the Traces and the Model steps' Stays in the event
+log (one transaction), then the key, then the series, and only then does the consumer ack. A crash before the ack has the
+export delivered again; it folds against the key as it was, so the ledger drops the signals it already holds by key. The
+one window is a crash between the event log's write and the key's: its steps are given to their Stays again. A crash
+between the key's write and the series' leaves the series short by that export's growth, for good: the delivery again
+folds against the new key and counts nothing, and a series that only rises is not rewound.
 
-The lists of a fold that grow are kept apart, in `signal_fold_parts`, so a fold writes what it added
-rather than rewriting them whole: the ledger's signals not yet settled (`tail`) and its settled step rows (`ledger`). A
-part is the slice of such a list one fold added, under that fold's revision; the list is its parts in revision order,
-then what the `signal_folds` row holds. A fold rewrites a part only to change or drop what it holds. The fold that first
-settles rows bills them and keeps their totals in the `ledger` row, bound or not, and drops the `ledger` parts it read
-(rows a release before stored); from then on an export reads and stores no settled `ledger` part.
-
-The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); `close` settles the whole
-tail and writes the case still open, marked unfinished, when its session ends. It also adds each Model step the
-export brought, and each compaction of a bound session, to its task's Trajectory points
-(`flow_metrics.adapters.outbound.stays`), once: the `ledger` row keeps under `given` the steps past its settle cut it
-already gave out, and under `pending` those no task took, so a later export that names one gives it once.
+The same write stores the Trace of each case the export ended (`flow_metrics.model.traces`); an `ended` export settles
+the whole tail and writes the case still open, marked unfinished. It also adds each Model step the export brought, and
+each compaction of a bound session, to its task's Trajectory points (`flow_metrics.adapters.outbound.stays`), once: the
+ledger keeps under `given` the steps past its settle cut it already gave out, and under `pending` those no task took, so a
+later export that names one gives it once.
 """
 
+import json
 import logging
 import threading
-import time
+import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from itertools import chain
 from typing import Any, NamedTuple
-
-from sqlalchemy import Connection, Select, bindparam, delete, insert, select, update
-from sqlalchemy.dialects import sqlite
-from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.tables import checkpoints, signal_fold_parts, signal_folds
 from starpulse.flow_metrics.adapters.outbound import stays, traces
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
 from starpulse.flow_metrics.model.traces import cases_of
 
-__all__ = ["LEDGER", "REVISION", "VIEWS", "SessionLedger", "folded_past"]
+__all__ = ["Counting", "SessionLedger", "decode", "encode", "key_of"]
 
 log = logging.getLogger(__name__)
 
-#: Held by the one export or `close` folding, from the read of its session's fold to the write of it.
-_TURN = threading.Lock()
+#: One advance at a time in a process: an export's fold and a session's end read and write the same key.
+_ADVANCING = threading.Lock()
 
-#: The checkpoint counting the writes of `signal_folds`, as its position; the highest `folded_through` of any row.
-REVISION = "signal-folds:revision"
-#: The view that holds a session's ledger state, and the views its results are kept under.
-LEDGER = "ledger"
-VIEWS = ("calls", "cost")
-#: The parts view holding the ledger's signals not yet settled.
-TAIL = "tail"
-_KEYS: dict[str, Callable[[dict[str, Any]], str]] = {
-    TAIL: lambda signal: signal["key"],
-    LEDGER: lambda row: row["step"]["key"],
-}
-
-_PARTS = (
-    select(signal_fold_parts.c.view, signal_fold_parts.c.part, signal_fold_parts.c.result)
-    .where(
-        signal_fold_parts.c.view.in_(bindparam("views", expanding=True)),
-        signal_fold_parts.c.harness == bindparam("harness"),
-        signal_fold_parts.c.session == bindparam("session"),
-    )
-    .order_by(signal_fold_parts.c.part)
-)
+#: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.
+Counting = Callable[[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any]], None]
 
 
-def _parts(db: Connection, harness: str, session: str, billed: bool) -> dict[str, dict[int, list[dict[str, Any]]]]:
-    """The parts a fold of the session may change: its settled `ledger` ones only until its fold has `billed` them."""
-    held: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(dict)
-
-    def read(*views: str) -> None:
-        for row in db.execute(_PARTS, {"views": views, "harness": harness, "session": session}):
-            held[row.view][row.part] = row.result
-
-    read(*((TAIL,) if billed else (LEDGER, TAIL)))
-    return held
+def key_of(harness: str, session: str) -> str:
+    return f"{harness}.{session}"
 
 
-def _store(
-    db: Connection, view: str, harness: str, session: str, held: dict[int, list[dict[str, Any]]], items: list, part: int
-) -> None:
-    key = _KEYS[view]
-    new, placed = {key(item): item for item in items}, set()
-    where = (signal_fold_parts.c.view == view, signal_fold_parts.c.harness == harness)
-    for number, old in held.items():
-        kept = [new[key(item)] for item in old if key(item) in new]
-        placed.update(key(item) for item in kept)
-        this = (*where, signal_fold_parts.c.session == session, signal_fold_parts.c.part == number)
-        if not kept:
-            db.execute(delete(signal_fold_parts).where(*this))
-        elif kept != old:
-            db.execute(update(signal_fold_parts).where(*this).values(result=kept))
-    if fresh := [item for item in items if key(item) not in placed]:
-        db.execute(
-            insert(signal_fold_parts).values(view=view, harness=harness, session=session, part=part, result=fresh)
-        )
+def encode(held: dict[str, Any]) -> bytes:
+    return zlib.compress(json.dumps(held).encode(), 1)
 
 
-def folded_past(view: str, cursor: int, through: int, *columns: str) -> Select:
-    """The `view` folds written after revision `cursor` up to `through`, oldest first, read by the index on both."""
-    return (
-        select(*(signal_folds.c[name] for name in columns))
-        .where(
-            signal_folds.c.view == view,
-            signal_folds.c.folded_through > cursor,
-            signal_folds.c.folded_through <= through,
-        )
-        .order_by(signal_folds.c.folded_through)
-    )
+def decode(value: bytes) -> dict[str, Any]:
+    return json.loads(zlib.decompress(value))
 
 
 class _Fold(NamedTuple):
@@ -128,52 +69,55 @@ class _Fold(NamedTuple):
     taken: list[dict[str, Any]]
     untaken: list[dict[str, Any]]
     compacted: tuple[float, ...]
-    grown: dict[str, list]
-    results: dict[str, Any]
+    held: dict[str, Any]
+    """What the session's key holds from now on."""
 
 
 class SessionLedger:
-    """Advances the folds of the sessions an export names."""
+    """Advances the ledgers of the sessions an export names."""
 
-    def __init__(self, events: EventLog) -> None:
-        self._engine = events.engine
+    def __init__(self, events: EventLog, ledgers: Bucket, counting: Counting | None = None) -> None:
+        self._events = events
+        self._ledgers = ledgers
+        self._counting = counting
 
     def apply(self, found: Iterable[Signal]) -> list[dict[str, Any]]:
-        """Fold `found` into the folds of each session it names, adding each Model step new to them to its task's
+        """Fold `found` into the ledger of each session it names, adding each Model step new to them to its task's
         Stays; return the new steps no Stay takes, as they name no task. A session whose fold raises is logged and
-        keeps its stored folds; a database error raises."""
+        keeps its stored ledger; a database or bucket error raises."""
         sessions: dict[tuple[str, str], list[Signal]] = defaultdict(list)
         for signal in found:
             sessions[signal.harness, signal.session].append(signal)
         untaken: list[dict[str, Any]] = []
         for (harness, session), batch in sessions.items():
-            try:
-                untaken += self._advance(harness, session, batch)
-            except SQLAlchemyError:
-                raise
-            except Exception:
-                log.exception("fold of %s session %s failed", harness, session)
+            untaken += self.advance(harness, session, batch)
         return untaken
 
     def close(self, harness: str, session: str) -> None:
-        """Settle the whole tail of the session that ended and store the case it left open as an unfinished Trace. Raises
-        when the database does."""
-        self._advance(harness, session, [], ended=True)
+        """Settle the whole tail of `session`, which ended, so the case it left open is stored as unfinished."""
+        self.advance(harness, session, [], ended=True)
 
-    def _advance(self, harness: str, session: str, batch: list[Signal], ended: bool = False) -> list[dict[str, Any]]:
-        this = (signal_folds.c.view == LEDGER, signal_folds.c.harness == harness, signal_folds.c.session == session)
-        with _TURN, self._engine.connect() as db:
-            db.exec_driver_sql("BEGIN")  # one snapshot of the session's fold
-            held = db.execute(
-                select(signal_folds.c.first_at, signal_folds.c.last_at, signal_folds.c.result).where(*this)
-            ).first()
-            if ended and not held:
-                return []
+    def advance(self, harness: str, session: str, batch: list[Signal], ended: bool = False) -> list[dict[str, Any]]:
+        """Fold `batch`, the signals an export brought of one session, into its ledger, settling the whole tail when the
+        session `ended`; return the new steps no Stay takes. A fold that raises is logged and leaves the ledger as it was;
+        a database or bucket error raises, so the export is delivered again."""
+        with _ADVANCING:
+            return self._advance(harness, session, batch, ended)
+
+    def _advance(self, harness: str, session: str, batch: list[Signal], ended: bool) -> list[dict[str, Any]]:
+        key = key_of(harness, session)
+        value = self._ledgers.get(key)
+        held = decode(value) if value else None
+        if ended and not held:
+            return []
+        with self._events.engine.connect() as db:
             bound = session_tasks.bound(db, harness, session)[0]
-            parts = _parts(db, harness, session, bool(held and "done" in held.result))
-            db.rollback()
-            # The fold is the costly part, so every other writer of the store goes on while it runs.
-            fold = self._fold(held and held.result, parts, bound, batch, ended)
+        try:
+            fold = self._fold(held, bound, batch, ended)
+        except Exception:
+            log.exception("fold of %s session %s failed", harness, session)
+            return []
+        with self._events.engine.connect() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")
             traces.write(db, harness, session, fold.finished, unfinished=False)
             if fold.cut_short:
@@ -181,67 +125,30 @@ class SessionLedger:
             stays.spend(db, fold.taken)
             if bound:
                 stays.compacted(db, bound, fold.compacted)
-            times = [s.time for s in batch]
-            first_at = min([*times, held.first_at] if held else times)
-            last_at = max([*times, held.last_at] if held else times)
-            revision = (
-                db.execute(select(checkpoints.c.position).where(checkpoints.c.name == REVISION)).scalar() or 0
-            ) + 1
-            counter = sqlite.insert(checkpoints).values(name=REVISION, position=revision, saved_at=time.time())
-            db.execute(
-                counter.on_conflict_do_update(
-                    index_elements=[checkpoints.c.name],
-                    set_={"position": counter.excluded.position, "saved_at": counter.excluded.saved_at},
-                )
-            )
-            db.execute(
-                delete(signal_folds).where(
-                    signal_folds.c.view.in_(fold.results),
-                    signal_folds.c.harness == harness,
-                    signal_folds.c.session == session,
-                )
-            )
-            db.execute(
-                insert(signal_folds),
-                [
-                    {
-                        "view": view,
-                        "harness": harness,
-                        "session": session,
-                        "first_at": first_at,
-                        "last_at": last_at,
-                        "folded_through": revision,
-                        "result": result,
-                    }
-                    for view, result in fold.results.items()
-                ],
-            )
-            for view, items in fold.grown.items():
-                _store(db, view, harness, session, parts[view], items, revision)
             db.commit()
+        self._ledgers.put(key, encode(fold.held))
+        if self._counting:
+            try:
+                self._counting(
+                    (held or {}).get("counted", []),
+                    fold.held["counted"],
+                    (held or {}).get("counted_calls"),
+                    fold.held["counted_calls"],
+                )
+            except Exception:  # noqa: BLE001 - the fold is written; delivering the export again would count nothing
+                log.exception("the series of %s session %s were not counted", harness, session)
         return fold.untaken
 
-    def _fold(
-        self,
-        stored: dict[str, Any] | None,
-        parts: dict[str, dict[int, list[dict[str, Any]]]],
-        bound: str | None,
-        batch: list[Signal],
-        ended: bool,
-    ) -> _Fold:
-        state = stored and {
-            **stored,
-            "rows": [*chain(*parts[LEDGER].values()), *stored.get("rows", ())],
-            "tail": [*chain(*parts[TAIL].values()), *stored.get("tail", ())],
-        }
+    @staticmethod
+    def _fold(held: dict[str, Any] | None, bound: str | None, batch: list[Signal], ended: bool) -> _Fold:
+        state = held and held["ledger"]
         folded = ledger.apply(state, batch, ended, bound=bound)
         finished = cases_of(folded.rows, folded.done["case"])
         current = finished.pop() if finished else None
         taken, untaken, given, pending = ledger.given(state, folded)
-        grown = {TAIL: folded.state["tail"], LEDGER: folded.state["rows"]}
-        results: dict[str, Any] = {
-            LEDGER: {**folded.state, "rows": [], "tail": [], "given": given, "pending": pending},
-            "calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
-            "cost": ledger.cost_of(folded.rows, folded.done["cost"]),
+        keeping = {
+            "ledger": {**folded.state, "given": given, "pending": pending},
+            "counted": ledger.cost_of(folded.rows, folded.done["cost"]),
+            "counted_calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
         }
-        return _Fold(finished, [current] if ended and current else [], taken, untaken, folded.compacted, grown, results)
+        return _Fold(finished, [current] if ended and current else [], taken, untaken, folded.compacted, keeping)

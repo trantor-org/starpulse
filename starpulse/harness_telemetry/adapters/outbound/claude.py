@@ -3,13 +3,14 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from starpulse.contracts.harness import Harness
 from starpulse.harness_telemetry.model.harnesses import Tier
 
 
 @dataclass(frozen=True)
 class ClaudeHarness:
     tiers: Mapping[str, Tier] = field(default_factory=dict)
-    name: str = "claude"
+    name: str = Harness.CLAUDE_CODE
     skills_dir: str = ".claude/skills"
     events: Mapping[str, str] = field(
         default_factory=lambda: {

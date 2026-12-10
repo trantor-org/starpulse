@@ -24,9 +24,7 @@ GIVE_UP_AFTER = 10
 class _Projector(Protocol):
     def fold_tasks(self) -> int: ...
 
-    def fold_machines(self) -> None: ...
-
-    def index(self) -> None: ...
+    def follow_machines(self, stop: StopEvent) -> None: ...
 
 
 class _Feed(Protocol):
@@ -54,16 +52,12 @@ def _giving_up(step: Callable[[], object]) -> Callable[[], object]:
 
 def follow(projector: _Projector | None, feed: _Feed, stop: StopEvent, log: EventLog) -> threading.Thread:
     """Run `projector.fold_tasks` (none: another process folds) on each wake of `log` until `stop`, on a thread of its
-    own so a new Task's row waits for no other fold. The returned thread folds the machines, runs
-    `feed.follow_read_model` and then indexes the folded rows for search, so the page never waits on the index. A pass
+    own so a new Task's row waits for no other fold, and `projector.follow_machines` on another. The returned thread
+    runs `feed.follow_read_model`. A pass
     that raises is logged and run again; `GIVE_UP_AFTER` in a row end the process with a failure code."""
 
     def fold() -> None:
-        if projector is not None:
-            projector.fold_machines()
         feed.follow_read_model()
-        if projector is not None:
-            projector.index()
 
     if projector is not None:
         threading.Thread(
@@ -72,6 +66,7 @@ def follow(projector: _Projector | None, feed: _Feed, stop: StopEvent, log: Even
             name="task-fold",
             daemon=True,
         ).start()
+        threading.Thread(target=projector.follow_machines, args=(stop,), name="machine-fold", daemon=True).start()
     thread = threading.Thread(
         target=log.run_on_wake,
         args=(stop, _giving_up(fold), "StarPulse: the read model pass failed", FOLD),

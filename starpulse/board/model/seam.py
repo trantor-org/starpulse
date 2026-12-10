@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.contracts.task_keys import TaskKeys
     from starpulse.event_log.event_log import EventLog
-    from starpulse.event_log.readmodel.search_row import SearchIndex
     from starpulse.machine_engine.model.workflow_names import Qualify
 
 __all__ = [
@@ -54,6 +53,8 @@ __all__ = [
     "TaskRetirer",
     "Written",
     "LaneRequest",
+    "chain_depth",
+    "chained",
     "moved_by",
     "moving_event",
     "request_settled",
@@ -94,6 +95,24 @@ def moved_by(event: str) -> Generator[None]:
         yield
     finally:
         _MOVING.reset(token)
+
+
+_CHAIN: ContextVar[int] = ContextVar("policy_chain_depth", default=0)
+
+
+@contextmanager
+def chained(depth: int) -> Generator[None]:
+    """Name `depth` as how many policy actions led to the writes made inside, which each Event records."""
+    token = _CHAIN.set(depth)
+    try:
+        yield
+    finally:
+        _CHAIN.reset(token)
+
+
+def chain_depth() -> int:
+    """The depth `chained` names, 0 outside one: a write no policy action caused."""
+    return _CHAIN.get()
 
 
 def moving_event() -> str:
@@ -285,7 +304,6 @@ class Attacher(Protocol):
         /,
         *,
         drawn: Mapping[str, dict] | None = None,
-        search: SearchIndex | None = None,
         docs: bool = False,
     ) -> None: ...
 

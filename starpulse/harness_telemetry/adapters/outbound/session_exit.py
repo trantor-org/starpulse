@@ -27,7 +27,9 @@ class ExitWatch:
             except OSError:
                 return False
             self._held.add((session, pid))
-        threading.Thread(target=self._await, args=(session, pid, descriptor), name=f"exit-watch-{pid}", daemon=True).start()
+        threading.Thread(
+            target=self._await, args=(session, pid, descriptor), name=f"exit-watch-{pid}", daemon=True
+        ).start()
         return True
 
     def _await(self, session: str, pid: int, descriptor: int) -> None:

@@ -61,7 +61,6 @@ from strawberry.printer import print_schema
 from strawberry.schema.config import StrawberryConfig
 from strawberry.schema.schema_converter import GraphQLCoreConverter
 
-from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.board.model.view import skill_of
 from starpulse.contracts import task_graphql
@@ -146,7 +145,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
-    **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "matches", "links"), ()),
+    **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "links"), ()),
     **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
     "created": ("created_at",),
     "entered": ("entered_at",),
@@ -179,14 +178,12 @@ _FILTER_READS = {
     "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
-    "finishedWithinDays": ("entered_at",),
+    "doneWithinDays": ("entered_at",),
 }
 #: The `TaskFilter` fields a subscription refuses, as no change carries what they narrow on.
-_UNFOLLOWED = ("archived", "finishedWithinDays", "similarTo", "pull")
+_UNFOLLOWED = ("archived", "doneWithinDays", "pull")
 #: The `TaskFilter` fields that only narrow the board's live tasks, so SQL writes the cards of a read naming these.
 _WRITABLE = frozenset({"status", "q", "label", "type", "profile", "source", "milestone", "assignee"})
-#: The most tasks a `similarTo` filter ranks.
-_SIMILAR = 100
 _DAY = 86400.0
 #: The most rows an occurrences read serves at once.
 _PAGE_LIMIT = 100
@@ -252,7 +249,7 @@ class TaskFilter:
     archived: bool | None = strawberry.field(
         default=None,
         description="True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open\n"
-        "tasks and the Done ones it still draws, and archived tasks too when `ids`, `finishedWithinDays` or `similarTo` names them.",
+        "tasks and the Done ones it still draws, and archived tasks too when `ids` or `doneWithinDays` names them.",
     )
     q: str | None = strawberry.field(
         default=None, description="The tasks whose id, title or a label holds it, case aside."
@@ -264,14 +261,8 @@ class TaskFilter:
     )
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
-    finishedWithinDays: int | None = strawberry.field(
-        default=None,
-        description="The tasks in a done lane that entered it in the last this many days; with `similarTo`, the open tasks\n"
-        "too, as the index ranks only these.",
-    )
-    similarTo: str | None = strawberry.field(
-        default=None,
-        description="The 100 tasks the search index ranks most like this text, in its order; a server with no index refuses it.",
+    doneWithinDays: int | None = strawberry.field(
+        default=None, description="The tasks in a done lane that entered it in the last this many days."
     )
     source: str | None = strawberry.field(
         default=None, description="The tasks filed under this source: an incident or alert source's tasks."
@@ -318,7 +309,7 @@ def _keeps(
         )
         and ("profile" not in narrowing or agent["model"] == narrowing["profile"])  # a slim Done card has `model` only
         and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
-        and ("finishedWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
+        and ("doneWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
     )
 
 
@@ -360,16 +351,6 @@ def _linked(feed: Any, pull: str) -> list[str]:
     if not (named := cited_pull(pull)):
         raise GraphQLError(f"pull takes `owner/name#N`, not {pull!r}")
     return feed.citing(f"change:github:{named.repo}:{named.number}", any_case=True)
-
-
-def _similar(info: strawberry.Info, text: str, since: float | None) -> list[str]:
-    index = info.context["api"].services.search
-    if index is None:
-        raise GraphQLError("similarTo needs the search index, which this server does not run")
-    try:
-        return [hit["task"] for hit in index.search(text, _SIMILAR, finished_since=since, located=False)]
-    except EmbeddingError as exc:
-        raise GraphQLError(f"similarTo cannot search by meaning: {exc}") from exc
 
 
 def _pins(api: Any, keys: set[str]) -> dict[str, list[dict]]:
@@ -453,16 +434,11 @@ async def _tasks(
             array, total = await _worker(info, _written, info.context["api"], shape, narrowing)
             return {"position": position, "items": _splice(info, array, total), "total": total}
     feed = info.context["feed"]
-    ranked = None
     if "pull" in narrowing:
         linked = await _worker(info, _linked, feed, narrowing["pull"])
         narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
-    days = narrowing.get("finishedWithinDays")
+    days = narrowing.get("doneWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
-    if "similarTo" in narrowing:
-        ranked = await _worker(info, _similar, info, narrowing["similarTo"], since)
-        narrowing["ids"] = [task for task in ranked if task in narrowing.get("ids", ranked)]
-        narrowing.pop("finishedWithinDays", None)  # the index ranked only the open tasks and those finished since
     if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):
         # a page of the archive walks one index range until it is full, never loading every archived card; that index holds
         # the labels, so with no milestone a labelled page or count reads no row of a Task without the label
@@ -476,8 +452,6 @@ async def _tasks(
     placed = await _worker(info, _placed, feed, narrowing, agents) if "machine" in narrowing else None
     finished = (feed.roles.done, since or 0.0)
     found = [agent for agent in agents if _keeps(agent, narrowing, placed, finished)]
-    if ranked is not None:
-        found.sort(key=lambda agent: ranked.index(agent["id"]))
     items = found[offset : None if limit is None else offset + limit]
     listed = {agent["id"]: agent for agent in items}
     info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
@@ -1231,15 +1205,6 @@ async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, m
     return {"path": path, "steps": steps}
 
 
-@task("matches")
-async def _matches(agent: strawberry.Parent[dict], info: strawberry.Info, words: str) -> list[dict]:
-    index = info.context["api"].services.search
-    if index is None:
-        raise GraphQLError("matches needs the search index, which this server does not run")
-    found = await _listed(agent, info, ("matches", words), lambda cards: index.matches(words, [c["id"] for c in cards]))
-    return found or []
-
-
 @task("planRevisions")
 async def _plan_revisions(agent: strawberry.Parent[dict], info: strawberry.Info) -> int:
     return await _worker(
@@ -1306,7 +1271,7 @@ _Query = _types.object(
         "tasks": (
             TaskPage,
             "A page of the tasks `filter` keeps (the board's open tasks and the Done ones it still draws when null): `limit` of\n"
-            "them (every one when null) after the first `offset`, in id order, or the order `archived` or `similarTo` names.",
+            "them (every one when null) after the first `offset`, in id order, or the order `archived` names.",
         ),
         "task": (
             GraphTask | None,
@@ -1771,7 +1736,7 @@ _DECLARED = Op(
         (
             "200",
             "text/event-stream",
-            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `finishedWithinDays`, `similarTo` or `pull` is refused with 400",
+            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays` or `pull` is refused with 400",
         ),
         ("400", "application/json", "The body or the subscription is refused: `errors` says why", GraphqlBadRequest),
         ("413", "application/json", "The body is over the size limit", GraphqlTooLarge),

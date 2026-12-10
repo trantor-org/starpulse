@@ -1,9 +1,9 @@
 """The Slice Health series, `starpulse_slice_settled_total{profile,kind,size,one_session}` and the histograms
 `starpulse_slice_steps` and `starpulse_slice_wte` by `profile`, `kind` and `size`. A task is counted once, at its first
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
-before the follower first started is counted. The `signal-folds` worker follows the lane stream, keeps what it counted
-by task in the log, so a restart counts it again into the same totals and never twice, and keeps the exposition there;
-the Page API relays it on `/metrics`. A task id is never a label."""
+before the follower first started is counted. The `signal-folds` worker follows the lane stream and keeps the exposition
+in the log; the Page API relays it on `/metrics`. The totals live in the process, so a restart starts them at zero and
+counts a task once more only if it settles again. A task id is never a label."""
 
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
@@ -11,17 +11,15 @@ from typing import Any
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import lane_events
+from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
-__all__ = ["CURSOR", "SEEN", "STATE", "SliceMetrics", "metrics_of"]
+__all__ = ["STATE", "SliceMetrics", "metrics_of"]
 
 STATE = "slice_metrics.exposition"
-SEEN = "slice_metrics.observed"
-CURSOR = "slice-metrics"
 
 _LABELS = ["profile", "kind", "size"]
 _STEP_BUCKETS = (5, 10, 15, 25, 40, 55, 70, 90, 120, 170, 250, 400, 600, 1_000, 2_000, 5_000, 10_000)
@@ -60,24 +58,18 @@ class SliceMetrics:
             buckets=_WTE_BUCKETS,
             registry=self._registry,
         )
-        observed = events.state(SEEN)[1] or {}
-        self._seen = set(observed)
-        for record in observed.values():
-            self._count(*record)
-        after = events.checkpoints.load(CURSOR)[0]
-        if after is None:  # first start: no backfill
-            after = events.last(lane_events.STREAM) or 0
-        self._tail = events.tail(lane_events.STREAM, after=after)
+        self._seen: set[str] = set()
+        self._reader = events.read(readers.SLICE_METRICS, [lane_events.STREAM])
         self._keep()
 
     def catch_up(self) -> None:
         """Count every settle the log holds past what was read, then return."""
-        self._tail.catch_up(self._handle)
+        self._reader.catch_up(self._handle)
         self._keep()
 
     def follow(self, stop: StopEvent) -> None:
         """Count each settle as it is appended, until `stop` is set."""
-        self._tail.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
+        self._reader.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
 
     def _handle(self, entry: Entry) -> None:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
@@ -100,7 +92,6 @@ class SliceMetrics:
             sum(pair["steps"] for spend in spends for pair in spend),
             sum(pair["wte"] for spend in spends for pair in spend),
         )
-        self._events.put_state_entry(SEEN, task, record)  # kept before counted: a failed write counts nothing
         self._seen.add(task)
         self._count(*record)
 
@@ -112,7 +103,6 @@ class SliceMetrics:
         self._wte.labels(profile, kind, size).observe(wte)
 
     def _keep(self) -> None:
-        self._events.checkpoints.save(CURSOR, self._tail.cursor or 0)
         self._events.put_state(STATE, generate_latest(self._registry).decode())
 
 

@@ -6,8 +6,8 @@ The `signal-folds` worker follows `board:lanes` and counts each lane move when i
 again counts again), `_reopens_total` (Done back to an open lane) and `_sendbacks_total` (Review back to work or Ready).
 Each entry into Done also observes `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In
 Progress), `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and
-`_lead_seconds` (first lane entry to Done). The counters start at zero on a restart; a cursor kept in the log resumes the
-stream where it stopped, so a move made while the worker was down is counted.
+`_lead_seconds` (first lane entry to Done). The counters start at zero on a restart; the durable consumer of the stream resumes where it stopped,
+so a move made while the worker was down is counted.
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
@@ -19,16 +19,15 @@ from typing import Any
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import lane_events
+from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
-__all__ = ["CURSOR", "STATE", "BoardFlow", "metrics_of", "open_tasks_exposition", "waiting_depths"]
+__all__ = ["STATE", "BoardFlow", "metrics_of", "open_tasks_exposition", "waiting_depths"]
 
 STATE = "board_flow.exposition"
-CURSOR = "board_flow_cursor"
 FOLLOW_UP = "follow-up"
 
 _LABELS = ["lane", "type", "kind", "size"]
@@ -67,20 +66,17 @@ class BoardFlow:
             )
             for name in _SPANS
         }
-        after = events.setting(CURSOR)
-        if after is None:  # first start: no backfill
-            after = events.last(lane_events.STREAM) or 0
-        self._tail = events.tail(lane_events.STREAM, after=after)
+        self._reader = events.read(readers.BOARD_FLOW, [lane_events.STREAM])
         self._keep()
 
     def catch_up(self) -> None:
         """Count every move the log holds past what was read, then return."""
-        self._tail.catch_up(self._handle)
+        self._reader.catch_up(self._handle)
         self._keep()
 
     def follow(self, stop: StopEvent) -> None:
         """Count each move as it is appended, until `stop` is set."""
-        self._tail.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
+        self._reader.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
 
     def _handle(self, entry: Entry) -> None:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
@@ -130,7 +126,6 @@ class BoardFlow:
                 self._spans[name].labels(*shape).observe(seconds)
 
     def _keep(self) -> None:
-        self._events.set_setting(CURSOR, self._tail.cursor)
         self._events.put_state(STATE, generate_latest(self._registry).decode())
 
 

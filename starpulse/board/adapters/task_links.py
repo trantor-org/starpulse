@@ -140,16 +140,23 @@ def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     )
 
 
-def hold_by_link(links: TaskLinks, tasks: ReadModel) -> Callable[[str, str | None], None]:
+def hold_by_link(
+    links: TaskLinks, tasks: ReadModel, session_ref: Callable[[str], str]
+) -> Callable[[str, str | None], None]:
     """The task actor's `hold` seam: store the session holding the task `name` as its one `holds` link, replacing any
-    other, or remove it when the session is None. A task with no UUID, or a stream that moved, is logged and skipped:
+    other, or remove it when the session is None. `session_ref` names the holder as a link ref, a ValueError when it
+    has no session UUID. A task with no UUID, a holder with no ref, or a stream that moved is logged and skipped:
     the next dispatch to the same session writes the link again."""
 
     def hold(name: str, session: str | None) -> None:
         if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
             logger.warning("no holds link for %s: the task has no uuid", name)
             return
-        wanted = f"session:claude:{session}" if session else None
+        try:
+            wanted = session_ref(session) if session else None
+        except ValueError as error:
+            logger.warning("no holds link for %s: %s", name, error)
+            return
         try:
             for link in links.of(uuid, HOLDS):
                 if link.ref != wanted:

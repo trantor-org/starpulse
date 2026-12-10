@@ -76,7 +76,7 @@ class Machine:
 
     @property
     def configuration(self) -> frozenset[State]:
-        """The state the machine is in, as a set: the shape the paths and conformance code read."""
+        """The state the machine is in, as a set: the shape the paths code reads."""
         return frozenset({self.states_map[self.current_state_value]})
 
     @property

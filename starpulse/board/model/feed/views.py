@@ -240,9 +240,10 @@ def read_model_detail(
 
 
 class ViewMethods:
-    _read_model: ReadModel  # `BoardFeed` sets all three
+    _read_model: ReadModel  # `BoardFeed` sets all four
     _clock: Callable[[], float]
     _drawn: Mapping[str, dict]
+    _delivery_phase: str | None
 
     def archived_cards(
         self,
@@ -647,6 +648,7 @@ class ViewMethods:
             "pulls": self._pulls,
             **self._marks_now(),
             "roles": self._roles.wire(),
+            "delivery_phase": self._delivery_phase,
             "error": self._error(),
             "reading": self._replaying(),
             **declared(self._domains, self._cues, self._processes),

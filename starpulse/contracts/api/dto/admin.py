@@ -2,11 +2,12 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, JsonValue, StrictFloat, StrictInt, StringConstraints
+from pydantic import AwareDatetime, Field, JsonValue, StrictFloat, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.scheduler import QuietHours
+from starpulse.contracts.harness import Harness
 
 Scale = Annotated[
     StrictInt,
@@ -28,7 +29,9 @@ class Prefs(_Request):
     """How every device draws the page; a write names only the fields that change."""
 
     scale: Scale = 100
-    motion: bool = Field(default=True, description="Off stills CSS animation and transitions and slows the Star Map's frame loop.")
+    motion: bool = Field(
+        default=True, description="Off stills CSS animation and transitions and slows the Star Map's frame loop."
+    )
     opensOn: OpensOn = Field(default="constellation", description="The view an address with no `view` parameter opens.")
     density: Density = "comfortable"
     clock: Clock = "24"
@@ -70,7 +73,9 @@ class Theme(_Request):
 
     pack: str = Field(default="starpulse", description="The id of a built-in pack or of an imported one.")
     background: str = Field(default="slate", description="The id of a built-in background or of an imported one.")
-    imported: list[SavedPack | SavedBg] = Field(default_factory=list, description="The packs and backgrounds an operator imported.")
+    imported: list[SavedPack | SavedBg] = Field(
+        default_factory=list, description="The packs and backgrounds an operator imported."
+    )
 
 
 KeepMode = Literal["midnight", "hours", "off"]
@@ -97,8 +102,10 @@ class Admin(_Request):
     """`GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole
     record. `pauses` is the scheduler's to set, so a write naming it is refused."""
 
-    autopilot: bool | None = Field(default=None, json_schema_extra=_never_null, description="On, the scheduler admits tasks.")
-    harness: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = Field(
+    autopilot: bool | None = Field(
+        default=None, json_schema_extra=_never_null, description="On, the scheduler admits tasks."
+    )
+    harness: Harness | None = Field(
         default=None, json_schema_extra=_never_null, description="The harness the scheduler starts sessions on."
     )
     fullAccounts: bool | None = Field(
@@ -106,17 +113,21 @@ class Admin(_Request):
         json_schema_extra=_never_null,
         description="On, Claude sessions start on an account at its usage cap when none is under it; off, they are refused there.",
     )
-    quietHours: QuietHours | None = Field(default=None, description="When the scheduler admits nothing; null when no window holds.")
+    quietHours: QuietHours | None = Field(
+        default=None, description="When the scheduler admits nothing; null when no window holds."
+    )
     sessionCap: StrictInt | None = Field(
         default=None,
         gt=0,
         description="The selected harness's session cap, a whole number above zero; null means `starpulse.toml`'s holds.",
     )
     cpuLimit: Percent | None = Field(
-        default=None, description="The cpu limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds."
+        default=None,
+        description="The cpu limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds.",
     )
     memoryLimit: Percent | None = Field(
-        default=None, description="The memory limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds."
+        default=None,
+        description="The memory limit in percent, above 0 and at most 100; null means `starpulse.toml`'s holds.",
     )
     pauses: dict[str, AwareDatetime] | SkipJsonSchema[None] = Field(
         default=None,

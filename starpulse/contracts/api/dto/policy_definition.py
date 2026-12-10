@@ -1,9 +1,9 @@
 """A policy: its name, whether it is on and its bindings, each a hook point, a condition on stored data and one action
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, JsonValue, StrictBool
+from pydantic import AfterValidator, Field, JsonValue, StrictBool, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
 
@@ -26,6 +26,76 @@ class TaskChangeHook(_Request):
     point: Literal["task_change"]
     field: Text
     value: JsonValue = None
+
+
+class FactHook(_Request):
+    """A fact the task actor derives from stored data, becoming true while the task is in `lane` (a lane key)."""
+
+    point: Literal["fact"]
+    lane: Text
+    fact: Text
+
+
+class WriteHook(_Request):
+    """A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it
+    (`create`); no key at all, or `write`, is every write. A state is a name, a label or a key."""
+
+    point: Literal["write"]
+    to: Text | list[Text] | None = None
+    from_: Text | list[Text] | None = Field(None, alias="from")
+    while_: StrictBool = Field(False, alias="while")
+    create: StrictBool = False
+    write: StrictBool = False
+
+
+#: What a condition leaf can be: a typed clause on the task's own fields, or a check the engine runs over stored data.
+CLAUSES = frozenset({"field", "label", "unchanged", "no_more", "dependencies"})
+CHECKS = frozenset(
+    {
+        "names_ids",
+        "unique",
+        "acyclic",
+        "retained",
+        "no_implied_dependency",
+        "no_added_dependency",
+        "pull_proof",
+        "matrix_profile",
+        "archive_cited",
+        "pulls_linked",
+        "pulls_ready",
+        "pulls_failing",
+        "pulls_clear",
+        "pulls_changed",
+        "pulls_merged",
+        "readable",
+    }
+)
+_COMBINATORS = frozenset({"all_of", "any_of", "none_of", "exactly_one"})
+
+
+def _expression(spec: Any) -> Any:
+    """`spec` as a one-key expression: a combinator over a list of expressions, `before` an expression, else a clause or check with its parameters."""
+    if not isinstance(spec, dict) or len(spec) != 1:
+        raise ValueError("an expression is a one-key object")
+    ((kind, value),) = spec.items()
+    if kind in _COMBINATORS:
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"{kind} takes a list of expressions")
+        for each in value:
+            _expression(each)
+    elif kind == "before":
+        _expression(value)
+    elif kind in CLAUSES | CHECKS:
+        if not isinstance(value, dict):
+            raise ValueError(f"{kind} takes its parameters as an object")
+    else:
+        raise ValueError(f"{kind!r} is no combinator, clause or check")
+    return spec
+
+
+#: A condition over the task as a write leaves it: `any_of`, `all_of`, `none_of`, `exactly_one` and `before` (the task as it was)
+#: over clauses on its fields and checks the engine provides.
+Expression = Annotated[dict[str, JsonValue], AfterValidator(_expression)]
 
 
 class Clause(_Request):
@@ -118,11 +188,33 @@ Action = Annotated[
 ]
 
 
+class Refusal(_Request):
+    """The outcome of a rule: the write is refused with `reason` (and `skill` to invoke) unless `unless_actor` made it."""
+
+    reason: Text
+    skill: str = ""
+    unless_actor: list[Text] = Field(default_factory=list)
+
+
 class Binding(_Request):
+    """A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.
+    A refusal's condition is when it refuses; an action's is when it acts."""
+
     name: Text
-    hook: Annotated[TransitionHook | TaskChangeHook, Field(discriminator="point")]
-    condition: Condition | None = None
-    action: Action
+    hook: Annotated[TransitionHook | TaskChangeHook | FactHook | WriteHook, Field(discriminator="point")]
+    condition: Condition | Expression | None = None
+    action: Action | None = None
+    refuse: Refusal | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> Self:
+        if (self.action is None) == (self.refuse is None):
+            raise ValueError("a binding has an action or a refuse, and not both")
+        if self.refuse is not None and self.hook.point != "write":
+            raise ValueError("a refuse binding is on a write hook point")
+        if isinstance(self.hook, WriteHook) and self.refuse is None:
+            raise ValueError("a write hook point takes a refuse outcome")
+        return self
 
 
 class PolicyDocument(_Request):

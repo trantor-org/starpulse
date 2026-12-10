@@ -12,6 +12,7 @@ import urllib.request
 from collections.abc import Callable
 
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.harness import Harness
 
 #: Seconds to wait for an answer: longer than the service's own minute for the bridge.
 _TIMEOUT_S = 75.0
@@ -31,10 +32,11 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
     def start(
         task: str,
         *,
-        harness: str = "claude",
+        harness: str = Harness.CLAUDE_CODE,
         mode: str = "interactive",
         verb: str = "Start",
         profile: str | None = None,
+        text: str | None = None,
     ) -> str:
         params: dict[str, str] = {"harness": harness, "mode": mode}
         if by:
@@ -43,6 +45,8 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
             params["verb"] = verb
         if profile:
             params["profile"] = profile
+        if text:  # a Resume's first message: what the holder must do next
+            params["text"] = text
         query = f"?{urllib.parse.urlencode(params)}"
         request = urllib.request.Request(f"{base}/start/{task}{query}", method="POST")
         try:

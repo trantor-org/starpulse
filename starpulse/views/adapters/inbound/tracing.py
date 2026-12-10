@@ -34,7 +34,7 @@ def install(processor: SpanProcessor) -> None:
 def _began(connection: Any, cursor: Any, statement: str, parameters: Any, context: Any, many: bool) -> None:
     if trace.get_current_span().is_recording():  # a statement outside a request is no span of its own
         context.sql_span = trace.get_tracer("starpulse").start_span(
-            "sql", attributes={"db.statement": statement[:_STATEMENT_CHARS]}
+            "sql", attributes={"db.system": "sqlite", "db.statement": statement[:_STATEMENT_CHARS]}
         )
 
 

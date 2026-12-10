@@ -3,15 +3,16 @@
 from collections.abc import Mapping
 from importlib import import_module
 
+from starpulse.contracts.harness import Harness
 from starpulse.sessions.ports.harness import SessionHarness
 
 #: The adapter a config that names none runs sessions in.
-DEFAULT = "claude"
+DEFAULT = Harness.CLAUDE_CODE
 
 #: The adapters that ship, each a `module:class` taking the environment and the transcripts directory.
-ADAPTERS = {
-    "claude": "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions",
-    "cursor": "starpulse.sessions.adapters.outbound.cursor_agent:CursorAgentSessions",
+ADAPTERS: dict[str, str] = {
+    Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions",
+    Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent:CursorAgentSessions",
 }
 
 

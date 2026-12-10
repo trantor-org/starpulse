@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
-from starpulse.board.model.policy import Policy, profile_matrix
+from starpulse.board.model.bindings import Policy
 from starpulse.board.model.seam import ENGINE_WRITERS, TASK_ACTOR, Board
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog, write_in_append
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
-lazy from starpulse.flow_metrics.adapters.outbound import machine_archive
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.github.adapters.outbound.queue import backlogs
 lazy from starpulse.github.adapters.outbound.verdicts import Backlogs
@@ -152,6 +151,9 @@ def assemble(
     """
     board, machines, domains, rows = declared(config, base)
     qualify = qualifier(domains)
+    phase_machine, delivery_phase = native.declared_phases(config.board)
+    if unknown := [name for name in (phase_machine, delivery_phase) if name and name not in machines]:
+        raise ValueError(f"board: {', '.join(unknown)} names no machine of this board's declared machines")
     feed = BoardFeed(
         read_model,
         keeps,
@@ -160,6 +162,8 @@ def assemble(
         roles=board.roles,
         domains=domains,
         processes=config.qualified_processes(),
+        phase_machine=phase_machine,
+        delivery_phase=delivery_phase,
         cues=board.cues(qualify),
         source=board.source,
         commit={instance.name: instance.commit for instance in config.runs if instance.commit},
@@ -167,7 +171,7 @@ def assemble(
         standing=board.standing,
         readable=board.readable,
         activity=_holder_activity(config),
-        default_profiles=profile_matrix(rows) if rows is not None else {},
+        default_profiles=config.board.get("default_profiles", {}),
         change_url=lambda ref: GitHubAdapter().link_url(ref),
     )
     return board, feed
@@ -229,19 +233,6 @@ def write_history_with_events(configured: Path | None) -> None:
         return history_store(config, base, declared(config, base)[1]).write_machine
 
     write_in_append(machine_events.STREAM, build)
-
-
-def prune_event_log(log: EventLog, config: Config, base: Path) -> int:
-    """One pass of the retention prune, which archives each row it deletes under `event_log_archive_dir`: the event
-    log's rows and untasked machine events past `event_log_retention_days`, and a Done Task's machine events at any age;
-    the rows it pruned."""
-    archive = base / config.event_log_archive_dir
-    days = config.event_log_retention_days
-    done = declared(config, base)[0].roles.done
-    logged = log.prune(days * 86400, archive_dir=archive)
-    machine = machine_archive.prune(log.engine, days * 86400, archive_dir=archive, done=done)
-    logger.info("EventLog: pruned %d rows older than %d days and %d machine events", logged, days, machine)
-    return logged + machine
 
 
 def github_metrics(config: Any, base: Path) -> Callable[[], str]:

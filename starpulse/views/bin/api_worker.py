@@ -18,7 +18,6 @@ import os
 import shutil
 import socket
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -29,14 +28,12 @@ from typing import Any
 lazy from sqlalchemy.engine import make_url
 
 from starpulse.board.adapters import project_machines
+from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
+from starpulse.board.adapters.flow_aggregates import metrics_of as flow_metrics_of
 from starpulse.board.adapters.holder_idle import dispatcher
-from starpulse.board.adapters.lane_metrics import alert_owner_exposition
-from starpulse.board.adapters.lane_metrics import metrics_of as lane_metrics_of
-from starpulse.board.adapters.lane_policy import policy_rows
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
-from starpulse.bridge.subjects import CHECKPOINT, STREAMS
 from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests
 from starpulse.event_log.bucket import Bucket
@@ -44,10 +41,11 @@ from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
+from starpulse.event_log.outbox_metrics import metrics_of as outbox_metrics_of
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
-from starpulse.machine_engine.model.replay import initial
+from starpulse.machine_engine.model.transitions import Table
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
     metrics_of,
@@ -80,7 +78,6 @@ from starpulse.views.adapters.outbound.storage_metrics import (
 from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Services
-lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
@@ -117,6 +114,7 @@ class Host:
     probes: Any
     static: Path
     listen_fd_env: str
+    relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
 
 
 def main(argv: list[str] | None, parser: argparse.ArgumentParser, *, host: Host) -> None:
@@ -156,6 +154,7 @@ def serve_page(
     url = database_url(config.database_url, base)
     try:
         log = EventLog(url)
+        host.relay(log, config)
         # the page is drawn from the Task read model the projector folds, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
@@ -165,14 +164,10 @@ def serve_page(
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
     feed.read_lanes(store.lane_rows)
-    # the Board writer's projector indexes each task for search; this process only reads the index
-    search = SearchIndex.open(log.engine, config.search)
-    # the first search reads every piece's bits; read them beside the start-up, never joined before ready
-    threading.Thread(target=search.warm, name="search-warm", daemon=True).start()
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
-    board.attach(log, drawn=feed.machines, search=search, docs=True)
-    ready_lane = config.scheduler.eligible_lane(initial(feed.machines["board"]))
+    board.attach(log, drawn=feed.machines, docs=True)
+    ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
     state, saved = host.buckets(config)
@@ -192,7 +187,7 @@ def serve_page(
     pulled.follow(stop)
     # the analytics routes read the per-session folds of the signal table; the `signal-folds` context of
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
-    signal_folds = SignalFolds(log, feed.titled, in_cell=feed.in_cell)
+    signal_folds = SignalFolds(log, feed.titled, in_cell=feed.in_cell, phase_machine=feed.phase_machine)
     # `starpulse worker runs` runs the run adapters and the pushed-runs follower; this process
     # draws the workflows that worker keeps in the log, and starts a run only when the page asks; an opt-in
     # worker's instance also shows the page whether that worker's process runs
@@ -217,7 +212,6 @@ def serve_page(
         if producer_tokens
         else None
     )
-    followers = lane_metrics_of(log)
     flow_kept = board_flow.metrics_of(log)
 
     def never_done(task: str) -> bool:
@@ -226,19 +220,20 @@ def serve_page(
     def board_flow_text() -> str:
         cards = feed.scheduled_tasks()
         ids = [card["id"] for card in cards]
+        paths = store.lane_paths(ids)
         return (
             flow_kept()
             + board_flow.open_tasks_exposition(cards, feed.roles, never_done)
-            + open_task_series.exposition(
-                cards, feed.roles, never_done, time.time(), store.lane_paths(ids), store.sessions(ids)
-            )
+            + open_task_series.exposition(cards, feed.roles, never_done, time.time(), paths, store.sessions(ids))
+            + open_task_series.park_sources(cards, feed.roles, paths)
         )
 
+    kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None
     services = Services(
         machines=MachineStore(log.engine),
         policy_registry=PolicyRegistry(log.engine),
         harnesses=config.harnesses,
-        harness_settings=HarnessSettings(log, config.harnesses) if config.harnesses else None,
+        harness_settings=kept_harnesses,
         harness=config.harness,
         views=config.views,
         start_session=starter(config.session_start_url),
@@ -247,18 +242,16 @@ def serve_page(
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         events=cloudevents,
-        scheduler=Remote(log),
+        scheduler=Remote(log, kept_harnesses.can_start) if kept_harnesses else Remote(log),
         display=DisplaySettings(log),
         contract=lambda: host.contract(feed.contract_inputs(), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,
         telemetry=signal_folds,
-        search=search,
         analytics=config.analytics,
         webhook=notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
         if config.webhook_producer and cloudevents
         else None,
-        policies=lambda: policy_rows(log.engine, config.board, base),
         documents=project_machines.Watched(
             lambda: host.documents(config, base),
             base,
@@ -266,36 +259,30 @@ def serve_page(
         ),
         scrape_cache_s=SCRAPE_CACHE_S,
         actor_metrics=actor_metrics,
-        # the lane followers run in `starpulse worker contexts` and `conformance`; this process relays the metrics they keep
-        # and adds the open alert owners of its own feed
-        lane_metrics=lambda: (
-            followers()
-            + alert_owner_exposition(
-                feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
-            )
+        alert_owner_metrics=lambda: alert_owner_exposition(
+            feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
         ),
+        flow_metrics=flow_metrics_of(log),
         autopilot_metrics=lambda: autopilot_exposition(log) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(
             lambda: (
                 storage_exposition(
                     database=Path(sqlite_file) if (sqlite_file := make_url(url).database) else None,
-                    archive=base / config.event_log_archive_dir,
                     board=board_dir,
                 )
                 + docs_exposition(board_dir, log.engine)
             )
         ),
         # the bridge runs in `starpulse worker contexts` and counts in its own registries; each scrape asks it
-        bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
-        if config.bridge.enabled
-        else None,
+        bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board),
         machine_metrics=lambda: latest_only_exposition(log.engine),
-        follower_lag_metrics=follower_lag_metrics_of(log, CHECKPOINT, STREAMS),
+        follower_lag_metrics=follower_lag_metrics_of(log),
         skill_cost_metrics=skill_cost.metrics_of(log),
         slice_metrics=slice_metrics.metrics_of(log),
         board_flow_metrics=board_flow_text,
         child_cpu_metrics=child_cpu_metrics_of(log),
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
+        outbox_metrics=outbox_metrics_of(log, ("api", *CHILDREN)),
         github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
     )
     snapshots = Snapshots(BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board))

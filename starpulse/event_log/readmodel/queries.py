@@ -139,11 +139,6 @@ def held_done(done: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.archived == false(), _in_done(done)).order_by(tasks.c.id)
 
 
-def done_uuids(done: str) -> Select[Any]:
-    """The UUIDs of the Tasks in a done lane, archived or not."""
-    return select(tasks.c.uuid).where(_in_done(done))
-
-
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
     return select(tasks.c.id).where(tasks.c.source == source, _in_done(done)).order_by(tasks.c.id)

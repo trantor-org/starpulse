@@ -1,27 +1,15 @@
 # Benchmarks
 
-Two scripts measure the event log and the reads of the store beside it, a third times a running page against its
-latency budget, a fourth holds that page open idle to see it degrade, and a fifth loads it with many viewers at once. They are not part of the installed package and the test suite does not run them;
+One script times a running page against its latency budget, another holds that page open idle to see it degrade, and a third loads it with many viewers at once. They are not part of the installed package and the test suite does not run them;
 `ci/test_page_latency.py`, `ci/test_soak.py` and `ci/test_load.py` hold the page harnesses' rules.
 
 | Script | Measures | Needs |
 | --- | --- | --- |
-| `ic_event_log.py` | concurrent fail-open appends to an instance's SQLite WAL log while a reader polls by cursor, at 10 thousand and 1 million rows | a scratch file path |
 | `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms (16.7 ms a frame) | a running StarPulse and Google Chrome |
 | `soak.py` | one tab held open for hours: every 10 minutes the budget probed and the task modal opened and closed, every few minutes the JS heap, DOM nodes, listeners, idle frames per second, and the server's RSS, threads and open files; against a running StarPulse, or a seeded one it starts and feeds events | Google Chrome, a built page for the seeded server, or a running StarPulse |
 | `load.py` | a Locust crowd of viewers, each holding the `health` subscription open and reading the `/api` routes: per-route p50, p95 and p99 and the subscription's first event, against 50 ms | a running StarPulse |
 
 Run them from the repository root after `uv sync`; `page_latency.py`, `soak.py` and `load.py` also need `uv sync --group bench`.
-
-## Instance event log
-
-```sh
-uv run python bench/ic_event_log.py .tmp/bench-events.db
-```
-
-The script replaces the file it is given, along with its `-wal` and `-shm` files. Each append opens a fresh
-connection, as a short-lived writer process does. It prints one line per table size: appends per second, the
-append and cursor-poll p50 and p99, and the database size.
 
 ## Page latency
 

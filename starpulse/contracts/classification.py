@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import Literal, get_args
 
 Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"]
+TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
 Size = Literal[1, 2, 3, 5, 8]
 Mode = Literal["attended", "unattended"]
 

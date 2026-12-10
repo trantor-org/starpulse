@@ -44,7 +44,7 @@ live, with tasks, workflow runs and agent sessions moving through it.
 
 Most issue trackers treat a status as a label: anyone, or any agent, can drag a card to any column. StarPulse treats a task's lifecycle as a state machine you declare, and it is built for boards that AI agents work through.
 
-- **Moves are enforced, not just drawn.** States, transitions and which writers may make each move live in YAML. `[[board.guards]]` rules add record-level conditions, for example "Done needs a pull request in references". A forbidden move is refused the same way from the CLI, the HTTP API and the web page, with a reason and the skill that satisfies it. `starpulse conform` replays recorded history against the declared machines and prints each violation.
+- **Moves are enforced, not just drawn.** States, transitions and which writers may make each move live in YAML. `[[board.guards]]` rules add record-level conditions, for example "Done needs a pull request in references". A forbidden move is refused the same way from the CLI, the HTTP API and the web page, with a reason and the skill that satisfies it.
 - **A scheduler that dispatches work to agents.** The built-in scheduler admits Ready tasks into agent sessions, with admission limits and quiet hours, so agents pull work from the board instead of waiting to be assigned.
 - **Paused work says why.** A paused task sits in Waiting when it is blocked on something specific, or in Needs attention when a person has to act, with the reason recorded on the task.
 - **Every change is an event.** State lives in append-only, event-sourced streams with optimistic concurrency, in one portable SQLite database. Prometheus `/metrics`, OTLP agent telemetry and flow and session analytics sit on top of that record.
@@ -102,7 +102,7 @@ Claude Code telemetry export settings (`--harness`, `--dir` to change them). It 
 Install the bundled skills into a project:
 
 ```sh
-starpulse skills install --claude
+starpulse skills install --claude-code
 ```
 
 For any other harness, point the agent at the CLI from `AGENTS.md` or `CLAUDE.md`:
@@ -113,6 +113,10 @@ For any other harness, point the agent at the CLI from `AGENTS.md` or `CLAUDE.md
 This project tracks work on a StarPulse board. Read and write the board through
 the `starpulse` MCP tools (`board_query`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
 ```
+
+Neither `starpulse init` nor `starpulse skills install` registers the MCP server. A project opts in by naming it under
+`mcpServers` in `.mcp.json` and in `enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board
+through `starpulse help --agent`'s process verbs.
 
 The same verbs work by hand, and **New task** on the Kanban view writes to the same board.
 

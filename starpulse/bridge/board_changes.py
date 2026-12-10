@@ -45,6 +45,8 @@ class BoardChanges:
         self._writer, self._sent = uuid.uuid4().hex, 0
         #: The queue of each attachment open. A failed call drops the connection, and every subscription on it with it.
         self._open: list[queue.Queue] = []
+        #: The connections a failed call has dropped, so an attachment that registers after one knows its own is gone.
+        self._dropped = 0
         self._lock = threading.Lock()
 
     def _run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
@@ -55,6 +57,7 @@ class BoardChanges:
         except Unavailable:
             with self._lock:
                 lost, self._open = self._open, []
+                self._dropped += 1
             for stream in lost:
                 stream.put(None)
             raise
@@ -95,7 +98,9 @@ class BoardChanges:
         the changes after `after`, or never reached it, and the caller reads the tasks table again."""
         missed: list[Change] = []
         live: queue.Queue = queue.Queue()
-        caught, cursor = threading.Event(), after
+        caught, cursor, gapped = threading.Event(), after, threading.Event()
+        with self._lock:
+            dropped = self._dropped
 
         async def subscribe(js: Any) -> Any:
             state = (await js.stream_info(self._name)).state
@@ -109,6 +114,11 @@ class BoardChanges:
                 nonlocal cursor
                 seq = message.metadata.sequence.stream
                 if seq <= cursor:  # an ordered consumer that reset replays from the stream's first message
+                    return
+                if seq != cursor + 1:  # the stream no longer holds a change between: the page reads the table again
+                    gapped.set()
+                    live.put(None)
+                    caught.set()
                     return
                 cursor = seq
                 change = (message.subject.removeprefix(PREFIX), json.loads(message.data))
@@ -125,8 +135,6 @@ class BoardChanges:
         subscription = self._run(subscribe)
         if subscription is None:
             return None
-        with self._lock:
-            self._open.append(live)
 
         def close() -> None:
             with self._lock:
@@ -135,7 +143,18 @@ class BoardChanges:
             with contextlib.suppress(Unavailable):  # the connection is gone, and its consumer with it
                 self._run(lambda _js: subscription.unsubscribe())
 
+        with self._lock:
+            kept = self._dropped == dropped
+            if kept:
+                self._open.append(live)
+        if not kept:  # a connection dropped meanwhile: none would end this subscription, which may sit on the new one
+            close()
+            raise Unavailable("the connection dropped while the changes attached")
+
         if not caught.wait(_ATTACH_S):
             close()
             raise Unavailable(f"the changes after {after} did not arrive within {_ATTACH_S} s")
+        if gapped.is_set():
+            close()
+            return None
         return missed, live, close

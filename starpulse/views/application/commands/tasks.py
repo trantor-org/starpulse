@@ -8,7 +8,6 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.adapters.search import EmbeddingError
 from starpulse.board.model import criteria, write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
@@ -57,7 +56,6 @@ from starpulse.contracts.api.dto.results import (
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenEdit
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.views.application.commands.duplicates import Duplicates, Linked, duplicate_search
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     REPLAY_WAIT_S,
@@ -153,6 +151,8 @@ _WAITS = {"dependencies": "untilTask", "needsAttention": "operator", "startCrite
 _APPEND_NOTES = "appendNotes"
 #: The edit change that says why the plan is rewritten, recorded with the `PlanRevised` Event; it is no record field either.
 _PLAN_REASON = "planReason"
+#: The edit change that is the operator's answer to the stored ask; it meets the ask's criterion and is no record field.
+_ANSWER = "answer"
 
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
@@ -249,6 +249,8 @@ def _changed(
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
         todo[_PLAN_REASON] = changes[_PLAN_REASON]
+    if _ANSWER in changes:
+        todo[_ANSWER] = changes[_ANSWER]
     return todo
 
 
@@ -274,7 +276,8 @@ def _edited_as(
 
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
-    changed = ("notes" if field == _APPEND_NOTES else field for field in todo if field != _PLAN_REASON)
+    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria"}
+    changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
         task=task,
         changed=list(dict.fromkeys(changed)),
@@ -341,7 +344,9 @@ def _edited(
                 raise refusal(400, {"error": "an edit names a brief or a description, not both"})
             changes = _expanded_brief(changes, current)
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
-        fields = {field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON)}
+        fields = {
+            field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER)
+        }
         if refused := _field_refusal(task, fields, current, base, feed.roles):
             raise refused
         todo = _changed(
@@ -472,39 +477,11 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     return details
 
 
-def _searched(spec: CreateSpec, who: Who, details: dict[str, Any], duplicates: Duplicates | None) -> str | None:
-    """The duplicate search of the create `spec` names: its record, which `details` then carries as `duplicate_search`;
-    None when the create is no search's to judge. Raises the search's refusal.
-
-    An agent's create names queries, or a `duplicateSearch` it was given, or a `source` the board holds one task for;
-    one with none is refused, since the guard on its resolution has no candidates to hold it to.
-    """
-    queries = spec.duplicateQueries or []
-    if not queries and not spec.source:
-        if duplicates is not None and who.actor == AGENT and not spec.duplicateSearch:
-            named = "a create names `duplicateQueries` (`duplicate_queries` on `board_create`)"
-            raise refusal(409, {"error": f"{named}: words to search the board for a task that does this work"})
-        return None
-    if duplicates is None:
-        if queries:
-            raise refusal(409, {"error": "this server keeps no search index, so it cannot search for a duplicate"})
-        return None
-    text = "\n".join([spec.title, details["description"], *details.get("references", [])])
-    try:
-        return duplicate_search(duplicates, queries, text, source=spec.source or "")
-    except Linked as linked:
-        why = f"LINKED {linked}; not filing a second task for the work an open task carries"
-        raise refusal(409, {"error": why}) from linked
-    except EmbeddingError as exc:
-        raise refusal(409, {"error": f"the duplicate search failed: {type(exc).__name__}: {exc}"}) from exc
-
-
 class _Into(NamedTuple):
     """What a create files into, and what its `claim` is held to and published through."""
 
     create: TaskCreator
     feed: BoardFeed | None
-    duplicates: Duplicates | None
     board: Board | None
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
@@ -536,10 +513,6 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
         raise refused
     details = _create_details(spec)
     write_steps.step("check")
-    searched = _searched(spec, who, details, into.duplicates)
-    write_steps.step("search")
-    if searched:
-        details["duplicateSearch"] = searched
     if "dependencies" in details:
         dependencies = [
             siblings.get(item[len(_REF) :], item) if item.startswith(_REF) else item for item in details["dependencies"]
@@ -572,7 +545,7 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
     if not written.ok:
         raise refusal(
             409,
-            {"error": written.output, "skill": written.skill, **({"duplicateSearch": searched} if searched else {})},
+            {"error": written.output, "skill": written.skill},
         )
     left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
     blocks = spec.blocks if feed is not None and board is not None else None
@@ -616,7 +589,6 @@ def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into,
 def _board_keys(
     create: TaskCreator,
     feed: BoardFeed | None = None,
-    duplicates: Duplicates | None = None,
     board: Board | None = None,
     **_: Any,
 ) -> dict[str, Any]:
@@ -628,7 +600,6 @@ def create_task(
     request: CreateRequest,
     create: TaskCreator,
     feed: BoardFeed | None = None,
-    duplicates: Duplicates | None = None,
     board: Board | None = None,
     *,
     dispatch: Dispatcher | None = None,
@@ -650,7 +621,7 @@ def create_task(
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    into = _Into(create, feed, duplicates, board, dispatch, entrypoint, live)
+    into = _Into(create, feed, board, dispatch, entrypoint, live)
     return _REPLAYS.run(request.request_key, lambda: _create(request, into, {}))
 
 
@@ -708,13 +679,12 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 @with_request(
     TaskBatchRequest,
     "Writing tasks",
-    context=lambda onto, create, duplicates=None, **__: {"keys": getattr(onto.board, "keys", None)},
+    context=lambda onto, create, **__: {"keys": getattr(onto.board, "keys", None)},
 )
 def write_tasks(
     request: TaskBatchRequest,
     onto: Onto,
     create: TaskCreator,
-    duplicates: Duplicates | None = None,
 ) -> TasksBatched:
     """Run each op of `request.ops` as its own route does: one result per op, in order, that route's body or
     the `error` that refused it. One refusal leaves the others written.
@@ -723,7 +693,7 @@ def write_tasks(
     a `ref:<label>` dependency on an earlier create's `ref` gets that one's new id, and is refused when that one was. A
     session claims one task of a batch.
     """
-    into = _Into(create, onto.feed, duplicates, onto.board, onto.dispatch, onto.entrypoint, onto.live)
+    into = _Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live)
     return _BATCHES.run(request.request_key, lambda: _batched(request.ops, into, onto))
 
 

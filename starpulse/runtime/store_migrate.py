@@ -7,8 +7,7 @@ imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at 
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
-not allow, a config that cannot be read, a board the config does not assemble, or a policy chain that still names the
-prefixed version table.
+not allow, a config that cannot be read, or a board the config does not assemble.
 """
 
 import argparse
@@ -26,9 +25,9 @@ if TYPE_CHECKING:
 lazy from sqlalchemy import bindparam, insert, select
 lazy from sqlalchemy.engine import make_url
 
-lazy from starpulse.board.adapters.search import SearchIndex
 lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision, settled as at_head
+lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision
+lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel import task_uuid
@@ -59,8 +58,6 @@ _BUSY_TIMEOUT = 600.0
 #: The stamp family recording the schema revision whose refold finished, so a migrate that committed a revision and then
 #: failed or died is found by `settled` and finished by the next one.
 _REFOLD = "refold"
-#: What a policy chain scaffolded before revision 4aec4004eced names its version table.
-_PREFIXED_POLICY_TABLE = "starpulse_operator_policy_version"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -92,8 +89,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         _take_back(url, args.downgrade)
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
-    if not args.check:
-        _refuse_prefixed_chain(parser, config.board.get("policy"), base)
     try:
         board, machines, *_ = declared(config, base)
     except (OSError, ValueError) as exc:
@@ -114,20 +109,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(json.dumps({"store": shown}))
     return 0
-
-
-def _refuse_prefixed_chain(parser: argparse.ArgumentParser, settings: object, base: Path) -> None:
-    """Exit 2 while the operator's `[board.policy]` chain names the version table the migration renames: it would find
-    none, and replay every policy migration."""
-    if not isinstance(settings, dict) or "migrations" not in settings:
-        return
-    env = base / str(settings["migrations"]) / "env.py"
-    named = settings.get("version_table") == _PREFIXED_POLICY_TABLE
-    if named or (env.is_file() and _PREFIXED_POLICY_TABLE in env.read_text()):
-        parser.error(
-            f"[board.policy]: set `version_table`, and VERSION_TABLE in {env}, to operator_policy_version, then rerun: "
-            f"{_PREFIXED_POLICY_TABLE} is renamed by this migration"
-        )
 
 
 def _pending_renames(url: str) -> list[str]:
@@ -196,7 +177,7 @@ def maintain(
             projector.catch_up()
             logger.info(
                 "migrate: gave %d tasks back the criteria their History records",
-                restore_criteria(engine, SearchIndex.open(engine)),
+                restore_criteria(engine),
             )
             projector.restate_all()
             _record_refold(engine)

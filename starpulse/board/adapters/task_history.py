@@ -18,13 +18,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.entry import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
-from starpulse.board.model.seam import OPERATOR, Written, lane_request, moving_event, request_settled
+from starpulse.board.model.seam import OPERATOR, Written, chain_depth, lane_request, moving_event, request_settled
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row, replay
-from starpulse.event_log.readmodel.search_row import SearchIndex
 from starpulse.event_log.readmodel.write_through import RowWriter
 from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion, StoredEvent
 
@@ -319,12 +318,10 @@ class TaskHistory:
         self._engine: Engine | None = None
         self._writer = RowWriter()
 
-    def attach(
-        self, engine: Engine, *, drawn: Mapping[str, dict] | None = None, search: SearchIndex | None = None
-    ) -> None:
-        """Append to `engine`'s History. Given the `drawn` machines and the `search` index, a write also saves the card
-        fields and search entry of the row it writes, as the projector would."""
-        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn, search)
+    def attach(self, engine: Engine, *, drawn: Mapping[str, dict] | None = None) -> None:
+        """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
+        fields of the row it writes, as the projector would."""
+        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn)
 
     def recorded(
         self, write: Callable[..., Written], *, unstarted: Collection[str] | None = None, moves: bool = False
@@ -427,7 +424,7 @@ class TaskHistory:
         `created` at none. `events` takes the row and a count of the plan revisions the History holds, read when asked. A
         `head` the History has moved past raises `StaleVersion`.
 
-        The row, its criteria, card fields and search entry are saved in the transaction that appends, from the row read
+        The row, its criteria and card fields are saved in the transaction that appends, from the row read
         and the Events appended, so a read finds them at once and the projector skips the Events. A row behind the History
         (the projector has not folded it) is replayed instead, and left to the projector. The row lists its comments only
         when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
@@ -494,4 +491,5 @@ class TaskHistory:
         stored = json.loads(
             json.dumps(payload, default=str)
         )  # a front matter date is a datetime, which JSON cannot hold
-        return NewEvent(kind, stored, actor, WRITER)
+        depth = chain_depth()
+        return NewEvent(kind, stored, actor, WRITER, correlation_id=str(depth) if depth else None)

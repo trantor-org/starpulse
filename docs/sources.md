@@ -48,15 +48,16 @@ A session is one harness session id. All its steps belong to the task the board 
 dispatch), including those folded before the dispatch landed that later exports bill again; a session the board never
 dispatched has none.
 
-What the server keeps of a session is three folds, advanced as each batch of its signals arrives and stored in
-`signal_folds` beside the session's `ledger` row (the settled tail and the state the folds resume from):
+What the server keeps of a session is its ledger (the settled tail and the state the folds resume from), a key of the
+`ledgers` JetStream bucket that the OTel intake's `session-ledger` consumer advances as each batch of its signals arrives, and two
+results it holds for the series:
 
 - `calls`: what the session series count: the main thread's tool calls per activity and the prompt tokens of its first
   main request that held any.
 - `cost`: one row per task and skill of its model requests: the requests, a subagent's, the wasted ones, the seconds and
   the peak context.
-- `spend`: the captured, non-auxiliary steps that belong to a task, with whether each edits, each task's claim time
-  (when the session was dispatched) and its compactions; the task detail's `spend` field combines them.
+- `spend`: the running token totals of each Stay of a task and its compactions; the task detail's `spend` field
+  groups them by phase.
 
 A turn is the signals that share a Claude Code `prompt.id`. A prompt is labelled `injected` when its opening
 matches an `injected_openings` prefix and `human` otherwise; with an `[analytics.labeller]` configured, a `human`
@@ -85,37 +86,30 @@ it was and whether to count it, and a third holds a command:
 
 ## Report each task's spend by phase
 
-The `spend` field of a task in `POST /graphql` (168 hours) is one row per phase of
-that task over its model requests, a subagent's counted to its task, an uncaptured session left out, by the phase's first
-step; it is empty for a task with no spend in the window, and null with an error when the window is longer than the
-folded history or the instance receives no telemetry. Its columns:
+The `spend` field of a task in `POST /graphql` (168 hours) is one row per phase of that task, drawn from the running
+token totals each of the task's Stays holds (a subagent's steps counted to its task, a session billed to a task from its
+first request, an uncaptured session left out); it is empty for a task with no spend in the window, and null with an error
+when the window is longer than the folded history or the instance receives no telemetry. Its columns:
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
-- `phase`: `claim`, `implement`, `qa`, `deliver` or `review_fix`. The skills `qa`, `deliver`, `review-fix` and
-  `cr-triage` set their phase, with two exceptions. A step under `deliver` that edits a file is `implement`. A main-thread step
-  under `qa` that edits a file is `implement`, as are the session's later main-thread `qa` steps until it launches a
-  subagent (an `Agent` call, as a lens round does) or loads another skill; subagent `qa` steps stay `qa`. A step of a
-  session the board never dispatched bills to no task. Every other step is `claim` until the task's claim time (its
-  earliest dispatch in the window), or the first step of the task that edits a file (`Edit`, `Write`, `MultiEdit`,
-  `NotebookEdit`, `StrReplace`) when no claim is in the window, across all its sessions in the window, and
-  `implement` after it; a task with no edit and no claim in the window is all `implement`, so a window that starts mid-task does not bill its work to `claim`.
-- `steps`, `side_steps`: model requests and the subagents' share of them.
+- `phase`: `setup`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is the build machine's first `worktree_ready`
+  Stay, the orientation before the first test; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of
+  those states; `implement` is the rest of what the board machine's Stays hold, rework after review included. A phase with
+  no step and no compaction is not reported.
+- `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.
-- `peak_context`: the most input, cache-read and cache-write tokens one request held. `compactions`: the compactions
-  that fell in the phase, a compaction counted to the phase of the step before it.
-- `models`, `first_at`, `last_at`: the models used and the epoch seconds of the phase's first and last step.
-- `profile`: `<model>-<effort>` of the phase's first main-thread step (its first step when a subagent made every
-  step), each `unknown` when the harness recorded none; the key per-profile norms group by.
+- `compactions`: the compactions that fell in the phase. `models`: the models used.
+- `profile`: `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when the harness recorded none;
+  the key per-profile norms group by.
 - `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind, size and
   `profile` that ran this phase; a profile with under 5 such tasks falls back to the kind and size cell, and null under 5
   there. `norm_profile`: the profile of the cell used, `mixed` for the fallback pooling every profile, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
   peers' qa. `above_norm`: `task_wte` is over 3 times `norm_wte`.
 
-Blind spot: the board dispatches a session before its first request, so a dispatched session's steps are mostly
-`implement` rather than `claim`. A task with no labels has
-no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
+Blind spot: `setup` holds only the work before the build machine's first `worktree_ready` Stay ends, so a task that
+never entered it reports none. A task with no labels has no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's
 2.72 M). Its own norm is per phase the sum of its members' kind × size phase norms, read from the kind and size its
 `members` record keeps for each; one member whose cell has no norm leaves it null (`no_norm_reason` "a member has no
@@ -164,7 +158,7 @@ faces GitHub forward only `POST`.
 
 ### Turn saved deliveries into machine events
 
-With a `[github]` table, an enabled `[bridge]` and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
+With a `[github]` table and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
 `actors = ["github"]`), `serve` also runs the `github-events` context: the `events` consumer, which reads the inbox and
 publishes one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
 `port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment the context is
@@ -172,7 +166,8 @@ absent or fails to start, and the inbox keeps every delivery.
 
 1. Each consumer keeps its own state per delivery in `github_inbox_state`: `pending`, `done`, `skipped` or `dead`.
 2. `pull_request` opened, reopened, closed and merged give `PR_OPENED`, `PR_REOPENED`, `PR_CLOSED` and `PR_MERGED`, and
-   an edit that changed the body gives `PR_EDITED`, which asks the store to read that pull request from GitHub;
+   an edit that changed the body gives `PR_EDITED`, which asks the store to read that pull request from GitHub, and a
+   conversion to draft gives `PR_DRAFTED`, which a policy can bind to;
    a failed `check_suite` or `check_run` gives `CHECKS_FAILED` (a passing suite gives none: the ci trail writes `CHECKS_PASSED`). The
    event id is a SHA-256 over repository, number, event type and the head or merge SHA (the check suite id for
    `CHECKS_*`), so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
@@ -356,9 +351,6 @@ url = "https://github.com/trantor-org/starpulse"   # or `owner/name`
 start_url = "https://github.com/trantor-org/starpulse/actions"   # the page's Run in GitHub ↗ link
 ```
 
-- **Pipeline changes.** Each pipeline whose status or a workflow's state changed, in any repository the token lists, is
-  one `runs:pipelines` entry (`pipeline-events`), which the bridge publishes. On each connect the adapter also logs the
-  pipelines live or ended in the last 10 minutes, so a consumer may see a state again after a restart.
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker github-actions --config <this file>`). It
   beats into the event log, and with the worker down or never started the page shows the instance with the error "the
   `<name>` worker has not reported" or "last reported Ns ago" (a beat older than 60 s).
@@ -485,6 +477,9 @@ url = "http://ci.internal:8004/acme/app"
   running pipeline and for the drawn one (a closed pipeline's detail is read once; a pipeline with more than one workflow
   also reads its config once, for the workflows' `depends_on`). A server it cannot reach shows as the instance's error,
   with the last reading kept, and the other instances keep drawing.
+- **Pipeline changes.** Each pipeline whose status or a workflow's state changed, in any repository the token lists, is
+  one `runs:pipelines` entry (`pipeline-events`), which the bridge publishes. On each connect the adapter also logs the
+  pipelines live or ended in the last 10 minutes, so a consumer may see a state again after a restart.
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker
   woodpecker --config <this file>`). It is read-only: nothing triggers, cancels or retries a
   pipeline.

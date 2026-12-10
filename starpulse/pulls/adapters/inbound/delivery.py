@@ -22,14 +22,14 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import OperationalError
 
+from starpulse.event_log import readers
 from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.kept_text import kept_text
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import Entry, EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
-lazy from starpulse.event_log.event_log import Tail
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +37,6 @@ logger = logging.getLogger(__name__)
 PULLS = "pulls."
 ANSWERS = "pulls.answers"
 METRICS = "pulls.metrics"
-#: The worker state holding, by stream, the id of the last entry a replay handed over: the `follow_events` streams.
-CURSOR = "pulls:cursor:"
 
 
 class Publisher:
@@ -56,7 +54,9 @@ class Publisher:
         wanted[ANSWERS] = json.dumps(self._feed.pull_answers(), sort_keys=True)
         try:
             if self._kept is None:  # a restart: keys the last worker put for tasks that have none now are deleted below
-                self._kept = {key: value.decode() for key, value in self._bucket.entries().items() if key.startswith(PULLS)}
+                self._kept = {
+                    key: value.decode() for key, value in self._bucket.entries().items() if key.startswith(PULLS)
+                }
             for key, value in wanted.items():
                 if self._kept.get(key) != value:
                     self._bucket.put(key, value.encode())
@@ -178,65 +178,23 @@ def refresh_on_save(store: PullStore) -> Callable[[Changes], None]:
 
 
 def follow_events(
-    log: EventLog,
-    feed: Any,
-    handlers: Mapping[str, Callable[[Entry], None]],
-    stop: StopEvent,
-    *,
-    resume: bool = False,
+    log: EventLog, feed: Any, handlers: Mapping[str, Callable[[Entry], None]], stop: StopEvent
 ) -> list[threading.Thread]:
-    """Hand each stream of `handlers` (name to handler) every entry the log retains, then each new one, until `stop`.
-    Each waits for the Board replay: an event lands on the pull requests its task cites, which the feed knows only
-    once it has read the Board. An entry applied twice leaves the store as once did, so replaying one is harmless.
+    """Hand each stream of `handlers` (name to handler) every entry its durable reader (`readers.pull_events`) is
+    given, until `stop`. Each waits for the Board replay: an event lands on the pull requests its task cites, which the
+    feed knows only once it has read the Board; what is published meanwhile waits in the reader's consumer. An entry
+    applied twice leaves the store as once did, so one the consumer delivers again after a restart is harmless. A locked
+    store is retried on the same entry, never acked unhandled."""
 
-    The replay of a stream's retention takes minutes (the `machine:events` stream holds a month), and a `PR_MERGED`
-    published meanwhile would wait behind it. So each stream has a second thread on a `Tail.live` taken before the
-    replay starts, which reads only what is appended from then on. A lock per stream lets one entry run at a time.
-
-    The replay keeps its cursor in the `CURSOR` checkpoint of its stream before each poll, once the batch before is handed over. A
-    write that finds the store locked is retried after `RETRY_DELAY` until it lands, so a lock never ends the replay.
-    With `resume` (the pull store holds records) it starts after that cursor, so a restart reads only what was
-    appended since; without it (a new or wiped store) it reads the whole retention again to rebuild the store."""
-
-    class Kept(Tail):
-        """A replay that writes its cursor after each batch: every entry up to it has been handed over."""
-
-        kept: int | None = None
-
-        def run(self, handle: Callable[[Entry], None], stop: StopEvent) -> None:
-            super().run(handle, stop, after_batch=self._keep)
-
-        def _keep(self) -> None:
-            cursor = self.cursor
-            while cursor != self.kept:
-                try:
-                    log.checkpoints.save(CURSOR + self.stream, cursor or 0)
-                    self.kept = cursor
-                except OperationalError as exc:  # another writer holds the store past its busy wait; a raise ends the replay
-                    if "database is locked" not in str(exc):
-                        raise
-                    logger.warning("pulls: cannot keep the %s cursor, retrying in %ss: %s", self.stream, RETRY_DELAY, exc)
-                    # adr-exempt: retry
-                    if stop.wait(RETRY_DELAY):
-                        return
-
-    def run(stream: str, handle: Callable[[Entry], None], lock: threading.Lock, tail: Tail) -> None:
+    def run(stream: str, handle: Callable[[Entry], None]) -> None:
+        reader = log.read(readers.pull_events(stream), [stream])
         feed.wait_replayed()
+        reader.run(handle, stop, transient=(OperationalError,))
 
-        def locked(entry: Entry) -> None:
-            with lock:
-                handle(entry)
-
-        tail.run(locked, stop)
-
-    threads = []
-    for stream, handle in handlers.items():
-        lock = threading.Lock()
-        live = Tail.live(log, stream)
-        replay = Kept(log, stream, after=(log.checkpoints.load(CURSOR + stream)[0] or 0) if resume else 0)
-        for kind, tail in (("replay", replay), ("live", live)):
-            name = f"pull-events-{stream}-{kind}"
-            threads.append(threading.Thread(target=run, args=(stream, handle, lock, tail), name=name, daemon=True))
+    threads = [
+        threading.Thread(target=run, args=(stream, handle), name=f"pull-events-{stream}", daemon=True)
+        for stream, handle in handlers.items()
+    ]
     for thread in threads:
         thread.start()
     return threads

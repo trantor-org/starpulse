@@ -40,7 +40,7 @@
     },
     "harness": {
       "default": "",
-      "description": "The harness (`claude`) of that session; empty when none was named.",
+      "description": "The harness (`claude-code`, or `claude` on an entry an older instance wrote) of that session; empty when none was named.",
       "title": "Harness",
       "type": "string"
     },

@@ -9,11 +9,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.contracts.harness import Harness
 from starpulse.contracts.task_keys import TaskKeys
 
 __all__ = ["CLAUDE_CODE", "QUIETED", "Signal", "claimed", "main_thread_source", "signal_of", "trails"]
 
-CLAUDE_CODE = "claude-code"
+CLAUDE_CODE = Harness.CLAUDE_CODE.value
 _MAIN_THREAD = "repl_main_thread"
 #: The harness events that say a session's turn is over.
 QUIETED = frozenset({"SESSION_STOPPED", "SESSION_SETTLED"})

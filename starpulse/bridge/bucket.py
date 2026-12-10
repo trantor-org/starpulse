@@ -13,6 +13,7 @@ from typing import Any
 import nats
 from nats.errors import Error as NatsError
 from nats.js.api import KeyValueConfig, StorageType
+from nats.js.errors import NotFoundError
 
 from starpulse.bridge.publisher import Publisher, log_nats_error
 from starpulse.event_log.bucket import Changes
@@ -37,6 +38,15 @@ class JetStreamBucket(Publisher):
 
     def put(self, key: str, value: bytes) -> None:
         self.run(lambda _js: self._kv.put(key, value))
+
+    def get(self, key: str) -> bytes | None:
+        async def read(_js: Any) -> bytes | None:
+            try:
+                return (await self._kv.get(key)).value
+            except NotFoundError:  # never put, deleted or expired
+                return None
+
+        return self.run(read)
 
     def delete(self, key: str) -> None:
         self.run(lambda _js: self._kv.delete(key))
@@ -73,14 +83,20 @@ class JetStreamBucket(Publisher):
                 async for entry in await kv.watchall():
                     if entry is None:  # the replay of what the bucket held ends here
                         gone = dict.fromkeys(known - (replay or {}).keys())  # deleted while the watch was down
-                        await asyncio.to_thread(self._hand, handle, {**(replay or {}), **gone})
-                        known = {key for key, value in (replay or {}).items() if value is not None}
+                        applied = await asyncio.to_thread(self._hand, handle, {**(replay or {}), **gone})
+                        # A replay the handler did not apply keeps the old keys too, so a delete in it is handed again.
+                        known = {key for key, value in (replay or {}).items() if value is not None} | (
+                            set() if applied else known
+                        )
                         replay = None
                         continue
                     value = None if entry.operation in _GONE else entry.value
                     if replay is None:
-                        known.add(entry.key) if value is not None else known.discard(entry.key)
-                        await asyncio.to_thread(self._hand, handle, {entry.key: value})
+                        applied = await asyncio.to_thread(self._hand, handle, {entry.key: value})
+                        if value is not None:
+                            known.add(entry.key)
+                        elif applied:
+                            known.discard(entry.key)
                     else:
                         replay[entry.key] = value
             except (NatsError, OSError, TimeoutError) as exc:
@@ -91,8 +107,11 @@ class JetStreamBucket(Publisher):
             await asyncio.sleep(_RETRY_S)  # adr-exempt: retry
 
     @staticmethod
-    def _hand(handle: Callable[[Changes], None], changes: Changes) -> None:
+    def _hand(handle: Callable[[Changes], None], changes: Changes) -> bool:
+        """Whether `handle` applied `changes`; a failure is logged, and the keys it leaves stay known for the next replay."""
         try:
             handle(changes)
         except Exception:
             logger.exception("a bucket change was not applied")
+            return False
+        return True

@@ -24,7 +24,7 @@ from starpulse.machine_engine.model.workflow_names import Qualify, qualifier
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow, retained
+from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
@@ -58,7 +58,6 @@ __all__ = [
     "entry_position",
     "follow",
     "logger",
-    "retained",
 ]
 
 
@@ -105,6 +104,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         default_profiles: Mapping[str, Mapping[str, str]] | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
         change_url: Callable[[str], str | None] = lambda _: None,
+        phase_machine: str | None = None,
+        delivery_phase: str | None = None,
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
@@ -125,6 +126,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: Which of the Board's States play which part (`Board.roles`); the default is Backlog.md's default statuses.
         self._roles = roles or StateRoles.of_statuses(DEFAULT_STATUSES)
         self._clock = clock
+        #: The machine whose states are a held Task's phases and the phase, a machine of its own, that opens its pull
+        #: request (`phase_machine`, `delivery_phase`); None: the board has none, and what reads them is off.
+        self._phase_machine = phase_machine
+        self._delivery_phase = delivery_phase
         #: The profile a Task with none of its own draws, by its `kind` then `size` field (`[board.default_profiles]`).
         self._default_profiles = default_profiles or {}
         #: Where a lane change the feed applies is kept (`HistoryStore`); None records nothing.
@@ -230,6 +235,16 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         for event, writers in self._drawn["board"].get("writers", {}).items():
             ties.setdefault(event, []).extend(writer["actor"] for writer in writers)
         return {event: list(dict.fromkeys(dags)) for event, dags in ties.items()}
+
+    @property
+    def phase_machine(self) -> str | None:
+        """The machine whose states are a held Task's phases; None when the board declares none."""
+        return self._phase_machine
+
+    @property
+    def delivery_phase(self) -> str | None:
+        """The phase, and machine of its own, that opens a Task's pull request; None when the board declares none."""
+        return self._delivery_phase
 
     @property
     def roles(self) -> StateRoles:

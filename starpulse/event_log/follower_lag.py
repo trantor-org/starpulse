@@ -1,7 +1,7 @@
 """How long each log follower has trailed the log, for `/metrics`: `starpulse_follower_lag_seconds{follower}`.
 
-The bridge saves a cursor after each batch of acknowledged entries, so its
-lag is the age of the oldest entry past that cursor. The holder-idle follower keeps no cursor: it marks in the log's
+The bridge's consumer acks each batch it published, so its
+lag is the age of the oldest entry it has not acked. The holder-idle follower keeps no cursor: it marks in the log's
 state the moment it began to trail and clears the mark when it caught up, and the Page API reads the age of the mark. A
 mark is written on a change only, never per entry. The bridge's delivery is a JetStream consumer: its lag is
 `starpulse_jetstream_consumer_*`, not a mark.
@@ -9,14 +9,13 @@ mark is written on a change only, never per entry. The bridge's delivery is a Je
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from prometheus_client import CollectorRegistry, Gauge, generate_latest
-from sqlalchemy import func, select
 
+from starpulse.event_log import readers
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept_text import kept_state
-from starpulse.event_log.tables import events as log_entries
 
 STATE = "follower.lag"
 BRIDGE = "bridge"
@@ -62,12 +61,9 @@ class Behind:
             self._since, self._kept = since, True
 
 
-def metrics_of(
-    log: EventLog, checkpoint: str, streams: Sequence[str], clock: Callable[[], float] = time.time
-) -> Callable[[], str]:
-    """`starpulse_follower_lag_seconds{follower}`: seconds the bridge's oldest entry in `streams` past its
-    `checkpoint` has waited, and the age of each marked follower's mark; 0 when caught up. Empty text when the log
-    cannot be read."""
+def metrics_of(log: EventLog, clock: Callable[[], float] = time.time) -> Callable[[], str]:
+    """`starpulse_follower_lag_seconds{follower}`: seconds the oldest entry the bridge's consumer has not acked has
+    waited, and the age of each marked follower's mark; 0 when caught up. Empty text when the stream cannot be read."""
     marks = kept_state(log, STATE)
 
     def read() -> str:
@@ -80,14 +76,7 @@ def metrics_of(
         )
         now = clock()
         try:
-            after = log.checkpoints.load(checkpoint)[0] or 0
-            with log.engine.connect() as db:
-                oldest = db.execute(
-                    select(func.min(log_entries.c.at)).where(
-                        log_entries.c.stream.in_(streams), log_entries.c.id > after
-                    )
-                ).scalar()
-            lag.labels(BRIDGE).set(0.0 if oldest is None else max(now - oldest, 0.0))
+            lag.labels(BRIDGE).set(log.stream.lag(readers.BRIDGE).oldest_age if log.stream else 0.0)
         except Exception:
             logger.warning("follower lag was not read", exc_info=True)
             return ""

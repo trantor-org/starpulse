@@ -1,11 +1,11 @@
 """The ask a park puts to the operator: four fields, stored on the task, and the paragraph they render as."""
 
 import re
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
-from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError, with_config
 
-__all__ = ["ASK", "OperatorAsk", "fallback_ask", "from_text", "parse", "render"]
+__all__ = ["AnswerChoice", "ASK", "OperatorAnswer", "OperatorAsk", "fallback_ask", "from_text", "parse", "render"]
 
 
 def _one_line(text: str) -> str:
@@ -41,6 +41,29 @@ class OperatorAsk(TypedDict):
     blocker: _Line
     options: Annotated[list[_Option], Field(min_length=2, max_length=5)]
     question: _Question
+
+
+#: What an answer chooses: the first word of the words names an action, else `other`.
+AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
+_CITATION = re.compile(r"\w+:[\w-]+#[\w-]+")
+
+
+def _cited(text: str) -> str:
+    """`text` when it is a transcript-proven citation, `{harness}:{session}#{uuid}`: an `agent:` one is an agent's own
+    words, no answer."""
+    if not _CITATION.fullmatch(text) or text.startswith("agent:"):
+        raise ValueError("must cite the operator's transcript turn as harness:session#uuid, never an agent's")
+    return text
+
+
+@with_config(ConfigDict(extra="forbid"))
+class OperatorAnswer(TypedDict):
+    """The operator's answer to the ask a task stores: the transcript turn that proves it, their words and the choice
+    they name. It meets the task's `operator_answer` criterion."""
+
+    citation: Annotated[str, AfterValidator(_cited)]
+    words: _Line
+    choice: AnswerChoice
 
 
 ASK = TypeAdapter(OperatorAsk)

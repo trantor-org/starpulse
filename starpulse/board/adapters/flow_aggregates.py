@@ -1,0 +1,269 @@
+"""The flow aggregates Grafana draws, counted as each entry is appended and starting at zero with the process.
+
+`starpulse_tasks_done_total{type}` counts the lane entries into the done lane, `starpulse_machine_transitions_total`
+the moves along each transition a machine declares (the board's lanes and every other machine's events), and
+`starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
+run took from its first event to its machine's final state. `starpulse_harness_active_no_event_seconds` is the seconds
+since the last lane move, work event or tool call of each working task whose harness reads `active` or whose holder a
+running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
+at scrape. Nothing is judged, saved or replayed: a restart reads only what is appended after it. The `contexts` worker
+runs `start`, keeps the text in the log, and the Page API relays it on `/metrics`.
+"""
+
+import logging
+import threading
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping
+from typing import Any
+
+from starpulse.board.adapters.alert_owner_metrics import escape_label
+from starpulse.event_log import events, lane_events
+from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.kept_text import kept_state, kept_text
+from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.transitions import Table, tables
+
+logger = logging.getLogger(__name__)
+
+BOARD = "board"
+TEXT = "flows.aggregates"
+ACTIVE = "flows.active"
+DONE_METRIC = "starpulse_tasks_done_total"
+DONE_HELP = (
+    "Lane entries into the done lane since start, per task type; a type the board does not declare counts as other."
+)
+TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
+TRANSITIONS_HELP = (
+    "Moves along a transition a machine declares since start, per machine, source state and target state."
+)
+LANE_SECONDS_METRIC = "starpulse_task_lane_duration_seconds"
+LANE_SECONDS_HELP = "Seconds a task stayed in a lane, observed when it left, per lane."
+JOB_SECONDS_METRIC = "starpulse_job_run_duration_seconds"
+JOB_SECONDS_HELP = (
+    "Seconds from a job's first event to its machine's final state, per machine; a job is an instance keyed by a run."
+)
+NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
+NO_EVENT_HELP = (
+    "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active "
+    "or whose settled holder a running shell keeps busy; no series when none."
+)
+#: Upper bounds, in seconds, of a lane stay (a minute to a week) and of a job run (a second to four hours).
+LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
+JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
+#: The `type` label of a done task whose type the board does not declare.
+OTHER_TYPE = "other"
+_HARNESS, _COMMAND = "harness", "TOOL_USED"
+
+
+class _Histogram:
+    def __init__(self, bounds: tuple[float, ...]) -> None:
+        self.bounds = bounds
+        self.counts = [0] * len(bounds)
+        self.total = 0
+        self.seconds = 0.0
+
+    def observe(self, seconds: float) -> None:
+        self.counts = [count + (seconds <= bound) for count, bound in zip(self.counts, self.bounds, strict=True)]
+        self.total += 1
+        self.seconds += seconds
+
+    def lines(self, metric: str, label: str, value: str) -> str:
+        series = f'{label}="{escape_label(value)}"'
+        buckets = "".join(
+            f'{metric}_bucket{{{series},le="{bound:g}"}} {count}\n'
+            for bound, count in zip(self.bounds, self.counts, strict=True)
+        )
+        return (
+            f'{buckets}{metric}_bucket{{{series},le="+Inf"}} {self.total}\n'
+            f"{metric}_sum{{{series}}} {self.seconds}\n{metric}_count{{{series}}} {self.total}\n"
+        )
+
+
+class FlowAggregates:
+    """Counts the lane and machine entries appended since it was made; `machines` are the ones that give counters,
+    `sessions` the harness machines whose states only the no-event gauge reads."""
+
+    def __init__(
+        self,
+        machines: Mapping[str, dict],
+        working: str,
+        done: str,
+        work: Collection[str] = (),
+        sessions: Mapping[str, dict] = {},
+        types: Collection[str] = (),
+        running: Callable[[str], bool] = lambda _task: False,
+        open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
+    ) -> None:
+        self._working, self._done, self._types, self._work = working, done, set(types), set(work)
+        self._running, self._open_tasks = running, open_tasks
+        self._tables: dict[str, Table] = tables({**sessions, **machines})
+        self._names = [name for name in machines if name in self._tables]
+        board = machines.get(BOARD, {"states": (), "transitions": ()})
+        #: The declared moves, by `(machine, source, target)`; a self loop is no move.
+        self._transitions: dict[tuple[str, str, str], int] = {
+            (BOARD, t["source"], t["target"]): 0 for t in board["transitions"] if t["source"] != t["target"]
+        }
+        for name in self._names:
+            for event in sorted(self._tables[name].moves):
+                for source, targets in self._tables[name].moves[event].items():
+                    self._transitions.update({(name, source, target): 0 for target in targets if source != target})
+        self._done_types = dict.fromkeys((*sorted(self._types), "", OTHER_TYPE), 0)
+        self._lane_hist = {state["id"]: _Histogram(LANE_BOUNDS_S) for state in board["states"]}
+        self._job_hist = {name: _Histogram(JOB_BOUNDS_S) for name in self._names if self._tables[name].finals}
+        self._lanes: dict[str, str] = {}
+        self._lane_since: dict[str, float] = {}
+        self._where: dict[tuple[str, str], frozenset[str]] = {}
+        self._run_start: dict[tuple[str, str], float] = {}
+        #: When each task in the working lane last moved or took a work event or tool call.
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def handle_lane(self, entry: Entry) -> None:
+        task, lane = entry.fields.get("task"), entry.fields.get("lane")
+        if not task or not lane:
+            return
+        with self._lock:
+            source = self._lanes.get(task)
+            self._lanes[task] = lane
+            if source == lane:
+                return
+            self._last.pop(task, None)
+            if lane == self._working:
+                self._last[task] = entry.at
+            since = self._lane_since.get(task)
+            self._lane_since[task] = entry.at
+            if source in self._lane_hist and since is not None:
+                self._lane_hist[source].observe(max(0.0, entry.at - since))
+            if (BOARD, source, lane) in self._transitions:
+                self._transitions[BOARD, source, lane] += 1
+            if lane == self._done:
+                kind = entry.fields.get("type") or ""
+                self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE] += 1
+
+    def handle_event(self, entry: Entry) -> None:
+        machine, event = entry.fields.get("machine"), entry.fields.get("event")
+        key = entry.fields.get("task") or entry.fields.get("run")
+        if not key or not event:
+            return
+        with self._lock:
+            if key in self._last and (machine in self._work or (machine == _HARNESS and event == _COMMAND)):
+                self._last[key] = max(self._last[key], entry.at)
+            table = self._tables.get(machine) if isinstance(machine, str) else None
+            if table is None:
+                return
+            before = self._where.get((machine, key), frozenset())
+            after = table.place(before, event, lenient=False)
+            if not after:
+                return  # no state the key may be in declares the event: it stays where it was
+            if machine in self._names:
+                for source, target in table.steps(before, event):
+                    if (machine, source, target) in self._transitions:
+                        self._transitions[machine, source, target] += 1
+            if after <= table.finals:
+                self._where.pop((machine, key), None)
+            else:
+                self._where[machine, key] = after
+            if entry.fields.get("task") or machine not in self._job_hist:
+                return
+            started = self._run_start.setdefault((machine, key), entry.at)
+            if after <= table.finals:
+                del self._run_start[machine, key]
+                self._job_hist[machine].observe(max(0.0, entry.at - started))
+
+    def exposition(self) -> str:
+        """Prometheus text of the counters and histograms, every declared series from the first scrape at 0."""
+        with self._lock:
+            moves = "".join(
+                f'{TRANSITIONS_METRIC}{{flow="{escape_label(flow)}",from="{escape_label(source)}",to="{escape_label(target)}"}} {count}\n'
+                for (flow, source, target), count in self._transitions.items()
+            )
+            text = (
+                f"# HELP {TRANSITIONS_METRIC} {TRANSITIONS_HELP}\n# TYPE {TRANSITIONS_METRIC} counter\n{moves}"
+                if moves
+                else ""
+            )
+            done = "".join(
+                f'{DONE_METRIC}{{type="{escape_label(kind)}"}} {count}\n' for kind, count in self._done_types.items()
+            )
+            text += f"# HELP {DONE_METRIC} {DONE_HELP}\n# TYPE {DONE_METRIC} counter\n{done}"
+            for metric, help_, label, hists in (
+                (LANE_SECONDS_METRIC, LANE_SECONDS_HELP, "lane", self._lane_hist),
+                (JOB_SECONDS_METRIC, JOB_SECONDS_HELP, "flow", self._job_hist),
+            ):
+                if hists:
+                    text += f"# HELP {metric} {help_}\n# TYPE {metric} histogram\n"
+                    text += "".join(hist.lines(metric, label, value) for value, hist in hists.items())
+            return text
+
+    def active(self) -> dict[str, float]:
+        """The last activity of each working task whose harness reads active or whose holder a running shell keeps busy."""
+        working = {task["id"] for task in self._open_tasks() if task["state"] == self._working}
+        with self._lock:
+            return {
+                task: last
+                for task, last in self._last.items()
+                if task in working and (self._where.get((_HARNESS, task)) == {"active"} or self._running(task))
+            }
+
+
+def start(
+    feed: Any,
+    board: Any,
+    log: EventLog,
+    stop: StopEvent,
+    work: Collection[str] = (),
+    sessions: Mapping[str, dict] = {},
+    types: Collection[str] = (),
+) -> None:
+    """Follow the lane and machine streams from now until `stop` and keep the text in `log` after each batch that
+    changed it, and once at start, so a restart serves zeroes at once."""
+    aggregates = FlowAggregates(
+        feed.machines,
+        feed.roles.working,
+        feed.roles.done,
+        work=work,
+        sessions=sessions,
+        types=types,
+        running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
+        open_tasks=lambda: feed.open_tasks(()),
+    )
+    written: tuple[str, dict[str, float]] | None = None
+    guard = threading.Lock()  # a thread reads each stream
+
+    def keep() -> None:
+        nonlocal written
+        with guard:
+            try:
+                found = (aggregates.exposition(), aggregates.active())
+                if found != written:
+                    log.put_state(TEXT, found[0])
+                    log.put_state(ACTIVE, found[1])
+                    written = found
+            except Exception:
+                logger.warning("flow-aggregates: the metrics were not kept", exc_info=True)
+
+    for stream, handle in ((lane_events.STREAM, aggregates.handle_lane), (events.STREAM, aggregates.handle_event)):
+        reader = log.read(f"flow-aggregates-{stream.replace(':', '-')}", [stream], live=True)
+        threading.Thread(
+            target=reader.run, args=(handle, stop), kwargs={"after_batch": keep}, name=f"flow-{stream}", daemon=True
+        ).start()
+    keep()
+
+
+def no_event_exposition(active: Mapping[str, float], now: float) -> str:
+    """The no-event gauge at `now`: a series per task in `active`, none when there is none."""
+    quiet = "".join(
+        f'{NO_EVENT_METRIC}{{task="{escape_label(task)}"}} {max(now - last, 0.0)}\n' for task, last in active.items()
+    )
+    return f"# HELP {NO_EVENT_METRIC} {NO_EVENT_HELP}\n# TYPE {NO_EVENT_METRIC} gauge\n{quiet}"
+
+
+def metrics_of(log: EventLog, clock: Callable[[], float] = time.time) -> Callable[[], str]:
+    """The text `start` last kept, with the no-event gauge counted at `clock`; empty before any was kept."""
+    text, active = kept_text(log, TEXT), kept_state(log, ACTIVE)
+
+    def read() -> str:
+        kept = text()
+        return kept + no_event_exposition(active(), clock()) if kept else ""
+
+    return read
