@@ -51,7 +51,7 @@ writers:
   CHECKS_FAILED:
     - {actor: github, trigger: "the events consumer, from a saved GitHub check_suite or check_run failure delivery"}
     - {actor: ci, trigger: "pr-checks-wait, when a task branch's checks settle red"}
-  CONFLICTED: [{actor: ci, trigger: "the pre-push hook on a task branch, from a local git merge-tree"}]
-  MERGEABLE: [{actor: ci, trigger: "the pre-push hook on a task branch, from a local git merge-tree"}]
+  CONFLICTED: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
+  MERGEABLE: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
   THREADS_CHANGED:
     - {actor: reviewer, trigger: ".github/workflows/review-threads.yml"}

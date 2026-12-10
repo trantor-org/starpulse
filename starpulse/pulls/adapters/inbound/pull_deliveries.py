@@ -36,7 +36,14 @@ from starpulse.github.model.reconcile import epoch
 from starpulse.github.ports.events import OpenWake, Queue, Stop
 from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
-from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads, kept_required, refresh
+from starpulse.pulls.adapters.outbound.pull_reads import (
+    PULL_READS,
+    READ_EVENTS,
+    Judged,
+    PullReads,
+    kept_required,
+    refresh,
+)
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = [
@@ -359,16 +366,23 @@ def read(
     now: float,
     clock: Callable[[], float] = time.time,
     burst: Sequence[Delivery] = (),
+    judged: Judged | None = None,
 ) -> None:
     """Make the reads `delivery` names (`refresh`), first opening the record of a `pull_request` delivery whose write never landed."""
     if delivery.event == "pull_request" and not store.find(
         delivery.repository, json.loads(delivery.body)["pull_request"]["number"]
     ):
         apply(store, delivery, now)
-    refresh(store, reads, delivery, clock(), burst)
+    refresh(store, reads, delivery, clock(), burst, judged)
 
 
-def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Callable[[], float] = time.time) -> None:
+def consume_reads(
+    queue: Queue,
+    store: PullStore,
+    reads: PullReads,
+    clock: Callable[[], float] = time.time,
+    judged: Judged | None = None,
+) -> None:
     """Make the reads each `READ_EVENTS` delivery due now names, once, then return: a pull request action with no read is
     skipped, one GitHub refuses, or one read ahead of its record's write, is retried and then dead. A push reads the branch
     as GitHub holds it now, so only the newest push of a branch in the claim reads, and a push waits for the end of its
@@ -411,7 +425,7 @@ def consume_reads(queue: Queue, store: PullStore, reads: PullReads, clock: Calla
                     if entry.delivery.event == "push"
                     else []
                 )
-                read(store, reads, entry.delivery, now, clock, burst)
+                read(store, reads, entry.delivery, now, clock, burst, judged)
             except Exception:
                 logger.exception("github pull reads: %s", entry.delivery.delivery_id)
                 for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:
@@ -429,10 +443,11 @@ def start(
     open_wake: OpenWake,
     merged: Callable[[float], None] | None = None,
     checked: Callable[[], None] | None = None,
+    judged: Judged | None = None,
 ) -> None:
     """Follow the inbox in the main store `engine` opens on a thread until `stop` is set, with a cursor of its own beside the
     `events` one, handing each `URGENT` delivery's write to `merged` and each finished main checks run to `checked` (`consume`). With a token, a second
-    thread and cursor (`READS`) make the pull request, push and ruleset reads (`consume_reads`) with a client of its own; the store's owner disposes `engine`."""
+    thread and cursor (`READS`) make the pull request, push and ruleset reads (`consume_reads`, which tells `judged` each mergeability a push read) with a client of its own; the store's owner disposes `engine`."""
     token_env = config.github.reconcile_token_env
 
     def thread(name: str, queue: SqlQueue, step: Callable[[], None]) -> None:
@@ -453,4 +468,4 @@ def start(
     thread("github pulls", queue, lambda: consume(queue, store, merged=merged, checked=checked, kept=kept))
     if reads is not None:
         reading, own = SqlQueue(engine, READS, only=READ_EVENTS), connected()
-        thread("github pull reads", reading, lambda: consume_reads(reading, store, own))
+        thread("github pull reads", reading, lambda: consume_reads(reading, store, own, judged=judged))

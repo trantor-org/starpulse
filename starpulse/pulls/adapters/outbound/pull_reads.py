@@ -22,7 +22,10 @@ from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_d
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["PULL_READS", "READ_EVENTS", "KeptReader", "PullReads", "kept_required", "refresh", "settle_checks"]
+__all__ = ["PULL_READS", "READ_EVENTS", "Judged", "KeptReader", "PullReads", "kept_required", "refresh", "settle_checks"]
+
+#: What hears a mergeability a push to a base read for an open pull request: the record, GitHub's answer, the base tip.
+Judged = Callable[[dict[str, Any], str, str], None]
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
@@ -168,11 +171,14 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
     )
 
 
-def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str) -> bool:
+def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str, heard: Judged | None) -> bool:
     """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
-    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it."""
+    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it. `heard`
+    is told the answer first, so a refusal leaves the record holding the old one and the read repeats."""
     answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"])
     if answer:
+        if heard is not None:
+            heard(record, answer, tip)
         judged = [record["headRefOid"], tip]
         _amend(
             store,
@@ -207,12 +213,18 @@ def _pushed(delivery: Delivery) -> frozenset[str] | None:
 
 
 def refresh(
-    store: PullStore, reads: PullReads, delivery: Delivery, now: float, burst: Sequence[Delivery] = ()
+    store: PullStore,
+    reads: PullReads,
+    delivery: Delivery,
+    now: float,
+    burst: Sequence[Delivery] = (),
+    heard: Judged | None = None,
 ) -> None:
     """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` for a
     pull request delivery whose head or base the record does not hold yet, so the queue retries it once the write lands; one
     a later delivery superseded returns with no read. `burst` is the earlier pushes to the same branch that this one stands
-    in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`)."""
+    in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
+    `heard` hears each mergeability a push read, before it is stored."""
     body = json.loads(delivery.body)
     repository = delivery.repository
     if delivery.event == "pull_request":
@@ -246,11 +258,11 @@ def refresh(
         # a read GitHub refuses fails the delivery here, after every tip is saved, so its retry judges none by less;
         # GitHub sends no event when a base push turns a pull request conflicting, so each one the push moved is read
         tip = body["after"]
-        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record, tip)]
+        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record, tip, heard)]
         for record, _ in records:
             _behind(store, reads, record, record["headRefOid"], base)
         for record in unjudged:  # the first read set GitHub computing, which the compares gave time to finish
-            _judged(store, reads, record, tip)
+            _judged(store, reads, record, tip, heard)
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         default = (body.get("repository") or {}).get("default_branch")  # MainGreen reads it, open pull requests or none

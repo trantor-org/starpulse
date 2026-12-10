@@ -146,17 +146,6 @@ class _SharedStore:
             return self._store
 
 
-class _PullLinks:
-    """The task a pull request is linked to: the unarchived task with a `delivers` or `cites` link to it."""
-
-    def __init__(self, model: Any) -> None:
-        self._model = model
-
-    def task_for(self, repository: str, number: int) -> str | None:
-        cited = self._model.citing(f"change:github:{repository}:{number}")
-        return cited[0] if cited else None
-
-
 def default_starters(
     config: Config,
     path: Path | None,
@@ -376,6 +365,7 @@ def default_starters(
         from starpulse.event_log.head_rollups import last_rollup
         from starpulse.event_log.readmodel.read_model import ReadModel
         from starpulse.github.adapters.inbound import consumer
+        from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 
         producer = next((p for p in config.producers if p.name == "github"), None)
         token = os.environ.get(producer.token_env, "") if producer else ""
@@ -386,7 +376,7 @@ def default_starters(
             own,
             log.engine,
             Producer(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board, token),
-            _PullLinks(ReadModel(log.engine)),
+            PullLinks(ReadModel(log.engine)),
             log.signal_wake,
             partial(last_rollup, log.engine),
         )
