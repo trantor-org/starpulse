@@ -33,7 +33,7 @@ class MachinePlacer:
         never reaches it, so a trail step lands once."""
         if (event := event_of(fields)) is None:
             return
-        entry = db.execute(select(event_outbox.c.id).where(event_outbox.c.event_id == event_id)).scalar()
+        entry = db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == event_id)).scalar()
         task = event.task or event.run
         if entry is None or task is None:
             return
@@ -71,7 +71,7 @@ def place_logged(engine: Engine, placer: MachinePlacer) -> None:
         entries = db.execute(
             select(event_outbox.c.event_id, event_outbox.c.fields)
             .where(event_outbox.c.stream == STREAM)
-            .order_by(event_outbox.c.id)
+            .order_by(event_outbox.c.seq)
         ).all()
         for event_id, fields in entries:
             placer.write(db, event_id, fields)
