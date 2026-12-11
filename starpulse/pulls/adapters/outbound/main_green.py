@@ -25,10 +25,7 @@ class MainGreen:
         self._read: tuple[str, bool, float] | None = None
 
     def __call__(self) -> str | None:
-        try:
-            return self._green()
-        except OSError:
-            return None
+        return self._green()
 
     def forget(self) -> None:
         """Drop the kept verdict: a finished checks run on main changed what the next call reads."""

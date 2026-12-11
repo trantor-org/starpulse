@@ -39,7 +39,6 @@ differs, and every open task when no checkpoint is readable or the lanes' waits 
 import hashlib
 import json
 import logging
-import math
 import queue
 import re
 import threading
@@ -85,7 +84,8 @@ from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
 from starpulse.machine_engine.model.phase import phase_machine
-from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge, head_moved
+from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge
+from starpulse.pulls.adapters.inbound.pull_reader import AWAITS, JUDGED, PullReader
 from starpulse.pulls.adapters.inbound.task_facts import ActorFacts
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
@@ -93,7 +93,6 @@ from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_recor
 from starpulse.pulls.model import actor_faults
 from starpulse.pulls.model.histogram import Histogram
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
-from starpulse.pulls.model.required import rollup_state
 from starpulse.pulls.model.task_actor import TaskTouched, Trigger, derivation
 from starpulse.pulls.model.task_actor.derivation import (
     ATTENTION_QUESTION,
@@ -204,16 +203,8 @@ _TOUCH_SOURCES = frozenset(
         "session settled",
     }
 )
-#: Seconds before a `mergeable` lookup that gave no answer (still computing, or unreachable) is asked again.
-_MERGEABLE_RETRY_S = 30.0
-#: Seconds the actor waits for the answer `pull_deliveries` reads after a base push before it asks GitHub itself: that read
-#: follows the compares of every open pull request, which take minutes under load.
-_JUDGE_WAIT_S = 300.0
-#: Seconds before a head whose read left its checks pending is read again: a result GitHub posted whose delivery the
-#: store dropped or a stale replay overwrote sends no other event.
-_CHECKS_REREAD_S = 300.0
-#: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
-_JUDGED = ("MERGEABLE", "CONFLICTING")
+READ_ERRORS_METRIC = "starpulse_task_actor_read_errors_total"
+AWAIT_MISSES_METRIC = "starpulse_task_actor_await_misses_total"
 LATENCY_METRIC = "starpulse_task_actor_latency_seconds"
 #: The upper bounds of the latency histogram's buckets, in seconds; the count past the last is the `+Inf` bucket's.
 BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
@@ -501,32 +492,9 @@ class TaskActor:
         self._publish = publish
         #: Each incident type's default scope (`[bridge.incidents.<type>]`).
         self._incidents = incidents
-        self._main_green = main_green
-        #: Reads a stored open pull request's head checks live and stores them; once per head and required set, again after a failed read
-        #: or a read that left them pending, for a record that holds no rollup or a pending one: an event lost before it was
-        #: stored leaves none, and a rollup GitHub settled while its event was skipped (a read-model refold), dropped or
-        #: overwritten, or a required-set change rewrote, stays pending.
-        self._checks = checks
-        #: per (url, head): None while a read is in flight, else the required names the read stored (None when it failed)
-        #: and the time the head is read again (never for a settled head)
-        self._checked: dict[tuple[str, str], tuple[tuple[str, ...] | None, float] | None] = {}
-        #: GitHub's answer now whether a pull request merges; a push that clears a conflict sends no event for it.
-        self._mergeable = mergeable
-        #: GitHub's head commit for a pull request now: a push whose delivery never arrived leaves the stored head, and the
-        #: conflict recorded for it, behind.
-        self._live_head = head
         #: GitHub's pull request now, read once before an idle settle parks a task on one the store still holds open.
         self._live_pull = live_pull
-        #: The pull request versions whose stored conflict GitHub's head still matches: a conflict is acted on only then.
-        self._head_read: set[tuple[str, tuple[str, str | None]]] = set()
-        #: Per pull request, the stored record's version, what `mergeable` answered for it and when it is read next: an answer
-        #: is read once, a None (GitHub still computing, or out of reach) again after `_MERGEABLE_RETRY_S`, and a base push's
-        #: version (`detail.judgingAt`) after `_JUDGE_WAIT_S` unless `pull_deliveries` stores its answer first. A record's version is its head and
-        #: the base tip its mergeability was last judged at (`detail.mergeBase`: a base push that changes a file of the pull request).
-        self._settled: dict[str, tuple[tuple[str, str | None], str | None, float]] = {}
-        #: The pull request versions whose `mergeable` read is running off the lock, and the tries of each task's write the
-        #: board refused as locked, whose next try waits off the lock.
-        self._reading_pulls: set[tuple[str, tuple[str, str]]] = set()
+        #: The tries of each task's write the board refused as locked, whose next try waits off the lock.
         self._lock_tries: dict[str, int] = {}
         #: The resume or restart each task's `retry:` deadline runs again (`_resume`).
         self._retrying: dict[str, Callable[[], None]] = {}
@@ -603,6 +571,22 @@ class TaskActor:
         self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
         self._deadlines = Deadlines(self._derive_overdue, clock=wall)
+        #: The live reads of a pull request's facts, and the bound of each await on one: a head's checks, a base push's
+        #: mergeability. The actor asks it, and gets a value or nothing.
+        self.reads = PullReader(
+            store,
+            checks=checks,
+            mergeable=mergeable,
+            live_head=head,
+            main_green=main_green,
+            clock=lambda: self._clock(),  # a test swaps the actor's clock
+            wall=lambda: self._wall(),
+            hand_in=self._hand_in,
+            arm=self._deadlines.arm,
+            cancel=self._deadlines.cancel,
+            later=_later,
+            derive_main=self._derive_main_readers,
+        )
         self._dates: dict[str, tuple[str, ...]] = {}
         self._latest = latest
         self._latest_sha = latest_sha
@@ -742,6 +726,7 @@ class TaskActor:
             timed = sorted(self._derive_seconds.items())
             touches = sorted(self._touches.items())
         held = self._held_counts()
+        errors, misses = self.reads.counts()
         derives = [
             line
             for (lane, hook), histogram in timed
@@ -793,6 +778,12 @@ class TaskActor:
                 f"# HELP {TOUCH_METRIC} Times a source touched a task to derive it, by the lane the task was in.",
                 f"# TYPE {TOUCH_METRIC} counter",
                 *(f'{TOUCH_METRIC}{{lane="{lane}",source="{source}"}} {count}' for (lane, source), count in touches),
+                f"# HELP {READ_ERRORS_METRIC} Reads of a pull request's facts or of main's health that failed, by read.",
+                f"# TYPE {READ_ERRORS_METRIC} counter",
+                *(f'{READ_ERRORS_METRIC}{{read="{read}"}} {count}' for read, count in errors),
+                f"# HELP {AWAIT_MISSES_METRIC} Awaits whose bound fell with no end event, by await: a defect of the source.",
+                f"# TYPE {AWAIT_MISSES_METRIC} counter",
+                *(f'{AWAIT_MISSES_METRIC}{{await="{wait}"}} {count}' for wait, count in misses),
                 f"# HELP {RECOVERY_FINISHED_METRIC} 1 once the start recovery derived every open task, else 0.",
                 f"# TYPE {RECOVERY_FINISHED_METRIC} gauge",
                 f"{RECOVERY_FINISHED_METRIC} {int(self.ready.is_set())}",
@@ -976,6 +967,9 @@ class TaskActor:
 
     def _derive_overdue(self, name: str) -> None:
         """Derive a task again at its own deadline, so a Waiting task goes overdue with no event to wake it."""
+        if name.startswith(AWAITS):
+            self.reads.lapsed(name)
+            return
         if name.startswith(_STARTED):
             self._resume_unstarted(name.removeprefix(_STARTED))
             return
@@ -1615,14 +1609,12 @@ class TaskActor:
                 self._merging -= 1
                 self._events.notify_all()
 
-    def main_checked(self) -> None:
-        """Re-derive every open task whose checks read main's health (`_reads_main`), on the caller's thread: a finished
-        checks run on main. The main-green read is taken again first. A failure is logged, never raised to the consumer."""
+    def _derive_main_readers(self) -> None:
+        """Re-derive every open task whose checks read main's health (`_reads_main`), on the caller's thread. A failure is
+        logged, never raised to the consumer."""
         observed = self._clock()
         try:
             with self._pressing(), self._lock:
-                if forget := getattr(self._main_green, "forget", None):  # a stub green has no cache to drop
-                    forget()
                 names = [name for name in self._seen if self._reads_main(name)]
                 self._unsettle(names)  # main's health is no fact a digest holds
                 self.touch(self._webhooks(names, "main checks run"), observed)
@@ -1684,111 +1676,7 @@ class TaskActor:
         return touched
 
     def _record(self, url: str) -> dict[str, Any] | None:
-        record = pull_record(self._store, url)
-        if (
-            record
-            and self._checks
-            and (self._unrolled(record) or self._draft_passed(record))
-            and self._check_due(key := (url, record["headRefOid"]), record)
-        ):
-            self._checked[key] = None
-            threading.Thread(
-                target=self._settle_checks, args=(url, record, self._checks), name="task-actor-checks", daemon=True
-            ).start()
-        if record and record["state"] == "OPEN":
-            detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
-            version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
-            settled = self._settled.get(url, ((), None, 0.0))
-            if detail.get("mergeableAt") == list(version) and record["mergeable"] in _JUDGED:
-                if self._live_head and record["mergeable"] == "CONFLICTING" and (url, version) not in self._head_read:
-                    self._read_head(url, version, record["repo"], record["number"])  # its head may have moved unseen
-                    return {**record, "mergeable": "UNKNOWN"}
-                self._settled[url] = (
-                    version,
-                    record["mergeable"],
-                    settled[2],
-                )  # GitHub's answer for this version, read once
-                return record
-            judging = detail.get("judgingAt") == list(version)  # a base push, whose answer `pull_deliveries` reads
-            if settled[0] != version:
-                if judging:
-                    self._settled[url] = (version, None, self._clock() + _JUDGE_WAIT_S)
-                    _later(_JUDGE_WAIT_S, self._hand_in, url, "mergeable unjudged")
-                else:
-                    self._read_mergeable(url, version, record["repo"], record["number"])
-                return {
-                    **record,
-                    "mergeable": "UNKNOWN",
-                }  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
-            if settled[1] is None and self._clock() >= settled[2]:
-                self._read_mergeable(url, version, record["repo"], record["number"])
-            if settled[1] in _JUDGED:
-                return {**record, "mergeable": settled[1]}
-            if judging:  # the stored label judged the tip before the push
-                return {**record, "mergeable": "UNKNOWN"}
-        return record
-
-    @staticmethod
-    def _required_names(record: dict[str, Any]) -> tuple[str, ...]:
-        return tuple(sorted(check["name"] for check in record.get("requiredChecks") or ()))
-
-    def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
-        """Whether the head's checks are unread, the last read of them failed `_MERGEABLE_RETRY_S` ago or left them
-        pending `_CHECKS_REREAD_S` ago, or the base's required set changed since they were read (a ruleset edit rewrites
-        the rollup pending); a read in flight is not."""
-        if key not in self._checked:
-            return True
-        held = self._checked[key]
-        if held is None:
-            return False
-        names, again = held
-        return self._clock() >= again or (names is not None and names != self._required_names(record))
-
-    @staticmethod
-    def _unrolled(record: dict[str, Any]) -> bool:
-        return (
-            record["state"] == "OPEN"
-            and not record["isDraft"]
-            and (record["rollup"] is None or record["rollup"].get("state") == "pending" or not record["headRefOid"])
-        )
-
-    @staticmethod
-    def _draft_passed(record: dict[str, Any]) -> bool:
-        """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: a draft
-        gets no head rollup and its ready event may never be applied, so only a live read says either."""
-        passed = checks_verdict(
-            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-        )
-        listed = record.get("requiredChecks")
-        return (
-            record["state"] == "OPEN"
-            and record["isDraft"]
-            and (passed == "pass" or bool(listed) and rollup_state(listed) == "passed")
-        )
-
-    def _settle_checks(self, url: str, record: dict[str, Any], read: Callable[[dict[str, Any]], None]) -> None:
-        failed = False
-        try:
-            read(record)
-        except Exception as error:  # the head stays pending, read again after `_MERGEABLE_RETRY_S`
-            logger.warning("task actor: cannot read the checks of %s: %s", url, error)
-            failed = True
-
-        def settle() -> None:
-            if failed:
-                self._checked[url, record["headRefOid"]] = None, self._clock() + _MERGEABLE_RETRY_S
-            elif read_back := pull_record(self._store, url):  # the head and required names the read stored
-                moved = read_back.get("requiredChecks") != record.get("requiredChecks")
-                if read_back["isDraft"] and moved and (read_back["rollup"] or {}).get("state") != "passed":
-                    self._checked.pop((url, read_back["headRefOid"]), None)  # a later posted pass reads the draft again
-                    return
-                pending = self._unrolled(read_back)
-                again = self._clock() + _CHECKS_REREAD_S if pending else math.inf
-                self._checked[url, read_back["headRefOid"]] = self._required_names(read_back), again
-                if pending:
-                    _later(_CHECKS_REREAD_S, self._hand_in, url, "checks pending")
-
-        self._hand_in(url, "checks read", settle)
+        return self.reads.record(url)
 
     def _hand_in(self, url: str, why: str, settle: Callable[[], bool | None] = lambda: None) -> None:
         """Run `settle` and derive the tasks citing `url` once a read made off the lock has its answer, unless `settle`
@@ -1804,108 +1692,6 @@ class TaskActor:
                     self.touch(self._webhooks(sorted(self._by_pr.get(url, ())), why))
         except Exception:  # touch derives under the lock and may raise
             logger.exception("task actor: cannot derive the tasks of %s on its %s", url, why)
-
-    def _read_mergeable(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
-        """Read GitHub's answer for the pull request on a thread of its own, so the lock never waits on the network; its
-        hand-in derives the tasks citing it."""
-        if (url, version) in self._reading_pulls:
-            return
-        self._reading_pulls.add((url, version))
-        threading.Thread(
-            target=self._settle_mergeable, args=(url, version, repo, number), name="task-actor-mergeable", daemon=True
-        ).start()
-
-    def _settle_mergeable(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
-        try:
-            answer = self._mergeable(repo, number)
-        except (
-            Exception
-        ) as error:  # a read that fails leaves the stored answer to stand, as a read that says nothing does
-            logger.warning("task actor: cannot read whether %s merges: %s", url, error)
-            answer = None
-        if answer in _JUDGED and version[0]:
-            self._store_mergeable(repo, number, version, answer)
-
-        def settle() -> None:
-            self._reading_pulls.discard((url, version))
-            self._settled[url] = (version, answer, self._clock() + _MERGEABLE_RETRY_S)
-            if answer not in _JUDGED:  # no PR event may follow to derive again, so the retry derives on its own
-                _later(_MERGEABLE_RETRY_S, self._hand_in, url, "mergeable retry")
-
-        self._hand_in(url, "mergeable read", settle)
-
-    def _read_head(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
-        """Read GitHub's head for the pull request on a thread of its own; its hand-in derives the tasks citing it."""
-        if (url, version) in self._reading_pulls:
-            return
-        self._reading_pulls.add((url, version))
-        threading.Thread(
-            target=self._settle_head, args=(url, version, repo, number), name="task-actor-head", daemon=True
-        ).start()
-
-    def _settle_head(self, url: str, version: tuple[str, str | None], repo: str, number: int) -> None:
-        moved = self._head_moved(repo, number, version[0])
-
-        def settle() -> None:
-            if moved is None:  # unread: the conflict stays unconfirmed, and no read starts again until the retry
-                _later(
-                    _MERGEABLE_RETRY_S,
-                    self._hand_in,
-                    url,
-                    "head retry",
-                    lambda: self._reading_pulls.discard((url, version)),
-                )
-                return
-            self._reading_pulls.discard((url, version))
-            if not moved:  # a moved head's new version is judged on the derive that follows
-                self._head_read.add((url, version))
-
-        self._hand_in(url, "head read", settle)
-
-    def _head_moved(self, repo: str, number: int, head: str) -> bool | None:
-        """Whether GitHub's head for the pull request is not `head`, which it then stores: a push whose delivery never
-        arrived left the record on `head`, and the verdicts it held, behind. None when the read fails or says nothing."""
-        try:
-            live = self._live_head(repo, number)
-        except Exception as error:
-            logger.warning("task actor: cannot read the head of %s#%s: %s", repo, number, error)
-            return None
-        if not live or not head:
-            return None
-        if live == head:
-            return False
-
-        def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
-            if current is None or current["state"] != "OPEN" or current["headRefOid"] != head:
-                return None
-            return current | head_moved(current, {"head": {"sha": live}}, self._clock())
-
-        try:
-            self._store.amend(repo, number, change)
-        except Exception:
-            logger.exception("task actor: cannot store the new head of %s#%s", repo, number)
-        return True
-
-    def _store_mergeable(self, repo: str, number: int, version: tuple[str, str | None], answer: str) -> None:
-        # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
-        # a record whose head or base tip moved since the read keeps its value for the next read to settle
-        def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
-            if current is None or current["state"] != "OPEN":
-                return None
-            detail = current.get("detail") or {}
-            if (current["headRefOid"], detail.get("mergeBase") or detail.get("baseOid")) != version:
-                return None
-            if (current["mergeable"], detail.get("mergeableAt")) == (answer, list(version)):
-                return None
-            judged = (
-                {"detail": detail | {"mergeableAt": list(version)}} if detail else {}
-            )  # a bare record gains no partial detail
-            return current | {"mergeable": answer} | judged
-
-        try:
-            self._store.amend(repo, number, change)
-        except Exception:  # the in-memory answer still stands; the next version's read stores again
-            logger.exception("task actor: cannot store whether %s#%s merges", repo, number)
 
     def _own_prs(self, agent: dict[str, Any]) -> list[str]:
         return agent["delivered"]
@@ -3770,10 +3556,10 @@ class TaskActor:
         own = self._own_prs(agent)
         for url in own:
             state, _, draft, _, mergeable, checks, _, _ = self._pull_state(url)
-            unjudged = state == "OPEN" and not draft and checks == "pass" and mergeable not in _JUDGED
+            unjudged = state == "OPEN" and not draft and checks == "pass" and mergeable not in JUDGED
             if not state or state == "OPEN" and checks == "pending" and mergeable != "CONFLICTING" or unjudged:
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
-                # mergeability still computing hold Review, whose read lands (`_MERGEABLE_RETRY_S`) as the event
+                # mergeability still computing hold Review, whose read lands as the event
                 found = PULL_URL.fullmatch(url)
                 event = "pull request record" if not state else "mergeable" if unjudged else "checks"
                 return {"event": event, **({"pr": int(found[2])} if found else {})}
@@ -4306,6 +4092,6 @@ class TaskActor:
             self._deadlines.arm(name, deadline[0])
 
     def _owns_failure(self, task_id: str) -> bool:
-        if not (self._owner_source and self._main_green):
+        if not (self._owner_source and self.reads.watches_main):
             return False
         return str((self._read(task_id) or {}).get("source") or "").startswith(self._owner_source)
