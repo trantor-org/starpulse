@@ -1169,7 +1169,7 @@ A session starts through `session_start_url` when the config sets it; the loop's
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
 unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/tasks/{id}/start` body names `harness` with
 `mode` defaulting to `interactive`). With none, the built-in starter runs
-`tmux new-session -d -s starpulse-<task> -c <config directory> claude --remote-control <task> "Start <task>"` and needs
+`tmux new-session -d -s starpulse-<task> -c <config directory> claude --name <task> "Start <task>"` and needs
 `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
 box. The built-in starter starts only Claude: with another harness selected it refuses the start, naming
 `session_start_url`, and ignores `mode`. The built-in starter is tmux only and has no multiplexer setting: a board whose sessions run in another
