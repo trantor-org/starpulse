@@ -34,6 +34,8 @@ DONE_HELD = "Held from Done:"
 DISPATCHED_NOTE = "Dispatched:"
 #: The opening of the comment that answers an archive request whose pull request merged.
 ARCHIVE_DROPPED = "Archive request dropped:"
+#: The opening of the comment that answers a landed-elsewhere request that closes nothing.
+LANDED_REFUSED = "Landed-elsewhere request refused:"
 #: The opening of the comment the actor makes as it moves an answered task on.
 ANSWERED_NOTE = "Answered:"
 #: The notes the actor writes itself, which a read of the newest comment (`_opens`) passes over.
@@ -364,8 +366,8 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 
 
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
-    """The criteria count when every criterion is checked or struck and the task cites no pull request of its own: its phase
-    sequence has no `deliver`, or it delivers none and its final summary is recorded (another task's merged pull request landed it). A delivered
+    """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
+    sequence has no `deliver`. A delivering task with criteria never closes here: its pull request or an archive does. A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
@@ -381,12 +383,13 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
         # handed-off one a follow-up task delivers
         return None
-    # a delivering task closes unshipped only on its final summary, which names the merge that landed it
-    if (not ticks or ships_pr) and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
+    if not ticks and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
+    if ships_pr and ticks:
+        return None  # a delivering task closes through its pull request: a final summary can precede the push
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
 
@@ -592,6 +595,41 @@ def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
     if _archive_comment(facts, agent) is None or "MERGED" not in (_own_pull_states(facts, agent) or ()):
         return None
     return f"{ARCHIVE_DROPPED} a pull request of the task merged, so it is not abandoned"
+
+
+def landed_refused(facts: TaskFacts, agent: Agent) -> str | None:
+    """The comment that answers the task's pending landed-elsewhere request when the pull request it names closes
+    nothing: the request is left as it was, the task In Progress, and its holder is told why."""
+    if (asked := facts.request(agent)) is None or asked.kind != "landed":
+        return None
+    own = facts.own_prs(agent)
+    if (record := facts.record(asked.reason)) is None:
+        why = "the board holds no record of it"
+    elif asked.reason in own:
+        why = "it is the task's own pull request"
+    elif record["state"] != "MERGED" or not record["mergedAt"]:
+        why = "it has not merged"
+    elif not facts.landed(record):
+        why = f"it merged into {record['baseRefName']}, not the default branch"
+    elif any((own_record := facts.record(url)) and own_record["state"] == "OPEN" for url in own):
+        why = "the task's own pull request is still open"
+    elif unresolved(agent.get("criteria", ())):
+        why = "a criterion is open"
+    else:
+        return None
+    return f"{LANDED_REFUSED} {asked.reason} lands nothing: {why}."
+
+
+def landed_requested(facts: TaskFacts, agent: Agent) -> Held:
+    """The merge evidence when the task's pending landed-elsewhere request names a pull request merged on the default
+    branch that is none of the task's own, and every criterion is checked or struck: another task's merge landed this fix."""
+    if landed_refused(facts, agent) is not None or (asked := facts.request(agent)) is None or asked.kind != "landed":
+        return None
+    record = facts.record(asked.reason) or {}
+    return f"landed:{asked.version}", (
+        f"{MERGE_EVIDENCE} {asked.reason} landed the fix: {record['repo']}#{record['number']} merged as "
+        f"{record['mergeSha']}, and every criterion is checked."
+    )
 
 
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
@@ -841,6 +879,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "wait_requested": wait_requested,
     "ask_requested": ask_requested,
     "archive_requested": archive_requested,
+    "landed_requested": landed_requested,
     "freeze_requested": freeze_requested,
     "unfreeze_requested": unfreeze_requested,
     "move_requested": move_requested,

@@ -72,6 +72,7 @@ WAIT_FACTS = (
     "wait_requested",
     "ask_requested",
     "archive_requested",
+    "landed_requested",
     "freeze_requested",
     "unfreeze_requested",
     "move_requested",

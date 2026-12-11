@@ -273,6 +273,7 @@ _COMMENTED = frozenset(
         "wait_requested",
         "ask_requested",
         "archive_requested",
+        "landed_requested",
         "move_requested",
         "freeze_requested",
         "unfreeze_requested",
@@ -2034,7 +2035,9 @@ class TaskActor:
         if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
         if "archive_requested" in waits and (dropped := derivation.archive_dropped(self._port, agent)):
-            self._answer_archive(agent, dropped, digest)
+            self._answer_request(agent, dropped, digest)
+        if "landed_requested" in waits and (refused := derivation.landed_refused(self._port, agent)):
+            self._answer_request(agent, refused, digest)
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             try:
@@ -2136,17 +2139,18 @@ class TaskActor:
                 self._tried.pop(name, None)  # tried again on the next derivation
         return written.ok
 
-    def _answer_archive(self, agent: dict[str, Any], text: str, digest: str) -> None:
-        """Answer an archive request the task's merged pull request dropped with one comment, once per facts `digest`."""
+    def _answer_request(self, agent: dict[str, Any], text: str, digest: str) -> None:
+        """Answer a request the actor carries out nothing of (an archive a merged pull request dropped, a landed-elsewhere
+        close that lands nothing) with one comment, once per facts `digest`."""
         name, asked = agent["id"], self._request(agent)
-        sent = ("archive_dropped", text, digest)
+        sent = ("answered", text, digest)
         if asked is None or self._tried.get(name) == sent:
             return
         self._tried[name] = sent
         with settling(asked.version):
             written = self._apply(name, {}, text)
         if not written.ok:
-            logger.warning("task actor: the dropped archive request of %s was not answered: %s", name, written.output)
+            logger.warning("task actor: the request of %s was not answered: %s", name, written.output)
             if written.transient:
                 self._unsettled = True
                 self._tried.pop(name, None)
