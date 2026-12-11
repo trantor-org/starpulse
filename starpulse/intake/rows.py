@@ -25,7 +25,9 @@ def enabled(url: str) -> dict[str, dict[str, Any]]:
     try:
         with closing(sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)) as db:
             held = db.execute(_QUERY).fetchall()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as unread:
+        if "no such table" not in str(unread):
+            raise  # a locked or unreadable store is a fault to report, not an absence
         return {}
     return {name: json.loads(settings) for name, settings in held}
 

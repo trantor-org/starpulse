@@ -100,6 +100,9 @@ class TaskPatchRequest(_Writer):
     - `retired: true` takes the finished task off the board into the history store's retired tasks;
     - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
       freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
+    - `landedBy: {"repo": ..., "number": ...}` asks the task actor to close the task Done as landed by another task's
+      pull request, which the actor checks merged on the default branch with every criterion checked, and answers with a
+      comment when it is not;
     - `assignee` is refused: `POST /api/tasks/{id}/start` pins the session it launches.
 
     A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
@@ -139,7 +142,7 @@ class TaskPatchRequest(_Writer):
             )
         if self.reason is not None and "status" not in changes:
             raise ValueError("a reason goes only with a move to or from Done: name changes.status")
-        alone = [name for name in ("completed", "retired", "frozen", "archived") if name in changes]
+        alone = [name for name in ("completed", "retired", "frozen", "landedBy", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):
             reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""

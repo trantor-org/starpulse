@@ -2207,6 +2207,14 @@ export interface components {
         };
         JsonValue: unknown;
         /**
+         * LandedRequest
+         * @description The pull request another task merged that landed this task's fix: its repository (`owner/name`) and number.
+         */
+        LandedRequest: {
+            repo: string;
+            number: number;
+        };
+        /**
          * LaneStep
          * @description One lane change of a task.
          */
@@ -4320,6 +4328,7 @@ export interface components {
             planReason?: string;
             answer?: components["schemas"]["OperatorAnswer"];
             frozen?: components["schemas"]["FrozenRequest"] | null;
+            landedBy?: components["schemas"]["LandedRequest"];
             /** @constant */
             archived?: false;
             /** @constant */
@@ -4552,6 +4561,9 @@ export interface components {
          *     - `retired: true` takes the finished task off the board into the history store's retired tasks;
          *     - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
          *       freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
+         *     - `landedBy: {"repo": ..., "number": ...}` asks the task actor to close the task Done as landed by another task's
+         *       pull request, which the actor checks merged on the default branch with every criterion checked, and answers with a
+         *       comment when it is not;
          *     - `assignee` is refused: `POST /api/tasks/{id}/start` pins the session it launches.
          *
          *     A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
@@ -4987,6 +4999,7 @@ export type HeldSkill = components['schemas']['HeldSkill'];
 export type IncidentRequest = components['schemas']['IncidentRequest'];
 export type Jobs = components['schemas']['Jobs'];
 export type JsonValue = components['schemas']['JsonValue'];
+export type LandedRequest = components['schemas']['LandedRequest'];
 export type LaneStep = components['schemas']['LaneStep'];
 export type Launch = components['schemas']['Launch'];
 export type LedgerFail = components['schemas']['LedgerFail'];

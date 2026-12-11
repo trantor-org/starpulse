@@ -53,6 +53,7 @@ from starpulse.contracts.api.dto.results import (
     Retired,
     TasksBatched,
 )
+from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -371,6 +372,20 @@ def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
     return bool(session := freezer_session(frozen)) and live is not None and not live(session)
 
 
+def _landed_requested(task: str, landed: LandedRequest, who: Who, feed: BoardFeed, edit: TaskEditor) -> Edited:
+    """Record a request that the task actor close `task` as landed by the pull request `landed` names: the holder's call,
+    since a holder moves itself to Done never. The actor alone judges the pull request and closes, or answers with a comment."""
+    if (agent := held_task(feed, task)) is None:
+        raise not_held(feed, task)
+    if (refused := holder_refusal(feed, agent, task, who)) is not None:
+        raise refused
+    url = f"https://github.com/{landed['repo']}/pull/{landed['number']}"
+    request = LaneRequest("landed", who.created_by, url)
+    comment = f"Asked to close as landed by {url}, by {who.created_by}."
+    taken(record_written(feed, task, who, lambda: _edited_as(request, edit, task, {}, comment, who.actor)))
+    return Edited(task=task, changed=[])
+
+
 def _freeze_requested(
     task: str,
     freeze: FrozenRequest | None,
@@ -626,6 +641,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     who, comment = who_of(request), request.comment or ""
     if "frozen" in changes:
         return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
+    if "landedBy" in changes:
+        return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
     if "retired" in changes:

@@ -341,21 +341,3 @@ session_tasks = Table(
     PrimaryKeyConstraint("harness", "session"),
     Index("ix_session_tasks_task", "task", "dispatched_at"),
 )
-
-#: Dead: nothing writes or reads it. Its rows were copied into `machine_events` as the `board` machine's events by revision
-#: a8d4c2e6f0b1, which is where a task's lane moves live now; a later release drops it.
-lane_changes = Table(
-    "lane_changes",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("old_status", String),
-    Column("new_status", String, nullable=False),
-    Column("state_id", String(36), nullable=True),
-    Column("observed_at", Float, nullable=False),
-    Column("actor", String),
-    Column("task_uuid", String, task_key(), nullable=False),
-    Column("machine_version", String),
-    Index("ix_lane_changes_task_uuid", "task_uuid", "observed_at"),
-    Index("ix_lane_changes_observed", "observed_at", "id"),
-)
