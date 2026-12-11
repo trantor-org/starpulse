@@ -63,7 +63,7 @@ class Scheduler:
             log,
             stop,
             probe=self._probe,
-            publish=publisher(log, feed),
+            publish=publisher(log, feed, stop=stop),
             delivered=self._delivered,
             rooms=self._rooms,
         )

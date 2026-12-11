@@ -5,10 +5,12 @@ the tables they share are declared here, where neither module has to import the 
 """
 
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     Float,
     ForeignKey,
@@ -27,6 +29,11 @@ metadata = MetaData()
 
 #: Where the database records the revision it is at.
 VERSION_TABLE = "alembic_version"
+
+
+def one_of(table: str, column: str, allowed: Iterable[str | int]) -> CheckConstraint:
+    """The CHECK that holds a column to its model's closed set of values (`Literal`): `<column> IN (<values>)`."""
+    return CheckConstraint(f"{column} IN ({', '.join(map(repr, allowed))})", name=f"ck_{table}_{column}")
 
 
 def uuid_id() -> Column:
