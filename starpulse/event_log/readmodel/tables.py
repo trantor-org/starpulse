@@ -75,7 +75,7 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
-    #: A Task's creation answers, the dependencies it needs, its actor's memory, its batch members and its aliases.
+    #: A Task's creation answers, the dependency needs it holds, its actor's memory, its batch members and its aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
     Column("duplicate_resolution", Text, nullable=False, server_default=""),
@@ -89,7 +89,6 @@ tasks = Table(
     Column("notes", Text, nullable=False),
     Column("final_summary", Text, nullable=False),
     Column("labels", JSON, nullable=False),
-    Column("dependencies", JSON, nullable=False),
     Column("references", JSON, nullable=False),
     Column("documentation", JSON, nullable=False),
     Column("modified_files", JSON, nullable=False),
@@ -114,8 +113,6 @@ tasks = Table(
     Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived = 0")),
     Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived = 1")),
     Index("ix_tasks_live_set", "archived", "state_id", "updated_at", sqlite_where=text("archived = 0")),
-    #: The tasks listing a dependency, so finding a task's dependents reads this, not every row's long text before it.
-    Index("ix_tasks_dependents", "id", "dependencies", sqlite_where=text("dependencies != '[]'")),
     #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.
     Index("ix_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
@@ -198,4 +195,29 @@ comments = Table(
     #: The stamp an imported comment carried from its task file; None for a comment that carried none.
     Column("created", String),
     UniqueConstraint("task_id", "n"),
+)
+
+#: One row per task a Task waits on, numbered from 0 in the order the Task lists them, so a read gives the list back as
+#: written. Both ends are `tasks.id` and cascade, so deleting a task deletes the rows that name it on either side, and the
+#: `ix_task_dependencies_depends_on` index finds a task's dependents with no scan of the tasks. The checks wait for the
+#: commit: a Task that takes its UUID late moves the rows that name it before its new row is written.
+dependencies = Table(
+    "task_dependencies",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column(
+        "task_id",
+        String,
+        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    ),
+    Column(
+        "depends_on_task_id",
+        String,
+        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    ),
+    Column("n", Integer, nullable=False),
+    UniqueConstraint("task_id", "depends_on_task_id"),
+    Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
 )

@@ -9,6 +9,7 @@ from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BindParameter,
     ColumnElement,
     Select,
@@ -21,14 +22,28 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    type_coerce,
 )
 
-from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import milestones, task_links
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
+
+
+def dependency_keys(task: str) -> str:
+    """The SQL of the JSON array of the keys of the Tasks the Task stored under the id `task` waits on, in the order it
+    lists them: its `task_dependencies` rows, read with its own."""
+    return (
+        f'(SELECT json_group_array(target."key" ORDER BY d."n") FROM "{dependencies.name}" AS d '
+        f'JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {task})'
+    )
+
+
+#: A Task's dependencies as a list of keys, read in the statement that reads the Task.
+DEPENDENCIES = type_coerce(literal_column(dependency_keys(f'"{tasks.name}"."id"')), JSON).label("dependencies")
 #: The key of the milestone a Task names, as the Task model holds it: empty when it names none.
 MILESTONE = func.coalesce(
     select(milestones.c.key).where(milestones.c.id == tasks.c.milestone_id).scalar_subquery(), ""
@@ -98,7 +113,7 @@ CARD = (
     *SUMMARY,
     tasks.c.description,
     tasks.c.final_summary,
-    tasks.c.dependencies,
+    DEPENDENCIES,
     tasks.c.references,
     tasks.c.phase,
     tasks.c.substate,
@@ -203,7 +218,8 @@ def snapshot(done: str, since: float, only: str | None = None) -> Select[Any]:
 
 def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
     """The live Tasks' ids, each with its `column` and nothing else, in id order."""
-    return select(tasks.c.id, tasks.c[column]).where(live(done, since)).order_by(tasks.c.id)
+    value = DEPENDENCIES if column == "dependencies" else tasks.c[column]
+    return select(tasks.c.id, value).where(live(done, since)).order_by(tasks.c.id)
 
 
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:
@@ -218,21 +234,16 @@ def live_criteria(done: str, since: float, only: str | None = None) -> Select[An
 
 
 def unblocked(done: str) -> ColumnElement[bool]:
-    """Whether the Task has no dependency outside the done state of `done`; a dependency with no row blocks too: it is a Task
-    the board has not imported yet."""
-    dependency = func.json_each(tasks.c.dependencies).table_valued("value").alias("dependency")
+    """Whether the Task has no dependency outside the done state of `done`: each one is a Task some row holds, so one that
+    is neither archived nor done blocks it."""
     target = tasks.alias("target")
     blocked = (
         select(1)
-        .select_from(dependency.outerjoin(target, target.c.id == dependency.c.value))
+        .select_from(dependencies.join(target, target.c.uuid == dependencies.c.depends_on_task_id))
         .where(
-            or_(
-                target.c.id.is_(None),
-                and_(
-                    target.c.archived == false(),
-                    target.c.state_id.is_not(state_named(done)),
-                ),
-            )
+            dependencies.c.task_id == tasks.c.uuid,
+            target.c.archived == false(),
+            target.c.state_id.is_not(state_named(done)),
         )
     )
     return ~exists(blocked.correlate(tasks))
@@ -336,4 +347,4 @@ def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str
 
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
     """The id and dependencies of each Task `ids` names, archived ones included, each one a primary-key seek."""
-    return select(ID, tasks.c.dependencies).where(tasks.c.id.in_(ids))
+    return select(ID, DEPENDENCIES).where(tasks.c.id.in_(ids))

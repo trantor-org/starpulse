@@ -1,4 +1,4 @@
-"""A Task row as the tables hold it: `fold`'s row in, the same row out, with the criteria and comments in their own tables."""
+"""A Task row as the tables hold it: `fold`'s row in, the same row out, with the criteria, comments and dependencies in their own tables."""
 
 import json
 import logging
@@ -15,7 +15,8 @@ from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.tables import comments, criteria, tasks
+from starpulse.event_log.readmodel.queries import dependency_keys
+from starpulse.event_log.readmodel.tables import comments, criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
@@ -23,12 +24,14 @@ from starpulse.event_log.tables import milestones
 log = logging.getLogger(__name__)
 
 
+_ID = f'"{tasks.name}"."id"'
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
-#: model holds, empty when the Task names none.
+#: model holds, empty when the Task names none; its dependencies as the JSON list of their keys.
 _COLUMNS = (
     f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
-    f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone"'
+    f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
+    f'{dependency_keys(_ID)} AS "dependencies"'
     + "".join(
         f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key"'
         for column in ("state", "previous")
@@ -52,15 +55,27 @@ _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindp
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
 _OLD = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
 _DROP_OLD_CRITERIA = delete(criteria).where(criteria.c.task_id.in_(_OLD))
+_DROP_OLD_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id.in_(_OLD))
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
 _DROP_CRITERIA = delete(criteria).where(criteria.c.task_id == bindparam("task"))
 _DROP_COMMENTS = delete(comments).where(comments.c.task_id == bindparam("task"))
+_DROP_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id == bindparam("task"))
+#: The id of each Task whose key is one of the bound `keys` in any case, and of each one listing one as an alias, by the
+#: name lower-cased: a dependency is written as a person typed it.
+_BY_KEY = (
+    f'SELECT lower("key"), "id" FROM "{tasks.name}" WHERE lower("key") IN (SELECT lower(value) FROM json_each(:keys))'
+)
+_BY_ALIAS = (
+    f'SELECT lower(alias.value), "{tasks.name}"."id" FROM "{tasks.name}", json_each("aliases") AS alias WHERE "aliases" != \'[]\' '
+    "AND lower(alias.value) IN (SELECT lower(value) FROM json_each(:keys))"
+)
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
 _INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
+_INSERT_DEPENDENCIES = insert(dependencies)
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
 
@@ -108,6 +123,7 @@ def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
 def _row(found: Mapping[str, Any], items: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]) -> Row:
     return {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
+        "dependencies": fixed_sql.loads(found["dependencies"]),
         "criteria": [
             {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_id"}
             for item in items
@@ -142,7 +158,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         {
             key: value
             for key, value in row.items()
-            if key not in ("criteria", "comments", "milestone", "state_key", "previous_key")
+            if key not in ("criteria", "comments", "dependencies", "milestone", "state_key", "previous_key")
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items
@@ -155,6 +171,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     ]
     if moved:  # a row folded under the key before its Task gave a UUID is replaced by the row under that UUID
         db.execute(_DROP_OLD_CRITERIA, moved)
+        db.execute(_DROP_OLD_DEPENDENCIES, moved)
         if kept := [names for names in moved if names["uuid"] not in replacing]:
             db.execute(_KEEP_OLD_COMMENTS, kept)
         db.execute(_DROP_OLD_COMMENTS, moved)
@@ -162,6 +179,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         db.execute(_DROP_OLD_ROW, moved)
     db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
     db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
+    _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items])
     if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
         db.execute(_INSERT_CRITERIA, numbered)
     if replacing:
@@ -186,6 +204,29 @@ def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     for key in sorted(wanted - found.keys()):
         log.warning("a Task names milestone %s, which no milestone has: it folds to no milestone", key)
     return found
+
+
+def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]]) -> None:
+    """Replace each Task's dependency rows with the Tasks its list names, each once, in order. A dependency naming no Task
+    is reported and left out, as a milestone no row holds is."""
+    db.execute(_DROP_DEPENDENCIES, [{"task": uuid} for uuid, _ in listed])
+    if not (named := {key.lower() for _, keys in listed for key in keys}):
+        return
+    found = dict(db.exec_driver_sql(_BY_KEY, {"keys": json.dumps(sorted(named))}).all())
+    if lacking := named - found.keys():  # a key that is no Task's may be one's alias
+        for name, task in db.exec_driver_sql(_BY_ALIAS, {"keys": json.dumps(sorted(lacking))}).all():
+            found.setdefault(name, task)
+    added = []
+    for uuid, keys in listed:
+        targets: dict[str, None] = {}
+        for key in keys:
+            if (target := found.get(key.lower())) is None:
+                log.warning("Task %s waits on %s, which no Task has: it folds without that dependency", uuid, key)
+            elif target != uuid:
+                targets[target] = None
+        added += [{"task_id": uuid, "depends_on_task_id": target, "n": n} for n, target in enumerate(targets)]
+    if added:
+        db.execute(_INSERT_DEPENDENCIES, added)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:

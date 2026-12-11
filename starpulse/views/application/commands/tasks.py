@@ -69,7 +69,7 @@ from starpulse.views.application.commands.guard import (
     who_of,
     with_request,
 )
-from starpulse.views.application.commands.lifecycle import block_tasks, blocks_refusal, park_task
+from starpulse.views.application.commands.lifecycle import block_tasks, blocks_refusal, dependency_refusal, park_task
 from starpulse.views.application.commands.moves import (
     Dispatcher,
     Entrypoint,
@@ -319,6 +319,8 @@ def _edited(
             changes,
             current,
         )
+        if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
+            raise refused
         comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if asked is None and request_to is not None:
             asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
@@ -504,6 +506,8 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
             missing = ", ".join(unresolved)
             raise refusal(409, {"error": f"depends on {missing}, which no earlier task in the batch created"})
         details["dependencies"] = dependencies
+        if feed is not None and (refused := dependency_refusal(feed, dependencies)):
+            raise refused
     if spec.blocks:
         if feed is None or board is None:
             why = "this board takes no blocks: it has no feed to check the blocked tasks against"

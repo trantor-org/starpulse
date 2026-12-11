@@ -6,7 +6,7 @@ from functools import cache
 
 from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column, delete, func, select, table, update
 
-from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import dependencies, machine_tasks, tasks
 from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
 from starpulse.event_log.tables import point_spend, stays
 
@@ -71,6 +71,12 @@ def _renames() -> tuple[Executable, ...]:
     statements.append(
         delete(machine_tasks).where(machine_tasks.c.task_id == bindparam("key"))
     )  # its fold row is the UUID's
+    statements.append(  # the tasks waiting on it: the new row's foreign key is checked at the commit
+        update(dependencies)
+        .where(dependencies.c.depends_on_task_id == bindparam("key"))
+        .values(depends_on_task_id=bindparam("uuid"))
+        .prefix_with("OR IGNORE", dialect="sqlite")
+    )
     return tuple(statements)
 
 

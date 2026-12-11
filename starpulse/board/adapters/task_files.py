@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.dialects.sqlite import insert
 
+from starpulse.board.adapters.board_import import dependencies_first
 from starpulse.board.adapters.native import _record_of, _Retired
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import TaskHistory
@@ -31,7 +32,9 @@ def _files(root: Path, engine: Engine) -> Iterator[tuple[str, dict, bool]]:
 def import_task_files(root: Path, engine: Engine) -> None:
     history = TaskHistory()
     history.attach(engine)
-    for task, record, archived in _files(root, engine):
+    files = {task: (record, archived) for task, record, archived in _files(root, engine)}
+    for task in dependencies_first({task: record for task, (record, _) in files.items()}):
+        record, archived = files[task]
         if record.get("milestone"):
             with engine.begin() as db:  # a row folds to the milestone it names only when the milestone exists
                 db.execute(

@@ -1,7 +1,7 @@
 """Park a task for a typed reason as a request the task actor carries out."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
@@ -128,6 +128,14 @@ def _route_to(feed: BoardFeed, start: str, target: str) -> list[str] | None:
             if name.casefold() not in seen:
                 seen.add(name.casefold())
                 pending.append([*route, name])
+    return None
+
+
+def dependency_refusal(feed: BoardFeed, names: Iterable[str]) -> Refusal | None:
+    """The 422 for a task that would wait on a task nothing answers to, naming each such key, or None: a dependency is a
+    row naming a task, archived or not."""
+    if unknown := [name for name in dict.fromkeys(names) if not any(feed.locate(name)[1:3])]:
+        return refusal(422, {"error": f"depends on {', '.join(unknown)}, which no task answers to"})
     return None
 
 
