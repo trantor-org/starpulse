@@ -20,7 +20,7 @@ import re
 import subprocess
 import threading
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -220,7 +220,7 @@ class _LaneProvider(Provider):
     """Builds the held lane's tools on each request, so a lane the task moved into lists its own; `resolve` names the
     `LaneTools` of the request's caller."""
 
-    def __init__(self, resolve: Callable[[], LaneTools]) -> None:
+    def __init__(self, resolve: Callable[[], Awaitable[LaneTools]]) -> None:
         super().__init__()
         self._resolve = resolve
 
@@ -228,7 +228,7 @@ class _LaneProvider(Provider):
         return _LaneTool(name=name, description=description, parameters=dict(schema), lane=lane)
 
     async def _list_tools(self) -> Sequence[Tool]:
-        lane = self._resolve()
+        lane = await self._resolve()
         # off the event loop: listing reads the board, which this very loop serves when the server is the service's
         return [self._tool(lane, *listed) for listed in await anyio.to_thread.run_sync(lane.listed)]
 
@@ -238,7 +238,7 @@ class _LaneProvider(Provider):
 
     async def _get_tool(self, name: str, version: Any = None) -> Tool | None:
         """Any name: a call outside the held lane reaches `LaneTools`, which refuses it naming the lane's tools."""
-        return self._tool(self._resolve(), name, "", {"type": "object"})
+        return self._tool(await self._resolve(), name, "", {"type": "object"})
 
 
 class Caller(NamedTuple):
@@ -264,14 +264,14 @@ def caller_of(headers: Mapping[str, str]) -> Caller:
 class _Entered(Middleware):
     """Tells each session, on its handshake, where its task is and the skill its lane binds: its caller's `start()`."""
 
-    def __init__(self, resolve: Callable[[], LaneTools]) -> None:
+    def __init__(self, resolve: Callable[[], Awaitable[LaneTools]]) -> None:
         self._resolve = resolve
 
     async def _told(self, result: Any) -> Any:
         if isinstance(result, dict):  # `server/discover` may answer a mapping
-            return {**result, "instructions": await anyio.to_thread.run_sync(self._resolve().start)}
+            return {**result, "instructions": await anyio.to_thread.run_sync((await self._resolve()).start)}
         if result is not None:
-            result.instructions = await anyio.to_thread.run_sync(self._resolve().start)
+            result.instructions = await anyio.to_thread.run_sync((await self._resolve()).start)
         return result
 
     async def on_initialize(self, context: Any, call_next: Any) -> Any:
@@ -292,7 +292,11 @@ def _server(provider: _LaneProvider, instructions: str | None) -> FastMCP:
 
 def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
     """The server for `tools`: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the wire."""
-    return _server(_LaneProvider(lambda: tools), instructions)
+
+    async def resolve() -> LaneTools:
+        return tools
+
+    return _server(_LaneProvider(resolve), instructions)
 
 
 def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
@@ -301,16 +305,19 @@ def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
     held: dict[tuple[Caller, str], LaneTools] = {}
     keeping = threading.Lock()
 
-    def resolve() -> LaneTools:
+    async def resolve() -> LaneTools:
         request: Request = get_http_request()
         host, port = request.scope.get("server") or ("127.0.0.1", 8766)
         key = (caller_of(request.headers), f"http://{host}:{port}")
         with keeping:
-            if key not in held:
-                while len(held) >= _CALLERS:
-                    del held[next(iter(held))]
-                held[key] = make(*key)
-            return held[key]
+            if key in held:
+                return held[key]
+        # off the event loop: `make` reads the board, which this very loop serves, so on the loop it waits out its timeout
+        made = await anyio.to_thread.run_sync(make, *key)
+        with keeping:
+            while key not in held and len(held) >= _CALLERS:
+                del held[next(iter(held))]
+            return held.setdefault(key, made)
 
     server = _server(_LaneProvider(resolve), None)
     server.add_middleware(_Entered(resolve))
