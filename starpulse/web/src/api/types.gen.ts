@@ -73,23 +73,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tasks/{id}/criteria/{n}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Check acceptance criterion n of a task, or uncheck it, with the evidence it holds as the task comment */
-        patch: operations["patch_api_tasks_id_criteria_n"];
-        trace?: never;
-    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1214,22 +1197,6 @@ export interface components {
             at: number;
             /** @description The session `created_by` names, else the actor that made the task. */
             by: string;
-        };
-        /**
-         * CriterionCheckRequest
-         * @description `PATCH /api/tasks/{id}/criteria/{n}`: check acceptance criterion `n` (or uncheck it, `checked: false`) in one write
-         *     that records the `evidence` it holds, as the task comment: the command run and its result.
-         */
-        CriterionCheckRequest: {
-            /** @default null */
-            actor?: string | null;
-            /** @default null */
-            session?: string | null;
-            /** @default null */
-            harness?: components["schemas"]["Harness"] | null;
-            /** @default true */
-            checked?: boolean;
-            evidence: string;
         };
         /**
          * Cue
@@ -4945,7 +4912,6 @@ export type CreateMilestoneOp = components['schemas']['CreateMilestoneOp'];
 export type CreateRequest = components['schemas']['CreateRequest'];
 export type Created = components['schemas']['Created'];
 export type Creation = components['schemas']['Creation'];
-export type CriterionCheckRequest = components['schemas']['CriterionCheckRequest'];
 export type Cue = components['schemas']['Cue'];
 export type DagBody = components['schemas']['DagBody'];
 export type Dependency = components['schemas']['Dependency'];
@@ -5373,134 +5339,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Started"];
-                };
-            };
-            /** @description A refusal */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
-                };
-            };
-            /** @description A refusal */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unauthorized"];
-                };
-            };
-            /** @description A refusal */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Forbidden"];
-                };
-            };
-            /** @description A refusal */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotFound"];
-                };
-            };
-            /** @description A refusal */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
-                };
-            };
-            /** @description A refusal */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TooLarge"];
-                };
-            };
-            /** @description A refusal */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UnsupportedMedia"];
-                };
-            };
-            /** @description A refusal */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unprocessable"];
-                };
-            };
-            /** @description A refusal */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unimplemented"];
-                };
-            };
-            /** @description A refusal */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BadGateway"];
-                };
-            };
-            /** @description A refusal */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unavailable"];
-                };
-            };
-        };
-    };
-    patch_api_tasks_id_criteria_n: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The task's key, an alias it carries or its UUID. */
-                id: string;
-                /** @description The task's key, an alias it carries or its UUID. */
-                n: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CriterionCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Edited"];
                 };
             };
             /** @description A refusal */
