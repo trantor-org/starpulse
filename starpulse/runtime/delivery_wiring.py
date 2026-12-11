@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
 from starpulse.board.adapters.task_links import TaskLinks, deliver_by_branch, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
@@ -34,7 +35,6 @@ from starpulse.github.adapters.outbound.rest import connect, connect_client, pul
 from starpulse.github.ports.cursor import Cursors
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
