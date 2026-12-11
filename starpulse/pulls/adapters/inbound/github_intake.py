@@ -28,9 +28,15 @@ from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
-__all__ = ["GitHubAdapter"]
+__all__ = ["GitHubAdapter", "consumer_types", "external_types"]
 
 log = logging.getLogger("starpulse.github")
+
+
+def external_types(names: Sequence[str]) -> dict[str, list[str]]:
+    """The consumers another process pulls (`external_consumers`), to the event types each reads: every event the adapter
+    accepts. StarPulse creates them with the others and never runs them, so the stream keeps a delivery until that process acked it."""
+    return {name: sorted(github.EVENTS) for name in names}
 
 
 class _Failed(Exception):
@@ -64,6 +70,15 @@ class _Settle:
 
 def _kinds(handled: Sequence[str | tuple[str, str]]) -> list[str]:
     return sorted({kind if isinstance(kind, str) else kind[0] for kind in handled})
+
+
+def consumer_types(reads: bool) -> dict[str, list[str]]:
+    """Each durable consumer StarPulse runs for the adapter, to the event types it reads; `pull-reads` only with `reads`."""
+    return {
+        "events": _kinds(EVENTS_HANDLED),
+        "pulls": _kinds(PULLS_HANDLED),
+        **({"pull-reads": sorted(READ_EVENTS)} if reads else {}),
+    }
 
 
 def _delivery(event: Event) -> github.Delivery:
@@ -106,11 +121,8 @@ class GitHubAdapter:
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
         self._conflicts = Conflicts(ingest, links)
-        self.consumers: Mapping[str, Sequence[str]] = {
-            "events": _kinds(EVENTS_HANDLED),
-            "pulls": _kinds(PULLS_HANDLED),
-            **({"pull-reads": sorted(READ_EVENTS)} if reads is not None else {}),
-        }
+        self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
+        self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         outcome = github.admit(self._settings, self._secret, header, body)

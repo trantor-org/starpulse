@@ -15,63 +15,36 @@ Every `pull_request` action also writes its payload's state and draft where they
 
 import json
 import logging
-import os
 import re
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from sqlalchemy.engine import Engine
-
 from starpulse.contracts.stamps import iso_utc
-from starpulse.github.adapters.inbound.consumer import follow
-from starpulse.github.adapters.outbound.app_jwt import app_jwt
-from starpulse.github.adapters.outbound.cursors import SqlCursors
-from starpulse.github.adapters.outbound.queue import SqlQueue
-from starpulse.github.adapters.outbound.rest import connect_client
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
-from starpulse.github.ports.events import OpenWake, Queue, Stop
 from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
 from starpulse.pulls.adapters.outbound.pull_reads import (
-    PULL_READS,
-    READ_EVENTS,
     Judged,
     PullReads,
-    kept_required,
     refresh,
 )
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = [
-    "CONSUMER",
     "HANDLED",
-    "READS",
-    "SETTLE_S",
     "URGENT",
     "apply",
     "apply_merge",
-    "consume",
-    "consume_reads",
     "handle",
     "head_moved",
     "read",
-    "start",
 ]
 
 logger = logging.getLogger(__name__)
 
-CONSUMER = "pulls"
-#: The consumer of the `READ_EVENTS` deliveries: a push's compare read per open pull request takes minutes under load, and
-#: an `opened` or `synchronize`'s files and compare reads take seconds, so they run on a cursor and thread of their own,
-#: never ahead of a delivery that writes.
-READS = "pull-reads"
-#: Seconds a base push waits before its open pull requests are read again: each push of a merge burst inside one window
-#: comes due at the window's end, so the burst reads each open pull request once, at its last base tip.
-SETTLE_S = 300.0
 #: The `(event, action)` deliveries claimed ahead of every older one: a merge moves its task at once.
 URGENT = (("pull_request", "closed"),)
 #: The login GitHub commits its own merges under, and the number a merge commit's subject ends in.
@@ -329,36 +302,6 @@ def handle(
     return apply(store, delivery, clock(), handover, kept)
 
 
-def consume(
-    queue: Queue,
-    store: PullStore,
-    clock: Callable[[], float] = time.time,
-    merged: Callable[[float], None] | None = None,
-    checked: Callable[[], None] | None = None,
-    kept: Kept = unkept,
-) -> None:
-    """Apply each delivery due now once, then return: a delivery that applies is done, one that writes nothing is skipped,
-    one that cannot be read is retried and then dead, and the pass records the done and skipped in one transaction. An
-    `URGENT` delivery's write, and a push's merge, is handed to `merged` with the time it was received, before the next
-    delivery. A finished checks run on the default branch calls `checked`. No delivery makes a read here (`consume_reads`
-    does)."""
-    entries = queue.claim()
-    with queue.batch():
-        for entry in entries:
-            delivery = entry.delivery
-            delivery_id = delivery.delivery_id
-            try:
-                wrote = handle(store, delivery, entry.received_at, clock, merged, checked, kept)
-            except Exception:
-                logger.exception("github pulls: %s", delivery_id)
-                queue.fail(delivery_id, "consumer error")
-                continue
-            if wrote:
-                queue.complete(delivery_id)
-            else:
-                queue.skip(delivery_id, "no-field")
-
-
 def read(
     store: PullStore,
     reads: PullReads,
@@ -374,98 +317,3 @@ def read(
     ):
         apply(store, delivery, now)
     refresh(store, reads, delivery, clock(), burst, judged)
-
-
-def consume_reads(
-    queue: Queue,
-    store: PullStore,
-    reads: PullReads,
-    clock: Callable[[], float] = time.time,
-    judged: Judged | None = None,
-) -> None:
-    """Make the reads each `READ_EVENTS` delivery due now names, once, then return: a pull request action with no read is
-    skipped, one GitHub refuses, or one read ahead of its record's write, is retried and then dead. A push reads the branch
-    as GitHub holds it now, so only the newest push of a branch in the claim reads, and a push waits for the end of its
-    `SETTLE_S` window, when every push of the window comes due in one claim: a merge burst costs one compare per open pull
-    request, and one or two mergeable reads per open pull request whose files it changed, per window, not per merge."""
-    entries = queue.claim()
-    newest = {
-        _branch(entry.delivery): entry.delivery.delivery_id for entry in entries if entry.delivery.event == "push"
-    }
-    older: dict[tuple[str, str], list[str]] = {}  # per branch, the pushes the newest push supersedes
-    for entry in entries:
-        if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
-            older.setdefault(_branch(entry.delivery), []).append(entry.delivery.delivery_id)
-    settled = {}  # per branch, the end of the earliest window its pushes in the claim fall in
-    for entry in entries:
-        if entry.delivery.event == "push":
-            end = (entry.received_at // SETTLE_S + 1) * SETTLE_S
-            settled[_branch(entry.delivery)] = min(end, settled.get(_branch(entry.delivery), end))
-    now = clock()
-    with queue.batch():
-        for entry in entries:
-            if entry.delivery.event == "pull_request" and entry.delivery.action not in PULL_READS:
-                queue.skip(entry.delivery.delivery_id, "no-read")
-                continue
-            if entry.delivery.event == "push" and now < settled[_branch(entry.delivery)]:
-                # each push waits, so the read at the window's end still knows the paths every push of the burst changed
-                queue.defer(entry.delivery.delivery_id, "settling", settled[_branch(entry.delivery)])
-                continue
-            if entry.delivery.event == "push" and newest[_branch(entry.delivery)] != entry.delivery.delivery_id:
-                continue  # settled with the newest push, so a refused read retries the whole burst
-            try:
-                burst = (
-                    [
-                        other.delivery
-                        for other in entries
-                        if other.delivery.event == "push"
-                        and other.delivery.delivery_id != entry.delivery.delivery_id
-                        and _branch(other.delivery) == _branch(entry.delivery)
-                    ]
-                    if entry.delivery.event == "push"
-                    else []
-                )
-                read(store, reads, entry.delivery, now, clock, burst, judged)
-            except Exception:
-                logger.exception("github pull reads: %s", entry.delivery.delivery_id)
-                for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:
-                    queue.fail(delivery_id, "consumer error")
-            else:
-                for delivery_id in [*older.get(_branch(entry.delivery), []), entry.delivery.delivery_id]:
-                    queue.complete(delivery_id)
-
-
-def start(
-    config: Any,
-    engine: Engine,
-    stop: Stop,
-    store: PullStore,
-    open_wake: OpenWake,
-    merged: Callable[[float], None] | None = None,
-    checked: Callable[[], None] | None = None,
-    judged: Judged | None = None,
-) -> None:
-    """Follow the inbox in the main store `engine` opens on a thread until `stop` is set, with a cursor of its own beside the
-    `events` one, handing each `URGENT` delivery's write to `merged` and each finished main checks run to `checked` (`consume`). With a token, a second
-    thread and cursor (`READS`) make the pull request, push and ruleset reads (`consume_reads`, which tells `judged` each mergeability a push read) with a client of its own; the store's owner disposes `engine`."""
-    token_env = config.github.reconcile_token_env
-
-    def thread(name: str, queue: SqlQueue, step: Callable[[], None]) -> None:
-        wake = open_wake(queue.signal) if engine.dialect.name == "sqlite" else None
-        threading.Thread(
-            target=follow, args=(queue, stop, wake, step, name), name=name.replace(" ", "-"), daemon=True
-        ).start()
-
-    def connected() -> PullReads:
-        return PullReads(
-            connect_client(lambda: os.environ.get(token_env or ""), app_jwt, caller="pull_deliveries"),
-            SqlCursors(engine),
-        )
-
-    reads = connected() if token_env else None
-    queue = SqlQueue(engine, CONSUMER, urgent=URGENT, only=HANDLED)
-    kept = partial(kept_required, SqlCursors(engine))
-    thread("github pulls", queue, lambda: consume(queue, store, merged=merged, checked=checked, kept=kept))
-    if reads is not None:
-        reading, own = SqlQueue(engine, READS, only=READ_EVENTS), connected()
-        thread("github pull reads", reading, lambda: consume_reads(reading, store, own, judged=judged))

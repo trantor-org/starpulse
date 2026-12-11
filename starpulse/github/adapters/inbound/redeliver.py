@@ -12,7 +12,7 @@ from starpulse.github.adapters.outbound.rest import Client, GitHubError
 from starpulse.github.model.reconcile import epoch, redeliveries
 from starpulse.github.ports.cursor import PassCursor
 
-__all__ = ["WINDOW_S", "attempts_at", "redeliver", "redeliver_on_start"]
+__all__ = ["WINDOW_S", "redeliver", "redeliver_on_start"]
 
 log = logging.getLogger("starpulse.github")
 
@@ -57,17 +57,6 @@ def redeliver(client: Client, cursor: PassCursor, now: float) -> int:
     if not refused:
         cursor.put(_PASS, datetime.fromtimestamp(now, UTC).isoformat().encode())
     return len(lost)
-
-
-def attempts_at(client: Client, guid: str, made_at: float) -> list[dict]:
-    """GitHub's listed attempts at delivery `guid`, which it made at `made_at`: the log is newest first, so the read stops at
-    the first page that reaches back past it. Raises `GitHubError` when a page cannot be read."""
-    found: list[dict] = []
-    for page in _pages(client):
-        found += [attempt for attempt in page if attempt["guid"] == guid]
-        if not page or epoch(page[-1]["delivered_at"]) <= made_at:
-            break
-    return found
 
 
 def redeliver_on_start(client: Client, cursor: PassCursor, now: float) -> None:

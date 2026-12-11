@@ -17,6 +17,8 @@ LEDGERS_TTL_S = 30 * 24 * 3600.0
 
 #: The bucket holding the GitHub adapter's cursors: `redelivery`, the start of the last finished redelivery pass.
 GITHUB = "github"
+#: The bucket holding the GitHub reads' cursors and ETags, and each base's required contexts, as JSON under the name's key.
+GITHUB_READS = "github-reads"
 
 #: One change set: each key a watch saw change, to its new value, or None when the key was deleted.
 Changes = Mapping[str, bytes | None]

@@ -79,7 +79,7 @@ class Services:
     child_cpu_metrics: Callable[[], str] | None = None
     follower_wake_metrics: Callable[[], str] | None = None
     outbox_metrics: Callable[[], str] | None = None
-    github_metrics: Callable[[], str] | None = None
+    intake_metrics: Callable[[], str] | None = None
 
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/harnesses` answers and `/start` checks: the kept one, else the declared one."""

@@ -369,22 +369,6 @@ class Wakes:
             return dict(self._counts)
 
 
-class SignalWake:
-    """One statement's moves in a log: `version` before a read, then `wait` for a move past it, so a commit between the
-    two is not lost."""
-
-    def __init__(self, log: EventLog, sql: str) -> None:
-        self._log = log
-        self._sql = sql
-
-    def version(self) -> int:
-        return self._log._signal_version(self._sql)
-
-    def wait(self, seen: int, stop: StopEvent, timeout: float | None = None) -> None:
-        """Return when the value moved past `seen`, `stop` is set or `timeout` seconds pass (none: no timer)."""
-        self._log._signal_watch().wait(self._sql, seen, stop, timeout)
-
-
 #: What an entry also writes in the transaction that appends it, given `(db, event_id, fields)`.
 Writer = Callable[[Connection, str, Mapping[str, Any]], None]
 
@@ -764,12 +748,6 @@ class EventLog:
                 self._signal_watch().wait(signal, seen, stop)
             if not stop.is_set() and self.wakes.count(follower, self._head != head):
                 self._publish_wakes()
-
-    def signal_wake(self, sql: str) -> SignalWake | None:
-        """A wait on the value of `sql` for a follower that runs its own loop, or `None` for a log with no file. It
-        shares the commit watch, so it costs the follower no read of its own and no wake for a commit that left `sql`'s
-        value alone."""
-        return SignalWake(self, sql) if self._has_file() else None
 
     def keep_wakes(self, child: str) -> None:
         """Keep the wake counts of this process as `child` in the log's state, now and every `PUBLISH_EVERY` wakes, for

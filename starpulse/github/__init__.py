@@ -1,2 +1,2 @@
-"""GitHub: the REST client (`adapters.outbound.rest`) and the intake that saves each signed webhook delivery to the
-`github_inbox` table before it answers (`adapters.inbound.listener`)."""
+"""GitHub: the REST client (`adapters.outbound.rest`) and the consumers of the deliveries the shared receiver publishes
+to `intake.github.>` (`pulls.adapters.inbound.github_intake`)."""

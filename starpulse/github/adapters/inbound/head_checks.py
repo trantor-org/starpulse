@@ -122,7 +122,10 @@ class HeadChecks:
             payload = dict_of(json.loads(body))
         except ValueError:
             return
-        key = dict_of(payload.get("repository")).get("full_name"), dict_of(dict_of(payload.get("pull_request")).get("head")).get("sha")
+        key = (
+            dict_of(payload.get("repository")).get("full_name"),
+            dict_of(dict_of(payload.get("pull_request")).get("head")).get("sha"),
+        )
         self._heads.pop(key, None)
         self._results.pop(key, None)
         self._stamps.pop(key, None)
@@ -193,37 +196,69 @@ class HeadChecks:
             return Plan([], lambda: None)
         if report is None:
             self._forget(event, body)
-        rerun = report is not None and report.state == "pending" and self._results.get((report.repository, report.sha), {}).get(report.name) in _FINAL
+        rerun = (
+            report is not None
+            and report.state == "pending"
+            and self._results.get((report.repository, report.sha), {}).get(report.name) in _FINAL
+        )
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
         unlinked = bool(heads or (report is not None and report.pulls))
         bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
         required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
-        wanted = frozenset().union(*required_by.values())  # the head's results are kept once for every pull request it heads
+        wanted = frozenset().union(
+            *required_by.values()
+        )  # the head's results are kept once for every pull request it heads
         for head in heads:
             task = links.task_for(repository, head.number)
             if task is None:
                 continue
             unlinked = False
             required = required_by[head.base]
-            replaced = head.draft or self._pushed.get((repository, head.number), sha) != sha  # a late check of a commit a push replaced
+            replaced = (
+                head.draft or self._pushed.get((repository, head.number), sha) != sha
+            )  # a late check of a commit a push replaced
             results = {} if replaced else self._results_of(repository, sha, report, wanted)
             if report is not None:  # the state a first read found finished outvotes the report it was read for
-                data = {"repository": repository, "pr": head.number, "sha": sha, "name": report.name, "state": results.get(report.name, report.state)}
-                events.append(_event("CHECK_REPORTED", task, (repository, head.number, report.name, key), data | {"required": report.name in required}))
+                data = {
+                    "repository": repository,
+                    "pr": head.number,
+                    "sha": sha,
+                    "name": report.name,
+                    "state": results.get(report.name, report.state),
+                }
+                events.append(
+                    _event(
+                        "CHECK_REPORTED",
+                        task,
+                        (repository, head.number, report.name, key),
+                        data | {"required": report.name in required},
+                    )
+                )
             if replaced:
                 continue
             last = self._last_of(task, repository, head.number)
-            if rerun and last is not None and last[:2] == (sha, "failing"):  # a check posted again: the head's run restarted, so its failures are being redone
+            if (
+                rerun and last is not None and last[:2] == (sha, "failing")
+            ):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
-            refailed = state == "failing" and report is not None and report.state == "failing" and report.name in required
+            refailed = (
+                state == "failing" and report is not None and report.state == "failing" and report.name in required
+            )
             answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
-            data = {"repository": repository, "pr": head.number, "sha": sha, "state": state, "required": sorted(required), "unfinished": unfinished}
+            data = {
+                "repository": repository,
+                "pr": head.number,
+                "sha": sha,
+                "state": state,
+                "required": sorted(required),
+                "unfinished": unfinished,
+            }
             if refailed and report is not None:
                 data |= {"check": report.name, "at": report.at or None}  # the wake line reads alike without them
             events.append(_event(f"ROLLUP_{state.upper()}", task, (repository, head.number, sha, state, key), data))

@@ -783,7 +783,7 @@ variable (default `GITHUB_WEBHOOK_SECRET`) and `--github-repository owner/name` 
 
 | Adapter | Settings (all optional unless noted) |
 | --- | --- |
-| `github` | `secret_env` (required), `organisation` or `repositories` (one required), `inbox_files`, `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env` |
+| `github` | `secret_env` (required), `organisation` or `repositories` (one required), `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env` |
 | `claude_code` | `host` (127.0.0.1), `port` (4318), `key`, `branch`, `key_format`, `redactor` |
 
 ### Runs adapters

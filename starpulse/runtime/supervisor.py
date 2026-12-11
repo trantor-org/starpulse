@@ -76,16 +76,6 @@ def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
     }
 
 
-def intake_commands(config: Config, config_path: Path | None) -> dict[str, list[str]]:
-    """The `github` child `serve` supervises when `config` has the github adapter enabled: the webhook listener alone in its
-    process, so it waits on no Board fold and shares no GIL with the contexts. A rehearsal has none, as its listener
-    would take the live port."""
-    if not config.github or rehearsing():
-        return {}
-    tail = ["--config", str(config_path)] if config_path else []
-    return {"github": [launch.interpreter(), "-m", "starpulse", "worker", "github", *tail]}
-
-
 def spawn_child(
     command: Sequence[str],
     listening: socket.socket | None = None,
@@ -115,7 +105,8 @@ def spawn_child(
         cwd=launch.workdir(command[0]),
         start_new_session=True,
         pass_fds=tuple(
-            fd for fd in (listening and listening.fileno(), ready, go, *(k.fileno() for k in (held or {}).values()))
+            fd
+            for fd in (listening and listening.fileno(), ready, go, *(k.fileno() for k in (held or {}).values()))
             if fd is not None
         ),
     )
@@ -230,7 +221,9 @@ class Supervisor:
                 if child.proc is not None and child.proc.poll() is not None:
                     code = child.proc.poll()
                     if code == os.EX_CONFIG and child.launches == 1 and self._refuse is not None:
-                        self._refused = True  # the first run exited on the config: a restart would only exit on it again
+                        self._refused = (
+                            True  # the first run exited on the config: a restart would only exit on it again
+                        )
                         self._refuse(name)
                         return
                     ran = now - child.started
@@ -360,7 +353,11 @@ class Supervisor:
             return None
         due = [c.due for c in self._children.values() if c.proc is None]
         due += [self._clears_at(c) for c in self._children.values() if c.proc is not None and c.crashed]
-        due += [c.sampled + self._sample_every for n, c in self._children.items() if c.proc is not None and n in self._limits]
+        due += [
+            c.sampled + self._sample_every
+            for n, c in self._children.items()
+            if c.proc is not None and n in self._limits
+        ]
         return max(0.0, min(due) - now) if due else None
 
     def _nudge(self) -> None:
@@ -496,7 +493,9 @@ class Supervisor:
             while waiting:
                 for fd, _ in serving.poll(100):
                     self._ready(waiting.pop(fd), serving, waiting, ended, failures)
-                for p in [p for p in waiting.values() if p.child.proc.poll() is not None or time.monotonic() >= p.deadline]:
+                for p in [
+                    p for p in waiting.values() if p.child.proc.poll() is not None or time.monotonic() >= p.deadline
+                ]:
                     if p.child.proc.poll() is None:
                         logger.warning(
                             "worker %s pid %s was not serving after %.0fs; ending the old one",
@@ -537,13 +536,17 @@ class Supervisor:
             p.child.proc, (p.child.started, p.child.sampled, p.child.launches) = p.old, p.before
             self._close(p)
             if code == os.EX_TEMPFAIL and p.tries < _BUSY_RETRIES and time.monotonic() < p.deadline:
-                logger.warning("worker %s replacement found the store busy before it was serving; starting it again", p.name)
+                logger.warning(
+                    "worker %s replacement found the store busy before it was serving; starting it again", p.name
+                )
                 again = self._start_beside(p.name, p.child, p.old)
                 again.deadline, again.tries = p.deadline, p.tries + 1
                 waiting[again.ready] = again
                 serving.register(again.ready, select.POLLIN)
                 return
-            logger.error("worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code)
+            logger.error(
+                "worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code
+            )
             failures.append(f"{p.name}: the replacement exited with {code} before it was serving")
             return
         if p.old is None:

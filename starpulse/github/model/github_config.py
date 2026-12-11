@@ -1,19 +1,20 @@
-"""The `github` adapter's settings: the intake listener `starpulse serve` runs, and what it accepts.
+"""The `github` adapter's settings: the receiver `starpulse serve` runs at `/ingest/github`, and what it accepts.
 
 They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/github`). With the row enabled, the
-`contexts` child listens for GitHub App webhook deliveries on `host:port` and saves each signed one to the
-`github_inbox` table before it answers; without one no listener runs.
+`pulls` child listens for GitHub App webhook deliveries on `host:port`, verifies each signed one and publishes it to the
+`intake` stream before it answers; without one no receiver runs.
 
 - `secret_env`: the name of the environment variable that holds the App's webhook secret (required; the secret itself
   never goes in the config).
 - `organisation`, `repositories`: whose deliveries are saved, an owner and `owner/name` entries; at least one is required.
-- `inbox_files`: a glob for the old inbox database files that `starpulse migrate` copies into the store once (default none); the
-  inbox itself lives in the store the config's `database_url` names.
 - `max_body_bytes`: the largest body accepted (default 5 MiB).
 - `host`, `port`: where to bind (default `127.0.0.1:8767`; a container that publishes the port needs a wider host).
 - `reconcile_token_env`: the name of the environment variable that holds a GitHub token able to read the App's deliveries
   and redeliver them. With it, the listener asks GitHub to redeliver each failed delivery when it starts; without it,
   it does not.
+- `external_consumers`: names of durable consumers of the `intake.github.>` subjects that another process pulls (default
+  none). StarPulse creates each, reading every event the adapter accepts, and never runs it, so the stream keeps a delivery
+  until that process acked it.
 """
 
 import re
@@ -22,15 +23,18 @@ from dataclasses import dataclass
 __all__ = ["GitHub", "GitHubConfigError", "parse_github"]
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_CONSUMER = re.compile(r"[a-z][a-z0-9-]*")
+#: `inbox_files` was the old inbox databases `migrate` copied; a stored row may still name it, and it is read for nothing.
 _KEYS = {
     "secret_env",
+    "inbox_files",
     "organisation",
     "repositories",
-    "inbox_files",
     "max_body_bytes",
     "host",
     "port",
     "reconcile_token_env",
+    "external_consumers",
 }
 
 
@@ -43,11 +47,11 @@ class GitHub:
     secret_env: str
     organisation: str | None = None
     repositories: tuple[str, ...] = ()
-    inbox_files: str | None = None
     max_body_bytes: int = 5 * 1024 * 1024
     host: str = "127.0.0.1"
     port: int = 8767
     reconcile_token_env: str | None = None
+    external_consumers: tuple[str, ...] = ()
 
     def accepts(self, repository: str) -> bool:
         """Whether `repository` (`owner/name`) belongs to the organisation or is listed."""
@@ -95,14 +99,19 @@ def parse_github(raw: object) -> GitHub:
         raise GitHubConfigError("github: repositories must be a list of owner/name strings")
     if organisation is None and not listed:
         raise GitHubConfigError("github: name an organisation or repositories to accept")
+    external = raw.get("external_consumers", [])
+    if not isinstance(external, list) or not all(isinstance(n, str) and _CONSUMER.fullmatch(n) for n in external):
+        raise GitHubConfigError(
+            "github: external_consumers must be a list of consumer names (lowercase letters, digits, -)"
+        )
     defaults = GitHub(secret_env)
     return GitHub(
         secret_env=secret_env,
         organisation=organisation,
         repositories=tuple(listed),
-        inbox_files=_text(raw, "inbox_files"),
         max_body_bytes=_whole(raw, "max_body_bytes", defaults.max_body_bytes),
         host=_text(raw, "host") or defaults.host,
         port=_whole(raw, "port", defaults.port, 65535),
         reconcile_token_env=_env(raw, "reconcile_token_env"),
+        external_consumers=tuple(external),
     )

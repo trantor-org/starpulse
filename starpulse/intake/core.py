@@ -2,6 +2,7 @@
 
 An adapter is enabled or disabled while the core runs: disabling closes its route first and deletes its consumers last."""
 
+import socket
 import threading
 from collections.abc import Sequence
 
@@ -70,8 +71,10 @@ class Running:
 def consume(
     url: str, intake: Intake, adapter: Adapter, store: Engine, dead: Publisher, metrics: Metrics, stop: StopEvent
 ) -> list[threading.Thread]:
-    """Enable `adapter`'s consumers on `intake` and run each on a thread until `stop`; raises `Unavailable` when the server does not answer."""
-    intake.enable(adapter.name, adapter.consumers)
+    """Enable `adapter`'s consumers on `intake` and run each on a thread until `stop`; raises `Unavailable` when the server does not answer.
+    An `external` consumer (another process pulls it) is created with them, and no thread runs it."""
+    external = getattr(adapter, "external", None)
+    intake.enable(adapter.name, {**adapter.consumers, **external} if external else adapter.consumers)
     threads = [
         threading.Thread(
             target=Consumer(Intake(url), dead, adapter, name, store, metrics).run,
@@ -94,14 +97,22 @@ def start(
     host: str = "127.0.0.1",
     port: int = 0,
     limits: Limits | None = None,
+    listening: socket.socket | None = None,
 ) -> Running:
-    """Serve `adapters` at `/ingest/<name>` on `host:port`, publishing to the NATS server at `url` while `store` reads,
+    """Serve `adapters` at `/ingest/<name>` on `listening` (a socket `serve` holds) or `host:port`, publishing to the NATS server at `url` while `store` reads,
     and run each adapter's consumers against `store`; `Running.enable` and `disable` change them after. Raises
     `Unavailable` when the server does not answer."""
     intake, metrics = Intake(url), Metrics()
     routes: dict[str, Adapter] = {}
     receiver = bind(
-        routes, intake, lambda: store_readable(store), limits or Limits(), host=host, port=port, metrics=metrics
+        routes,
+        intake,
+        lambda: store_readable(store),
+        limits or Limits(),
+        host=host,
+        port=port,
+        metrics=metrics,
+        listening=listening,
     )
     running = Running(url, store, receiver, intake, routes)
     try:

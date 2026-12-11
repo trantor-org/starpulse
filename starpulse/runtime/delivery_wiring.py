@@ -26,11 +26,12 @@ from starpulse.event_log.start_requests import follow_failed, follow_waiting
 from starpulse.event_log.store import EventStore
 from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
-from starpulse.github.adapters.outbound.cursors import SqlCursors
 from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.installation_token import installation_token
+from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
+from starpulse.github.ports.cursor import Cursors
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
@@ -42,6 +43,7 @@ from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, 
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
+from starpulse.runtime import buckets
 from starpulse.runtime.capacity import follow_room, session_capacity
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
@@ -53,8 +55,6 @@ from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.session_start import starter
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
-    from sqlalchemy import Engine
-
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
@@ -79,20 +79,20 @@ def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[],
     return both
 
 
-def _reader(engine: Engine | None, token: str | None) -> GitHubReader:
-    """A head reader whose required set is the one the pull reads keep in `engine`, so a merge spends no rules read;
+def _reader(cursors: Cursors | None, token: str | None) -> GitHubReader:
+    """A head reader whose required set is the one the pull reads keep in `cursors`, so a merge spends no rules read;
     with no event log there is nothing kept, so it reads the rules itself."""
-    if engine is None:
+    if cursors is None:
         return GitHubReader(connect(token, caller="delivery_wiring"))
-    reads = PullReads(connect_client(lambda: token, caller="delivery_wiring"), SqlCursors(engine))
+    reads = PullReads(connect_client(lambda: token, caller="delivery_wiring"), cursors)
     return KeptReader(connect(token, caller="delivery_wiring"), reads)
 
 
-def _main_green(config: Config, pins: GitHub, engine: Engine | None) -> MainGreen | None:
+def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGreen | None:
     if not (config.owner_source and config.board_repo):
         return None
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    return MainGreen(config.board_repo, pins.head, _reader(engine, token))
+    return MainGreen(config.board_repo, pins.head, _reader(cursors, token))
 
 
 def _forge() -> GitHubForge | None:
@@ -108,11 +108,11 @@ def _forge() -> GitHubForge | None:
     )
 
 
-def _stranded_checks(pulls: PullStore, engine: Engine | None) -> Callable[[dict[str, Any]], None] | None:
+def _stranded_checks(pulls: PullStore, cursors: Cursors | None) -> Callable[[dict[str, Any]], None] | None:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         return None
-    reader = _reader(engine, token)
+    reader = _reader(cursors, token)
     return lambda record: settle_checks(pulls, reader, record, time.time())
 
 
@@ -281,6 +281,7 @@ def start_delivery(
     """
     # a config can turn the store off, and a task then carries no PR state
     release = config.release
+    reads_kept = KvCursors(buckets.github_reads(config))
     live = LiveBuild(release.repo, running_commit) if release and release.settle == "release" else None
     actor = None
     if config.task_actor:
@@ -348,7 +349,7 @@ def start_delivery(
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(harness, board.read),
             live=live,
-            main_green=_main_green(config, pins, log.engine if log is not None else None),
+            main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
             head=GitHubReader(
@@ -365,7 +366,7 @@ def start_delivery(
                     caller="task_actor_merge",
                 )
             ).pull,
-            checks=_stranded_checks(pulls, log.engine if log is not None else None),
+            checks=_stranded_checks(pulls, reads_kept),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log
             ),

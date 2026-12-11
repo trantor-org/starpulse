@@ -21,11 +21,10 @@ from functools import cache
 from pathlib import Path
 
 from sqlalchemy import Connection, Engine, inspect, text
-
-from starpulse.event_log.tables import VERSION_TABLE
-
 lazy from alembic import command
 lazy from alembic.config import Config as AlembicConfig
+
+from starpulse.event_log.tables import VERSION_TABLE
 
 __all__ = [
     "BRIDGE_RELEASE",
@@ -207,11 +206,12 @@ def revision(engine: Engine) -> str:
         return _recorded(db) or ""
 
 
-def migrate(engine: Engine, board: str | None = None) -> None:
-    """Bring the SQLite store `engine` opens to the chain's head, building it. `board` names the board the store's Tasks
-    belong to, which revision 0074 needs when a Task has no UUID (`starpulse migrate` passes the config's)."""
+def migrate(engine: Engine, board: str | None = None, *, through: str = "head") -> None:
+    """Bring the SQLite store `engine` opens to the chain's head, building it, or to revision `through` when one is named.
+    `board` names the board the store's Tasks belong to, which revision 0074 needs when a Task has no UUID
+    (`starpulse migrate` passes the config's)."""
     with _RUNNING, engine.connect() as db:
-        if _settled(db):
+        if through == "head" and _settled(db):
             return
         with _rewriting(db):
             recorded = _recorded(db)
@@ -226,7 +226,7 @@ def migrate(engine: Engine, board: str | None = None) -> None:
                     text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
                     {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
                 )
-            command.upgrade(alembic_config(db, board=board), "head")
+            command.upgrade(alembic_config(db, board=board), through)
 
 
 def downgrade(engine: Engine, to: str) -> None:

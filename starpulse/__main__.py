@@ -1,8 +1,7 @@
 """`starpulse serve|<verb> ...` (or `python -m starpulse`): the package's command line.
 
 `serve` runs the view (`starpulse.runtime.server`), `init` scaffolds a first install (`starpulse.cli.init`),
-`event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `github requeue|dismiss|restore|purge|retire` settles a dead GitHub
-delivery (`starpulse.cli.github_inbox`), `migrate` brings the store to its
+`event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
 (`starpulse.runtime.store_revisions`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
 (`starpulse.runtime.rehearse`), `import-history` adds a
@@ -31,7 +30,6 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "serve": _lazy("starpulse.runtime.server"),
     "init": _lazy("starpulse.cli.init"),
     "event": _lazy("starpulse.cli.event"),
-    "github": _lazy("starpulse.cli.github_inbox"),
     "worker": _lazy("starpulse.runtime.worker"),
     "migrate": _lazy("starpulse.runtime.store_migrate"),
     "revisions": _lazy("starpulse.runtime.store_revisions"),

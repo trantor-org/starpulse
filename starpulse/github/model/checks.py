@@ -67,12 +67,18 @@ def report_of(event: str, body: bytes) -> Report | None:
         state, key = _run_state(status, conclusion), f"{thing.get('id')}:{status}:{conclusion}"
         at = _text(thing.get("completed_at" if status == "completed" else "started_at") or thing.get("updated_at"))
         named = thing.get("pull_requests")
-        pulls = tuple(n for item in named if isinstance(n := dict_of(item).get("number"), int)) if isinstance(named, list) else ()
+        pulls = (
+            tuple(n for item in named if isinstance(n := dict_of(item).get("number"), int))
+            if isinstance(named, list)
+            else ()
+        )
         suite = thing if event == "check_suite" else dict_of(thing.get("check_suite"))
         listed = isinstance(named, list) and bool(_text(suite.get("head_branch")))
     else:
         return None
-    return Report(repository, sha, name, state, key, pulls, at, listed) if repository and sha and name and state else None
+    return (
+        Report(repository, sha, name, state, key, pulls, at, listed) if repository and sha and name and state else None
+    )
 
 
 def required_of(rules: Iterable[Mapping[str, Any]]) -> frozenset[str]:

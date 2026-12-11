@@ -688,7 +688,7 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
 def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
     """`deps_done` for a task that cites a ready or merged pull request, which a state returns to Review rather than Ready.
 
-    A started task parked out of Review or Needs attention resumes In Progress instead (`deps_done_started`): its park
+    A started task parked out of Review or Needs attention resumes In Progress instead (`deps_done`): its park
     asked for more work, so the pull request it cites is no reason to review it again."""
     if facts.started(agent["id"]) and facts.memory(agent["id"]).get("parked_out"):
         return None
@@ -697,8 +697,8 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
 
 def answer_key(agent: Agent) -> str | None:
     """What identifies the answer a Needs attention task carries: the evidence of its met `operator_answer` criterion;
-    None with no answer."""
-    answer = criteria.answer_of(agent["start_criteria"])
+    None with no answer, as for a Done task the feed publishes as a dot, which carries no criteria."""
+    answer = criteria.answer_of(agent.get("start_criteria") or [])
     return None if answer is None else answer.get("evidence") or ""
 
 
@@ -856,12 +856,6 @@ def stale(facts: TaskFacts, agent: Agent) -> dict[str, list[str]]:
     }
 
 
-def by_start(fact: Callable[[TaskFacts, Agent], Any], *, started: bool) -> Callable[[TaskFacts, Agent], Any]:
-    """`fact` for the tasks a session was ever dispatched to or for the rest, so started work never falls through to
-    Ready when its session ended and cleared the claim."""
-    return lambda facts, agent: fact(facts, agent) if facts.started(agent["id"]) == started else None
-
-
 #: Each fact kind a lane's `waits` name, and the function that answers it.
 FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "pr_terminal": pr_terminal,
@@ -883,15 +877,13 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "freeze_requested": freeze_requested,
     "unfreeze_requested": unfreeze_requested,
     "move_requested": move_requested,
-    "deps_done": by_start(deps_done, started=False),
+    "deps_done": deps_done,
     "deps_done_with_pr": deps_done_with_pr,
     "deps_done_asked": deps_done_asked,
-    "deps_done_started": by_start(deps_done, started=True),
     "deps_done_unasked": deps_done_unasked,
     "answer_recorded": answer_recorded,
     "deps_unresolved": deps_unresolved,
-    "criteria_met": by_start(criteria_met, started=False),
-    "criteria_met_started": by_start(criteria_met, started=True),
+    "criteria_met": criteria_met,
     "owner_stale": owner_stale,
     "overdue": overdue,
 }

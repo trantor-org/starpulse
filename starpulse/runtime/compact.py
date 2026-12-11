@@ -22,7 +22,16 @@ from starpulse.runtime.backup import BUSY_TIMEOUT_S
 from starpulse.runtime.config import discover, load
 
 FREE_RATIO = 0.20
+COMPACT_REQUESTED = "compact-requested"
 DISK_FACTOR = 2
+
+
+def _requested(conn: sqlite3.Connection) -> bool:
+    """Whether a migration asked for a rebuild whatever the free ratio (the GitHub cutover dropped its inbox)."""
+    try:
+        return conn.execute("SELECT 1 FROM checkpoints WHERE name = ?", (COMPACT_REQUESTED,)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
 
 
 def compact(db: Path) -> dict[str, object]:
@@ -32,7 +41,8 @@ def compact(db: Path) -> dict[str, object]:
         free = conn.execute("PRAGMA freelist_count").fetchone()[0]
         size = pages * conn.execute("PRAGMA page_size").fetchone()[0]
         summary: dict[str, object] = {"pages": pages, "free_pages_before": free, "bytes": size}
-        if free <= pages * FREE_RATIO:
+        requested = _requested(conn)
+        if free <= pages * FREE_RATIO and not requested:
             return summary | {"action": "skipped", "reason": f"{free} of {pages} pages free, at most {FREE_RATIO:.0%}"}
         room = shutil.disk_usage(db.parent).free
         if room < DISK_FACTOR * size:
@@ -46,6 +56,9 @@ def compact(db: Path) -> dict[str, object]:
         verdict = conn.execute("PRAGMA integrity_check").fetchone()[0]
         if verdict != "ok":
             raise sqlite3.DatabaseError(f"integrity_check failed after VACUUM: {verdict}")
+        if requested:
+            conn.execute("DELETE FROM checkpoints WHERE name = ?", (COMPACT_REQUESTED,))
+            conn.commit()
         return summary | {
             "action": "vacuumed",
             "free_pages_after": conn.execute("PRAGMA freelist_count").fetchone()[0],

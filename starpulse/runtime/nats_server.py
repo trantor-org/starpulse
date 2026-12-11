@@ -13,13 +13,16 @@ import io
 import os
 import platform
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,6 +32,9 @@ if TYPE_CHECKING:
     from starpulse.bridge.subscriptions import Rules
 lazy from starpulse.runtime import launch
 
+#: Names a `nats-server` config file the server also reads (`-c`), for a listener or user an install adds beside the loopback
+#: client port, such as a scoped WebSocket listener for a container; the port, address, JetStream and store override it.
+CONFIG_ENV = "STARPULSE_NATS_CONFIG"
 #: The release `serve` runs; a newer one is a change to this line and to `DIGESTS`.
 VERSION = "v2.15.2"
 #: The SHA-256 of each archive of `VERSION`, copied from the release's `SHA256SUMS` when the version was set. A digest
@@ -55,7 +61,14 @@ _SETTLE_S = 2.0
 
 _RELEASE = "https://github.com/nats-io/nats-server/releases/download/{version}/{name}"
 _SYSTEMS = {"Linux": "linux", "Darwin": "darwin", "Windows": "windows"}
-_MACHINES = {"x86_64": "amd64", "AMD64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "ARM64": "arm64"}
+_MACHINES = {
+    "x86_64": "amd64",
+    "AMD64": "amd64",
+    "amd64": "amd64",
+    "aarch64": "arm64",
+    "arm64": "arm64",
+    "ARM64": "arm64",
+}
 
 
 class BridgeError(RuntimeError):
@@ -110,7 +123,7 @@ def cache_root(system: str | None = None) -> Path:
 
 
 def _download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - a fixed https release URL
+    with urllib.request.urlopen(url, timeout=120) as response:
         return response.read()
 
 
@@ -171,9 +184,11 @@ def ensure_binary(
     return binary
 
 
-def server_command(binary: Path, port: int, store_dir: Path) -> list[str]:
-    """`nats-server` on localhost only, JetStream on, its store in `store_dir`."""
-    return [str(binary), "-a", "127.0.0.1", "-p", str(port), "-js", "-sd", str(store_dir)]
+def server_command(binary: Path, port: int, store_dir: Path, config_file: Path | None = None) -> list[str]:
+    """`nats-server` with its client port on localhost only, JetStream on, its store in `store_dir`, and the listeners and
+    users `config_file` adds; its flags override what the file says of them."""
+    extra = ["-c", str(config_file)] if config_file else []
+    return [str(binary), "-a", "127.0.0.1", "-p", str(port), "-js", "-sd", str(store_dir), *extra]
 
 
 def bridge_commands(config: object, config_path: Path | None) -> dict[str, list[str]]:
@@ -183,6 +198,35 @@ def bridge_commands(config: object, config_path: Path | None) -> dict[str, list[
     store = Path(bridge.store_dir) if bridge.store_dir else base / DEFAULT_STORE
 
     return {CHILD: [launch.interpreter(), "-m", __name__, "--port", str(bridge.port), "--store-dir", str(store)]}
+
+
+@contextmanager
+def reachable(port: int, store_dir: Path) -> Iterator[None]:
+    """Hold a `nats-server` on `port` for the block: the one already listening (`serve`'s), else one this starts on
+    `store_dir` and stops after, for a run (`starpulse migrate`) that needs the stream before `serve` is up."""
+    if _listening(port):
+        yield
+        return
+    child = subprocess.Popen(
+        [launch.interpreter(), "-m", __name__, "--port", str(port), "--store-dir", str(store_dir)],
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + _SETTLE_S * 5
+        while not _listening(port):
+            if child.poll() is not None or time.monotonic() > deadline:
+                raise BridgeError(f"no nats-server answered on port {port}")
+            time.sleep(0.1)  # adr-exempt: retry
+        yield
+    finally:
+        child.terminate()
+        child.wait()
+
+
+def _listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
 def _die_with_parent() -> None:  # pragma: no cover - runs in the forked child
@@ -197,6 +241,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="nats_server", description="Run the verified nats-server for `serve`.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--store-dir", type=Path, required=True)
+    parser.add_argument(
+        "--config-file",
+        type=Path,
+        default=os.environ.get(CONFIG_ENV) or None,
+        help=f"a nats-server config read beside the flags (default: ${CONFIG_ENV})",
+    )
     args = parser.parse_args(argv)
     try:
         binary = ensure_binary()
@@ -204,9 +254,9 @@ def main(argv: list[str] | None = None) -> None:
         parser.exit(os.EX_CONFIG, f"nats-server not started: {exc}\n")
     args.store_dir.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen(
-        server_command(binary, args.port, args.store_dir),
+        server_command(binary, args.port, args.store_dir, args.config_file),
         stdin=subprocess.DEVNULL,
-        preexec_fn=_die_with_parent if sys.platform == "linux" else None,  # noqa: PLW1509
+        preexec_fn=_die_with_parent if sys.platform == "linux" else None,
     )
     from starpulse.runtime.hold import watch_supervisor  # noqa: PLC0415 - ends this process when `serve` dies
 

@@ -3,7 +3,7 @@
 from typing import Any
 
 from starpulse.bridge.bucket import JetStreamBucket
-from starpulse.event_log.bucket import GITHUB, LEDGERS, LEDGERS_TTL_S, SAVED, SAVED_TTL_S, STATE, Bucket
+from starpulse.event_log.bucket import GITHUB, GITHUB_READS, LEDGERS, LEDGERS_TTL_S, SAVED, SAVED_TTL_S, STATE, Bucket
 
 
 def url(config: Any) -> str:
@@ -24,6 +24,10 @@ def ledgers(config: Any) -> Bucket:
 
 def github(config: Any) -> Bucket:
     return JetStreamBucket(url(config), GITHUB)
+
+
+def github_reads(config: Any) -> Bucket:
+    return JetStreamBucket(url(config), GITHUB_READS)
 
 
 def both(config: Any) -> tuple[Bucket, Bucket]:

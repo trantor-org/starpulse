@@ -1,13 +1,12 @@
-"""The ports of the `events` consumer: its queue over the inbox, the ingest it posts to, and the links from a pull request to a task."""
+"""The ports of the `events` consumer: how a delivery is settled, the ingest it posts to, and the links from a pull request to a task."""
 
-from collections.abc import Callable, Collection, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from starpulse.github.model.delivery import Delivery
 
-__all__ = ["Entry", "Head", "Ingest", "Links", "OpenWake", "Published", "Queue", "Reader", "Settles", "Stop", "Wake"]
+__all__ = ["Entry", "Head", "Ingest", "Links", "Published", "Reader", "Settles"]
 
 
 @dataclass(frozen=True)
@@ -17,30 +16,6 @@ class Entry:
     delivery: Delivery
     attempts: int
     received_at: float = 0.0
-
-
-class Stop(Protocol):
-    """The signal that ends the consumer: set once, and a listener is called when it is."""
-
-    def is_set(self) -> bool: ...
-
-    def wait(self, timeout: float | None = None) -> bool: ...
-
-    def listen(self, callback: Callable[[], None]) -> None: ...
-
-    def unlisten(self, callback: Callable[[], None]) -> None: ...
-
-
-class Wake(Protocol):
-    """What ends the consumer's wait: `version` is read before a look, and `wait` returns when the inbox signal moved past
-    it, `timeout` seconds pass (none: no timer) or `stop` is set."""
-
-    def version(self) -> int: ...
-
-    def wait(self, seen: int, stop: Stop, timeout: float | None = None) -> None: ...
-
-
-OpenWake = Callable[[str], Wake | None]
 
 
 class Settles(Protocol):
@@ -57,29 +32,6 @@ class Settles(Protocol):
     def fail(self, delivery_id: str, error: str, *, fatal: bool = False, exhausted: str = "dead") -> str:
         """Count a failed attempt and return the new status: `pending` with the next attempt after the backoff, or
         `exhausted` (`dead` or `skipped`) once the budget is spent, or `dead` at once when `fatal`."""
-        ...
-
-
-class Queue(Settles, Protocol):
-    def claim(self, limit: int = ...) -> list[Entry]:
-        """The deliveries due for an attempt, oldest first; a delivery the consumer has not seen yet is due."""
-        ...
-
-    def look(self) -> tuple[int, float | None]:
-        """The newest inbox id and `due_in`, read together."""
-        ...
-
-    def due_in(self) -> float | None:
-        """Seconds until the earliest pending delivery is due (0 when one is due now), or `None` with none pending."""
-        ...
-
-    def waiting(self, like: Collection[str]) -> list[tuple[Entry, str, float]]:
-        """The pending deliveries not yet due whose last error is `like` one of these patterns, oldest first, each with
-        that error and the epoch second it is due."""
-        ...
-
-    def batch(self) -> AbstractContextManager[None]:
-        """Hold each `complete` and `skip` made in the block, and record them in one transaction when it ends."""
         ...
 
 

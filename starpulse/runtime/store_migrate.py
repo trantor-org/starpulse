@@ -11,10 +11,9 @@ not allow, a config that cannot be read, or a board the config does not assemble
 """
 
 import argparse
-import glob
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +22,7 @@ if TYPE_CHECKING:
 
 lazy from sqlalchemy.engine import make_url
 
+lazy from starpulse.bridge.intake import Intake
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision
 lazy from starpulse.event_log.migrate import settled as at_head
@@ -33,9 +33,13 @@ lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteri
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
-lazy from starpulse.github.adapters.outbound.carry_over import carry_over
+lazy from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+lazy from starpulse.pulls.adapters.inbound.github_intake import consumer_types, external_types
+lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
+lazy from starpulse.runtime.github_cutover import BEFORE_DROP, cut_over, holds_rows
+lazy from starpulse.runtime.nats_server import DEFAULT_STORE, reachable
 lazy from starpulse.scheduler.model import toggle
 
 __all__ = ["RETIRED_SUFFIX", "main", "maintain", "settled"]
@@ -44,8 +48,6 @@ logger = logging.getLogger(__name__)
 
 #: What an imported file is renamed to, so the value it held can still be read by hand.
 RETIRED_SUFFIX = ".imported"
-#: The checkpoint that records the old inbox file carried into the store, so a second run copies nothing.
-INBOX_CARRIED = "github-inbox-carried"
 #: How long a migrate waits on the live server's write lock, in seconds: far past the server's own 30 s wait, as a
 #: refold that gave up mid-release left the store at a revision the live release lacked (2026-11-28). The release's
 #: migrate budget bounds the whole run.
@@ -98,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         state_dir=config.scheduler.state_dir,
         board_name=config.bridge.board,
         fold=True,
-        inbox_files=config.github.inbox_files if config.github else None,
+        cutover=lambda engine: _cut_over(engine, config, base),
     )
     print(json.dumps({"store": shown}))
     return 0
@@ -137,13 +139,14 @@ def maintain(
     state_dir: str | None = None,
     board_name: str | None = None,
     fold: bool = False,
-    inbox_files: str | None = None,
+    cutover: Callable[[Engine], None] | None = None,
 ) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
 
     With `board_name` (the config's `[bridge] board`) a Task stream with no UUID takes the v5 of it and its key; a store holding one is refused without it.
 
-    With `inbox_files` (a glob for the old GitHub inbox databases) it copies their rows into the store once and leaves the files.
+    With `cutover` (the `starpulse migrate` run) it runs that first, on the store as it is: the GitHub cutover reads the inbox
+    tables the migration then drops.
 
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
     With `fold` (the `starpulse migrate` run) it runs the migration steps over the open Tasks (and gives an archived
@@ -153,6 +156,9 @@ def maintain(
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
+        if cutover:
+            migrate(engine, board_name, through=BEFORE_DROP)  # the inbox at the shape the cutover reads, then drained
+            cutover(engine)
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if fold:
@@ -169,8 +175,6 @@ def maintain(
             _record_refold(engine)
         if base is not None:
             import_files(log, base, base / (state_dir or ""))
-        if inbox_files is not None:
-            _carry_inbox(log, inbox_files)
     finally:
         engine.dispose()
 
@@ -197,15 +201,26 @@ def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
     _import_setting(log, toggle.KEY, state_dir / toggle.TOGGLE_FILE, "enabled")
 
 
-def _carry_inbox(log: EventLog, pattern: str) -> None:
-
-    if log.checkpoints.load(INBOX_CARRIED)[0] is not None:
+def _cut_over(engine: Engine, config: Any, base: Path) -> None:
+    """Move what the GitHub inbox holds to the stream and the bucket, then drop its tables (`github_cutover`), with the
+    NATS server `serve` runs, or one started here for the run when none answers. A store whose inbox holds no row needs
+    neither: the migration drops its tables."""
+    if not holds_rows(engine):
         return
-    files = sorted(glob.glob(pattern))
-    for file in files:
-        logger.info("migrate: carried the GitHub inbox from %s: %s", file, carry_over(log.engine, Path(file)))
-    if files:
-        log.checkpoints.save(INBOX_CARRIED, 0, pattern)
+    store = Path(config.bridge.store_dir) if config.bridge.store_dir else base / DEFAULT_STORE
+    reads = bool(config.github and config.github.reconcile_token_env)
+    with reachable(config.bridge.port, store):
+        stream = Intake(buckets.url(config))
+        bucket = buckets.github_reads(config)
+        try:
+            cut_over(
+                engine,
+                stream,
+                KvCursors(bucket),
+                {**consumer_types(reads), **external_types(config.github.external_consumers if config.github else ())},
+            )
+        finally:
+            bucket.close()
 
 
 def _import_setting(log: EventLog, key: str, file: Path, field: str) -> None:
