@@ -48,14 +48,14 @@ describe("the New task form", () => {
   });
 });
 
-describe("a refusal naming a brief field", () => {
+describe("a refusal naming a template section", () => {
   it("shows beside that field, not beside another", () => {
-    const html = draw({ refused: "invalid request: brief.why: Field required" });
+    const html = draw({ refused: "The description is not readable: expected heading `Why`, found `Current State` (line 3)" });
     const why = html.slice(html.indexOf('aria-label="Why"'), html.indexOf('aria-label="Current state"'));
 
-    expect(why).toContain("brief.why: Field required");
+    expect(why).toContain("expected heading `Why`");
     expect(why).toContain('aria-describedby="nt-why-err"');
-    expect(html.slice(html.indexOf('aria-label="Outcome"'), html.indexOf('aria-label="Why"'))).not.toContain("Field required");
+    expect(html.slice(html.indexOf('aria-label="Outcome"'), html.indexOf('aria-label="Why"'))).not.toContain("expected heading");
   });
 });
 

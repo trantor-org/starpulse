@@ -7,7 +7,7 @@ import { LEVELS, PRIORITIES } from "./taskViewModel";
 type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;
 
 type Text = "outcome" | "why" | "currentState" | "scope" | "outOfScope" | "stopConditions" | "rollback";
-const BRIEF_TEXT: [Text, string, number, string][] = [
+const SECTION_TEXT: [Text, string, number, string][] = [
   ["outcome", "Outcome", 2, "One line"],
   ["why", "Why", 3, "One line"],
   ["currentState", "Current state", 3, "One line"],
@@ -85,7 +85,7 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
           </tbody></table>
           <datalist id="nt-assignees">{assignees.map((v) => <option key={v} value={v} />)}</datalist>
           <datalist id="nt-milestones">{milestones.map((v) => <option key={v} value={v} />)}</datalist>
-          {BRIEF_TEXT.map(([field, label, rows, hint]) => (
+          {SECTION_TEXT.map(([field, label, rows, hint]) => (
             <section className="sec" key={field}>
               <div className="sh"><span className="t">{label}</span></div>
               <textarea className={ONE_LINE.includes(field) ? "fv" : "fv long"} rows={rows} value={draft[field]} aria-label={label} aria-invalid={bad === field} aria-describedby={bad === field ? `nt-${field}-err` : undefined} placeholder={hint} disabled={busy} onChange={set(field)} />

@@ -307,7 +307,8 @@ class BridgeFile(_Table):
         description=(
             "The lane moves a session's consumer acks without notifying the session, by destination lane: "
             '`review = ["starpulse/task-actor"]` quiets the task actor\'s moves into Review. Each value names '
-            "writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself. "
+            "writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move "
+            "for a recorded answer is written under the answering session, so a holder's own answer matches it. "
             "A lane with no entry notifies every move, and the published subjects are unchanged."
         ),
     )

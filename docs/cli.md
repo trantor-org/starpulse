@@ -65,7 +65,7 @@ lane's `tools` and no more. A lane that declares no tools denies nothing. A deni
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
+`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_check`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
@@ -102,7 +102,7 @@ Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the 
 the harness's own environment instead, which does not hold the session's ID.
 
 The server reads that variable once, at launch. `/clear` gives the session a new ID that the running server does not see,
-so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
+so after it pass `session` on `board_create`, `board_edit`, `board_check`, `board_start` and each op of a `board_batch`. Every other
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
 ## Migrating the store

@@ -429,6 +429,189 @@
         }
       }
     },
+    "/api/tasks/{id}/criteria/{n}": {
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Check acceptance criterion n of a task, or uncheck it, with the evidence it holds as the task comment",
+        "operationId": "patch_api_tasks_id_criteria_n",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Edited"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillBadRequest"
+                    }
+                  ],
+                  "title": "Response 400 Patch Api Tasks Id Criteria N"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    }
+                  ],
+                  "title": "Response 409 Patch Api Tasks Id Criteria N"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's key, an alias it carries or its UUID."
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's key, an alias it carries or its UUID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriterionCheckRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "post": {
         "tags": [
@@ -5974,45 +6157,6 @@
         "title": "Binding",
         "type": "object"
       },
-      "BlastRadius": {
-        "additionalProperties": false,
-        "description": "The four scores, each 0 to 3, and the sentence on the worst axis.",
-        "properties": {
-          "reach": {
-            "maximum": 3,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "data": {
-            "maximum": 3,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "undo": {
-            "maximum": 3,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "detect": {
-            "maximum": 3,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "note": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "reach",
-          "data",
-          "undo",
-          "detect",
-          "note"
-        ],
-        "title": "BlastRadius",
-        "type": "object"
-      },
       "Board": {
         "additionalProperties": false,
         "description": "How long each view keeps a Done card; a write names only the views and fields that change.",
@@ -6175,129 +6319,6 @@
           "sub"
         ],
         "title": "BoardSunLine",
-        "type": "object"
-      },
-      "Brief": {
-        "additionalProperties": false,
-        "description": "A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more.",
-        "properties": {
-          "outcome": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "why": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "current_state": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "scope": {
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "out_of_scope": {
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "blast_radius": {
-            "$ref": "#/components/schemas/BlastRadius"
-          },
-          "stop_conditions": {
-            "items": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "rollback": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "terms": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/Term"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "example": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "open_questions": {
-            "anyOf": [
-              {
-                "items": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "cited": {
-            "anyOf": [
-              {
-                "items": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "required": [
-          "outcome",
-          "why",
-          "current_state",
-          "scope",
-          "out_of_scope",
-          "blast_radius",
-          "stop_conditions"
-        ],
-        "title": "Brief",
         "type": "object"
       },
       "ChecklistItem": {
@@ -6627,8 +6648,9 @@
             "minLength": 1,
             "type": "string"
           },
-          "brief": {
-            "$ref": "#/components/schemas/Brief"
+          "description": {
+            "description": "The task's description as Markdown. The board's guard policy refuses one off its description template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria.",
+            "type": "string"
           },
           "notes": {
             "anyOf": [
@@ -7051,7 +7073,7 @@
         },
         "required": [
           "title",
-          "brief"
+          "description"
         ],
         "title": "CreateRequest",
         "type": "object"
@@ -7113,6 +7135,57 @@
           "by"
         ],
         "title": "Creation",
+        "type": "object"
+      },
+      "CriterionCheckRequest": {
+        "additionalProperties": false,
+        "description": "`PATCH /api/tasks/{id}/criteria/{n}`: check acceptance criterion `n` (or uncheck it, `checked: false`) in one write\nthat records the `evidence` it holds, as the task comment: the command run and its result.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Harness"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "checked": {
+            "default": true,
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "title": "CriterionCheckRequest",
         "type": "object"
       },
       "Cue": {
@@ -8003,6 +8076,15 @@
             },
             "type": "object"
           },
+          "title": {
+            "type": "string"
+          },
+          "documentation": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "frozen": {
             "anyOf": [
               {
@@ -8012,15 +8094,6 @@
                 "type": "null"
               }
             ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "documentation": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           }
         },
         "title": "EditBase",
@@ -8360,6 +8433,24 @@
           }
         },
         "title": "FrozenEdit",
+        "type": "object"
+      },
+      "FrozenRequest": {
+        "additionalProperties": false,
+        "description": "What a freeze request names: why. Who and when the task actor records.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "FrozenRequest",
         "type": "object"
       },
       "GraphBoard": {
@@ -15802,16 +15893,6 @@
             },
             "type": "object"
           },
-          "frozen": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FrozenEdit"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "title": {
             "maxLength": 80,
             "minLength": 1,
@@ -15832,9 +15913,6 @@
               }
             ]
           },
-          "brief": {
-            "$ref": "#/components/schemas/Brief"
-          },
           "appendNotes": {
             "type": "string"
           },
@@ -15843,6 +15921,16 @@
           },
           "answer": {
             "$ref": "#/components/schemas/OperatorAnswer"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrozenRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "archived": {
             "const": false,
@@ -15880,8 +15968,9 @@
             "minLength": 1,
             "type": "string"
           },
-          "brief": {
-            "$ref": "#/components/schemas/Brief"
+          "description": {
+            "description": "The task's description as Markdown. The board's guard policy refuses one off its description template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria.",
+            "type": "string"
           },
           "notes": {
             "anyOf": [
@@ -16308,7 +16397,7 @@
         },
         "required": [
           "title",
-          "brief",
+          "description",
           "op"
         ],
         "title": "TaskCreateOp",
@@ -16910,25 +16999,6 @@
           "results"
         ],
         "title": "TasksBatched",
-        "type": "object"
-      },
-      "Term": {
-        "additionalProperties": false,
-        "properties": {
-          "term": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "meaning": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "term",
-          "meaning"
-        ],
-        "title": "Term",
         "type": "object"
       },
       "Theme": {

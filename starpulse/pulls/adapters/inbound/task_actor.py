@@ -2113,6 +2113,7 @@ class TaskActor:
                 start=start,
                 event=event,
                 answer=evidence if fact == "answer_recorded" else "",
+                session=derivation.answer_session(agent) if fact == "answer_recorded" else "",
             ):
                 if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
@@ -3831,12 +3832,15 @@ class TaskActor:
         start: bool = False,
         event: str = "",
         answer: str = "",
+        session: str = "",
     ) -> bool:
         changes = {"status": target, **stale}
         refusal = self._judged(name, changes, comment)
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
-            written = refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version)
+            written = (
+                refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version, session=session)
+            )
         if merged is not None and self._received is not None and refusal.ok:
             self._merge_board_write.observe(self._clock() - begun)
         if written.ok and self._recovering:

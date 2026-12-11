@@ -136,8 +136,9 @@ def source_refusal(what: str, source: str) -> Refusal:
 
 def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     """The 422 for a body its request model refuses: its first fault, a key the route does not take before any other,
-    with the field it is in, the model's name and the JSON schema a valid value of that field meets, and every fault
-    as FastAPI words it under `detail`."""
+    with the field it is in, the model's name and the JSON schema a valid value of that field meets (none for a fault in
+    no field: the whole request's schema would answer nothing it asked), and every fault as FastAPI words it under
+    `detail`."""
     faults = error.errors()
     fault = next((f for f in faults if f["type"] == "extra_forbidden"), faults[0])
     where = ".".join(str(part) for part in fault["loc"])
@@ -145,7 +146,7 @@ def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
         "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}",
         "detail": [{"loc": list(f["loc"]), "msg": f["msg"], "type": f["type"]} for f in faults],
         "model": error.title,
-        "schema": _schema_at(model.model_json_schema(), fault["loc"]),
+        **({"schema": _schema_at(model.model_json_schema(), fault["loc"])} if fault["loc"] else {}),
     }
     return refusal(422, body)
 

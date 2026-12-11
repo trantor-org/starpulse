@@ -36,34 +36,35 @@ export type CreateResult = { ok: true; task: string } | { ok: false; reason: str
 const split = (text: string, separator: string) => text.split(separator).map((v) => v.trim()).filter(Boolean);
 const list = (text: string) => split(text, ",");
 
-/** The typed brief the create takes in place of a description: one key per field, a blank one left out so the board's refusal names it. */
-function briefBody(draft: NewTaskDraft): Record<string, unknown> {
-  const brief: Record<string, unknown> = {};
-  for (const [key, text] of [["outcome", draft.outcome], ["why", draft.why], ["current_state", draft.currentState], ["rollback", draft.rollback]] as const) {
-    if (text.trim()) brief[key] = text.trim();
-  }
-  for (const [key, text] of [["scope", draft.scope], ["out_of_scope", draft.outOfScope], ["stop_conditions", draft.stopConditions]] as const) {
-    const items = split(text, "\n");
-    if (items.length) brief[key] = items;
-  }
-  const radius: Record<string, unknown> = {};
-  for (const axis of ["reach", "data", "undo", "detect"] as const) if (draft[axis]) radius[axis] = Number(draft[axis]);
-  if (draft.blastNote.trim()) radius.note = draft.blastNote.trim();
-  if (Object.keys(radius).length) brief.blast_radius = radius;
-  return brief;
+const bullets = (text: string) => split(text, "\n").map((item) => `- ${item}`).join("\n");
+
+/** The description the form's fields write, in the board's template order: a blank field leaves its section out, so the board's refusal names it. */
+function descriptionBody(draft: NewTaskDraft): string {
+  const axes = (["reach", "data", "undo", "detect"] as const).map((axis) => `${axis} ${draft[axis] || "?"}`).join(" · ");
+  const radius = ["reach", "data", "undo", "detect", "blastNote"].some((key) => draft[key as keyof NewTaskDraft]) ? `${axes}. ${draft.blastNote.trim()}` : "";
+  const sections: [string, string][] = [
+    ["Outcome", draft.outcome.trim()], ["Why", draft.why.trim()], ["Current State", draft.currentState.trim()],
+    ["Scope", bullets(draft.scope)], ["Out of Scope", bullets(draft.outOfScope)], ["Blast Radius", radius],
+    ["Rollback", draft.rollback.trim()], ["Stop Conditions", bullets(draft.stopConditions)],
+  ];
+  return sections.filter(([, body]) => body).map(([name, body]) => `## ${name}\n\n${body}`).join("\n\n");
 }
 
-/** The draft field a refusal names, from its `invalid request: brief.<path>: why` text; null when it names none. */
+/** The form field each template section, and each blast radius axis, is typed into. */
+const REFUSABLE: Record<string, keyof NewTaskDraft> = {
+  Outcome: "outcome", Why: "why", "Current State": "currentState", Scope: "scope", "Out of Scope": "outOfScope", "Blast Radius": "blastNote",
+  Rollback: "rollback", "Stop Conditions": "stopConditions", reach: "reach", data: "data", undo: "undo", detect: "detect",
+};
+
+/** The draft field a refusal names, from the first section or axis it quotes in `The description is not readable: <rule>`; null when it names none. */
 export function refusedField(reason: string | null): keyof NewTaskDraft | null {
-  const path = /^invalid request: brief\.(?:blast_radius\.)?([a-z_]+)/.exec(reason ?? "");
-  if (!path || path[1] === "blast_radius") return null;
-  const key = path[1] === "note" ? "blast_note" : path[1];
-  return key.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()) as keyof NewTaskDraft;
+  const named = /^The description is not readable: [^`]*`([^`]+)`/.exec(reason ?? "");
+  return (named && REFUSABLE[named[1]]) || null;
 }
 
-/** `POST /api/tasks`'s body: the trimmed title, the page's actor, the typed brief and every other field the draft filled, lists split and blank criteria dropped. */
+/** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
-  const body: Record<string, unknown> = { brief: briefBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
+  const body: Record<string, unknown> = { description: descriptionBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
   for (const field of ["priority", "impact", "urgency", "milestone", "assignee"] as const) {
     if (draft[field].trim()) body[field] = draft[field].trim();
   }

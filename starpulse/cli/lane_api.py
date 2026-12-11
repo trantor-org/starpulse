@@ -25,6 +25,7 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_api_tasks": ("board_create", True),
     "post_api_tasks_batch": ("board_batch", True),
     "patch_api_tasks_id": ("board_edit", True),
+    "patch_api_tasks_id_criteria_n": ("board_check", True),
     "delete_api_tasks_id": ("board_archive", True),
     "get_api_docs_id": ("board_doc", False),
     "patch_api_docs_id": ("board_doc_edit", True),
