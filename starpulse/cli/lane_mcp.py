@@ -137,8 +137,12 @@ class LaneTools:
         if refusal:
             return f"{name}: {refusal}", True, False
         sent = dict(cast(Mapping[str, Any], arguments))
+        if self._task and "task" in tool.params:
+            sent.setdefault("task", self._task)  # a verb tool of a held task is for it
         try:
             status, body = self._api_send(tool, sent)
+        except agent_wire.CliError as exc:
+            return f"{name}: {exc}", True, False
         except (OSError, http.client.HTTPException) as exc:
             landed = "" if tool.method.lower() == "get" else ", so the write may have landed"
             if "request_key" in sent:
@@ -152,7 +156,7 @@ class LaneTools:
 
     def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
         """`send`, keyed when `tool` takes a `request_key` and the caller named none."""
-        if "request_key" not in tool.schema.get("properties", {}) or sent.get("request_key"):
+        if not ("request_key" in tool.schema.get("properties", {}) or tool.body) or sent.get("request_key"):
             return self._send(tool, sent)
         return self._keyed(tool.name, sent, lambda: self._send(tool, sent))
 

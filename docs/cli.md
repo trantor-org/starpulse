@@ -65,7 +65,7 @@ lane's `tools` and no more. A lane that declares no tools denies nothing. A deni
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_check`, `board_doc`,
+`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
@@ -102,8 +102,18 @@ Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the 
 the harness's own environment instead, which does not hold the session's ID.
 
 The server reads that variable once, at launch. `/clear` gives the session a new ID that the running server does not see,
-so after it pass `session` on `board_create`, `board_edit`, `board_check`, `board_start` and each op of a `board_batch`. Every other
+so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
+
+The task writes an agent makes most are four verb tools beside `board_edit`, whose schema carries every task field
+(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_answer(citation, words,
+choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
+fields (under 1,500 characters), and a call is one `PATCH /api/tasks/{id}` whose body holds only what the tool writes and the
+writer, under a `request_key`: no route is added for a tool. A session that holds a task names none (a session on no task names
+`task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over them as `base`, and records `evidence` as
+the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
+(the operator's transcript turn as `citation`, their `words`, the `choice` they name, by default the words' first word when it
+is `archive`, `redeliver` or `wait`, else `other`) and the line `Operator answer (<citation>): <words>` as the comment.
 
 ## Migrating the store
 

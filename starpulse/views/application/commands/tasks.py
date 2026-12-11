@@ -34,7 +34,6 @@ from starpulse.contracts.api.dto.requests import (
     CREATE_TEXT,
     CreateRequest,
     CreateSpec,
-    CriterionCheckRequest,
     TaskArchiveOp,
     TaskBatchRequest,
     TaskCreateOp,
@@ -689,25 +688,6 @@ def write_tasks(
 def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
     return _patch(request, task, onto)
-
-
-@with_request(CriterionCheckRequest, "Checking a criterion")
-def check_criterion(request: CriterionCheckRequest, task: str, n: str, onto: Onto) -> BaseModel:
-    """Check criterion `n` of `task` as `PATCH /api/tasks/{id}/criteria/{n}` says: the edit of the whole list over the
-    list as it is now, with the evidence as the edit's comment."""
-    if (current := onto.board.read(task)) is None:
-        raise refusal(404, {"error": f"{task} has no record to read"})
-    held = current.get("acceptanceCriteria") or []
-    if not n.isdecimal() or not 1 <= int(n) <= len(held):
-        raise refusal(404, {"error": f"{task} has no acceptance criterion {n}: it has {len(held)}"})
-    changed = [{**item, "checked": request.checked} if place == int(n) else item for place, item in enumerate(held, 1)]
-    patch = TaskPatchRequest(
-        base={"acceptanceCriteria": held},
-        changes={"acceptanceCriteria": changed},
-        comment=request.evidence,
-        **request.model_dump(include={"actor", "session", "harness"}),
-    )
-    return _patched(patch, task, onto)
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")

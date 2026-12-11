@@ -5,7 +5,6 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     AfterValidator,
     Field,
-    StrictBool,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -151,14 +150,6 @@ class TaskPatchRequest(_Writer):
         if frozen is not None and (set(frozen) != {"reason"} or not str(frozen["reason"] or "").strip()):
             raise ValueError('a freeze names only why: changes.frozen is {"reason": ...}, or null to lift it')
         return self
-
-
-class CriterionCheckRequest(_Writer):
-    """`PATCH /api/tasks/{id}/criteria/{n}`: check acceptance criterion `n` (or uncheck it, `checked: false`) in one write
-    that records the `evidence` it holds, as the task comment: the command run and its result."""
-
-    checked: StrictBool = True
-    evidence: NonBlank
 
 
 class TaskDeleteRequest(_Writer):

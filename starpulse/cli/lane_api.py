@@ -8,11 +8,12 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from starpulse.cli import agent_wire
+lazy from starpulse.cli.lane_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 
@@ -25,7 +26,6 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_api_tasks": ("board_create", True),
     "post_api_tasks_batch": ("board_batch", True),
     "patch_api_tasks_id": ("board_edit", True),
-    "patch_api_tasks_id_criteria_n": ("board_check", True),
     "delete_api_tasks_id": ("board_archive", True),
     "get_api_docs_id": ("board_doc", False),
     "patch_api_docs_id": ("board_doc_edit", True),
@@ -69,11 +69,14 @@ class ApiTool:
     params: Mapping[str, str]
     #: The one argument that is the whole body, when the body is not an object with properties.
     whole: bool = False
+    #: A verb tool's body for a call's arguments, `base` being the server it is sent to; the body names only what the
+    #: tool writes, and a call of it is sent under a `request_key`.
+    body: Callable[[Mapping[str, Any], str], dict[str, Any]] | None = None
 
 
 def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -> list[ApiTool]:
-    """The tools a task's lane allows, in the document's order: the writes only when `worked`, the lane a session works in;
-    every tool for a session that holds no task (`held` false)."""
+    """The tools a task's lane allows, in the document's order, then the verb tools: the writes only when `worked`, the lane
+    a session works in; every tool for a session that holds no task (`held` false)."""
     tools = []
     for path, methods in document.get("paths", {}).items():
         for method, operation in methods.items():
@@ -82,7 +85,7 @@ def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -
             name, writes = OPERATIONS.get(operation.get("operationId", ""), ("", False))
             if name and (not writes or not held or worked):
                 tools.append(_tool(document, name, method.upper(), path, operation))
-    return tools
+    return [*tools, *(verb_tools(held) if worked or not held else [])]
 
 
 def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operation: Mapping[str, Any]) -> ApiTool:
@@ -159,7 +162,14 @@ def api_request(
     if "ops" in rest:  # a batch names its writer on each op
         item = tool.schema["properties"]["ops"].get("items", {})
         rest["ops"] = [_signed(_op_schema(item, op), op, signed) for op in rest["ops"]]
-    body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
+    if tool.body:
+        body = {
+            **signed,
+            **tool.body(arguments, base),
+            **({"request_key": rest["request_key"]} if "request_key" in rest else {}),
+        }
+    else:
+        body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
     identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
     return urllib.request.Request(
