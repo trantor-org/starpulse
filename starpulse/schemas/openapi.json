@@ -5996,6 +5996,10 @@
           "lines": {
             "type": "integer"
           },
+          "shape": {
+            "description": "The canvas shape this layout was made for: its width over its height.",
+            "type": "number"
+          },
           "width": {
             "description": "The sky's width, in sky units.",
             "type": "number"
@@ -6023,6 +6027,7 @@
         },
         "required": [
           "lines",
+          "shape",
           "width",
           "height",
           "zoom",

@@ -274,7 +274,7 @@ A task's pull request link is keyed by the task's UUID (`task_links`, events `li
 (`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`) and `url`, which the configured forge turns into a
 `ref`. The task actor writes it only for the session that holds the task, and answers `link-written` or `link-refused` on
 `starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
-`unknown-adapter`, `delivered-elsewhere`, `unknown-task`, `links-moved` or `invalid-request`. A link already stored is answered
+`unknown-adapter`, `delivered-elsewhere`, `pull-missing`, `pull-merged`, `pull-unreadable`, `unknown-task`, `links-moved` or `invalid-request`. A pull request GitHub does not know or has merged is refused `pull-missing` or `pull-merged` (the pull store answers; GitHub is read once for a pull request the store lacks, and a failed read is `pull-unreadable`). A link already stored for an unmerged pull request is answered
 `link-written` and writes nothing. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer.
 
 A hand-started session takes its task the same way: `agent-cmd start` publishes a `start-requested` CloudEvent whose data

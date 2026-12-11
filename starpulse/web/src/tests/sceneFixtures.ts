@@ -53,7 +53,7 @@ export const layoutOf = (snap: Snapshot): BoardLevel[] => {
     const count = ["9999", ...(daily(st) ? ["9998 today"] : []), ...((m.submachines ?? []).some((q) => q.state === st.id) ? ["1 lifecycle"] : [])].join(" \u00b7 ");
     return { id: st.id, ...at.get(st.id)!, r: 34, R: 78, lines: [{ text: st.name, size: 13 * unit, y: -7 * unit, sub: false }, { text: count, size: 11 * unit, y: 7 * unit, sub: true }] };
   });
-  return [{ lines: rows, width, height, zoom, states, paths }];
+  return [{ lines: rows, shape: 16 / 9, width, height, zoom, states, paths }];
 };
 /** `snap` with the layout the server would send for its board machine, unless it holds one. */
 export const laidOut = (snap: Snapshot): Snapshot => ({ ...snap, layout: snap.layout ?? layoutOf(snap) });

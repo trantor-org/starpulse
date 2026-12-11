@@ -687,8 +687,10 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
         return [st.id, { fs, ps, here }];
       }),
     );
-    // The server laid the Board out once per machine version: the page takes the line count whose zoom best fits its canvas and places on it.
-    const levels = S.layout, zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
+    // The server laid the Board out once per machine version at several canvas shapes: the page takes the shape nearest its canvas's, then the line
+    // count whose zoom best fits the canvas, and places on it.
+    const shapes = [...new Set(S.layout.map((lv) => lv.shape))], near = (k: number) => Math.abs(Math.log(k / (W / H))), shape = shapes.reduce((a, b) => (near(b) < near(a) ? b : a), shapes[0]);
+    const levels = S.layout.filter((lv) => lv.shape === shape), zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
     if (!level) return;
     const zoom = zooms[levels.indexOf(level)], at = new Map(level.states.map((q) => [q.id, q])), target = new Map<string, Pt>(), sw = (0.94 * W) / zoom;
     // the sky's width eases toward its target, so a canvas changing shape moves the Board smoothly

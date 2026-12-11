@@ -314,9 +314,13 @@ def start_delivery(
                 feed,
                 ReadModel(log.engine),
                 TaskLinks(log.engine),
+                pulls,
                 {"github": GitHubAdapter()},
                 board.read,
                 EventStore(log.engine),
+                GitHubReader(
+                    connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask")
+                ).pull,
             ),
             answer_start=lambda ask: answer_start(
                 ask,
