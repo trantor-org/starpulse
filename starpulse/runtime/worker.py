@@ -4,7 +4,6 @@
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
 `starpulse.runs.bin.adapter_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
-`github` is the webhook listener alone, run by `run_contexts`;
 `contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
 
 `pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
@@ -44,7 +43,6 @@ CONTEXTS = (
     "board",
     *OPT_IN,
     "contexts",
-    "github",
 )
 
 
@@ -70,7 +68,7 @@ def worker_parser() -> argparse.ArgumentParser:
 def _readiness(log: Any, feed: Any, config: Any) -> Callable[[], dict[str, Any]]:
     """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them."""
 
-    own = [] if rehearsing() else ["pulls", *(["github"] if config.github else [])]
+    own = [] if rehearsing() else ["pulls"]
     return readiness(log, feed, [*contexts_of(config), *own], os.environ.get(BOOT_ENV))
 
 
@@ -97,7 +95,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.context == "api":
         from starpulse.cli import doctor
         from starpulse.runtime import buckets, listen, sched, wiring
-        from starpulse.runtime.assembly import assemble, documents, github_metrics
+        from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
 
@@ -117,7 +115,7 @@ def main(argv: list[str] | None = None) -> None:
             readiness=_readiness,
             buckets=buckets.both,
             relay=event_relay.start,
-            github_metrics=github_metrics,
+            intake_metrics=intake_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
             listen_fd_env=LISTEN_FD_ENV,
@@ -129,7 +127,7 @@ def main(argv: list[str] | None = None) -> None:
     # each context's bin reads its section of the root config, which only the runtime loads
     loader = {"discover": discover, "load": load}
 
-    if args.context in ("contexts", "github"):
+    if args.context == "contexts":
         from starpulse.runtime.contexts import contexts_of, run_contexts
         from starpulse.runtime.hold import announce_ready, go_event
 
@@ -137,7 +135,7 @@ def main(argv: list[str] | None = None) -> None:
         try:
             config = load(path)
             base = args.config.parent if args.config else Path.cwd()
-            names = contexts_of(config) if args.context == "contexts" else [args.context]
+            names = contexts_of(config)
             return run_contexts(
                 config, path, names, StopEvent(), base=base, child=args.context,
                 go=go_event(os.environ), prepared=lambda: announce_ready(os.environ),
@@ -207,7 +205,9 @@ def main(argv: list[str] | None = None) -> None:
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime import buckets
     from starpulse.runtime.delivery_wiring import start_delivery
-    from starpulse.runtime.hold import announce_ready, go_event
+    from starpulse.runtime.github_intake import start as github_intake
+    from starpulse.runtime.hold import GITHUB_FD_ENV, announce_ready, go_event
+    from starpulse.runtime.listen import handed_socket
     from starpulse.runtime.readiness import stamp
 
     def started(log):
@@ -221,6 +221,7 @@ def main(argv: list[str] | None = None) -> None:
         worker_board=worker_board,
         history_store=history_store,
         start_delivery=partial(start_delivery, base=args.config.parent if args.config else Path.cwd()),
+        github_intake=partial(github_intake, listening=handed_socket(GITHUB_FD_ENV)),
         buckets=buckets.both,
         relay=event_relay.start,
         hold=hold,

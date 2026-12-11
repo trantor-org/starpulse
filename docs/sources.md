@@ -132,90 +132,74 @@ A session's fold counts them as each skill case ends, in `starpulse_skill_cases_
 `starpulse_skill_case_seconds{skill}`, `starpulse_skill_case_activities{skill}` and
 `starpulse_skill_activity_total{skill,activity}`; no row of a case is kept.
 
-## Save GitHub webhook deliveries
+## Take GitHub webhook deliveries
 
-Enabling the `github` adapter (settings `secret_env`, `organisation` or `repositories`, `inbox_files`, `max_body_bytes`, `host`, `port`,
-`reconcile_token_env`; see [Adapters](serving.md#adapters)) makes `serve` run a listener in the `contexts` child for a GitHub
-App's webhook. Without it none runs. Point the App's webhook URL at the listener, set its secret in the environment variable `secret_env`
-names, and the listener answers each POST in this order:
+Enabling the `github` adapter (settings `secret_env`, `organisation` or `repositories`, `max_body_bytes`, `host`, `port`,
+`reconcile_token_env`, `external_consumers`; see [Adapters](serving.md#adapters)) makes `serve` run the shared intake receiver for a GitHub
+App's webhook, in the `pulls` child beside the task actor. Without it none runs. `external_consumers` names durable consumers on `intake.github.>` that another process pulls: `serve` creates each and never runs it, so the stream keeps a delivery until that process acked it. Point the App's webhook URL at
+`/ingest/github` on that address, set its secret in the environment variable `secret_env` names, and the receiver answers each POST in this order:
 
 1. A missing or non-numeric `Content-Length` is 400, a body over `max_body_bytes` is 413, and a body that stops
    arriving within 15 seconds is 408.
 2. A missing or wrong `X-Hub-Signature-256` over the raw body is 401; nothing is parsed before it matches.
 3. An `X-GitHub-Event` outside the allowlist is 204. For an allowed event, a body that is not a JSON object, or a
    request with no `X-GitHub-Delivery`, is 400, and a repository outside `organisation` and `repositories` is 204.
-4. One transaction inserts the raw body into the `github_inbox` table keyed by `X-GitHub-Delivery` and commits, then
-   the answer is 202. A delivery already saved is 202 too, and adds no row.
-5. A commit that fails is 503, so GitHub keeps the delivery as failed.
+4. The delivery is published as a CloudEvent to `intake.github.<event>` on the `intake` JetStream stream, with the
+   message id `github/<X-GitHub-Delivery>`, and the answer is 202 once the stream acked it. A delivery already held is 202 too, and adds no message.
+5. A stream that cannot take the message, or a store that cannot be read, is 503, so GitHub keeps the delivery as failed.
 
-The inbox lives in the main store (the `github_inbox`, `github_inbox_state` and `github_reconcile_state` tables, created by
-its chain). With `inbox_files` (a glob for the old inbox database files) `starpulse migrate` copies their rows into the
-store once and leaves the files. If the variable `secret_env` names is unset or empty, or the address is taken, the `github` context fails to
-start, and the `contexts` process logs why and retries it with the usual backoff; no request is answered meanwhile.
+The stream keeps a message until every consumer of its subject acked it, for at most 3 days; it holds the only copy of the raw payload.
+If the variable `secret_env` names is unset or empty, or the address is taken, the `pulls` child fails to start, and `serve` restarts it with the usual backoff; no request is answered meanwhile.
 
-`GET /metrics` on the listener serves `starpulse_github_deliveries_total{event,verdict}` for Prometheus, with the
-verdicts `accepted`, `duplicate`, `bad_signature`, `oversize`, `ignored`, `foreign_repository`, `invalid`, `timeout`
-and `error`. It shares the listener's port without authentication: keep `host` on loopback, or have the proxy that
+`GET /metrics` on the receiver serves `starpulse_intake_requests{adapter,verdict}` and `starpulse_intake_applied{adapter,consumer,outcome}`, and
+the server's `/metrics` serves `starpulse_intake_consumer_pending{consumer}` and `starpulse_intake_consumer_oldest_pending_seconds{consumer}`
+for each durable consumer of the stream. The receiver shares its port with the metrics without authentication: keep `host` on loopback, or have the proxy that
 faces GitHub forward only `POST`.
 
-### Turn saved deliveries into machine events
+### Turn deliveries into machine events and pull requests
 
 With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
-`actors = ["github"]`), `serve` also runs the `github-events` context: the `events` consumer, which reads the inbox and
-publishes one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
-`port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment the context is
-absent or fails to start, and the inbox keeps every delivery.
+`actors = ["github"]`), the `pulls` child also runs the `events` consumer (`github-events`), which publishes
+one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
+`port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment, the stream keeps every delivery.
+The `pulls` consumer folds `pull_request` deliveries into the pull request store, and the `pull-reads` consumer makes the GitHub reads a `push` or `repository_ruleset` delivery calls for.
+A consumer that is down delays its work only: the stream holds its messages.
 
-1. Each consumer keeps its own state per delivery in `github_inbox_state`: `pending`, `done`, `skipped` or `dead`.
+1. Each consumer keeps its own place in the stream. A failed apply is delivered again after 30 seconds and dead-lettered to `intake-dead` after
+   40 deliveries; a delivery GitHub or the store refuses for good (400, 403 or 413) is dead-lettered at once.
 2. `pull_request` opened, reopened, closed and merged give `PR_OPENED`, `PR_REOPENED`, `PR_CLOSED` and `PR_MERGED`, and
    an edit that changed the body gives `PR_EDITED`, which asks the store to read that pull request from GitHub, and a
    conversion to draft gives `PR_DRAFTED`, which a policy can bind to;
    a failed `check_suite` or `check_run` gives `CHECKS_FAILED` (a passing suite gives none: the ci trail writes `CHECKS_PASSED`). The
    event id is a SHA-256 over repository, number, event type and the head or merge SHA (the check suite id for
    `CHECKS_*`), so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
-   the pull request URL.
-3. A failed attempt waits `min(2**attempts, 300)` seconds. A 400, 403 or 413 answer is `dead` at once, and so is the
-   tenth failure. A pull request with no linked task is retried the same way, then `skipped` as `no-task`; a bot's
-   pull request is skipped as `no-task` at once.
-4. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and
+   the pull request URL. A pull request with no linked task is retried the same way, then acked as `no-task`; a bot's
+   pull request is acked as `no-task` at once.
+3. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and
    updated by each later delivery, so a restart costs one read per head. A check whose payload names only unlinked pull
-   requests reads nothing. A rate-limited read (403 or 429 with a reset time) leaves the delivery `pending` until the
+   requests reads nothing. A rate-limited read (403 or 429 with a reset time) is delivered again after the
    reset with no attempt spent, and no read is made before then.
-5. Done and skipped rows are purged after 7 days, with the inbox rows no consumer still needs.
-6. `starpulse github requeue|dismiss <delivery_id> [--config]` settles a dead row: `requeue` makes it pending with its
-   attempts spent anew, `dismiss` skips it and keeps its last error. A row that is not dead exits 1.
-7. `starpulse github retire --before <epoch seconds> [--consumer] [--config]` skips the consumer's pending rows never
-   tried and saved before then, but a `pulls` merge (`pull_request` `closed`), 5,000 rows a transaction, so the listener saves between them: a backlog the consumer
-   would only claim to re-read pull requests GitHub lists anyway. A merge webhook does not wait on such a
-   backlog: the `pulls` consumer claims a `pull_request` `closed` delivery ahead of every older one.
-   The `pull-reads` consumer claims only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
+4. The `pulls` consumer applies deliveries in the stream's order and hands a merge to the task actor in the same process as it commits, so a Review task moves to Done with no wait on a poll.
+   The `pull-reads` consumer takes only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
    thread of its own, so a push's compare per open pull request never holds up a `pulls` write. A push to a base branch
    also asks GitHub whether each open pull request it may have moved still merges. GitHub sends no delivery for that, so
    when the answer differs from the record's for the same head, the consumer posts the `github-pull-request` machine's
    `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
+5. The reads' cursors and ETags live in the `github-reads` NATS key-value bucket, one JSON value `{"cursor", "etag"}` per name.
+6. `starpulse migrate` took the old inbox to the stream once: it published every delivery a consumer had not finished, in order, repeated until
+   none was new, copied each `github_reconcile_state` row to the bucket, then dropped `github_inbox`, `github_inbox_state` and `github_reconcile_state` in one write-locked
+   transaction and asked the next `starpulse compact` to rebuild the store once, regardless of the free-page threshold. It backfilled no fact table: a pull request waits for its next delivery.
 
-The page's `/metrics` serves, per consumer, `starpulse_github_pending_rows{consumer}`,
-`starpulse_github_oldest_due_seconds{consumer}` (the age of its oldest pending row that is due) and
-`starpulse_github_dead_rows{consumer}`, the dead rows it holds until `requeue` or `dismiss` clears them, and
-`starpulse_github_oldest_check_seconds{consumer}`, the age of its oldest pending `check_run`, `check_suite` or `status`
-delivery whose last attempt did not end `no-task` (0 with none), which the `starpulse-pr-checks-stalled` alert reads; the listener's own `/metrics` serves the same.
+### Redeliver failed deliveries when the receiver starts
 
-7. A consumer with no row starts at the newest delivery, not the whole inbox: its first claim anchors there with a
-   `skipped` row and every claim seeds only past its oldest own row. `SqlQueue(..., backfill=N)` makes the first claim
-   seed the newest `N` deliveries as `pending` instead; no consumer opts in today. A claim never seeds a delivery saved
-   more than 7 days ago: the purge dropped that consumer's row once done, and a dead row pinning its floor would
-   otherwise bring a week of old deliveries back as `pending` ahead of the fresh ones after a restart.
-
-### Redeliver failed deliveries when the listener starts
-
-GitHub never retries a delivery the listener refused or missed, so the `github` context asks for it: at each start it
+GitHub never retries a delivery the receiver refused or missed, so the `pulls` child asks for it at its start: at each start it
 reads the App's deliveries, newest first, back to one hour before the start of the last finished pass (never past
 GitHub's 3 days, and 3 days back with no finished pass), and asks GitHub, with `POST /app/hook/deliveries/{id}/attempts`,
-to redeliver the newest attempt of each GUID with no 2xx attempt (the listener answers 2xx only for a delivery it saved
-or chose to ignore as another event or repository). GitHub's record is the only one it trusts: it reads no inbox, and
-the listener's dedup makes a repeat harmless. A pass that finishes with every request accepted keeps its start under the
+to redeliver the newest attempt of each GUID with no 2xx attempt (the receiver answers 2xx only for a delivery the stream holds
+or it chose to ignore as another event or repository). GitHub's record is the only one it trusts: it reads no stream, and
+the stream's dedup on the message id makes a repeat harmless. A pass that finishes with every request accepted keeps its start under the
 `redelivery` key of the `github` NATS key-value bucket. The read runs on its own thread, so a slow GitHub does not delay
-the listener.
+the receiver.
 
 It runs with `reconcile_token_env` set in the `github` adapter's settings; without it the start logs a warning and asks for nothing. GitHub
 accepts only the App's own JWT on `/app/...`, so each request is signed with a nine-minute RS256 JWT minted from
@@ -223,9 +207,7 @@ accepts only the App's own JWT on `/app/...`, so each request is signed with a n
 logs `github start: redelivery failed` with the cause; a redelivery GitHub refuses logs its path. Each start that read the
 list logs one line, `github start: requested N redeliveries`, and `N` is 0 when nothing was lost.
 
-A fact GitHub never sent, and an outage longer than 3 days, are not recovered. A `source = 'reconcile'` row or a
-`reconciled` pull request row saved before this pass was retired is still read by the `events` and `pulls` consumers like a
-delivery.
+A fact GitHub never sent, and an outage longer than 3 days, are not recovered.
 
 ## Report runs from any scheduler
 
@@ -514,10 +496,10 @@ What does not map cleanly:
 
 ## Show pull requests and their checks
 
-Pull request events reach the event log through the App webhook: point the App's webhook at the listener described in
-[Save GitHub webhook deliveries](#save-github-webhook-deliveries). The webhook is the only delivery path; a
-failed delivery is redelivered when the listener starts ([Redeliver failed deliveries when the listener
-starts](#redeliver-failed-deliveries-when-the-listener-starts)).
+Pull request events reach the event log through the App webhook: point the App's webhook at the receiver described in
+[Take GitHub webhook deliveries](#take-github-webhook-deliveries). The webhook is the only delivery path; a
+failed delivery is redelivered when the receiver starts ([Redeliver failed deliveries when the receiver
+starts](#redeliver-failed-deliveries-when-the-receiver-starts)).
 
 - **`github-pull-request` machine.** `PR_OPENED`, then `CHECKS_PASSED` or `CHECKS_FAILED` once every check run on the
   head commit has completed, then `PR_MERGED` or `PR_CLOSED`.

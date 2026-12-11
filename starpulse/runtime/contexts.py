@@ -18,7 +18,6 @@ import os
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +27,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import Config, rehearsing
-from starpulse.runtime.hold import BOOT_ENV, CLAUDE_CODE_FD_ENV, GITHUB_FD_ENV
+from starpulse.runtime.hold import BOOT_ENV, CLAUDE_CODE_FD_ENV
 from starpulse.runtime.readiness import stamp
 
 if TYPE_CHECKING:
@@ -70,17 +69,14 @@ REHEARSED_CONTEXTS = ("board",)
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the receivers its enabled `claude_code` adapter and the bridge ask for (the `github` adapter's listener is the `github` worker's);
+    run Adapters its `[[runs]]` instances name, then the receivers its enabled `claude_code` adapter and the bridge ask for;
     `REHEARSED_CONTEXTS` alone under a rehearsal."""
     from starpulse.runtime.supervisor import adapter_contexts
 
     if rehearsing():
         return list(REHEARSED_CONTEXTS)
     kept = list(BACKGROUND_CONTEXTS)
-    github_events = config.github and any(p.name == "github" for p in config.producers)
-    receivers = [
-        name for name, table in (("claude-code", config.claude_code), ("github-events", github_events)) if table
-    ]
+    receivers = [name for name, table in (("claude-code", config.claude_code),) if table]
     return [*kept, *adapter_contexts(config), "bridge", *receivers]
 
 
@@ -346,45 +342,16 @@ def default_starters(
         return receiver.start(config, log, own, exports, session_ledger(), receiving)
 
     # once each: a second socket object on a descriptor would close it when the first is collected
-    listening = receiving = None
-    if "github" in names or "claude-code" in names:
+    receiving = None
+    if "claude-code" in names:
         from starpulse.runtime.listen import handed_socket
 
-        listening = handed_socket(GITHUB_FD_ENV) if "github" in names else None
-        receiving = handed_socket(CLAUDE_CODE_FD_ENV) if "claude-code" in names else None
-
-    def github(own: threading.Event) -> Callable[[], None]:
-        from starpulse.event_log.event_log import unpooled_engine
-        from starpulse.github.adapters.inbound import listener
-        from starpulse.runtime import buckets
-
-        return listener.start(config, own, unpooled_engine(log.engine), listening, cursor=buckets.github(config))
-
-    def github_events(own: threading.Event) -> Callable[[], None]:
-        from starpulse.bridge.ingest import Producer
-        from starpulse.event_log.head_rollups import last_rollup
-        from starpulse.event_log.readmodel.read_model import ReadModel
-        from starpulse.github.adapters.inbound import consumer
-        from starpulse.pulls.adapters.outbound.pull_links import PullLinks
-
-        producer = next((p for p in config.producers if p.name == "github"), None)
-        token = os.environ.get(producer.token_env, "") if producer else ""
-        if not token:
-            raise ValueError("github-events: the producer github holds no token in the environment")
-        return consumer.start(
-            config,
-            own,
-            log.engine,
-            Producer(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board, token),
-            PullLinks(ReadModel(log.engine)),
-            log.signal_wake,
-            partial(last_rollup, log.engine),
-        )
+        receiving = handed_socket(CLAUDE_CODE_FD_ENV)
 
     known: dict[str, Starter] = {
         "board": board, "scheduler": scheduler, "runs": runs,
         "signal-folds": signal_folds, "flow-aggregates": flow_aggregates, "bridge": bridge, "claude-code": claude_code,
-        "github": github, "github-events": github_events, **{name: adapter(name) for name in ADAPTER_CONTEXTS},
+        **{name: adapter(name) for name in ADAPTER_CONTEXTS},
     }  # fmt: skip
     unknown = [name for name in names if name not in known]
     if unknown:

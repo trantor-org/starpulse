@@ -16,7 +16,9 @@ _DRIFT_S = 60
 
 def _setting(name: str) -> str:
     if not (value := os.environ.get(name, "").strip()):
-        raise RuntimeError(f"{name} is unset: the App's {'id' if name == 'GH_APP_ID' else 'key path'} signs `/app/...` reads")
+        raise RuntimeError(
+            f"{name} is unset: the App's {'id' if name == 'GH_APP_ID' else 'key path'} signs `/app/...` reads"
+        )
     return value
 
 

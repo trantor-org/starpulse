@@ -281,6 +281,8 @@ _COMMENTED = frozenset(
 )
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
+#: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
+_RESUMES = frozenset({"deps_done", "criteria_met"})
 #: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
 #: or a not-green pull request.
 _OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
@@ -621,9 +623,7 @@ class TaskActor:
         #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
         self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
         #: The lanes that wait on a task's Start Criteria.
-        self._gated_lanes = {
-            lane for lane, facts in waits.items() if {"criteria_met", "criteria_met_started"} & facts.keys()
-        }
+        self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
         #: The event subjects each gated task waits on, and for each subject the tasks waiting on it.
         self._gates: dict[str, tuple[str, ...]] = {}
         self._until: dict[str, set[str]] = {}
@@ -2040,6 +2040,11 @@ class TaskActor:
             self._answer_request(agent, refused, digest)
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
+            if fact in _RESUMES:  # started work resumes where it was; the rest is picked up again
+                roles = self._feed.roles
+                target = self._moves.get(
+                    (agent["state"], f"{event}:{roles.working if self._started(name) else roles.ready}")
+                )
             try:
                 held = FACTS.get(fact, lambda *_: None)(self._port, agent)
                 if held is not None and fact in _ASKS and derivation.answer_to(agent, held[1]) is not None:

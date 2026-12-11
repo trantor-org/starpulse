@@ -12,17 +12,27 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from starpulse.github.adapters.outbound.cursors import Cursor, SqlCursors
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply, Transport
 from starpulse.github.model.checks import required_of, rollup
+from starpulse.github.model.cursor import Cursor
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
+from starpulse.github.ports.cursor import Cursors
 from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["PULL_READS", "READ_EVENTS", "Judged", "KeptReader", "PullReads", "kept_required", "refresh", "settle_checks"]
+__all__ = [
+    "PULL_READS",
+    "READ_EVENTS",
+    "Judged",
+    "KeptReader",
+    "PullReads",
+    "kept_required",
+    "refresh",
+    "settle_checks",
+]
 
 #: What hears a mergeability a push to a base read for an open pull request: the record, GitHub's answer, the base tip.
 Judged = Callable[[dict[str, Any], str, str], None]
@@ -44,7 +54,7 @@ _PUSH_COMMITS = 20
 class PullReads:
     """Reads over `client`, keeping each read's ETag (and a base's required contexts) in `etags`."""
 
-    def __init__(self, client: Client, etags: SqlCursors) -> None:
+    def __init__(self, client: Client, etags: Cursors) -> None:
         self._client, self._etags = client, etags
 
     def _read(self, path: str, etag: str | None, pages: int = 1) -> tuple[Reply, list[dict[str, Any]]] | None:
@@ -125,7 +135,7 @@ def _required_name(repository: str, base: str) -> str:
     return f"required:{repository}:{base}"
 
 
-def kept_required(etags: SqlCursors, repository: str, base: str) -> frozenset[str]:
+def kept_required(etags: Cursors, repository: str, base: str) -> frozenset[str]:
     """The contexts `PullReads.required` last read for `base`, with no request; empty when it never read them."""
     stored = etags.get(_required_name(repository, base))
     return frozenset(json.loads(stored.value)) if stored else frozenset()
@@ -183,7 +193,10 @@ def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str
         _amend(
             store,
             record,
-            lambda current: {"mergeable": answer, "detail": (current["detail"] or record["detail"]) | {"mergeableAt": judged}},
+            lambda current: {
+                "mergeable": answer,
+                "detail": (current["detail"] or record["detail"]) | {"mergeableAt": judged},
+            },
         )
     return answer is not None
 
@@ -196,7 +209,10 @@ def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str
         if {check["name"] for check in checks} == {check["name"] for check in current["requiredChecks"]}:
             return {"requiredChecks": checks}
         # the rollup counted the old contexts: a newer one of the new set outvotes it in `PullStore._guarded`
-        return {"requiredChecks": checks, "rollup": {"sha": current["headRefOid"], "state": rollup_state(checks), "at": now}}
+        return {
+            "requiredChecks": checks,
+            "rollup": {"sha": current["headRefOid"], "state": rollup_state(checks), "at": now},
+        }
 
     _amend(store, record, change)
 
@@ -208,7 +224,10 @@ def _pushed(delivery: Delivery) -> frozenset[str] | None:
     commits = body.get("commits") or []
     if body.get("forced") or body.get("deleted") or not commits or len(commits) >= _PUSH_COMMITS:
         return None
-    paths = [frozenset(path for key in ("added", "modified", "removed") for path in commit.get(key, ())) for commit in commits]
+    paths = [
+        frozenset(path for key in ("added", "modified", "removed") for path in commit.get(key, ()))
+        for commit in commits
+    ]
     return None if not all(paths) else frozenset().union(*paths)
 
 
@@ -281,11 +300,15 @@ def settle_checks(store: PullStore, reader: GitHubReader, record: dict[str, Any]
     required = reader.required(record["repo"], record["baseRefName"])
     results = reader.results(record["repo"], head, required)
     posted = [{"name": name, "result": REPORT_RESULTS[results[name]]} for name in sorted(required) if name in results]
-    checks = sorted(with_missing(posted, (check["name"] for check in posted), required), key=lambda check: check["name"])
+    checks = sorted(
+        with_missing(posted, (check["name"] for check in posted), required), key=lambda check: check["name"]
+    )
     state = rollup(required, results)
 
     def settled(current: dict[str, Any]) -> dict[str, Any]:
         ready = not pull["draft"] and current["fetchedAt"] <= now  # a delivery since the read began is newer than it
-        return {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}} | ({"isDraft": False} if ready else {})
+        return {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}} | (
+            {"isDraft": False} if ready else {}
+        )
 
     _amend(store, record, settled)

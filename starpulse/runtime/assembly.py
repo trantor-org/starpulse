@@ -8,14 +8,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine
-from sqlalchemy.exc import SQLAlchemyError
 
+from starpulse.board.model.bindings import Policy
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
-from starpulse.board.model.bindings import Policy
 from starpulse.board.model.seam import ENGINE_WRITERS, TASK_ACTOR, Board
 from starpulse.event_log import events as machine_events
-from starpulse.event_log.event_log import EventLog, store_engine, write_in_append
+from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -33,10 +32,10 @@ if TYPE_CHECKING:
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
+lazy from starpulse.bridge.intake import STREAM, Intake
+lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-lazy from starpulse.github.adapters.outbound.queue import backlogs
-lazy from starpulse.github.adapters.outbound.verdicts import Backlogs
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 
 logger = logging.getLogger(__name__)
@@ -244,19 +243,8 @@ def write_history_with_events(configured: Path | None) -> None:
     write_in_append(machine_events.STREAM, build)
 
 
-def github_metrics(config: Any, base: Path) -> Callable[[], str]:
-    """The reader of every inbox consumer's backlog gauges for the page's `/metrics`, which Prometheus scrapes: empty
-    without the github adapter enabled, or while the inbox has no table yet."""
-    settings = config.github
-    if settings is None:
-        return lambda: ""
-    gauges = Backlogs(functools.partial(backlogs, store_engine(database_url(config.database_url, base))))
-
-    def read() -> str:
-        try:
-            return gauges.exposition()
-        except SQLAlchemyError:
-            logger.warning("github inbox backlog unreadable", exc_info=True)
-            return ""
-
-    return read
+def intake_metrics(config: Any) -> Callable[[], str]:
+    """The pending count and oldest pending age of every consumer of the `intake` stream, for the page's `/metrics`; read
+    from the NATS server at each scrape, so a consumer of any adapter is on it, and empty while the server does not answer."""
+    stream = Intake(f"nats://127.0.0.1:{config.bridge.port}")
+    return ConsumerLag((STREAM, stream, stream.consumers), kind="intake").exposition

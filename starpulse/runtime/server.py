@@ -26,7 +26,7 @@ from starpulse.runtime.hold import (
 )
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
 from starpulse.runtime.nats_server import CHILD, bridge_commands
-from starpulse.runtime.supervisor import Supervisor, intake_commands, worker_commands
+from starpulse.runtime.supervisor import Supervisor, worker_commands
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
 
@@ -94,16 +94,15 @@ def main(argv: list[str] | None = None) -> None:
     wiring.prepare(parser, args, config)
     commands = {
         **worker_commands(args.config),
-        **intake_commands(config, args.config),
         **bridge_commands(config, args.config),
     }
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
-    # the github child and the contexts child are handed the webhook and Claude Code OTLP sockets, which outlive them: a
+    # the pulls child and the contexts child are handed the webhook and Claude Code OTLP sockets, which outlive them: a
     # delivery or export posted while one is replaced waits in the backlog
     held: dict[str, dict[str, socket.socket]] = {}
     tables = (
-        ("github", GITHUB_FD_ENV, config.github, "github"),
+        ("pulls", GITHUB_FD_ENV, config.github, "github"),
         ("contexts", CLAUDE_CODE_FD_ENV, config.claude_code, "claude-code"),
     )
     for child, env_name, table, what in tables:

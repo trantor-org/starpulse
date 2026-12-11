@@ -35,10 +35,7 @@ _DURABLE = (
     "stays",
     "milestones",
     "point_spend",
-) + (  # the inbox's names are the readers' own
-    "github_inbox",
-    "github_inbox_state",
-    "github_reconcile_state",
+) + (
     "machines",
     "machine_states",
     "policies",
@@ -106,9 +103,6 @@ READERS: dict[str, str] = {
     "task_comments": "the task view",
     "machine_tasks": "the Board's lanes",
     "milestones": "the milestone views",
-    "github_inbox": "the GitHub webhook consumer",
-    "github_inbox_state": "the GitHub inbox's delivery position",
-    "github_reconcile_state": "the GitHub reconcile cursor",
 }
 
 

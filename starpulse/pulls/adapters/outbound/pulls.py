@@ -7,16 +7,18 @@ from itertools import batched
 from typing import Any
 
 from sqlalchemy import Engine, or_, select, tuple_
+from sqlalchemy.dialects import postgresql, sqlite
 
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
-from starpulse.github.adapters.outbound.inbox import INSERTS
 from starpulse.pulls.model.histogram import Timings
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
 
+#: The dialect's `INSERT` that takes an `ON CONFLICT` clause.
+INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
 #: The GraphQL names a record is served under, by column.
 _FIELDS = {
     "repo": "repo",
@@ -134,7 +136,11 @@ class PullStore:
                 rows = [self._guarded(db, row) for row in rows]
                 rows = [
                     row
-                    | {"checks": checks_verdict(row["state"], row["checks"], row["head"], row["rollup"], row["required"])}
+                    | {
+                        "checks": checks_verdict(
+                            row["state"], row["checks"], row["head"], row["rollup"], row["required"]
+                        )
+                    }
                     for row in rows
                     if row
                 ]
@@ -167,9 +173,11 @@ class PullStore:
     @staticmethod
     def _same(db: Any, row: dict[str, Any]) -> bool:
         """Whether the database already holds `row` as it is: a save of it would change no served field."""
-        stored = db.execute(
-            select(pull_requests).where(*(pull_requests.c[key] == row[key] for key in ("repo", "number")))
-        ).mappings().first()
+        stored = (
+            db.execute(select(pull_requests).where(*(pull_requests.c[key] == row[key] for key in ("repo", "number"))))
+            .mappings()
+            .first()
+        )
         return stored is not None and all(stored[column] == value for column, value in row.items())
 
     @staticmethod

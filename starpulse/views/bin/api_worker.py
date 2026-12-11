@@ -45,10 +45,10 @@ from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_
 from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
 from starpulse.event_log.outbox_metrics import metrics_of as outbox_metrics_of
 from starpulse.event_log.store.policy_registry import PolicyRegistry
-from starpulse.intake.configured import Adapters
-from starpulse.intake.catalog import CATALOG
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.intake.catalog import CATALOG
+from starpulse.intake.configured import Adapters
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
@@ -113,7 +113,7 @@ class Host:
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
     buckets: Callable[[Any], tuple[Bucket, Bucket]]
-    github_metrics: Callable[..., Callable[[], str]]
+    intake_metrics: Callable[..., Callable[[], str]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -288,7 +288,7 @@ def serve_page(
         child_cpu_metrics=child_cpu_metrics_of(log),
         follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
         outbox_metrics=outbox_metrics_of(log, ("api", *CHILDREN)),
-        github_metrics=Held(host.github_metrics(config, base), SCRAPE_CACHE_S),
+        intake_metrics=Held(host.intake_metrics(config), SCRAPE_CACHE_S),
     )
     snapshots = Snapshots(BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board))
     gc.callbacks.append(PAUSES.callback)

@@ -36,7 +36,7 @@ def render(api: Api) -> str:
         services.child_cpu_metrics,
         services.follower_wake_metrics,
         services.outbox_metrics,
-        services.github_metrics,
+        services.intake_metrics,
         api.snapshots.metrics,
         api.page_gauge,
     )
@@ -55,7 +55,9 @@ def render(api: Api) -> str:
 def prometheus(request: Request) -> Response:
     page = seams(request).exposition
     response = answer(request, page.current(), content_type="text/plain; version=0.0.4; charset=utf-8")
-    response.background = BackgroundTask(page.refresh_if_due)  # after the last byte: the render must not slow this answer
+    response.background = BackgroundTask(
+        page.refresh_if_due
+    )  # after the last byte: the render must not slow this answer
     return response
 
 

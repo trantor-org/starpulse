@@ -8,6 +8,7 @@ stream. `GET /metrics` answers the per-adapter series.
 
 import logging
 import re
+import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -165,6 +166,17 @@ def _handler(
     return Ingest
 
 
+class _Held(ThreadingHTTPServer):
+    """A receiver on a socket `serve` bound and keeps open: closing it ends this process's copy, and a POST sent before
+    the next receiver accepts waits in the socket's backlog."""
+
+    def __init__(self, listening: socket.socket, handler: type[BaseHTTPRequestHandler]) -> None:
+        self.address_family = listening.family
+        super().__init__(listening.getsockname()[:2], handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket = listening
+
+
 def bind(
     adapters: Mapping[str, Adapter],
     intake: Publishes,
@@ -174,10 +186,12 @@ def bind(
     host: str = "127.0.0.1",
     port: int = 0,
     metrics: Metrics | None = None,
+    listening: socket.socket | None = None,
 ) -> Receiver:
-    """The receiver serving `adapters` on `host:port` (0 picks a free one), publishing to `intake` while `readable`.
-    Raises `OSError` for an address that cannot be bound."""
+    """The receiver serving `adapters` on `listening` when `serve` holds the socket, else on `host:port` (0 picks a free
+    one), publishing to `intake` while `readable`. Raises `OSError` for an address that cannot be bound."""
     metrics = metrics or Metrics()
-    server = ThreadingHTTPServer((host, port), _handler(adapters, intake, readable, limits, metrics))
+    handler = _handler(adapters, intake, readable, limits, metrics)
+    server = _Held(listening, handler) if listening is not None else ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return Receiver(server, metrics)

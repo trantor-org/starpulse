@@ -2,7 +2,9 @@
 
 from typing import Protocol
 
-__all__ = ["PassCursor"]
+from starpulse.github.model.cursor import Cursor
+
+__all__ = ["Cursors", "PassCursor", "Values"]
 
 
 class PassCursor(Protocol):
@@ -13,3 +15,19 @@ class PassCursor(Protocol):
     def entries(self) -> dict[str, bytes]:
         """Every key held now, to its value."""
         ...
+
+
+class Values(Protocol):
+    """The key-value bucket the reads' cursors live in, which the `github-reads` NATS bucket satisfies."""
+
+    def get(self, key: str) -> bytes | None: ...
+
+    def put(self, key: str, value: bytes) -> None: ...
+
+
+class Cursors(Protocol):
+    """The reads' cursor and ETag of each name."""
+
+    def get(self, name: str) -> Cursor | None: ...
+
+    def put(self, name: str, cursor: Cursor) -> None: ...

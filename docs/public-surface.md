@@ -97,7 +97,7 @@ is public for the names listed here:
 - `starpulse.runtime.config`: loading the config file and the runs adapter a `type` names.
 - `starpulse.runtime.closure`: `restarts_serve` (whether a change to the raw tables needs `serve` itself restarted).
 - `starpulse.runtime.machine_files`: `import_definitions(config, base, paths=None)` and `export_definitions(config, base, out)`, which activate machine definitions from files and write the active ones out, for a project that keeps them in its repository.
-- `starpulse.runtime.nats_server`: `DEFAULT_PORT`, the port the bridge's NATS server listens on when `[bridge] port` names none, for a test that must pick another.
+- `starpulse.runtime.nats_server`: `DEFAULT_PORT`, the port the bridge's NATS server listens on when `[bridge] port` names none, for a test that must pick another. `server_command(binary, port, store_dir, config_file=None)`, its command line, with `ensure_binary()` for the binary and `BridgeError` for a start that fails, for a test that starts a server of its own.
 - `starpulse.runtime.placed`: `Placed(machines=None)`, a read model over a temporary database whose `put(task)` places a `BoardTask` and whose `draw(**settings)` returns the `BoardFeed`, for a test that serves or starts a board over placed tasks. The database lives in a `placed-<pid>-*` directory under the system temp directory, removed when the read model is collected or closed; a SIGTERM or SIGKILL skips that, so each new `Placed` first removes the directories whose process is gone.
 - `starpulse.runtime.session_delivery`: `line_for(event)`, the line the bridge writes into a holding session for a delivered event, for a consumer that checks what a session reads.
 - `starpulse.runtime.readiness`: `CRASHED`, the worker state a supervised context that died records, for a deploy that reads why a release is not ready.
@@ -106,17 +106,11 @@ is public for the names listed here:
 - `starpulse.bridge.subscriptions`: `parse_rules(table)`, the rules of each task kind from the `[bridge.subscriptions.<kind>]` tables, and `expand(board, templates, **values)`, their full subjects, for a consumer that checks its own subscription rules.
 - `starpulse.bridge.delivery`: `Event`, the delivered event (`subject` and `payload`) that `line_for` renders.
 - `starpulse.bridge.ingest`: `Producer(url, board, token)`, which publishes a CloudEvent to the board's ingest stream, for a tool that sends its events through the queue; `post(event)` returns 201 once the stream holds it, 413 over the payload limit, 0 when the server is unreachable.
-- `starpulse.github.adapters.outbound.queue`: `SqlQueue(engine, consumer)`, the per-consumer queue over the durable GitHub
-  inbox, for a consumer outside the package. Method contract: `claim(limit)` returns the due `Entry` list, oldest first;
-  `complete(delivery_id)`, `skip(delivery_id, reason)` and `fail(delivery_id, error, fatal=, exhausted=)` settle one
-  (`fail` returns the new status); `defer(delivery_id, error, until)` puts one off with no attempt spent;
-  `waiting(like)` returns each not-yet-due `(Entry, last error, due time)` whose error is `like` a pattern;
-  `requeue(delivery_id)` and `dismiss(delivery_id)` return whether a row changed.
-- `starpulse.github.adapters.outbound.inbox`: the `github_inbox` table and `SqlInbox`.
-- `starpulse.github.adapters.outbound.facts`: `InboxFacts(path)`, which reads the GitHub inbox file read-only for what its deliveries say about a commit, `parse_body(body)`, a delivery body as a dict or `None`, and `SUBJECT_PATHS` with `dig(payload, path)`, where each event's body names the commit or thing it is about, for a consumer outside the package.
-- `starpulse.github.ports.facts`: the `Facts` protocol `InboxFacts` implements: `completed_checks`, `delivered` and `deployment_states`.
-- `starpulse.github.ports.events`: `Entry`, the `delivery` and its `attempts`, and the `Queue` protocol.
-- `starpulse.github.model.events`: `CONSUMER`, the queue name the GitHub inbox consumer registers under, for a consumer outside the package.
+- `starpulse.github.adapters.outbound.facts`: `SUBJECT_PATHS`, where each event's body names the commit or thing it is about, with `dig(payload, path)`, for a consumer outside the package that rebuilds a delivery.
+- `starpulse.intake.envelope`: `encode`, below, and `decode(raw)`, the CloudEvent of a message on the `intake` stream, for a consumer outside the package that pulls its own durable consumer.
+- `starpulse.intake.port`: `Delivery(id, type, subject)`, a verified POST, for a test that builds a stream message with `envelope.encode(adapter, delivery, body, content_type)`.
+- `starpulse.github.ports.events`: `Entry`, the `delivery` and its `attempts`.
+- `starpulse.github.model.events`: `CONSUMER`, the name the GitHub events consumer registers under, for a consumer outside the package.
 - `starpulse.github.model.delivery`: `Delivery`, a stored GitHub webhook delivery, for a consumer outside the package that builds one in its tests.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
