@@ -12,6 +12,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import TaskReader
 from starpulse.contracts.adapters import ChangeRef
 from starpulse.contracts.api.dto.requests import LinkAsk
+from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, StaleVersion
 from starpulse.github.adapters.outbound.rest import GitHubError
@@ -190,6 +191,33 @@ def write_link(
     return _link(link, handle, forges)
 
 
+def remove_link(
+    request: LinkAsk,
+    token: str,
+    feed: BoardFeed,
+    tasks: ReadModel,
+    links: TaskLinks,
+    forges: Forges,
+    read: TaskReader,
+    store: EventStore,
+) -> dict[str, Any]:
+    """Remove the link `request` names from the task `token` names, as its holder asked; raises `LinkRefused`."""
+    uuid, handle = _task(tasks, token, read, store)
+    ref, who = _text(_target(request, forges)), f"session:{request.harness}:{request.session}"
+    try:
+        with EDIT_LOCK:
+            _require_holder(feed, handle, request.session, request.harness)
+            removed = links.remove(uuid, request.role, ref, who)
+    except StaleVersion:
+        raise LinkRefused(
+            "links-moved", {"error": f"{handle}'s links moved while this was removed: send it again"}
+        ) from None
+    if removed is None:
+        raise LinkRefused("no-such-link", {"error": f"{handle} has no {request.role} link to {ref}", "ref": ref})
+    feed.relinked(handle)
+    return _link(removed, handle, forges)
+
+
 def answer_link(
     ask: Mapping[str, Any],
     feed: BoardFeed,
@@ -208,6 +236,9 @@ def answer_link(
         request = LinkAsk.model_validate(
             {key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask}
         )
+        if ask.get("event") == link_events.UNREQUESTED:
+            link = remove_link(request, token, feed, tasks, links, forges, read, store)
+            return link_events.REMOVED, link["handle"], {**link, "request": ask["request"]}
         link = write_link(request, token, feed, tasks, links, pulls, forges, read, store, read_pull)
     except (LinkRefused, ValidationError) as fault:
         refused = (

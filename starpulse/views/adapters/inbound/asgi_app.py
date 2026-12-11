@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import functools
 import hashlib
+import ipaddress
 import logging
 import math
 import mimetypes
@@ -41,7 +42,7 @@ from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
-from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, operation_key
+from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, client, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
@@ -50,10 +51,12 @@ from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, 
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
+from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.model.encoding import encode
 from starpulse.views.ports.services import Services
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from fastmcp.server.http import StarletteWithLifespan
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from starpulse.board.model.board_feed import BoardFeed
@@ -61,6 +64,8 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 
 
 logger = logging.getLogger(__name__)
+#: Where the agent sessions' MCP endpoint is served.
+MCP_PATH = "/mcp"
 _tracer = trace.get_tracer("starpulse")
 
 
@@ -352,8 +357,10 @@ class PageApp:
         flows: Collection[str],
         grpc: ASGIApp | None = None,
         seams: Api | None = None,
+        mcp: StarletteWithLifespan | None = None,
     ) -> None:
         self._grpc = grpc
+        self._mcp = mcp
         self._flows = flows
         self._files = _Build(directory=static, check_dir=False)
         self._workers = CapacityLimiter(REQUEST_THREADS)
@@ -422,7 +429,8 @@ class PageApp:
                 await to_thread.run_sync(seams.exposition)
             except Exception:  # a gauge that fails fails its scrape, as before, never the child's start
                 logger.exception("StarPulse: the first /metrics render failed")
-        yield
+        async with self._mcp.lifespan(self._mcp) if self._mcp is not None else contextlib.nullcontext():
+            yield
 
     @property
     def fastapi(self) -> FastAPI:
@@ -460,6 +468,9 @@ class PageApp:
         if self._grpc is not None and scope["path"].startswith(CLOUDEVENTS_GRPC_PATH):
             await self._grpc(scope, receive, send)  # its own token; a gRPC body is read by the handler
             return
+        if self._mcp is not None and scope["path"] == MCP_PATH:
+            await self._agents(scope, receive, send)
+            return
         body_done, dropping = False, None
 
         async def counted() -> MutableMapping[str, Any]:
@@ -485,6 +496,27 @@ class PageApp:
         finally:
             if dropping is not None:
                 await dropping
+
+    async def _agents(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
+        """The agent sessions' MCP: its tools run commands in a checkout, so a caller off this host and a page another
+        site served (as `write_guard` refuses for a write) are refused before it."""
+        request = Incoming(scope)
+        source = client(request)
+        refused: Reply | None = None
+        if not _on_this_host(source):
+            named = source or "an unknown address"
+            refused = PlainTextResponse(f"The MCP endpoint answers sessions on this host, not {named}", 403)
+        elif request.method == "POST" and (
+            found := write_refusal(
+                request.headers.get("origin"), request.headers.get("host"), request.headers.get("content-type")
+            )
+        ):
+            refused = PlainTextResponse(found.model.error, found.status)
+        if refused is not None:
+            await refused(scope, receive, send)
+            return
+        assert self._mcp is not None
+        await self._mcp(scope, receive, send)
 
     async def end_streams(self) -> None:
         """End every open stream and refuse a new one: a stopping server has no stream to wait for."""
@@ -556,6 +588,13 @@ class PageApp:
         return await self._files.get_response(request.path_params["path"], request.scope)
 
 
+def _on_this_host(source: str) -> bool:
+    try:
+        return ipaddress.ip_address(source).is_loopback
+    except ValueError:
+        return False
+
+
 async def _plain_refusal(_: Incoming, refusal: Exception) -> Reply:
     assert isinstance(refusal, HTTPException)
     if refusal.status_code in (204, 304):
@@ -575,8 +614,10 @@ def page_app(
     board: Board,
     services: Services = Services(),
     clock: Callable[[], float] = time.time,
+    mcp: StarletteWithLifespan | None = None,
 ) -> PageApp:
-    """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`)."""
+    """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`), and `mcp`, the
+    agent sessions' MCP endpoint, at `/mcp`."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
 
     api = Api(
@@ -597,4 +638,5 @@ def page_app(
         feed.machines.keys(),
         grpc,
         api,
+        mcp,
     )

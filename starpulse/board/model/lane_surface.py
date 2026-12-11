@@ -27,25 +27,20 @@ _NAMES = {
     "REVIEW": "board_review",
     "PARK_ON_CRITERIA": "board_park",
     "PARK_ON_TASK": "board_park",
-    "DEFER": "board_defer",
 }
+#: The events whose agent writer is a verb tool (`board_ask`), served beside the API's writes rather than as a lane exit.
+_VERB_EVENTS = {"DEFER"}
 _TEXT = {"type": "string", "pattern": r"\S"}
 _SCHEMAS: dict[str, dict[str, Any]] = {
     "board_park": {
         "reason": {**_TEXT, "description": "what is outstanding, recorded with the move"},
         "until": {
             **_TEXT,
-            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert or deploy event subject whose first arrival releases the task; to ask the operator instead, use board_defer",
+            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert or deploy event subject whose first arrival releases the task; to ask the operator instead, use board_ask",
         },
     },
-    "board_defer": {
-        "question": {
-            **_TEXT,
-            "description": "what happened. Blocker: <b>. Options: <a>; <b>. then the question only the operator can answer?",
-        }
-    },
 }
-_REQUIRED = {"board_park": ["reason", "until"], "board_defer": ["question"]}
+_REQUIRED = {"board_park": ["reason", "until"]}
 
 
 def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
@@ -56,7 +51,7 @@ def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
             leaving.setdefault(route["event"], route["to"])
     exits: dict[str, ExitTool] = {}
     for writer in machine["writers"]:
-        if writer["actor"] == "agent" and writer["event"] in leaving:
+        if writer["actor"] == "agent" and writer["event"] in leaving and writer["event"] not in _VERB_EVENTS:
             name = _NAMES.get(writer["event"], f"board_{writer['event'].lower()}")
             exits.setdefault(name, ExitTool(name, writer["event"], leaving[writer["event"]], _schema(name)))
     return LaneSurface(exits=tuple(exits.values()))

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 lazy from sqlalchemy.engine import make_url
+lazy from starpulse.cli.lane_mcp import mcp_app
 
 from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
@@ -298,7 +299,7 @@ def serve_page(
     # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
-    app = page_app(feed, snapshots, static, store, board, services)
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app())
     try:
         httpd = PageServer(
             app,

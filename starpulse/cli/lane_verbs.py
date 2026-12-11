@@ -1,5 +1,5 @@
-"""The verb tools of a task's writes: one small tool each to check a criterion, comment, relay an operator's answer and
-freeze or lift a freeze.
+"""The verb tools of a task's writes: one small tool each to check a criterion, comment, ask the operator, relay their
+answer and freeze or lift a freeze.
 
 Each tool's schema holds only its own fields and its call is one `PATCH /api/tasks/{id}` whose body holds only what the
 tool writes, so none loads `board_edit`'s schema of every task field. A session holding a task names none: the call is
@@ -12,12 +12,14 @@ from typing import Any
 
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import ApiTool
+from starpulse.contracts.operator_ask import OperatorAsk, render
 
 __all__ = ["verb_tools"]
 
 _PATH = "/api/tasks/{task}"
 _TEXT = {"type": "string", "pattern": r"\S"}
 _CRITERIA = "query Criteria($id: ID!) { task(id: $id) { record } }"
+_LINE = {"type": "string", "pattern": r"^[^\n]*\S[^\n]*$"}
 _CHOICE = re.compile(r"\A\W*(archive|redeliver|wait)\b", re.IGNORECASE)
 
 
@@ -35,6 +37,17 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
         "changes": {"acceptanceCriteria": changed},
         "comment": arguments["evidence"],
     }
+
+
+def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
+    """The ask as the paragraph the board parses back into its four stored fields."""
+    ask: OperatorAsk = {
+        "happened": arguments["happened"],
+        "blocker": arguments["blocker"],
+        "options": arguments["options"],
+        "question": arguments["question"],
+    }
+    return {"changes": {"needsAttention": render(ask)}}
 
 
 def _answer(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
@@ -96,6 +109,26 @@ def verb_tools(held: bool) -> list[ApiTool]:
             },
             ["n", "evidence"],
             _check,
+            held=held,
+        ),
+        _verb(
+            "board_ask",
+            "Park the task for the operator with one question only they can answer; the board stores it as the task's "
+            "ask and the task actor moves the task to Needs attention.",
+            {
+                "happened": {**_LINE, "description": "what happened, on one line"},
+                "blocker": {**_LINE, "description": "what stops the work"},
+                "options": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 5,
+                    "items": {"type": "string", "pattern": r"^[^;\n]*[^;\s][^;\n]*$"},
+                    "description": "the operator's choices, the recommendation first; none holds `;`",
+                },
+                "question": {"type": "string", "pattern": r"^[^\n]*\?$", "description": "the question, ending in `?`"},
+            },
+            ["happened", "blocker", "options", "question"],
+            _ask,
             held=held,
         ),
         _verb(

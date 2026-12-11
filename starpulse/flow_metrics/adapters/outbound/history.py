@@ -21,6 +21,7 @@ from sqlalchemy import (
     Engine,
     Table,
     bindparam,
+    delete,
     func,
     or_,
     select,
@@ -43,7 +44,7 @@ from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_ve
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.flow_metrics.adapters.outbound import machine_moves, stays, trajectory_points
+from starpulse.flow_metrics.adapters.outbound import machine_moves, stays, trajectory_rows
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.stays import stay_of
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
@@ -80,6 +81,16 @@ _NEWER = union_all(
     )
 ).subquery()
 _NEWEST = select(_NEWER).order_by(_NEWER.c.occurred_at.desc(), _NEWER.c.id.desc()).limit(1)
+#: The rows a run holds on a machine but the last recorded: an event with no task keeps only its latest state.
+_OLDER_RUN_ROWS = delete(_machine_events).where(
+    _machine_events.c.task_uuid.is_(None),
+    _machine_events.c.run == bindparam("run"),
+    _machine_events.c.machine == bindparam("machine"),
+    _machine_events.c.id
+    < select(func.max(_machine_events.c.id))
+    .where(_machine_events.c.run == bindparam("run"), _machine_events.c.machine == bindparam("machine"))
+    .scalar_subquery(),
+)
 
 
 def _source(event_id: ColumnElement) -> ColumnElement:
@@ -264,11 +275,10 @@ class HistoryStore:
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
                 self._moved(db, task, row, before and before[1], _depth(fields))
-                at = row["occurred_at"]
-                if task and task_uuid.held(db, task):  # the Trajectory and the Stays go with their task's row
-                    trajectory_points.add(db, task, row["machine"], row["event"], state, version, at)
-                    if state is not None:
-                        stays.enter(db, task, row["machine"], state, at, before)
+                if task and state is not None:
+                    stays.enter(db, task, row["machine"], state, row["occurred_at"], before)
+                elif not task and row["run"] is not None:  # an event with no task keeps only its latest state
+                    db.execute(_OLDER_RUN_ROWS, {"run": row["run"], "machine": row["machine"]})
 
     def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
         """Count the move the event takes, from the state its machine's row holds for the task or run (or its pull
@@ -329,22 +339,14 @@ class HistoryStore:
         params = {"key": key, "machine": row["machine"]}
         newest = db.execute(_NEWEST, params).first()
         newest = (newest[0], newest[2]) if newest else None
-        # A Task whose rows were archived stands where its Trajectory's last point left it.
-        points = trajectory_points.of_task(db, task, row["machine"]) if task and newest is None else []
-        if points:
-            newest = (points[-1].at, points[-1].state)
         if machine is None:
             return None, (newest[0], newest[1] or "") if newest else None
         if newest is None:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
             mine = (or_(c.task_uuid == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            points = points or (trajectory_points.of_task(db, task, row["machine"]) if task else [])
-            stored = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
-            archived = [(point.at, point.event, point.state) for point in points]
-            seen = {(at, event) for at, event, _ in archived}
-            rows = archived + [tuple(r) for r in stored if (r[0], r[1]) not in seen]
-            path, _ = machine_steps(machine, rows)
+            rows = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            path, _ = machine_steps(machine, [tuple(r) for r in rows])
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
         else:
             before, last = newest[1], (newest[0], newest[1])
@@ -448,17 +450,6 @@ class HistoryStore:
             rows = db.execute(query).all()
         return [tuple(row) for row in rows]
 
-    def machine_event_rows(self, since: float | None = None) -> list[tuple[str, str, float, str]]:
-        """`(machine, key, at, event)` for every machine event at or after epoch `since` (None: all), oldest first; the key is
-        the task, or the run when the event moved one. A Task's come from its Trajectory points, which outlast its rows,
-        and a run's from its rows."""
-        c = _machine_events.c
-        runs = select(c.machine, c.run, c.occurred_at, c.event).where(c.task_uuid.is_(None)).order_by(*_STEP_ORDER)
-        if since is not None:
-            runs = runs.where(c.occurred_at >= since)
-        moves = self._read(trajectory_points.events(since)) + self._read(runs)
-        return sorted(moves, key=lambda move: move[2])
-
     def lane_entries(self) -> list[tuple[str, str, str, float]]:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
         c = _machine_events.c
@@ -529,10 +520,10 @@ class HistoryStore:
 
     def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
         """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their
-        count: a task's from its Trajectory points, a run's from its machine-event rows."""
+        count: a task's from its Trajectory, a run's from its latest machine-event row."""
         c = _machine_events.c
         with self.engine.connect() as db:
-            rows = trajectory_points.path_of(db, task, flow)
+            rows = trajectory_rows.path_of(db, task, flow)
             if not rows:
                 query = select(c.occurred_at, c.event, c.state).where(c.run == task, c.machine == flow)
                 rows = [tuple(row) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
@@ -545,7 +536,7 @@ class HistoryStore:
         uuid = task_uuid.of(task)
         lane = _machine_events.c
         with self.engine.connect() as db:
-            moves = trajectory_points.of_task(db, task)
+            moves = trajectory_rows.of_task(db, task)
             lanes = db.execute(
                 select(lane.occurred_at, lane.state, lane.machine_version)
                 .where(_LANE, lane.task_uuid == uuid)
@@ -593,7 +584,7 @@ class HistoryStore:
         before it even when that came before `since`.
         """
         with self.engine.connect() as db:
-            rows = [point for point in trajectory_points.of_task(db, task) if point.machine in self._machines]
+            rows = [point for point in trajectory_rows.of_task(db, task) if point.machine in self._machines]
         tables = {machine: Transitions(self._machines[machine]) for machine in {point.machine for point in rows}}
         states = {machine: table.initial for machine, table in tables.items()}
         events = []

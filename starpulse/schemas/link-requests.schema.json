@@ -55,6 +55,16 @@
       "description": "The producer that posted it through the CloudEvents ingest.",
       "title": "Source",
       "type": "string"
+    },
+    "event": {
+      "default": "link-requested",
+      "description": "`link-unrequested` asks to remove the link; an entry with none asks to write it.",
+      "enum": [
+        "link-requested",
+        "link-unrequested"
+      ],
+      "title": "Event",
+      "type": "string"
     }
   },
   "required": [

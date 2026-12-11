@@ -16,7 +16,14 @@ from starpulse.board.model import write_steps
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker, operation_key
 from starpulse.views.adapters.outbound import write_durations
-from starpulse.views.application.commands.guard import RETRY_AFTER_S, checked, may_write, source_refusal, write_refusal
+from starpulse.views.application.commands.guard import (
+    RETRY_AFTER_S,
+    checked,
+    client_commit,
+    may_write,
+    source_refusal,
+    write_refusal,
+)
 from starpulse.views.model.encoding import encode
 
 TaskWrite = Callable[[str, bytes], object]
@@ -94,6 +101,7 @@ def body(request: Request, size: int) -> bytes:
 
 
 def whole(request: Request) -> bytes:
+    client_commit.set(request.headers.get("X-StarPulse-Client-Commit", ""))
     return body(request, int(request.headers.get("Content-Length") or 0))
 
 

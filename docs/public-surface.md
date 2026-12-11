@@ -131,7 +131,7 @@ is public for the names listed here:
 - `starpulse.sessions.identity`: `same_session(held, name)`, whether two names are one session.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
-- `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, and `start(url, board, token, source, data)`, which publishes a `start-requested` intent and returns the answer, and `WAIT_S`, how long either waits for one.
+- `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, `unlink(url, board, token, source, data)`, which publishes a `link-unrequested` ask and returns `link-removed` or `link-refused`, and `start(url, board, token, source, data)`, which publishes a `start-requested` intent and returns the answer, and `WAIT_S`, how long either waits for one.
 - `starpulse.event_log.link_events`: `REFUSED`, the event name of a refused link ask.
 - `starpulse.bridge.worker`: `run(log, publisher, board, subscriber, stop)`, the bridge loop, and `CHECKPOINT`, the name its log checkpoint is saved under, for a test that drives the bridge against its own server.
 - `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
@@ -274,8 +274,8 @@ A task's pull request link is keyed by the task's UUID (`task_links`, events `li
 (`delivers` or `cites`) and exactly one of `ref` (`change:<adapter>:<id>`) and `url`, which the configured forge turns into a
 `ref`. The task actor writes it only for the session that holds the task, and answers `link-written` or `link-refused` on
 `starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
-`unknown-adapter`, `delivered-elsewhere`, `pull-missing`, `pull-merged`, `pull-unreadable`, `unknown-task`, `links-moved` or `invalid-request`. A pull request GitHub does not know or has merged is refused `pull-missing` or `pull-merged` (the pull store answers; GitHub is read once for a pull request the store lacks, and a failed read is `pull-unreadable`). A link already stored for an unmerged pull request is answered
-`link-written` and writes nothing. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer.
+`unknown-adapter`, `delivered-elsewhere`, `pull-missing`, `pull-merged`, `pull-unreadable`, `unknown-task`, `links-moved`, `no-such-link` or `invalid-request`. A pull request GitHub does not know or has merged is refused `pull-missing` or `pull-merged` (the pull store answers; GitHub is read once for a pull request the store lacks, and a failed read is `pull-unreadable`). A link already stored for an unmerged pull request is answered
+`link-written` and writes nothing. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer. The holder removes a link the same way with a `link-unrequested` CloudEvent of the same data (`link_ask.unlink`), answered `link-removed`, or `link-refused` with `no-such-link` for a link the task lacks.
 
 A hand-started session takes its task the same way: `agent-cmd start` publishes a `start-requested` CloudEvent whose data
 names the `task` and the `session` (its harness id), which the ingest appends to `task:intents`. The task actor adopts the

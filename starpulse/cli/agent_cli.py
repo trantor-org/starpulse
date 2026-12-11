@@ -7,7 +7,7 @@
     starpulse help --agent
 
 `serve`, `worker`, `reload`, `import-history` and `import-board` are listed for `--help` and run in their own
-parsers (`__main__`). The board is reached through the lane-scoped MCP tools (`starpulse mcp`) or the HTTP API
+parsers (`__main__`). The board is reached through the lane-scoped MCP tools (the service's `/mcp` endpoint) or the HTTP API
 (`starpulse.cli.agent_wire`), never a CLI verb.
 
 Every verb writes one JSON document to stdout, an error as `{"error": "...", "code": "..."}`, and nothing to stderr.

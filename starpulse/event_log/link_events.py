@@ -22,14 +22,18 @@ STREAM = "task:link-requests"
 EVENT = "link-requested"
 #: The machine the task actor's answers are published under.
 MACHINE = "task-link"
+#: The CloudEvents `type` of a removal ask, which carries the same `data` as a link ask and names the link to remove.
+UNREQUESTED = "link-unrequested"
 WRITTEN = "link-written"
+REMOVED = "link-removed"
 REFUSED = "link-refused"
 logger = logging.getLogger(__name__)
 
 
-def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict[str, Any]:
-    """The fields of a link ask: its `data` as the session sent it, the CloudEvent id as `request`, and its producer."""
-    return {**data, "request": request, "time": at, "source": source}
+def entry(request: str, data: Mapping[str, Any], at: float, source: str, event: str = EVENT) -> dict[str, Any]:
+    """The fields of a link ask: its `data` as the session sent it, the CloudEvent id as `request`, its producer and the
+    ask's `event` (`EVENT`, or `UNREQUESTED` to remove the link)."""
+    return {**data, "request": request, "time": at, "source": source, "event": event}
 
 
 def follow(

@@ -12,8 +12,11 @@ import ipaddress
 import json
 import logging
 import os
+import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import ContextVar
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate, NamedTuple
 from urllib.parse import urlsplit
 
@@ -134,16 +137,40 @@ def source_refusal(what: str, source: str) -> Refusal:
     return refusal(403, {"error": f"{what} answers only the networks this server's writers setting names, not {named}"})
 
 
+#: The commit the client of the write in hand names in `X-StarPulse-Client-Commit`, "" when it names none.
+client_commit: ContextVar[str] = ContextVar("client_commit", default="")
+
+
+@functools.cache
+def served_commit() -> str:
+    """The commit the served release was built from, or "" outside a release (a checkout run in place)."""
+    try:
+        return Path(sys.prefix, "release-commit").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _stale() -> str:
+    """The sentence for a key the route does not take from a client on another commit than the served release, or "" when
+    the client is that release or the server is no release: the client is then the one at fault, not stale."""
+    if not (served := served_commit()) or (client := client_commit.get()) == served:
+        return ""
+    sent = f"commit {client[:10]}" if client else "no commit"
+    return f". This client ({sent}) is older than the served release ({served[:10]}): rebase onto it."
+
+
 def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     """The 422 for a body its request model refuses: its first fault, a key the route does not take before any other,
     with the field it is in, the model's name and the JSON schema a valid value of that field meets (none for a fault in
     no field: the whole request's schema would answer nothing it asked), and every fault as FastAPI words it under
-    `detail`."""
+    `detail`. A key the route does not take, sent by a client on another commit than the served release, names that
+    client as stale and says to rebase."""
     faults = error.errors()
     fault = next((f for f in faults if f["type"] == "extra_forbidden"), faults[0])
     where = ".".join(str(part) for part in fault["loc"])
+    stale = _stale() if fault["type"] == "extra_forbidden" else ""
     body = {
-        "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}",
+        "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}{stale}",
         "detail": [{"loc": list(f["loc"]), "msg": f["msg"], "type": f["type"]} for f in faults],
         "model": error.title,
         **({"schema": _schema_at(model.model_json_schema(), fault["loc"])} if fault["loc"] else {}),

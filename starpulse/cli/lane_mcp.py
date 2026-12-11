@@ -1,21 +1,23 @@
-"""The MCP server an agent session talks to: the board tools, and for a session holding a task the exit tools of its lane.
+"""The MCP server the StarPulse service serves its agent sessions: the board tools, and for a session holding a task the exit tools of its lane.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
 lands the task in a lane answers with that lane's bound skill. A session on no task is served every board tool and no
 exit. FastMCP owns the protocol; `LaneTools` owns the lane.
 
+One endpoint serves every session, over stateless streamable HTTP, so a restart of the service or a rebuilt worktree
+venv leaves nothing for a session to reconnect. Each request names its caller in the headers `.mcp.json` fills from the
+environment the board launched the session with (`Caller`): the task it holds, its worktree and its Claude session.
+
 An exit, and a write whose tool takes a `request_key`, is sent under one. While no answer comes the key is kept, so the same call
 made again carries it and the server applies the write once; after an answer the same call is a new write.
 """
 
 import http.client
-import importlib.metadata
 import json
 import os
 import re
 import subprocess
-import sys
 import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -24,38 +26,40 @@ from typing import Any, NamedTuple, cast
 
 import anyio.to_thread
 from fastmcp import FastMCP
-from fastmcp.server.dependencies import get_context
+from fastmcp.server.dependencies import get_context, get_http_request
+from fastmcp.server.http import StarletteWithLifespan
+from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool
 from fastmcp.tools.base import ToolResult
+from fastmcp.utilities.components import FastMCPComponent
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from mcp.types import TextContent, ToolListChangedNotification
 from pydantic import Field
+from starlette.requests import Request
 
 lazy from starpulse.board.model.lane_surface import lanes_of
-lazy from starpulse.cli import agent_commands, agent_wire, board_tools, mcp_reexec
+lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.contracts.task_keys import native_keys
 
 __all__ = [
+    "Caller",
     "LaneTools",
     "LocalTool",
+    "caller_of",
     "command_tools",
-    "install_stamp",
     "lane_server",
-    "main",
-    "unavailable_server",
     "served_lanes",
+    "shared_server",
 ]
 
-_REPLACED = (
-    "this server runs starpulse code its .venv has since replaced and could not restart itself on the installed code; "
-    "reconnect it with /mcp (or restart the session)"
-)
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
+#: Environment names only the service's own processes read, left out of a step's.
+_SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM")
 
 
 class LocalTool(NamedTuple):
@@ -78,11 +82,9 @@ class LaneTools:
         api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
         local: Mapping[str, LocalTool] | None = None,
-        replaced: Callable[[], bool] = lambda: False,
     ) -> None:
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
-        self._replaced = replaced
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
@@ -174,8 +176,6 @@ class LaneTools:
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
-        if self._replaced():
-            return _REPLACED, True, False
         if local := self._local.get(name):
             refusal = _refused(local.schema, arguments)
             if refusal:
@@ -217,40 +217,104 @@ class _LaneTool(Tool):
 
 
 class _LaneProvider(Provider):
-    """Builds the held lane's tools on each request, so a lane the task moved into lists its own."""
+    """Builds the held lane's tools on each request, so a lane the task moved into lists its own; `resolve` names the
+    `LaneTools` of the request's caller."""
 
-    def __init__(self, lane: LaneTools) -> None:
+    def __init__(self, resolve: Callable[[], LaneTools]) -> None:
         super().__init__()
-        self._lane = lane
+        self._resolve = resolve
 
-    def _tool(self, name: str, description: str, schema: Mapping[str, Any]) -> _LaneTool:
-        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=self._lane)
+    def _tool(self, lane: LaneTools, name: str, description: str, schema: Mapping[str, Any]) -> _LaneTool:
+        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=lane)
 
     async def _list_tools(self) -> Sequence[Tool]:
-        return [self._tool(*listed) for listed in self._lane.listed()]
+        lane = self._resolve()
+        # off the event loop: listing reads the board, which this very loop serves when the server is the service's
+        return [self._tool(lane, *listed) for listed in await anyio.to_thread.run_sync(lane.listed)]
+
+    async def get_tasks(self) -> Sequence[FastMCPComponent]:
+        """No tool runs as a background task, and a startup has no request to name a caller."""
+        return []
 
     async def _get_tool(self, name: str, version: Any = None) -> Tool | None:
         """Any name: a call outside the held lane reaches `LaneTools`, which refuses it naming the lane's tools."""
-        return self._tool(name, "", {"type": "object"})
+        return self._tool(self._resolve(), name, "", {"type": "object"})
 
 
-def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
-    """The server for `tools`: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the wire."""
+class Caller(NamedTuple):
+    """Who a request is for: the task its session holds, the worktree it works in and its Claude session; a field the
+    board did not launch the session with is empty."""
+
+    task: str | None = None
+    worktree: Path | None = None
+    session: str = ""
+
+
+_CALLER_HEADERS = ("x-starpulse-task", "x-starpulse-worktree", "x-starpulse-session")
+#: The callers whose tools a server keeps, each holding the unanswered keys of its writes; the oldest is dropped past this.
+_CALLERS = 256
+
+
+def caller_of(headers: Mapping[str, str]) -> Caller:
+    """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with."""
+    task, worktree, session = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
+    return Caller(task or None, Path(worktree) if worktree else None, session)
+
+
+class _Entered(Middleware):
+    """Tells each session, on its handshake, where its task is and the skill its lane binds: its caller's `start()`."""
+
+    def __init__(self, resolve: Callable[[], LaneTools]) -> None:
+        self._resolve = resolve
+
+    async def _told(self, result: Any) -> Any:
+        if isinstance(result, dict):  # `server/discover` may answer a mapping
+            return {**result, "instructions": await anyio.to_thread.run_sync(self._resolve().start)}
+        if result is not None:
+            result.instructions = await anyio.to_thread.run_sync(self._resolve().start)
+        return result
+
+    async def on_initialize(self, context: Any, call_next: Any) -> Any:
+        return await self._told(await call_next(context))
+
+    async def on_discover(self, context: Any, call_next: Any) -> Any:
+        return await self._told(await call_next(context))
+
+
+def _server(provider: _LaneProvider, instructions: str | None) -> FastMCP:
     server = FastMCP(
-        "starpulse-lane",
-        instructions=instructions,
-        version="1",
-        providers=[_LaneProvider(tools)],
-        dereference_schemas=False,
+        "starpulse-lane", instructions=instructions, version="1", providers=[provider], dereference_schemas=False
     )
     for method in ("prompts/list", "resources/list", "logging/setLevel"):
         server._mcp_server._request_handlers.pop(method, None)  # an advertised capability follows its handler
     return server
 
 
-def unavailable_server(reason: str) -> FastMCP:
-    """A server with no tool that tells the session why, so a refused start never reaches it as a bare closed connection."""
-    return FastMCP("starpulse-lane", instructions=f"The starpulse tools are unavailable: {reason}", version="1")
+def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
+    """The server for `tools`: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the wire."""
+    return _server(_LaneProvider(lambda: tools), instructions)
+
+
+def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
+    """The one server of every session: each request's tools are `make(caller, base)`, kept for the caller's next request,
+    where `base` is the address the service answers on, from the request's own socket."""
+    held: dict[tuple[Caller, str], LaneTools] = {}
+    keeping = threading.Lock()
+
+    def resolve() -> LaneTools:
+        request: Request = get_http_request()
+        host, port = request.scope.get("server") or ("127.0.0.1", 8766)
+        key = (caller_of(request.headers), f"http://{host}:{port}")
+        with keeping:
+            if key not in held:
+                while len(held) >= _CALLERS:
+                    del held[next(iter(held))]
+                held[key] = make(*key)
+            return held[key]
+
+    server = _server(_LaneProvider(resolve), None)
+    server.add_middleware(_Entered(resolve))
+    return server
 
 
 def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
@@ -269,17 +333,22 @@ def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
             return error.message
 
 
-def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
-    """`command_run`, `command_show` and `deliver` for the repository `root` is a checkout of; `task` fills `{task}` when a call names none."""
+def command_tools(
+    root: Path | None, task: str | None, environ: Mapping[str, str] | None = None
+) -> dict[str, LocalTool]:
+    """`command_run`, `command_show` and `deliver` for the repository `root`, the session's worktree, is a checkout of;
+    `task` fills `{task}` when a call names none. A step runs in `environ`."""
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
-        directory = Path(arguments.get("cwd") or root)
         try:
-            # the server's own directory needs no repository; any other must share its one
-            if directory.resolve() != root.resolve() and not (
-                (shared := _repository(directory)) and shared == _repository(root)
-            ):
-                raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
+            if not (named := arguments.get("cwd") or root):
+                raise agent_wire.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
+            directory = Path(named)
+            # the session's own worktree is a checkout; any other must be one, of the same repository
+            if not (root and directory.resolve() == root.resolve()):
+                shared = _repository(directory)
+                if not shared or root and shared != _repository(root):
+                    raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
             document = step(directory)
         except agent_wire.CliError as exc:
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
@@ -294,6 +363,7 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
                 task=arguments.get("task") or task,
                 values=arguments.get("args", {}),
                 extra=arguments.get("extra", []),
+                env=environ,
             ),
         )
 
@@ -306,12 +376,15 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
         named = {key: arguments[key] for key in ("message", "body", "worktree") if key in arguments}
         return run({**{k: v for k, v in arguments.items() if k in ("task", "cwd")}, "name": "deliver", "args": named})
 
-    template = found.relative_to(root).as_posix() if (found := agent_commands.pr_template(root)) else None
+    template = found.relative_to(root).as_posix() if root and (found := agent_commands.pr_template(root)) else None
     text = {"type": "string"}
     file = {"type": "string", "pattern": r"\S"}
     step = {
         "name": {"type": "string", "description": "the step's name (`deliver`)"},
-        "cwd": {"type": "string", "description": "the checkout to run in, as an absolute path (default: the server's)"},
+        "cwd": {
+            "type": "string",
+            "description": "the checkout to run in, as an absolute path (default: the session's worktree)",
+        },
     }
     return {
         "command_run": LocalTool(
@@ -359,19 +432,12 @@ def command_tools(root: Path, task: str | None) -> dict[str, LocalTool]:
     }
 
 
-def install_stamp() -> tuple[int, int] | None:
-    """The identity of the installed starpulse build: its RECORD file is written anew by every install."""
-    try:
-        record = importlib.metadata.distribution("starpulse").locate_file(
-            "starpulse-" + importlib.metadata.version("starpulse") + ".dist-info/RECORD"
-        )
-        stat = Path(str(record)).stat()
-    except importlib.metadata.PackageNotFoundError, OSError:
-        return None
-    return stat.st_ino, stat.st_mtime_ns
-
-
-_LOADED = install_stamp()  # taken as the code loads, before the startup requests a replacing install could land in
+def _is_checkout(directory: Path) -> bool:
+    """Whether `directory` is the top of a git checkout: a header names the worktree, so a path that is none is no root."""
+    done = subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+    )
+    return directory.is_absolute() and done.stdout.strip() == str(directory.resolve())
 
 
 def _repository(directory: Path) -> str:
@@ -387,15 +453,13 @@ def _repository(directory: Path) -> str:
 
 def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:
     """The `PATCH /api/tasks/{id}` body that fires the exit `tool` for `task`, which is in `lane`: a park names what it
-    waits on, a defer the operator's question, and any other exit the status it moves from and to."""
+    waits on, and any other exit the status it moves from and to."""
     match tool["name"]:
         case "board_park":
             until = arguments["until"].strip()
             ref = _task_ref(task, until)
             waits = {"dependencies": [ref]} if ref else {"startCriteria": start_criteria([until])}
             return {"changes": waits, "comment": arguments["reason"]}
-        case "board_defer":
-            return {"changes": {"needsAttention": arguments["question"]}}
         case _:
             return {"base": {"status": lane or ""}, "changes": {"status": tool["to"]}}
 
@@ -448,68 +512,62 @@ def served_lanes(base: str) -> dict[str, Any]:
     return lanes_of(body)
 
 
-def _unavailable(reason: str) -> int:
-    print(f"starpulse mcp: {reason}", file=sys.stderr)
-    unavailable_server(reason).run(transport="stdio", show_banner=False, log_level="warning")
-    return 0
+def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> dict[str, str]:
+    """The environment of a session's command step: the service's own, less what only the service's processes read,
+    naming the caller's session as the writer of the step's board writes, as an agent shell does."""
+    env = {k: v for k, v in service.items() if not k.startswith(_SERVICE_ONLY)}
+    env |= {"STARPULSE_URL": base, "STARPULSE_HARNESS": "claude-code"}
+    if caller.session:
+        env |= {"STARPULSE_SESSION": caller.session, "CLAUDE_CODE_SESSION_ID": caller.session}
+    if caller.task:
+        env["STARPULSE_TASK"] = caller.task
+    if caller.worktree:
+        env["WORKSPACE"] = str(caller.worktree)
+    return env
 
 
-def _incident_only(base: str, reason: str) -> int:
-    """Serve `board_incident` alone, so a board that cannot be read still takes its board-down incident, which publishes
-    straight to NATS."""
-    print(f"starpulse mcp: {reason}", file=sys.stderr)
-    local = {"board_incident": board_tools.tools(base, os.environ)["board_incident"]}
-    tools = LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local)
-    instructions = f"The starpulse tools are unavailable: {reason}. Only board_incident is served."
-    lane_server(tools, instructions).run(transport="stdio", show_banner=False, log_level="warning")
-    return 0
-
-
-def main(argv: list[str]) -> int:
-    """Serve the tools of the task the current branch is for over stdio, every board tool when it is for none, only
-    `board_incident` when the board cannot be read, or no tool and the reason when it cannot start."""
-
-    root = Path.cwd()
-    branch = subprocess.run(
-        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-        capture_output=True,
-        text=True,
-        cwd=root,
-        check=False,
-    ).stdout.strip()
-    base = agent_wire.server_url(None, os.environ)
+def session_tools(base: str, caller: Caller, service: Mapping[str, str] = os.environ) -> LaneTools:
+    """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
+    exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS."""
+    if caller.worktree and not _is_checkout(caller.worktree):
+        caller = caller._replace(worktree=None)
+    environ = step_environment(caller, base, service)
+    server = agent_wire.server_url(base, environ)
+    root, task = caller.worktree, caller.task
     try:
-        prefix = agent_wire.graphql(base, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
-    except agent_wire.CliError as refused:
-        return _incident_only(base, f"the board's task prefix is unread: {refused}")
-    keys = native_keys(prefix)
-    task = os.environ.get("STARPULSE_TASK") or keys.for_branch(branch)
-    if task is not None:
-        if not keys.matches(task):
-            return _unavailable(f"STARPULSE_TASK {task!r} names no task; set it to {prefix}-<n>")
+        prefix = agent_wire.graphql(server, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
+    except agent_wire.CliError:
+        local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
+        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local)
+    if task is not None and not (keys := native_keys(prefix)).matches(task):
+        task = None  # a header that names no task of this board is a session on none
+    elif task is not None:
         task = keys.canonical(task)
-
     document: dict[str, Any] = {}
 
     def lane_api(lane: str | None) -> list[ApiTool]:
         if not document:
-            document.update(agent_wire.get(base, "/api/openapi")[1] or {})
-        return api_tools(document, lane is not None and lane not in _unworked(base), held=task is not None)
+            document.update(agent_wire.get(server, "/api/openapi")[1] or {})
+        return api_tools(document, lane is not None and lane not in _unworked(server), held=task is not None)
 
-    writer = {"actor": "agent", **writer_of(os.environ)}
-    reexec = mcp_reexec.keep_session()
-    tools = LaneTools(
+    writer = {"actor": "agent", **writer_of(environ)}
+    return LaneTools(
         task,
-        lambda: served_lanes(base),
-        lambda: lane_of(base, task) if task else None,
+        lambda: served_lanes(server),
+        lambda: lane_of(server, task) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
-        lambda body: agent_wire.patch(base, f"/api/tasks/{task}", {**body, **writer}),
-        lambda name: _skill_text(root, name),
-        lambda allowed: scope(root, allowed),
+        lambda body: agent_wire.patch(server, f"/api/tasks/{task}", {**body, **writer}),
+        lambda name: _skill_text(root, name) if root else f"Invoke the skill `{name}`.",
+        (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
         lane_api,
-        lambda tool, arguments: send(base, tool, arguments, os.environ),
-        {**command_tools(root, task), **board_tools.tools(base, os.environ)},
-        lambda: install_stamp() != _LOADED and not reexec(),  # a re-exec that took never returns
+        lambda tool, arguments: send(server, tool, arguments, environ),
+        {**command_tools(root, task, environ), **board_tools.tools(server, environ)},
     )
-    lane_server(tools, tools.start()).run(transport="stdio", show_banner=False, log_level="warning")
-    return 0
+
+
+def mcp_app() -> StarletteWithLifespan:
+    """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
+    the service leaves a session nothing to reconnect."""
+    return shared_server(lambda caller, base: session_tools(base, caller)).http_app(
+        path="/mcp", stateless_http=True, host_origin_protection=False
+    )

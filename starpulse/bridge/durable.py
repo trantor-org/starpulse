@@ -83,8 +83,9 @@ async def lag(js, stream: str, name: str) -> Lag:
     return Lag(pending, time.time() - oldest)
 
 
-async def _nothing(_js) -> None:
-    """The stream is declared, with its consumers, before any operation: this one only asks for that."""
+async def _add(js, stream: str, configs: Sequence[ConsumerConfig]) -> None:
+    for config in configs:
+        await js.add_consumer(stream, config=config)
 
 
 async def _delete(js, stream: str, names: Sequence[str]) -> None:
@@ -146,7 +147,7 @@ class JetStreamStream:
         """Create `configs` now and again whenever the stream is declared; raises `Unavailable` when the server does not answer."""
         names = [config.durable_name for config in configs]
         self._consumers[:] = [c for c in self._consumers if c.durable_name not in names] + list(configs)
-        self._link.run(_nothing)
+        self._link.run(lambda js: _add(js, self._name, configs))
 
     def remove(self, names: Sequence[str]) -> None:
         self._link.run(lambda js: _delete(js, self._name, names))
