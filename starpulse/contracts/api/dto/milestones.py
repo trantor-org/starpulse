@@ -1,6 +1,5 @@
 """The milestones and docs."""
 
-
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
@@ -10,8 +9,12 @@ class MilestoneRecord(_Api):
     """A milestone as the board's reader gives it: its sections as text and bullet lists, and its whole description."""
 
     id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field(description="The key it is filed under, such as `m-12`: what a rename changes and an alias remembers.")
-    aliases: list[str] = Field(default_factory=list, description="The keys it answered to before a rename: each still resolves.")
+    key: str = Field(
+        description="The key it is filed under, such as `m-12`: what a rename changes and an alias remembers."
+    )
+    aliases: list[str] = Field(
+        default_factory=list, description="The keys it answered to before a rename: each still resolves."
+    )
     title: str
     outcome: str
     specs: list[str]
@@ -32,14 +35,22 @@ class DocSummary(_Api):
     """A doc as the board's lister gives it: its front matter and where it is filed, without its body."""
 
     id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str = Field(description="The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers.")
-    aliases: list[str] = Field(default_factory=list, description="The keys it answered to before a rename: each still resolves.")
+    key: str = Field(
+        description="The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers."
+    )
+    aliases: list[str] = Field(
+        default_factory=list, description="The keys it answered to before a rename: each still resolves."
+    )
     title: str
     type: str
     created_date: str
     updated_date: str
     path: str
     archived: bool = Field(False, description="The doc was archived: read from the archive, off the open ones.")
+    task: str | None = Field(None, description="The key of the task that owns the doc, null for a milestone's doc.")
+    milestone: str | None = Field(
+        None, description="The key of the milestone that owns the doc, null for a task's doc."
+    )
 
 
 class DocRecord(DocSummary):

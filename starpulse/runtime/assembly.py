@@ -254,6 +254,8 @@ def intake_metrics(config: Any) -> Callable[[], str]:
 def prune_done(log: EventLog, config: Config, base: Path) -> int:
     """One pass of the retention prune: each task Done 30 days ago with every row naming it, and each pull request closed
     that long ago that no task links; the number of those it pruned."""
-    pruned = retention.prune(log.engine, declared(config, base)[0].roles.done)
+    pruned = retention.prune(
+        log.engine, declared(config, base)[0].roles.done, root=base / str(config.board.get("path", native.DEFAULT_PATH))
+    )
     logger.info("Retention: pruned %d tasks and pull requests", pruned)
     return pruned

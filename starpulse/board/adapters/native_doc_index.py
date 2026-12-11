@@ -1,21 +1,24 @@
-"""The native board's doc index: the store's `doc_index` rows, one per doc file, and the reads and writes of them.
+"""The native board's documents: the store's `documents` rows, one per doc file, each owned by one task or milestone,
+and the reads and writes of them.
 
 A path is relative to the board's root, so `docs/` or `archive/docs/` says whether the doc is archived. Nothing here
 reads a doc file: a lookup is a query, so a moved doc of any file type is found by its id.
 """
 
 import sys
+import threading
 import uuid
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Generator, Iterable, Iterator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
-from sqlalchemy import Engine, bindparam, case, delete, func, insert, or_, select, update
+from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
 from starpulse.event_log.store.event_store import UUID
-from starpulse.event_log.tables import doc_index
+from starpulse.event_log.tables import documents, milestones
 
 ARCHIVE = "archive/docs/"
 
@@ -28,6 +31,19 @@ class Entry(NamedTuple):
     type: str
     #: The doc's UUID and former ids, space-separated; None for a row whose file no start has read for them.
     names: str | None = ""
+    #: The UUID of the task or milestone that owns the doc, exactly one of them.
+    task_id: str | None = None
+    milestone_id: str | None = None
+    #: The owner's key (`TASK-N`, `m-N`), read with the row and never written.
+    task: str | None = None
+    milestone: str | None = None
+
+
+_STORED = ("path", "key", "title", "type", "names", "task_id", "milestone_id")
+#: The task read model's key and UUID columns, read without its table, which only the read model imports.
+_TASKS = table("tasks", column("key"), column("id"))
+_TASK_KEY = select(_TASKS.c.key).where(_TASKS.c.id == documents.c.task_id).scalar_subquery()
+_MILESTONE_KEY = select(milestones.c.key).where(milestones.c.id == documents.c.milestone_id).scalar_subquery()
 
 
 class DocIndex:
@@ -36,13 +52,14 @@ class DocIndex:
     def __init__(self, root: Path, engine: Engine | None = None) -> None:
         self.root = root
         self.engine = engine
+        self._block = threading.local()
 
     def _rows(self, *clauses, ordered: bool = False, offset: int = 0, limit: int | None = None) -> list[Entry]:
         if self.engine is None:
             return []
-        query = select(*(doc_index.c[field] for field in Entry._fields)).where(*clauses)
+        query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY).where(*clauses)
         if ordered:  # an open doc before an archived one, then by path
-            query = query.order_by(case((doc_index.c.path.like(f"{ARCHIVE}%"), 1), else_=0), doc_index.c.path)
+            query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
         if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
             query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
         with self.engine.connect() as db:
@@ -51,7 +68,7 @@ class DocIndex:
     def filed(self, doc: str) -> list[Entry]:
         """The rows `doc` names by path (the record's `path`) or id, open and archived."""
         paths = ("docs/" + doc, ARCHIVE + doc)
-        return self._rows(or_(doc_index.c.path.in_(paths), doc_index.c.key == doc))  # one query, both indexes
+        return self._rows(or_(documents.c.path.in_(paths), documents.c.key == doc))  # one query, both indexes
 
     def holding(self, doc: str) -> Iterator[Entry]:
         """The docs `doc` names, best first: by path (the record's `path`) or id, an open one before an archived one and a
@@ -59,7 +76,7 @@ class DocIndex:
         paths = ("docs/" + doc, ARCHIVE + doc)
         rows = self.filed(doc)
         yield from sorted(rows, key=lambda row: (row.path.startswith(ARCHIVE), row.path not in paths, row.path))
-        rows = self._rows(doc_index.c.names.contains(doc, autoescape=True), ordered=True)
+        rows = self._rows(documents.c.names.contains(doc, autoescape=True), ordered=True)
         yield from (row for row in rows if doc in (row.names or "").split())
 
     def entries(self) -> list[Entry]:
@@ -69,29 +86,78 @@ class DocIndex:
         """The page of the docs of type `kind`, an open one before an archived one, then by path, and how many there are."""
         if self.engine is None:
             return [], 0
-        matches = doc_index.c.type == kind
+        matches = documents.c.type == kind
         with self.engine.connect() as db:
-            total = db.execute(select(func.count()).select_from(doc_index).where(matches)).scalar_one()
+            total = db.execute(select(func.count()).select_from(documents).where(matches)).scalar_one()
         return self._rows(matches, ordered=True, offset=offset, limit=limit), total
 
     def counts(self) -> Counter[str]:
         """The open docs by type."""
-        return Counter(entry.type for entry in self._rows(doc_index.c.path.like("docs/%")))
+        return Counter(entry.type for entry in self._rows(documents.c.path.like("docs/%")))
 
     def highest(self) -> int:
         """The number of the highest id the index holds, archived docs included."""
         if self.engine is None:
             return 0
         with self.engine.connect() as db:
-            ids = db.execute(select(doc_index.c.key)).scalars()
+            ids = db.execute(select(documents.c.key)).scalars()
             numbers = (doc.removeprefix("doc-") for doc in ids)
             return max((int(number) for number in numbers if number.isdigit()), default=0)
+
+    @contextmanager
+    def reading(self, tasks: Collection[str]) -> Generator[None]:
+        """Within the block this thread's `owned_by` answers each of the task keys `tasks` from one read of them all, made on entry."""
+        held: dict[str, list[str]] = {}
+        if tasks and self.engine is not None:
+            query = (
+                select(_TASKS.c.key, documents.c.key)
+                .select_from(documents.join(_TASKS, _TASKS.c.id == documents.c.task_id))
+                .where(_TASKS.c.key.in_(tasks))
+                .order_by(documents.c.path)
+            )
+            with self.engine.connect() as db:
+                held = {key: [] for key in tasks}
+                for task, doc in db.execute(query):
+                    held[task].append(doc)
+        self._block.held = held
+        try:
+            yield
+        finally:
+            self._block.held = {}
+
+    def owned_by(self, task: str, uuid: str) -> list[str]:
+        """The ids of the docs the task `task`, of UUID `uuid`, owns: from the block's one read when it holds the task."""
+        held = getattr(self._block, "held", {})
+        if task not in held:
+            return self.owned(uuid)
+        return sorted(dict.fromkeys(held[task]), key=lambda doc: int(doc.removeprefix("doc-") or 0))
+
+    def owned(self, owner: str, *, milestone: bool = False) -> list[str]:
+        """The ids of the docs the task or milestone with UUID `owner` owns, open and archived, by number then path."""
+        if self.engine is None:
+            return []
+        held = documents.c.milestone_id if milestone else documents.c.task_id
+        with self.engine.connect() as db:
+            rows = db.execute(select(documents.c.key).where(held == owner).order_by(documents.c.path)).scalars()
+            return sorted(dict.fromkeys(rows), key=lambda doc: int(doc.removeprefix("doc-") or 0))
+
+    def uuid_of(self, owner: str, *, milestone: bool = False) -> str | None:
+        """The UUID of the task `TASK-N` or the milestone `m-N` that `owner` names, None when there is none."""
+        if self.engine is None:
+            return None
+        found = (
+            select(milestones.c.id).where(milestones.c.key == owner)
+            if milestone
+            else select(_TASKS.c.id).where(_TASKS.c.key == owner)
+        )
+        with self.engine.connect() as db:
+            return db.execute(found).scalar()
 
     def set_names(self, entries: Iterable[Entry]) -> None:
         """Give each entry's path its `names`; a path with no row, its doc moved since the entry was read, gets none."""
         if self.engine is None:
             raise OSError("the doc index is not open")
-        named = update(doc_index).where(doc_index.c.path == bindparam("at")).values(names=bindparam("held"))
+        named = update(documents).where(documents.c.path == bindparam("at")).values(names=bindparam("held"))
         with self.engine.begin() as db:
             db.execute(named, [{"at": entry.path, "held": entry.names} for entry in entries])
 
@@ -100,14 +166,14 @@ class DocIndex:
         same transaction, so a doc that moved or renamed has one row at every moment."""
         if self.engine is None:
             raise OSError("the doc index is not open")
-        rows = [entry._asdict() for entry in entries]
+        rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with self.engine.begin() as db:
-            held = dict(db.execute(select(doc_index.c.path, doc_index.c.id).where(doc_index.c.path.in_(gone))).all())
-            db.execute(delete(doc_index).where(doc_index.c.path.in_(gone)))
+            held = dict(db.execute(select(documents.c.path, documents.c.id).where(documents.c.path.in_(gone))).all())
+            db.execute(delete(documents).where(documents.c.path.in_(gone)))
             if rows:
                 named = {row["path"]: _named(row) for row in rows}
-                taken = set(db.execute(select(doc_index.c.id).where(doc_index.c.id.in_(named.values()))).scalars())
+                taken = set(db.execute(select(documents.c.id).where(documents.c.id.in_(named.values()))).scalars())
                 inserted = []
                 for row in rows:
                     chosen = _id(named[row["path"]], row, held, replacing, taken)
@@ -118,7 +184,7 @@ class DocIndex:
                             "names": " ".join(chosen if name == lost else name for name in row["names"].split())
                         }
                     inserted.append(row | {"id": chosen})
-                db.execute(insert(doc_index), inserted)
+                db.execute(insert(documents), inserted)
 
 
 def _named(row: dict[str, str | None]) -> str | None:

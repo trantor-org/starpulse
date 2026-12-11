@@ -173,7 +173,7 @@ def serve_page(
     ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
-    board.attach(log, drawn=feed.machines, docs=True)
+    board.attach(log, drawn=feed.machines)
     ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it

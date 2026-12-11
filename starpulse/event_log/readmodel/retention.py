@@ -1,13 +1,14 @@
 """The retention prune: a task Done 30 days ago is deleted whole, and a pull request 30 days after it closes."""
 
 import time
+from pathlib import Path
 
 from sqlalchemy import Engine, column, delete, exists, select, table
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.tables import tasks
-from starpulse.event_log.tables import metadata, pull_requests, task_links
+from starpulse.event_log.tables import documents, metadata, pull_requests, task_links
 
 __all__ = ["naming_task", "prune"]
 
@@ -37,10 +38,10 @@ def naming_task() -> dict[str, str]:
     return cascading | BY_UUID | BY_KEY
 
 
-def prune(engine: Engine, done: str | None, *, now: float | None = None) -> int:
-    """Delete each task that entered the lane `done` names 30 days before `now`, with every row naming it, and each
-    pull request closed or merged that long ago that no remaining task links; the tasks and pull requests deleted.
-    A board with no `done` lane prunes nothing."""
+def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: float | None = None) -> int:
+    """Delete each task that entered the lane `done` names 30 days before `now`, with every row naming it and the doc
+    files under `root` its `documents` rows name, and each pull request closed or merged that long ago that no remaining
+    task links; the tasks and pull requests deleted. A board with no `done` lane prunes nothing."""
     if done is None:
         return 0
     cutoff = (time.time() if now is None else now) - _RETAIN
@@ -52,6 +53,7 @@ def prune(engine: Engine, done: str | None, *, now: float | None = None) -> int:
                 select(tasks.c.uuid.label("uuid"), tasks.c.id.label("key")).where(*gone).limit(_BATCH)
             ).all()
             uuids, keys = [row.uuid for row in leaving], [row.key for row in leaving]
+            owned = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
             for name, held in BY_UUID.items():
                 rows = table(name, column(held))
                 db.execute(delete(rows).where(rows.c[held].in_(uuids)))
@@ -59,6 +61,8 @@ def prune(engine: Engine, done: str | None, *, now: float | None = None) -> int:
                 rows = table(name, column(held))
                 db.execute(delete(rows).where(rows.c[held].in_(keys)))
             db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
+        for path in owned if root is not None else ():  # once the rows are gone: a file outlives a rolled-back delete
+            (root / path).unlink(missing_ok=True)
         pruned += len(leaving)
         if len(leaving) < _BATCH:
             break
