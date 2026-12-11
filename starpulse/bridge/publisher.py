@@ -1,8 +1,9 @@
 """A synchronous JetStream client over `nats-py`, whose connection lives on a loop thread of its own.
 
-Nothing connects until the first call, so the bridge starts before the server is up; a call that cannot reach the
-server or its stream raises `Unavailable` and the next one reconnects and declares the stream again, which also recovers
-a deleted store. It publishes, and `run` hands any other JetStream operation (the consumers) the same connection.
+Nothing connects until the first call, so the bridge starts before the server is up; each connection declares the
+stream and its consumers once, as it opens, and again when a call finds the stream deleted. A call that cannot reach the
+server raises `Unavailable` and the next one reconnects and declares the stream again. It publishes, and `run` hands any
+other JetStream operation (the consumers) the same connection.
 """
 
 import asyncio
@@ -16,7 +17,7 @@ import nats
 from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
 from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError
+from nats.js.errors import BadRequestError, NoStreamResponseError
 
 from starpulse.event_log.stream import Unavailable
 
@@ -123,8 +124,13 @@ class Publisher:
                     self._js = self._client.jetstream()
                     for subject, callback in self._listening:
                         await self._client.subscribe(subject, cb=_calling(callback))
-                await self._declare()
-                return await operation(self._js)
+                    # once per connection: declaring costs a JetStream API call per consumer, too dear before every publish
+                    await self._declare()
+                try:
+                    return await operation(self._js)
+                except NoStreamResponseError:  # the stream was deleted under this connection: declare it again
+                    await self._declare()
+                    return await operation(self._js)
             except MaxPayloadError:
                 raise
             except BaseException:

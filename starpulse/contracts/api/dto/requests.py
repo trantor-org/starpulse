@@ -1,6 +1,6 @@
 """The body each write route takes."""
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -13,6 +13,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
+from starpulse.contracts.api.dto import legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
@@ -206,6 +207,19 @@ class CreateSpec(_Request):
     documentation: list[DocLink] | None = None
     definitionOfDone: list[str] | None = None
     members: dict[str, MemberKindSize] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_brief(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("brief"), dict)
+            and "description" not in data
+            and legacy_brief.accepting()
+        ):
+            rest = {key: value for key, value in data.items() if key != "brief"}
+            return {**rest, "description": legacy_brief.description_of(data["brief"], data.get("follows"))}
+        return data
 
     @field_validator(*CREATE_TEXT)
     @classmethod

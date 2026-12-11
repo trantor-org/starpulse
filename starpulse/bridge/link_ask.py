@@ -17,6 +17,7 @@ WAIT_S = 10.0
 _SERVER_S = 5.0
 #: The CloudEvents `type` of an ask and the answer events the actor gives it, by the ask's name.
 _LINK = (link_events.EVENT, (link_events.WRITTEN, link_events.REFUSED))
+_UNLINK = (link_events.UNREQUESTED, (link_events.REMOVED, link_events.REFUSED))
 _START = (start_intents.EVENT, (start_intents.ADOPTED, start_intents.REFUSED))
 
 
@@ -27,6 +28,14 @@ def ask(
     or `REFUSED`) and data. Raises `Unavailable` when the server does not take the ask, and `TimeoutError` when no answer
     comes within `wait_s`."""
     return _send(url, board, token, source, data, wait_s, _LINK)
+
+
+def unlink(
+    url: str, board: str, token: str, source: str, data: dict[str, Any], *, wait_s: float = WAIT_S
+) -> tuple[str, dict[str, Any]]:
+    """Publish the removal ask `data` (as a link ask's) as producer `source` and return the answer naming it: its event
+    (`link_events.REMOVED` or `REFUSED`) and data. Raises as `ask` does."""
+    return _send(url, board, token, source, data, wait_s, _UNLINK)
 
 
 def start(

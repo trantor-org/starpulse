@@ -1,5 +1,5 @@
 """Search, task trails, machine authoring, subscriptions, incidents and session records: the board work no operation of
-the served OpenAPI document does, as typed functions and as the tools `starpulse mcp` serves in every lane.
+the served OpenAPI document does, as typed functions and as the tools the service's MCP endpoint serves in every lane.
 
 A function raises `agent_wire.CliError`; its tool answers that as an error document.
 """

@@ -45,19 +45,21 @@ The store is the source of the machines; files are an optional copy. None of the
 
 ## Serving a lane's tools to the session that holds it
 
-`GET /api/machines/Board` carries the Board machine's `states`, `transitions` and `writers`, and `starpulse mcp` reads each
+`GET /api/machines/Board` carries the Board machine's `states`, `transitions` and `writers`, and the service's MCP endpoint reads each
 lane's typed `exits` off them. An exit tool exists for each event an
-agent may fire from the lane: `board_review`, `board_park(reason, until)`, `board_defer(question)`, and
-`board_<event>` for any other. Each carries the JSON schema generated from the lane's exits; `until` is a task id
+agent may fire from the lane: `board_review`, `board_park(reason, until)`, and
+`board_<event>` for any other; `DEFER` is no exit, `board_ask` serves it. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
 Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
 harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
 the tool's existence, route target and schema come from the machine.
 
-`starpulse mcp` serves those tools to the session over stdio (MCP, one JSON-RPC message a line). It takes its task from
-the `claude/task-<n>-…` branch of the working directory, or `STARPULSE_TASK`, and reads the task's lane on every
-request. A session on neither (the main checkout, a triage or docs session) holds no task: it is served every API tool and
-the command tools, no exit tool, and its harness tools are not scoped. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
+The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
+host, and refused to a page another site served as a write is). Each request names its caller in the headers `.mcp.json` fills from the environment the board launched the session with: `X-Starpulse-Task`
+(`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`) and `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
+given, or the id a resume keeps). The endpoint reads the task's lane on every request, and a call to an exit tool or API write
+names that session as its writer. A session the board did not launch sends none of them: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
+the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that is no checkout's top, is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
 `instructions`, which also carry the held lane's bound skill. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's bound skill, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
@@ -72,29 +74,29 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
 them back into path, query and body, and a call that breaks the schema is refused before it is sent. Every request carries
-`X-StarPulse-Session` and `X-StarPulse-Harness` from `STARPULSE_SESSION` and `STARPULSE_HARNESS`, one the environment lacks left
-out, and the bearer token. The server reads the writer from the body, so a write also fills the `session` and `harness`
-fields its operation declares (on each op of a batch) from the same variables when the call leaves them out.
+`X-StarPulse-Session` and `X-StarPulse-Harness` (`claude-code`) naming the calling session, one the session lacks left
+out. The server reads the writer from the body, so a write also fills the `session` and `harness`
+fields its operation declares (on each op of a batch) from the same two when the call leaves them out.
 `board_start`'s `harness` is the one to launch, so it is never filled, and its call waits 80 seconds for the session
 to open.
 
 `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
-`board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the server's directory.
+`board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the service's directory.
 
 `deliver` is served in every lane and runs the project's `deliver` step as `command_run` does, with typed arguments:
 `message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 
 `command_run` and `command_show` are served in every lane and run and describe a step of the
-`starpulse.toml` of `cwd` (the server's directory by default), which must be a checkout of the server's repository. A call
+`starpulse.toml` of `cwd` (the session's worktree by default), which must be that worktree or a checkout of its repository; a session with no worktree names `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
-does not hold the reply. The step is a child of the server process, so the harness's Bash sandbox, permission rules, tool
+does not hold the reply. The step runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool
 hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
 mapping is the checkout's `starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
-can map any command and run it. Serve these tools only to a session trusted with the server process's own reach.
+can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
 
-The server is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
-sees no change. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
+The endpoint is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
+sees no change. It is the service's own, so a service that is down serves no tool, `board_incident` included, so a board-down incident has no MCP path while the service is down. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
 fetches a schema on first use.
 
 Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the launch command exports it as
@@ -105,15 +107,16 @@ The server reads that variable once, at launch. `/clear` gives the session a new
 so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
-The task writes an agent makes most are four verb tools beside `board_edit`, whose schema carries every task field
-(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_answer(citation, words,
-choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
+The task writes an agent makes most are five verb tools beside `board_edit`, whose schema carries every task field
+(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question)`,
+`board_answer(citation, words, choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
 fields (under 1,500 characters), and a call is one `PATCH /api/tasks/{id}` whose body holds only what the tool writes and the
 writer, under a `request_key`: no route is added for a tool. A session that holds a task names none (a session on no task names
 `task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over them as `base`, and records `evidence` as
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
 (the operator's transcript turn as `citation`, their `words`, the `choice` they name, by default the words' first word when it
 is `archive`, `redeliver` or `wait`, else `other`) and the line `Operator answer (<citation>): <words>` as the comment.
+`board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the `needsAttention` paragraph the board parses back into the stored ask; a call with one option is refused before it is sent.
 
 ## Migrating the store
 

@@ -613,6 +613,10 @@ class LinkRequest(_Contract):
     )
     time: float = Field(ge=0, allow_inf_nan=False, description="When the ask was received, in epoch seconds.")
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
+    event: Literal["link-requested", "link-unrequested"] = Field(
+        default="link-requested",
+        description="`link-unrequested` asks to remove the link; an entry with none asks to write it.",
+    )
 
 
 class StartIntent(_Contract):

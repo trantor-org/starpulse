@@ -38,8 +38,8 @@ restart it, roll back its last change. Run it with `command_run` `name: mitigate
 The project's `AGENTS.md` says which targets you may act on without asking, such as processes your own session
 started and the repairs it catalogues.
 A lever the project does not authorize, or one that destroys state, goes to a person.
-Park the task with `board_defer`, its question `'<target>: <lever> to stop <impact>'`, and ask for
-the lever first and the investigation second.
+Park the task with `board_ask`: what happened is `<target>: <lever> to stop <impact>`, the options put the lever first
+and the investigation second.
 
 Done when the lever ran, or a person holds the ask.
 

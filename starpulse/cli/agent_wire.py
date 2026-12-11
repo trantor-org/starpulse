@@ -1,5 +1,6 @@
 """How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
 
+import functools
 import http.client
 import json
 import time
@@ -78,10 +79,32 @@ def server_url(flag: str | None, environ: Mapping[str, str]) -> Server:
     return Server((named or DEFAULT_SERVER).rstrip("/"), environ.get("STARPULSE_TOKEN", ""), defaulted=not named)
 
 
+@functools.cache
+def _checkout_commit() -> str:
+    """The commit of the checkout this client runs from, read from its `.git`, "" outside one."""
+    here = Path(__file__).resolve()
+    if (dot := next((d / ".git" for d in here.parents if (d / ".git").exists()), None)) is None:
+        return ""
+    try:
+        git = Path(dot.read_text().partition("gitdir:")[2].strip()) if dot.is_file() else dot
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head
+        ref = head.removeprefix("ref: ")
+        common = git / (git / "commondir").read_text().strip() if (git / "commondir").exists() else git
+        if (loose := common / ref).exists():
+            return loose.read_text().strip()
+        packed = (common / "packed-refs").read_text().splitlines()
+        return next((line.split()[0] for line in packed if line.endswith(f" {ref}")), "")
+    except OSError:
+        return ""
+
+
 def auth(base: str) -> dict[str, str]:
     """The headers every request to `base` carries: the `cli` client name, which the server's latency metric labels as
-    its caller, and the Authorization bearer token, if any."""
-    named = {"X-StarPulse-Client": "cli"}
+    its caller, the commit it runs from, by which a server that refuses a field it does not take names the client
+    stale (a server that knows no such header ignores it), and the Authorization bearer token, if any."""
+    named = {"X-StarPulse-Client": "cli", **({"X-StarPulse-Client-Commit": c} if (c := _checkout_commit()) else {})}
     return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
 
 

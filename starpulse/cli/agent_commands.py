@@ -134,12 +134,14 @@ def run(
     task: str | None = None,
     values: Mapping[str, str] | None = None,
     extra: Sequence[str] = (),
+    env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run the step `name` in `directory` and report its exit, with the end of what it wrote."""
+    """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs in `env`
+    (this process's own when None), behind the project's `prefix`."""
     project = _tool_project(directory, name)
     named = {**({"task": task} if task else {}), **(values or {})}
     filled = _Values(directory, named, lambda key: "task" if key == "task" else f"args.{key}")
-    argv = _argv(project.commands[name], filled, extra)
+    argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
     # a file, not a pipe: a pipe is read until every child the step left behind has closed it
     with tempfile.TemporaryFile() as written:
         report = _ran(
@@ -147,6 +149,7 @@ def run(
             name,
             argv,
             cwd=directory,
+            env=None if env is None else dict(env),
             stdin=subprocess.DEVNULL,  # the server's stdin is the protocol's
             stdout=written,
             stderr=subprocess.STDOUT,

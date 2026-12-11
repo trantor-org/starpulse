@@ -7,7 +7,7 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 
 Read the board with `board_query` (GraphQL) and write it with one narrow tool per action: `board_comment` adds a comment,
 `board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
-`board_answer` relays the operator's answer, `board_freeze` freezes the task or lifts the freeze and `board_defer` asks the
+`board_answer` relays the operator's answer, `board_freeze` freezes the task or lifts the freeze and `board_ask` asks the
 operator; `board_edit` is for any other field. A refused tool call answers its reason. Never edit a task file to change its column: the board's guard decides which moves are legal,
 and a hand edit skips it.
 

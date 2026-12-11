@@ -143,7 +143,7 @@ class CloudEventsIngest:
             return run_events.STREAM, f"{producer.name}/{parsed.id}", self._run_entry(producer, parsed)
         if parsed.machine is None and parsed.type == verdict_events.EVENT:
             return verdict_events.STREAM, f"{producer.name}/{parsed.id}", self._verdict_entry(producer, parsed)
-        if parsed.machine is None and parsed.type == link_events.EVENT:
+        if parsed.machine is None and parsed.type in (link_events.EVENT, link_events.UNREQUESTED):
             return link_events.STREAM, f"{producer.name}/{parsed.id}", self._link_entry(producer, parsed)
         if parsed.machine is None and parsed.type == start_intents.EVENT:
             return start_intents.STREAM, f"{producer.name}/{parsed.id}", self._start_entry(producer, parsed)
@@ -199,11 +199,11 @@ class CloudEventsIngest:
         return fields
 
     def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
-        """The `task:link-requests` fields of a link ask: the task actor answers a fault in the rest with a refusal."""
+        """The `task:link-requests` fields of a link or link removal ask: the task actor answers a fault in the rest with a refusal."""
         data = event.data or {}
         if not isinstance(data.get("task"), str) or not data["task"]:
             raise _Refused(400, "a link ask carries data with the task it links")
-        return link_events.entry(event.id, data, self._at(event), producer.name)
+        return link_events.entry(event.id, data, self._at(event), producer.name, event.type)
 
     def _start_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `task:intents` fields of a start intent, which names the task and the session that starts it."""

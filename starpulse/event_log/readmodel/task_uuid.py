@@ -15,7 +15,6 @@ TABLES = (
     "machine_events",
     "stays",
     "point_spend",
-    "trajectory_tasks",
 )
 #: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.
 _BY_ID = (stays.name, point_spend.name, machine_tasks.name)

@@ -258,45 +258,6 @@ stays = Table(
     UniqueConstraint("task_id", "machine", "entered_at"),
 )
 
-#: Each task's Trajectory points, one per tasked machine-event row, kept for good so that row can leave. Repeated text
-#: is a code in `trajectory_codes` and the task one in `trajectory_tasks`; `seq` orders a task's points of one time.
-#: The key is the per-task read, so there is no other index.
-trajectory_points = Table(
-    "trajectory_points",
-    metadata,
-    Column(
-        "task",
-        Integer,
-        ForeignKey("trajectory_tasks.code", ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-        nullable=False,
-    ),
-    Column("at", Float, nullable=False),
-    Column("seq", Integer, nullable=False),
-    Column("machine", Integer, nullable=False),
-    Column("event", Integer, nullable=False),
-    Column("state", Integer),
-    Column("version", Integer),
-    PrimaryKeyConstraint("task", "at", "seq"),
-    sqlite_with_rowid=False,
-)
-
-#: The code each task's Trajectory points name it by.
-trajectory_tasks = Table(
-    "trajectory_tasks",
-    metadata,
-    Column("code", Integer, primary_key=True),
-    Column("task_uuid", String, task_key(), nullable=False),
-    Index("ix_trajectory_tasks_task_uuid", "task_uuid"),
-)
-
-#: The code of each machine, event, state and machine version a Trajectory point names.
-trajectory_codes = Table(
-    "trajectory_codes",
-    metadata,
-    Column("code", Integer, primary_key=True),
-    Column("text", String, nullable=False, unique=True),
-)
-
 #: What the Model requests of a task spent while it was at one Trajectory point, per model and effort ('' when the
 #: harness recorded none): `at` is the entry of the newest Stay of the task, on any machine, at or before the request's
 #: own time, so each request is held once. A Stay's spend is the points inside it. Added to as requests arrive and never

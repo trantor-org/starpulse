@@ -37,7 +37,7 @@ writers:
     - {actor: agent, trigger: "command_run health"}
   ESCALATED:
     - {actor: agent, trigger: "command_run mitigate"}
-    - {actor: agent, trigger: "board_defer"}
+    - {actor: agent, trigger: "board_ask"}
   DIAGNOSED:
     - {actor: agent, trigger: "board_edit"}
   FOLLOWUP_FILED:

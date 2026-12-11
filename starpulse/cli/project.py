@@ -1,6 +1,6 @@
 """The `[project.commands]` config table: the project's own command line for each step a shipped skill names.
 
-A name maps to an argv, run with no shell. An element may hold `{task}`, `{worktree}` or `{NAME}` (filled from the
+A name maps to an argv, run with no shell, behind the argv `prefix` names when it names one. An element may hold `{task}`, `{worktree}` or `{NAME}` (filled from the
 caller), and the whole element `{args}` splices the caller's trailing arguments. No table: no step is mapped, and a skill
 does the step as the project's AGENTS.md says.
 """
@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 __all__ = ["Project", "ProjectError", "parse_project"]
 
-_KEYS = {"commands", "pending"}
+_KEYS = {"commands", "pending", "prefix"}
 _NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 
 
@@ -26,10 +26,12 @@ class Project:
     """Each configured step's argv, by name."""
     pending: Mapping[str, int] = field(default_factory=dict)
     """The exit code a step ends on while its work is still running, by name; any other non-zero exit is a failure."""
+    prefix: tuple[str, ...] = ()
+    """The argv every step runs behind, in the checkout it runs in (a loader of the project's environment); none: a bare step."""
 
 
-def _argv(name: str, raw: object) -> tuple[str, ...]:
-    who = f"project.commands.{name}"
+def _argv(name: str, raw: object, who: str | None = None) -> tuple[str, ...]:
+    who = who or f"project.commands.{name}"
     if not isinstance(raw, list) or not all(isinstance(element, str) for element in raw):
         raise ProjectError(f"{who}: an argv is a list of strings")
     if not raw:
@@ -66,4 +68,5 @@ def parse_project(raw: object) -> Project:
             raise ProjectError(f"project.pending: {name!r} is not a [project.commands] step")
         if not isinstance(code, int) or isinstance(code, bool) or not 1 <= code <= 255:
             raise ProjectError(f"project.pending.{name}: an exit code is an integer from 1 to 255")
-    return Project({name: _argv(name, argv) for name, argv in table.items()}, pending)
+    prefix = _argv("prefix", raw["prefix"], "project.prefix") if "prefix" in raw else ()
+    return Project({name: _argv(name, argv) for name, argv in table.items()}, pending, prefix)
