@@ -120,10 +120,10 @@ class Delivery:
             actor.merge_received(received_at)
 
     def main_checked(self) -> None:
-        """Hand a finished checks run on main to the running task actor (`TaskActor.main_checked`); none running drops it,
+        """Hand a finished checks run on main to the running task actor (`PullReader.main_checked`); none running drops it,
         as the next actor's start derives every open task."""
         if actor := self._actor:
-            actor.main_checked()
+            actor.reads.main_checked()
 
     def reload(self, path: Path, load: Callable[[Path | None], PullsConfig]) -> None:
         """Re-read `path`. An invalid config is logged and the running loops kept; a changed Delivery block takes them

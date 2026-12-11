@@ -99,7 +99,7 @@ class ActorFacts:
         return self._actor._settling == name
 
     def main_green(self) -> str | None:
-        return self._actor._main_green() if self._actor._main_green else None
+        return self._actor.reads.main_green()
 
     def is_open(self, name: str) -> bool:
         return self._actor._feed.is_open(name)

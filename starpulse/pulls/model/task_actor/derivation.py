@@ -611,8 +611,8 @@ def landed_refused(facts: TaskFacts, agent: Agent) -> str | None:
         why = "it has not merged"
     elif not facts.landed(record):
         why = f"it merged into {record['baseRefName']}, not the default branch"
-    elif any((own_record := facts.record(url)) and own_record["state"] == "OPEN" for url in own):
-        why = "the task's own pull request is still open"
+    elif (states := _own_pull_states(facts, agent)) is None or "OPEN" in states:
+        why = "the task's own pull request may be open or unread"
     elif unresolved(agent.get("criteria", ())):
         why = "a criterion is open"
     else:
