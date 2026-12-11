@@ -132,7 +132,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number; open?: () => void } | null = null, anim: ((now: number) => void) | null = null;
   let drag: { fixed: boolean; x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
   // ZS: zoom beyond the fit size; K: absolute zoom. Text, pulses and dashes divide by these so they never balloon.
-  const grown = sizes(), bends = new Map<string, Pt>(); // each bent Board path's last bend, so it keeps its route while that clears
+  const grown = sizes();
   /** The server's clock less the page's, from its health: null until it has said. */
   let skew: number | null = null;
   let T = Date.now() / 1000, clock = 0, liveTasks = new Set<string>(), hotEdge = new Set<string>(), ZS = 1, K = 1;
@@ -214,7 +214,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const held = scene?.top && (overRows() || lpin || pickedRow) ? scene.top.rows.map((r) => r.name) : undefined; // the pointer over the rows, a pinned path or a focused row holds their order
     // a pinned task narrows the rows to the machines it has a session in
     const only = lpin ? { task: lpin.label, machines: heldBy(S.flows, lpin.task, lpin.machines) } : undefined;
-    scene = build({ S, moves, W: FW, H, T, host: hostOf(path), pages, ease: sized, routes: bends, scale: laidScale, measure: nameWidth, chrome: chromeBoxes(), held, only }, level());
+    scene = build({ S, moves, W: FW, H, T, host: hostOf(path), pages, ease: sized, scale: laidScale, measure: nameWidth, chrome: chromeBoxes(), held, only }, level());
     watchLedger(scene.fold?.ledger?.rows === "merge" ? scene.fold.ledger.event : null);
     if (scene.top) {
       scrollGoal = Math.min(scrollGoal, scene.top.max);

@@ -7,6 +7,7 @@ import type { Galaxy, Pt, Scene } from "./scene";
 import type { Drawing, Hover } from "./draw";
 import { fitLevel } from "./zoom";
 import { hits } from "../features/level/machineLedger";
+import { laidOut } from "../tests/sceneFixtures";
 
 // transit.ts keeps its branches and dots between frames, so each case loads it afresh
 let T: typeof import("./transit"), sc: typeof import("./scene"), sky: typeof import("./sky");
@@ -22,7 +23,7 @@ const FRAME = 1 / 12;
 
 /** The Board level the renderer lays out for `snap` at `scale`% text size, with its branches grown for `secs` seconds of frames. */
 function board(snap: Snapshot, { scale = 100, secs = 3, from = 0, W = 1920, H = 1080 } = {}): Scene {
-  const S = sky.merge(snap), moves = new sky.Moves();
+  const S = sky.merge(laidOut(snap)), moves = new sky.Moves();
   moves.observe(S, snap.now ?? 0);
   const scene = sc.build({ S, moves, W, H, T: snap.now ?? 0, scale }, { kind: "board" });
   run(scene, from, secs);
@@ -214,7 +215,7 @@ describe("placeBranches", () => {
   // the demo's In Progress: three phases, and five sub-machines, three of them opened off one CI station, the longest thirteen steps
   it.each([[1920, 1080], [1420, 860]])("gives sub-machines opened off one station their own lanes or sides on a %ix%i canvas, never one arc", (W, H) => {
     vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
     const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
     for (const k of scene.tasks) k.h = undefined;
     const steps = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`), phases: [string, number][] = [["ci", 6], ["dependency-review", 5], ["review-triage", 5]];
@@ -257,7 +258,7 @@ describe("placeBranches", () => {
   // the demo's In Progress opens seven sub-machines off one phase at once: more than its lanes hold, so those with no room wait on their orbits
   it.each([[1920, 1080], [1420, 860]])("keeps a crowd of sub-machines within a few lanes of the hub, on the fitted %ix%i canvas and clear of each other", (W, H) => {
     vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
     run(scene, 0, 3);
     const deliver = scene.tasks.find((k) => k.h?.ring1 && k.h.machine === "deliver")!.h!, sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id;
     scene.tasks
@@ -288,7 +289,7 @@ describe("placeBranches", () => {
   it("re-places a branch the window's new shape would leave off the canvas", () => {
     vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
     const lay = (H: number, from: number) => {
-      const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1420, H, T: 0, scale: 100 }, { kind: "board" });
+      const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1420, H, T: 0, scale: 100 }, { kind: "board" });
       run(scene, from, 3);
       const deliver = scene.tasks.find((k) => k.h?.ring1 && k.h.machine === "deliver")!.h!, sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id;
       scene.tasks
@@ -321,7 +322,7 @@ describe("placeBranches", () => {
   });
 
   it("opens a branch after the page has loaded over 0.6 s on an ease, slow at both ends, out to the station its dot is on", () => {
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" }), ext: number[] = [];
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" }), ext: number[] = [];
     const held = scene.tasks.filter((k) => k.h).map((k) => [k, k.h] as const);
     for (const [k] of held) k.h = undefined;
     T.placeBranches(scene, 0);
@@ -343,7 +344,7 @@ describe("placeBranches", () => {
   });
 
   it("draws every branch, sub-machines too, out to the furthest station a dot or a sub-machine on it has reached on the first frame after the page loads", () => {
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
     const steps = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
     mine[0].h = { machine: "deliver", steps: steps(5), j: 1, ring1: true };
@@ -358,7 +359,7 @@ describe("placeBranches", () => {
   });
 
   it("grows a branch out to the next station only as its dot moves there, over 0.6 s", () => {
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
     const steps = Array.from({ length: 5 }, (_, i) => `s${i}`);
     mine[0].h = { machine: "deliver", steps, j: 0, ring1: true };
@@ -375,7 +376,7 @@ describe("placeBranches", () => {
   });
 
   it("after a resync, shows the steps a task took while no frame was drawn as they stand, gliding and growing nothing", () => {
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
     const steps = Array.from({ length: 5 }, (_, i) => `s${i}`);
     mine[0].h = { machine: "deliver", steps, j: 0, ring1: true };
@@ -409,7 +410,7 @@ describe("placeBranches", () => {
   it("places the Star Map's sky as it stands after the Kanban's was held, gliding nothing onto its branches", () => {
     vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
     const full = live(), kanban = { ...full, flows: full.flows.filter((f) => ["board", "harness", "ci"].includes(f.name)) };
-    const build = (snap: Snapshot) => sc.build({ S: sky.merge(snap), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    const build = (snap: Snapshot) => sc.build({ S: sky.merge(laidOut(snap)), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     run(build(full), 0, 3);
     // away: the Kanban's read holds the sky, and the frame back draws it as a page load
     T.resyncBranches();
@@ -545,7 +546,7 @@ describe("placeBranches", () => {
   });
 
   it("keeps a dot past the third on a crowded station on its line, gliding in or out, never out beyond the branch", () => {
-    const scene = sc.build({ S: sky.merge(live()), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
     const steps = Array.from({ length: 5 }, (_, i) => `s${i}`), crowd = [...mine].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 7);
     expect(crowd).toHaveLength(7);

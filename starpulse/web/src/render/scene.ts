@@ -16,7 +16,7 @@ import { skillOf } from "./skills";
 import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, RAMP } from "./palette";
 import { pinsOf } from "../features/level/ledgerPins";
-import type { Dag, DagStep, RawTask, Transition, Writer } from "../api";
+import type { BoardPlace, Dag, DagStep, RawTask, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
 export { BOARD_COLOR, RAMP } from "./palette";
@@ -402,9 +402,6 @@ export interface Ctx {
   /** The value a layout value `v` named `key` shows: the renderer eases it from the value it showed when a snapshot changes it. The layout
    *  computes its targets from the true sizes, so an eased value never moves another's target. */
   ease?: (key: string, v: number) => number;
-  /** Each bent Board path's last bend (`x` along source → target, `y` across it, as fractions of its length), kept by the renderer from one
-   *  Board to the next so a path keeps its route while that still clears (routed). */
-  routes?: Map<string, Pt>;
   /** The page's text size, as a percentage: a Ledger's captions are type, so its columns widen with it. */
   scale?: number;
   /** A string's width on the canvas at a font size and weight, in the type the names are drawn in; the layout estimates it when absent. */
@@ -461,35 +458,8 @@ const loopsOf = (flow: { machine: { transitions: Transition[] } }, id: string) =
 export const SUN_R = 34;
 /** The share of a sun's radius its text may fill, which is where a terminal state's black-hole shadow ends, and the margin a sun keeps round its text. */
 export const SUN_FIT = 0.8;
-const SUN_PAD = 4, LINE_GAP = 3;
 /** One line of a Board state's text in its sun: `sub` for the count, its size and its centre's offset from the sun's, in `F` units. */
 export interface SunLine { text: string; size: number; y: number; sub: boolean }
-/** Every way to break `parts` into consecutive lines joined by `sep`, the fewest lines first. */
-const breaks = (parts: string[], sep: string): string[][] => {
-  if (parts.length < 2 || parts.length > 6) return [[parts.join(sep)]];
-  const cuts = Array.from({ length: 2 ** (parts.length - 1) }, (_, m) => parts.slice(1).reduce((ls, part, i) => ((m >> i) & 1 ? [...ls, part] : [...ls.slice(0, -1), `${ls[ls.length - 1]}${sep}${part}`]), [parts[0]]));
-  return cuts.sort((a, b) => a.length - b.length);
-};
-/**
- * The ways a Board state's name and count break into lines, fewest lines first, each stacked about the sun's centre with the radius (at `F` 1) whose
- * black-hole shadow holds its farthest corner. A name breaks between words and a count at its dots, so a long one wraps; a word that will not
- * break is as wide as it is, and the sun grows to hold it.
- */
-export const sunTexts = (name: string, count: string): { lines: SunLine[]; r: number }[] =>
-  breaks(name.split(" "), " ")
-    .flatMap((n) => breaks(count.split(" \u00b7 "), " \u00b7 ").map((c) => [...n.map((text) => ({ text, size: 13, sub: false })), ...c.map((text) => ({ text, size: 11, sub: true }))]))
-    .map((rows) => {
-      const height = rows.reduce((sum, l) => sum + l.size + LINE_GAP, -LINE_GAP);
-      let top = -height / 2;
-      const lines = rows.map((l) => {
-        const y = top + l.size / 2;
-        top += l.size + LINE_GAP;
-        return { ...l, y };
-      });
-      const reach = Math.max(...lines.map((l) => Math.hypot(textW(l.text, l.size) / 2, Math.abs(l.y) + l.size / 2)));
-      return { lines, r: reach / SUN_FIT + SUN_PAD };
-    })
-    .sort((a, b) => a.lines.length - b.lines.length);
 /** `n` of `noun`, plural unless it is one. */
 export const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 /** A Board state's count line: its tasks, and its lifecycles when it holds any. */
@@ -510,156 +480,14 @@ export const taskSlot = (R: number, k: number) => {
 const boxOf = (pts: number[][]): [number, number, number, number] => [
   Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])),
 ];
-/**
- * Where each Board state sits, in the units of the approved mockup: slots along the lifecycle axis (337 apart) and lanes off it. The main line
- * (declared beside the Board machine, since the transitions cannot tell Review from Waiting) takes every other slot in order. Any other open
- * state takes the slot just before the latest main-line state it connects to, and final states one slot past the axis; a slot's states
- * alternate above and below the axis in declaration order, and empty slots close up.
- */
-export const AXIS_Y = 675;
-export function boardPlaces(states: { id: string; final: boolean }[], transitions: Transition[], mainLine?: string[]): Record<string, [number, number]> {
-  const known = (mainLine ?? []).filter((id) => states.some((s) => s.id === id)), axis = known.length ? known : states.map((s) => s.id);
-  const col: Record<string, number> = {}, slots: Record<number, string[]> = {}, last = 2 * axis.length - 1, P: Record<string, [number, number]> = {};
-  axis.forEach((id, i) => (col[id] = 2 * i));
-  for (const st of states)
-    if (!(st.id in col)) {
-      const near = transitions.flatMap((t) => (t.source === st.id ? [t.target] : t.target === st.id ? [t.source] : [])).filter((n) => n in col);
-      (slots[st.final || !near.length ? last : Math.max(...near.map((n) => col[n])) - 1] ||= []).push(st.id);
-    }
-  const used = [...new Set([...Object.values(col), ...Object.keys(slots).map(Number)])].sort((a, b) => a - b), x = (k: number) => 300 + used.indexOf(k) * 337;
-  for (const id of axis) P[id] = [x(col[id]), AXIS_Y];
-  for (const [k, ids] of Object.entries(slots))
-    ids.forEach((id, j) => (P[id] = [x(+k), AXIS_Y + (j % 2 ? 1 : -1) * (+k === last ? 415 : 255) * (1 + Math.floor(j / 2) * 0.6)]));
-  return P;
-}
-
 /** A sun's radius: `min` until its `n` tasks, `gap` apart on the ring `pad` outside it, would need a second ring; past that, the radius that holds them in one. */
 export const oneRing = (n: number, gap: number, pad: number, min: number) => Math.max(min, Math.ceil((n * gap) / TAU) - pad);
 
-const CLEAR = 20, HOLD = 16, HELD_SLACK = 5, CROSS = 0.05, SKIM = 1, THROUGH = 50, NEAR = 10;
-/**
- * The last Board's routed paths, keyed on everything that places them. A stream delta rarely moves a state, so the next Board reuses the
- * search instead of running it again on every task move.
- */
-const last = { routes: { key: "", curves: [] as (Curve | null)[] } };
 /** Where a path bending through a point meets `g`'s rim: the point on the rim facing it. */
 const rimOf = (g: Galaxy) => (c: Pt) => {
   const t = Math.atan2(c.y - g.y, c.x - g.x);
   return { x: g.x + Math.cos(t) * g.edge, y: g.y + Math.sin(t) * g.edge };
 };
-/**
- * A Board path between two states. It keeps CLEAR px from every other state's footprint and out of what its own two draw. Where the path
- * from `c0` would not, its control point moves to a spot on the sky; each spot costs its bend from `c0` and what its path runs over, counted
- * as the bend it is worth to avoid: SKIM for a state's footprint, THROUGH for what a state draws (twice that at its centre), and CROSS for
- * each point of it on a path already drawn. The cheapest spot wins, so a path that can clear everything takes the least bend that does, and
- * one that cannot runs over the least it can. `sky` bounds the path; its control point stays on it unless every such spot still runs through
- * a state's body, when it may lie beyond any edge, up to the sky's own size past it, as far as the path itself stays on the sky. `held` is
- * the bend the path took last, which it keeps while that stays CLEAR - HELD_SLACK from every other footprint.
- */
-export function routed(a: Galaxy, b: Galaxy, c0: Pt, all: Galaxy[], drawn: Drawn, sky: Pt, held?: Pt): Curve {
-  const others = all.filter((g) => g !== a && g !== b), from = rimOf(a), to = rimOf(b);
-  const shape = (c: Pt): Curve => ({ p0: from(c), c, p1: to(c) });
-  /** What a path runs over, with `by` the room it leaves a footprint: counted only up to `cap`, past which the path is already beaten. */
-  const over = ({ p0, c, p1 }: Curve, by = CLEAR, cap = Infinity) => {
-    // a path lies inside the box of its three points, so only a state whose margin reaches that box can be in its way
-    const x0 = Math.min(p0.x, c.x, p1.x), x1 = Math.max(p0.x, c.x, p1.x), y0 = Math.min(p0.y, c.y, p1.y), y1 = Math.max(p0.y, c.y, p1.y);
-    const near = others.filter((g) => g.x + g.R + by > x0 && g.x - g.R - by < x1 && g.y + g.R + by > y0 && g.y - g.R - by < y1), deep = near.map(() => 0);
-    let n = 0, own = 0;
-    // the states are tested at the points sample() would give, without allocating them: every spot on the sky runs this
-    for (let i = 0; i <= 48; i++) {
-      const t = i / 48, u = 1 - t, x = u * u * p0.x + 2 * u * t * c.x + t * t * p1.x, y = u * u * p0.y + 2 * u * t * c.y + t * t * p1.y;
-      for (let j = 0; j < near.length; j++) {
-        const g = near[j], d = (x - g.x) ** 2 + (y - g.y) ** 2, reach = g.edge + NEAR;
-        // what a state draws costs more the nearer its centre the path runs, so a path that cannot clear it still takes the shallowest cut
-        const into = d < reach ** 2 ? THROUGH * (2 - Math.sqrt(d) / reach) : d < (g.R + by) ** 2 ? SKIM : 0;
-        if (into > deep[j]) {
-          n += into - deep[j];
-          deep[j] = into;
-        }
-      }
-      if (!own && ((x - a.x) ** 2 + (y - a.y) ** 2 < (a.edge - 2) ** 2 || (x - b.x) ** 2 + (y - b.y) ** 2 < (b.edge - 2) ** 2)) n += own = THROUGH;
-      if (n >= cap) return n;
-    }
-    return n;
-  };
-  /** The paths drawn that `e` crosses, counted only while they can still bring it under `cap`. */
-  const crossings = ({ p0, c, p1 }: Curve, cap: number) => {
-    let n = 0;
-    for (let i = 0; i <= 30 && n < cap; i++) {
-      const t = i / 30, u = 1 - t;
-      if (drawn.near(u * u * p0.x + 2 * u * t * c.x + t * t * p1.x, u * u * p0.y + 2 * u * t * c.y + t * t * p1.y)) n++;
-    }
-    return n;
-  };
-  // a bent path straightens only once the straight path clears by HOLD more, and keeps its bend while that clears by HELD_SLACK less than a
-  // new bend must, so a count gaining a digit or a ring of tasks filling beside the path never hops it to another spot and back
-  const straight = shape(c0);
-  if (!over(straight, held ? CLEAR + HOLD : CLEAR)) return straight;
-  if (held && !over(shape(held), CLEAR - HELD_SLACK)) return shape(held);
-  // the spots are tried nearest first, equals in sky order, until the next is further than the best costs. That is a few dozen in for most
-  // paths, so the search takes the spots a band of bend at a time (each band twice as wide as the last, so a spot is measured once more at
-  // most) and sorts only the band it reaches
-  /** Whether a spot is on the sky: a path bowed to one is the nearest the search looks. */
-  const fit = (c: Pt) => c.x >= 10 && c.y >= 10 && c.x <= sky.x - 10 && c.y <= sky.y - 10;
-  /** Whether the path stays on the sky (or where its own two ends already are): the far points of its bow, where it turns, are inside. */
-  const onSky = ({ p0, c, p1 }: Curve) => {
-    const span = (u0: number, uc: number, u1: number) => {
-      const d = u0 - 2 * uc + u1, t = d ? (u0 - uc) / d : -1, mid = t > 0 && t < 1 ? (1 - t) ** 2 * u0 + 2 * t * (1 - t) * uc + t * t * u1 : u0;
-      return [Math.min(u0, u1, mid), Math.max(u0, u1, mid)];
-    };
-    const [x0, x1] = span(p0.x, c.x, p1.x), [y0, y1] = span(p0.y, c.y, p1.y);
-    return x0 >= Math.min(10, p0.x, p1.x) && x1 <= Math.max(sky.x, p0.x, p1.x) && y0 >= Math.min(10, p0.y, p1.y) && y1 <= Math.max(sky.y, p0.y, p1.y);
-  };
-  let best = straight, cost = over(straight) + CROSS * crossings(straight, Infinity);
-  /** The spots of the lattice between `lo` and `hi` that `take` keeps, cheapest-bend first, over the best so far. */
-  const search = (lo: Pt, hi: Pt, take: (c: Pt) => boolean) => {
-    const cols = [Math.ceil((lo.x - 10) / 40), Math.floor((hi.x - 10) / 40)], rows = [Math.ceil((lo.y - 10) / 40), Math.floor((hi.y - 10) / 40)];
-    const reach = Math.hypot(Math.max(c0.x - lo.x, hi.x - c0.x), Math.max(c0.y - lo.y, hi.y - c0.y)) / 200;
-    for (let near = 0, far = 0.5; near < cost && near <= reach; near = far, far *= 2) {
-      const band: { c: Pt; bend: number }[] = [], r = far * 200;
-      // the lattice columns and rows within r of c0, one more each side than the arithmetic needs
-      const kx = [Math.max(cols[0], Math.ceil((c0.x - r - 10) / 40) - 1), Math.min(cols[1], Math.floor((c0.x + r - 10) / 40) + 1)];
-      const ky = [Math.max(rows[0], Math.ceil((c0.y - r - 10) / 40) - 1), Math.min(rows[1], Math.floor((c0.y + r - 10) / 40) + 1)];
-      for (let i = kx[0]; i <= kx[1]; i++)
-        for (let j = ky[0]; j <= ky[1]; j++) {
-          const c = { x: 10 + 40 * i, y: 10 + 40 * j }, bend = Math.hypot(c.x - c0.x, c.y - c0.y) / 200;
-          if (bend >= near && bend < far && take(c)) band.push({ c, bend });
-        }
-      for (const { c, bend } of band.sort((p, q) => p.bend - q.bend)) {
-        if (bend >= cost) break;
-        const e = shape(c);
-        if (!fit(c) && !onSky(e)) continue;
-        const base = bend + over(e, CLEAR, cost - bend);
-        if (base >= cost) continue;
-        const total = base + CROSS * crossings(e, (cost - base) / CROSS);
-        if (total < cost) [cost, best] = [total, e];
-      }
-    }
-  };
-  search({ x: 10, y: 10 }, { x: sky.x - 10, y: sky.y - 10 }, fit);
-  // a path that still runs through what a state draws may bow beyond the sky, as far out as the sky is wide and tall on every side, where
-  // the path itself stays on it: a bend there clears what none on the sky can
-  if (cost >= THROUGH) search({ x: -sky.x, y: -sky.y }, { x: sky.x * 2, y: sky.y * 2 }, (c) => !fit(c));
-  return best;
-}
-/** The points of the paths drawn so far, bucketed in 10 px cells so a point checks only the nine cells round it for one within 10 px. */
-export class Drawn {
-  private cells = new Map<number, Pt[]>();
-  private key = (x: number, y: number) => Math.floor(x / 10) * 65536 + Math.floor(y / 10);
-  add(pts: Pt[]) {
-    for (const d of pts) {
-      const k = this.key(d.x, d.y), list = this.cells.get(k);
-      if (list) list.push(d);
-      else this.cells.set(k, [d]);
-    }
-  }
-  near(x: number, y: number) {
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++) for (const d of this.cells.get(this.key(x + i * 10, y + j * 10)) ?? []) if (Math.hypot(d.x - x, d.y - y) < 10) return true;
-    return false;
-  }
-}
-
 /** Steps layered by dependency depth; a step caught in a dependency cycle counts from where the cycle was entered. */
 function depths(steps: DagStep[]): Record<string, number> {
   const by = Object.fromEntries(steps.map((s) => [s.name, s])), depth: Record<string, number> = {};
@@ -718,17 +546,8 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
 const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38, moon: 18, sub: 16 };
 /** The least dot and ring gap a Board state's tasks pack to inside its band, in sky units: a fuller state adds rings, never a wider band. */
 const LEAST_GAP = 2.5;
-/** The count a Board sun reserves room for whatever it holds: four digits, and four more on a state that counts the day's arrivals. */
-const COUNT_ROOM = 9999;
 /** The machines a Board state's ring holds before the rest page: its primary and the MOONS - 1 on the page. */
 export const MOONS = 8;
-/** The Board's greatest zoom: the sun is today's size, so a Board of a few states grows to fill the canvas only this far. */
-/** The least share of the fixed-size suns' zoom the Board's zoom may fall to for the suns to grow round their text. */
-const GROW_KEEP = 0.5;
-const ZOOM_MAX = 16;
-const ZOOM_MIN = 0.05;
-/** The last Board zoom search: which grid, how many lines, the zoom and whether the suns grow, and the inputs it was made from. */
-let searched: { key: string; at: number; rows: number; k: number; grow: boolean } | null = null;
 /**
  * The dot and ring gaps that hold `n` bodies in rings from r0 out to r1: a fuller body adds rings inside its band, closer together, never past it,
  * and never closer than LEAST_GAP.
@@ -743,7 +562,7 @@ function pack(n: number, r0: number, r1: number, gap: number, ringGap: number) {
   return { gap: LEAST_GAP, ringGap: LEAST_GAP };
 }
 /** The Board's type scale at zoom k: a state's name is 0.45 of its sun's screen radius, 12 to 20 px, against the 13 px it is drawn at. */
-const labelScale = (k: number) => Math.min(20, Math.max(12, 0.45 * SUN_R * k)) / 13;
+export const labelScale = (k: number) => Math.min(20, Math.max(12, 0.45 * SUN_R * k)) / 13;
 /**
  * The number of lines to wrap the Board's tiers into, given the zoom each count allows (one line first). The sun is the same size in every
  * line count, so the zoom is what a wrap buys: it wraps only when that is more than 5% larger than the best before it.
@@ -795,7 +614,7 @@ export function build(ctx: Ctx, l: Level): Scene {
 }
 
 function layoutLevel(ctx: Ctx, l: Level): Scene {
-  const { S, moves, W, H, T } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), routes = ctx.routes ?? new Map<string, Pt>(), EVENTS = moves.events, board = S.board, SUBS = S.subs, dagBy = S.dagBy;
+  const { S, moves, W, H, T } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), EVENTS = moves.events, board = S.board, SUBS = S.subs, dagBy = S.dagBy;
   const stateName = (id: string) => board.machine.states.find((s) => s.id === id)?.name || id;
   const scene: Scene = { w: 2460, h: 1340, galaxies: {}, bEdges: [], tasks: [], machineTasks: [], mStates: {}, mEdges: [], planets: [], moons: [], subStates: [], stars: {}, groups: [], sun: null, machine: null, pivot: null, hops: [], entries: [], exits: [] };
   // a DAG's instance prefix is drawn only where another instance runs a DAG by the same bare name
@@ -828,7 +647,6 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     // Its suns are the snapshot's open lanes beside the starting and terminal States, which the lanes leave out.
     const lanes = S.roles.lanes?.length ? new Set(S.roles.lanes) : null;
     const states = board.machine.states.filter((s) => !lanes || lanes.has(s.id) || entry(s) || s.final), transitions = board.machine.transitions;
-    const BP = boardPlaces(states, transitions, board.machine.mainLine ?? undefined);
     const byState: Record<string, RawTask[]> = {};
     // an entry state (the initial one) orbits no task, as each is drawn where it went or tallied; a terminal state orbits those that
     // entered it since local midnight and the day's arrivals there not already in it
@@ -845,19 +663,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       if (S.child[q.flow]?.[q.state]) return { flow: q.flow, state: q.state };
       return fs.indexOf(q.flow) > 0 ? { flow: q.flow } : null;
     };
-    // One sky unit is `1 / k` screen pixels at the Board's zoom k, so a name printed at a screen size takes F sky units a pixel.
-    let F = 1;
-    // A state's footprint is fixed, whatever it holds: the sun and its tasks in rings packed into the band round it, the way `pack` fits them.
-    // Its machines are drawn only while they run, as branches off it (transit.ts), so they reserve no ring of their own.
-    const FREE = SUN_R + 7, MOON_RING = 104;
-    const footprint = (moons: boolean, d: number) => {
-      if (!moons) {
-        const band = FOOT.task1 + d, R = band + 6;
-        return { moonR: band, R, reach: [R, R] as [number, number], band };
-      }
-      const side = MOON_RING + d + 12 + textW("x".repeat(NAME_MAX), 9.5) * F;
-      return { moonR: MOON_RING + d, R: MOON_RING + d + 22, reach: [side, side] as [number, number], band: FOOT.task1 + d };
-    };
+    const FREE = SUN_R + 7;
     // A state's primary machine whose states open child machines is drawn as its phases: each phase's steps are its child's states.
     const phasesOf = (sid: string) => {
       const f = flowsOf(sid)[0];
@@ -881,206 +687,36 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
         return [st.id, { fs, ps, here }];
       }),
     );
-    const radius = (st: (typeof states)[number], sunR: number) => {
-      const { fs, ps, here } = held.get(st.id)!, foot = footprint(false, sunR - SUN_R);
-      // the sky is laid out from the footprint the machines' moons once reserved, so the suns keep the places the Board has always given them
-      const was = footprint(fs.length > 0, sunR - SUN_R), lay = { R: was.R, reach: fs.length ? was.reach : null };
-      return { r: sunR, R: foot.R, band: foot.band, lay, ps, here };
-    };
-    // The grid: the Board's tiers are its cells, in order, in `rows` lines of them wrapping left to right, a tier's states stacked top to
-    // bottom in its cell. The tiers are the board machine's configured `tiers` (the states drawn at each stage, left to right); with none
-    // configured, the Board's own columns (the states it draws at one place across). A state no tier names is drawn with the tier at the mean
-    // of those its paths join it to, or in a tier of its own after the last when none does. A cell is as wide as its widest state's footprint
-    // and a line as tall as its tallest cell, like a CSS grid's auto tracks, and the room left over is shared evenly between the cells across
-    // and the lines down.
-    const ids = new Set(states.map((st) => st.id)), conf = board.machine.tiers?.length ? board.machine.tiers : null;
-    const across = [...new Set(states.map((st) => BP[st.id][0]))].sort((a, b) => a - b);
-    const tierOf = new Map<string, number>();
-    conf?.forEach((t, i) => t.forEach((id) => ids.has(id) && !tierOf.has(id) && tierOf.set(id, i)));
-    // An unnamed state its paths join to named ones takes the tier at the mean of theirs: stacked in it, or in a tier of its own after it,
-    // whichever draws the sun larger; one no path joins takes a tier of its own after the last.
-    const pull = new Map<string, number>(), loose: string[] = [];
-    for (const st of conf ? states.filter((q) => !tierOf.has(q.id)) : []) {
-      const joined = transitions.flatMap((t) => [t.source === st.id ? tierOf.get(t.target) : undefined, t.target === st.id ? tierOf.get(t.source) : undefined]).filter((i) => i !== undefined);
-      if (joined.length) pull.set(st.id, Math.round(joined.reduce((t, i) => t + i, 0) / joined.length));
-      else loose.push(st.id);
-    }
-    const ix = new Map(states.map((st, i) => [st.id, i]));
-    const declared = conf ?? across.map((x) => states.map((st) => st.id).filter((id) => BP[id][0] === x).sort((a, b) => BP[a][1] - BP[b][1]));
-    const lone = (i: number) => declared[i]?.length === 1;
-    // A state's slot is where its tier names it, so it keeps its place when a state it is stacked with is absent: the tier holds the slot empty.
-    // A tier of one state beside another such tier takes the high or low slot its id's character codes give, so it stays put whichever tiers
-    // come or go; with no such tier beside it, it sits mid-height. A state no tier names takes the slots after its tier's.
-    type Slot = { i: number; at: number; n: number; of: number };
-    const grid = (stack: boolean) => {
-      const into = new Map<number, string[]>(), after = new Map<number, string[]>();
-      const last = (declared.length || 1) - 1;
-      for (const [id, k] of pull) (stack ? into : after).set(k, [...((stack ? into : after).get(k) ?? []), id]);
-      if (loose.length) after.set(last, [...(after.get(last) ?? []), ...loose]);
-      const slot = new Map<string, Slot>(), cols: string[][] = [];
-      declared.forEach((t, i) => {
-        const guests = into.get(i) ?? [];
-        cols.push([...t, ...guests].filter((id) => ids.has(id)));
-        t.forEach((id, at) => ids.has(id) && !slot.has(id) && slot.set(id, { i, at, n: t.length, of: t.length + guests.length }));
-        guests.forEach((id, j) => slot.set(id, { i, at: t.length + j, n: t.length, of: t.length + guests.length }));
-        for (const id of after.get(i) ?? []) {
-          cols.push([id]);
-          slot.set(id, { i: i + 0.5, at: 0, n: 1, of: 1 });
-        }
-      });
-      return { cols: cols.filter((t) => t.length), slot };
-    };
-    type Grid = ReturnType<typeof grid>;
-    // with no tiers configured, the Board's own columns alternate along a run of single-state ones, each by its place in the run
-    const runSide = new Map<string, number>();
-    let run = 0;
-    declared.forEach((t, i) => {
-      run = lone(i) && (lone(i - 1) || lone(i + 1)) ? run + 1 : 0;
-      if (run) runSide.set(t[0], (run - 1) % 2);
-    });
-    const sideOf = (g: Grid, id: string) => {
-      const { i } = g.slot.get(id)!, beside = Number.isInteger(i) ? [i - 1, i + 1] : [Math.floor(i), Math.ceil(i)];
-      if (!conf) return runSide.get(id) ?? -1;
-      return beside.some(lone) ? [...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % 2 : -1;
-    };
-    // a tier's states stacked in the slots it names them in, a tier of one state in the high or low of two, so its moon names tuck above or
-    // below its neighbour's; a tier's sun stays right of the last one's, by at least the larger of their rings
-    const gridLay = (grid: Grid, es: { l: number; r: number; t: number; b: number }[], rows: number, sw: number, sh: number, gap: number) => {
-      const { cols, slot } = grid, per = Math.ceil(cols.length / rows), xs = states.map(() => 0), ys = states.map(() => 0);
-      const lines = Array.from({ length: rows }, (_, j) => cols.slice(j * per, (j + 1) * per)).filter((l) => l.length);
-      const e = (id: string) => es[ix.get(id)!], sum = (v: number[]) => v.reduce((t, x) => t + x, 0);
-      const hOf = (id: string) => e(id).t + e(id).b + gap;
-      // the ids whose footprints a tier's slots take, an empty slot the tier's tallest: a tier's room is the same with a state absent
-      const slotsOf = (u: string[]) => {
-        const { n } = slot.get(u[0])!, total = Math.max(...u.map((id) => slot.get(id)!.of)), one = n === 1 && total === 1;
-        const host = u.filter((id) => slot.get(id)!.at < n), side = n === 1 && host.length ? sideOf(grid, host[0]) : -1;
-        const own = new Map<number, string>();
-        host.forEach((id) => own.set(n > 1 ? slot.get(id)!.at : Math.max(side, 0), id));
-        let next = 0;
-        for (const id of u.filter((q) => slot.get(q)!.at >= n)) {
-          while (own.has(next)) next++;
-          own.set(next, id);
-        }
-        const tall = u.reduce((a, id) => (hOf(id) > hOf(a) ? id : a));
-        return { own, slots: one && side < 0 ? [u[0]] : Array.from({ length: Math.max(2, total) }, (_, i) => own.get(i) ?? tall), one };
-      };
-      const uh = (u: string[]) => {
-        const t = slotsOf(u);
-        return sum((t.one ? [u[0]] : t.slots).map(hOf));
-      };
-      const lh = lines.map((l) => Math.max(...l.map(uh))), fy = (sh - sum(lh)) / lines.length;
-      const at = (id: string) => ix.get(id)!, up = (id: string) => ys[at(id)] - e(id).t - gap / 2, dn = (id: string) => ys[at(id)] + e(id).b + gap / 2;
-      let y0 = 0, ok = fy >= 0;
-      lines.forEach((l, j) => {
-        const band = lh[j] + fy;
-        l.forEach((u) => {
-          const { own, slots } = slotsOf(u), free = (band - sum(slots.map(hOf))) / (slots.length + 1);
-          let y = y0 + free;
-          slots.forEach((id, n) => {
-            if (own.get(n) === id) ys[at(id)] = y + gap / 2 + e(id).t;
-            y += hOf(id) + free;
-          });
-        });
-        // left to right: each tier as far left as its states clear every state placed before them that they share height with
-        const cx: number[] = [], done: string[] = [];
-        l.forEach((u, c) => {
-          let x = Math.max(...u.map((id) => e(id).l + gap / 2));
-          for (const id of u)
-            for (const a of done) {
-              const meet = up(a) < dn(id) && up(id) < dn(a);
-              if (meet) x = Math.max(x, cx[l.findIndex((v) => v.includes(a))] + e(a).r + gap + e(id).l);
-              else if (l[c - 1]?.includes(a)) x = Math.max(x, cx[c - 1] + Math.max(e(a).b, e(id).b));
-            }
-          cx.push(x);
-          done.push(...u);
-        });
-        const lw = cx[l.length - 1] + Math.max(...l[l.length - 1].map((id) => e(id).r + gap / 2)), fx = (sw - lw) / l.length;
-        ok &&= lw <= sw;
-        l.forEach((u, c) => u.forEach((id) => (xs[at(id)] = cx[c] + fx * (c + 0.5))));
-        y0 += band;
-      });
-      return { xs, ys, ok };
-    };
-    // The Board laid out at zoom `k` in `rows` lines: the sky is the canvas over `k`, and the layout holds when no two cells meet and every
-    // line fits
-    let grow = true;
-    // each sun is sized for the longest count it can read, at the largest Admin text size, so neither a task's move nor the text size moves it
-    const texts = Object.fromEntries(states.map((st) => [st.id, sunTexts(st.name, tally({ n: COUNT_ROOM, today: daily(st) ? COUNT_ROOM - 1 : undefined, subs: SUBS[st.id] || [] }))]));
-    const lay = (grid: Grid, k: number, rows: number) => {
-      const ls = labelScale(k);
-      F = (ls * (SCALE.max / 100)) / k;
-      // each sun grows on its own to the least room that holds its text at this type size (until `grow` is off), and prints the fewest lines that
-      // fit it; a sun held at SUN_R that no breaking fits prints none
-      const need = (id: string) => (grow ? Math.max(SUN_R, F * Math.min(...texts[id].map((t) => t.r))) : SUN_R);
-      const sized = Object.fromEntries(states.map((st) => [st.id, radius(st, need(st.id))])), sw = (0.94 * W) / k, sh = (0.94 * H) / k, gap = 16 / k;
-      const picks = Object.fromEntries(states.map((st) => [st.id, texts[st.id].find((t) => t.r * F <= sized[st.id].r + 1e-6)?.lines ?? []]));
-      // a state reaches at least half its name's width either side, so two names at one height never run together
-      const es = states.map((st) => {
-        const s = sized[st.id].lay, half = Math.max(0, ...picks[st.id].map((l) => textW(l.text, l.size * F))) / 2;
-        return { l: Math.max(half, s.reach?.[1] ?? s.R), r: Math.max(half, s.reach?.[0] ?? s.R), t: s.R, b: s.R };
-      });
-      const g = gridLay(grid, es, rows, sw, sh, gap);
-      const ps = states.map((st, i) => ({ id: st.id, R: sized[st.id].lay.R, x: g.xs[i], y: g.ys[i] }));
-      const box = (i: number) => [ps[i].x - es[i].l - gap / 2, ps[i].y - es[i].t - gap / 2, ps[i].x + es[i].r + gap / 2, ps[i].y + es[i].b + gap / 2];
-      // every state, its name above and its rings and moons round it lie inside the sky, as well as clear of each other
-      let ok = g.ok && ps.every((q, i) => q.x - es[i].l >= 0 && q.x + es[i].r <= sw && q.y - es[i].t >= 0 && q.y + es[i].b <= sh);
-      for (let i = 0; ok && i < ps.length; i++)
-        for (let j = i + 1; ok && j < ps.length; j++) {
-          const a = box(i), b = box(j);
-          if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) ok = false;
-        }
-      return { ok, sized, picks, ps, sw, sh, ls };
-    };
-    // the largest zoom, up to ZOOM_MAX, at which `rows` lines hold the Board
-    const zoom = (grid: Grid, rows: number) => {
-      let lo = ZOOM_MIN, hi = ZOOM_MAX;
-      for (let i = 0; i < 30; i++) {
-        const m = (lo + hi) / 2;
-        if (lay(grid, m, rows).ok) lo = m;
-        else hi = m;
-      }
-      return lo;
-    };
-    const grids = pull.size ? [grid(true), grid(false)] : [grid(false)];
-    const choose = () =>
-      grids
-        .map((g, at) => {
-          const zooms = g.cols.map((_, i) => zoom(g, i + 1)), rows = pickRows(zooms);
-          return { at, rows, k: zooms[rows - 1] };
-        })
-        .reduce((a, b) => (b.k > a.k + 1e-9 ? b : a));
-    // most live deltas leave the canvas, the grids and what each state is sized and named from as they were, so the last search stands while
-    // they match
-    const key = JSON.stringify([W, H, grids, states.map((st) => [st.id, held.get(st.id)!.fs.length > 0, texts[st.id]])]);
-    if (searched?.key !== key) {
-      // the suns' growth is kept only while it costs the Board little of its zoom: a Board whose names would swell the suns, and with them every
-      // ring and branch, to shrink the rest to specks keeps the suns at their fixed size, hiding each name its sun cannot hold
-      const grown = choose();
-      grow = false;
-      const fixed = choose(), keep = grown.k >= GROW_KEEP * fixed.k && grown.k > ZOOM_MIN;
-      searched = { key, ...(keep ? grown : fixed), grow: keep };
-    }
-    grow = searched.grow;
-    const best = { g: grids[searched.at], rows: searched.rows, k: searched.k };
-    const rows = best.rows, L = lay(best.g, best.k, rows);
-    // each state's place and the sky's width ease toward the layout's targets, so a state changing size moves its neighbours and the fit smoothly
-    for (const p of L.ps) {
-      p.x = ease(`${p.id}.x`, p.x);
-      p.y = ease(`${p.id}.y`, p.y);
-    }
-    const w = ease("sky.w", L.sw);
+    // The server laid the Board out once per machine version: the page takes the line count whose zoom best fits its canvas and places on it.
+    const levels = S.layout, zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
+    if (!level) return;
+    const zoom = zooms[levels.indexOf(level)], at = new Map(level.states.map((q) => [q.id, q])), target = new Map<string, Pt>(), sw = (0.94 * W) / zoom;
+    // the sky's width eases toward its target, so a canvas changing shape moves the Board smoothly
+    const w = ease("sky.w", sw);
     scene.w = w;
     scene.h = Math.round(w / (W / H));
     scene.clipped = true;
-    scene.labelScale = L.ls;
-    scene.px = (ctx.scale ?? 100) / 100 / best.k;
-    const sized = L.sized, ps = L.ps, hb = scene.h - 40, now = L.ls * scene.px;
-    // a sun prints the fewest lines of its own name and count that its sun holds at the page's own text size, which never takes more than it reserved
-    const picks = Object.fromEntries(states.map((st) => [st.id, sunTexts(st.name, tally({ n: stateCount(S, st.id), today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [] })).find((t) => t.r * now <= sized[st.id].r + 1e-6)?.lines ?? []]));
+    scene.labelScale = labelScale(zoom);
+    scene.px = (ctx.scale ?? 100) / 100 / zoom;
+    // the layout sits in the middle of the sky the canvas's shape leaves round it
+    const ox = (sw - level.width) / 2, oy = (sw * (H / W) - level.height) / 2;
+    // the layout's text is in sky units at the largest Admin text size; the page draws it in its own, with the state's live count in place of the one reserved
+    const unit = (labelScale(level.zoom) * (SCALE.max / 100)) / level.zoom;
+    const textOf = (st: (typeof states)[number], q: BoardPlace): SunLine[] => {
+      const parts = tally({ n: stateCount(S, st.id), today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [] }).split(" \u00b7 ");
+      let from = 0;
+      return q.lines.map((l) => {
+        const n = l.sub ? l.text.split(" \u00b7 ").length : 0, text = l.sub ? parts.slice(from, (from += n)).join(" \u00b7 ") : l.text;
+        return { text, size: l.size / unit, y: l.y / unit, sub: l.sub };
+      });
+    };
     for (const st of states) {
-      const p = ps.find((q) => q.id === st.id)!, { x, y } = p, { ps: phs, here, band: outer } = sized[st.id], r = ease(`${st.id}.r`, sized[st.id].r), R = ease(`${st.id}.R`, sized[st.id].R);
-      const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, moonR: 0, visR: 0, edge: R, text: picks[st.id], reach: [R, R], loops: [] };
-      const d = sized[st.id].r - SUN_R, r0 = phs.length ? FREE + d : FOOT.task0 + d, r1 = phs.length ? SUN_R + d + 12 : outer;
+      const q = at.get(st.id);
+      if (!q) continue;
+      const { ps: phs, here } = held.get(st.id)!, x = ease(`${st.id}.x`, q.x + ox), y = ease(`${st.id}.y`, q.y + oy), r = ease(`${st.id}.r`, q.r), R = ease(`${st.id}.R`, q.R), outer = FOOT.task1 + q.r - SUN_R;
+      target.set(st.id, { x: q.x + ox, y: q.y + oy });
+      const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, moonR: 0, visR: 0, edge: R, text: textOf(st, q), reach: [R, R], loops: [] };
+      const d = q.r - SUN_R, r0 = phs.length ? FREE + d : FOOT.task0 + d, r1 = phs.length ? SUN_R + d + 12 : outer;
       // a task on a machine step rides that machine's branch (transit.ts places it); only the rest orbit the sun
       const hOf = new Map<RawTask, HPlace>(), f0 = flowsOf(st.id)[0];
       if (f0)
@@ -1092,51 +728,31 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
           else if (m) hOf.set(a, { machine: q.flow, steps: m, j: Math.max(0, m.indexOf(q.state)), config: [q.state], ring1: !phs.length || phs.some((p) => p.child.machine === q.flow), skill: skillOf(S.flows, q.flow), side: sd && { machine: sd.child.machine, steps: sd.steps.map((x) => x.id), j: Math.max(0, sd.steps.findIndex((x) => x.id === "pr_opened")), skill: skillOf(S.flows, sd.child.machine) } });
         }
       const free = (byState[st.id] || []).filter((a) => !hOf.has(a) && (!a.today || here.includes(a)));
-      const fit = pack(free.length, r0, r1, 11, 12), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : sized[st.id].r;
+      const fit = pack(free.length, r0, r1, 11, 12), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : q.r;
       g.moonR = ease(`${st.id}.moonR`, outer + 16);
       g.edge = ease(`${st.id}.edge`, f0 ? Math.max(52 + d, ring + 10) : ring + 10);
       g.visR = outer + 7; // a task hopping in orbits on the outer edge
       scene.galaxies[st.id] = g;
       for (const [a, h] of hOf) scene.tasks.push({ ...a, host: g, R: 0, a0: 0, w: 0, big: false, s: 1, x, y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [], h });
     }
-    const gs = Object.values(scene.galaxies);
-    // One path per ordered pair of states, carrying every event between them. A pair joined both ways bows to one side, its two paths drawn
-    // as one, and a one-way path runs straight. A final state reached from several states (Archived) gathers its one-way paths into one
-    // stream along its side of the Board; a pair joined both ways into it keeps its shared line. Then any path that would pass another state or cross a name bends away until it clears (routed).
-    const pairs = merged(transitions, S.writers);
-    const routeKey = JSON.stringify([w, hb, gs.map((g) => [g.id, g.x, g.y, g.R, g.edge, g.final]), pairs.map((t) => [t.source, t.target]), [...routes]]);
-    const reuse = last.routes.key === routeKey, curves: (Curve | null)[] = [];
-    const drawn = new Drawn(), there = new Map<string, Curve>();
-    for (const tr of pairs) {
+    // One path per ordered pair of states, carrying every event between them; the layout holds where each bends.
+    const bendOf = new Map(level.paths.map((q) => [`${q.source}>${q.target}`, q.bends[1]]));
+    for (const tr of merged(transitions, S.writers)) {
       const a = scene.galaxies[tr.source], b = scene.galaxies[tr.target];
-      if (!a || !b || a === b) curves.push(null);
       if (!a || !b) continue;
       if (a === b) {
         a.loops.push(...tr.events);
         continue;
       }
-      const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), both = transitions.some((t) => t.source === tr.target && t.target === tr.source);
-      const side = both ? (tr.source < tr.target ? 1 : -1) * 0.11 : 0;
-      const gathers = b.final && !both && new Set(transitions.filter((t) => t.target === b.id && t.source !== b.id).map((t) => t.source)).size > 1;
-      const c0 = gathers ? { x: a.x + dx * 0.15, y: b.y } : { x: (a.x + b.x) / 2 - (dy / L) * L * side, y: (a.y + b.y) / 2 + (dx / L) * L * side };
-      // a bend is kept in the frame of its two states (u along a→b, v across it), so a held route moves with them
-      const k = `${tr.source}>${tr.target}`, h = routes.get(k), held = h && { x: a.x + h.x * dx - h.y * dy, y: a.y + h.x * dy + h.y * dx };
-      // a pair joined both ways is one path: the way back takes the way there
-      const back = there.get(`${tr.target}>${tr.source}`);
-      const r = reuse ? last.routes.curves[curves.length] : back ? { p0: back.p1, c: back.c, p1: back.p0 } : routed(a, b, c0, gs, drawn, { x: w, y: hb }, held);
-      curves.push(r);
-      there.set(k, r!);
-      if (!reuse && !back) drawn.add(sample(r!, 30));
-      const ox = r!.c.x - a.x, oy = r!.c.y - a.y, u0 = (ox * dx + oy * dy) / L ** 2, v0 = (oy * dx - ox * dy) / L ** 2;
-      if (Math.hypot(r!.c.x - c0.x, r!.c.y - c0.y) < 0.5) routes.delete(k);
-      else routes.set(k, { x: u0, y: v0 });
-      // the bend eases in that frame, so the path rides its states as they move, a re-route bends it over to its new shape instead of
-      // snapping, and its ends stay on the rims facing the bend
-      const u = ease(`${k}.u`, u0), v = ease(`${k}.v`, v0);
+      const key = `${tr.source}>${tr.target}`, bend = bendOf.get(key), ta = target.get(a.id)!, tb = target.get(b.id)!;
+      if (!bend) continue;
+      // a bend is kept in the frame of its two states (u along a→b, v across it), so the path rides its states as they ease and its ends stay
+      // on the rims facing the bend
+      const dx0 = tb.x - ta.x, dy0 = tb.y - ta.y, bx = bend.x + ox - ta.x, by = bend.y + oy - ta.y, L2 = dx0 ** 2 + dy0 ** 2;
+      const dx = b.x - a.x, dy = b.y - a.y, u = ease(`${key}.u`, (bx * dx0 + by * dy0) / L2), v = ease(`${key}.v`, (by * dx0 - bx * dy0) / L2);
       const c = { x: a.x + u * dx - v * dy, y: a.y + u * dy + v * dx };
       scene.bEdges.push({ ...tr, p0: rimOf(a)(c), c, p1: rimOf(b)(c) });
     }
-    last.routes = { key: routeKey, curves };
   }
 
   // a lifecycle machine as a small solar system: its states on a ring (offsets from the planet centre), its transitions as chords

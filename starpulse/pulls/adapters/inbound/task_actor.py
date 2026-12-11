@@ -42,7 +42,6 @@ import logging
 import math
 import queue
 import re
-import subprocess
 import threading
 import time
 from collections import Counter, defaultdict, deque
@@ -53,7 +52,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
-from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, HolderInGrace, HolderUnreachable
+from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, HolderUnreachable
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
@@ -168,11 +167,6 @@ RESTART_CHECKPOINT = (
 _BLOCKED_STOPS = 5
 #: Seconds between two progress lines of the start recovery.
 _PROGRESS_S = 30.0
-#: The prefix of the deadline key that settles a holder again once its deliver grace or an unanswered confirm has ended.
-_GRACE = "grace:"
-#: Seconds after a settle refused inside the deliver grace, or whose confirm timed out, that it is settled again: just
-#: past the grace (180).
-_GRACE_S = 190.0
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
@@ -1002,9 +996,6 @@ class TaskActor:
             with self._lock:
                 self._end_closed(name.removeprefix(_REAP))
             return
-        if name.startswith(_GRACE):
-            self._settle_graced(name.removeprefix(_GRACE))
-            return
         with self._lock:
             self.touch([TaskTouched(name, Trigger.ON_ALERT, "deadline")])
 
@@ -1051,9 +1042,7 @@ class TaskActor:
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
-                    self._settle_graced(
-                        agent["id"]
-                    )  # a busy hold, its grace deadline lost with the stop, settles again
+                    self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
             self._derived_moved.set()
@@ -3519,12 +3508,9 @@ class TaskActor:
             logger.info("task actor: %s settled but its holder was not confirm: %s", name, error)
             with self._lock:
                 self._memory.keep(name, busy=True)
-                # no event ends the grace or an unanswered confirm: its end is the deadline's
-                if isinstance(error, (HolderInGrace, subprocess.TimeoutExpired)):
-                    self._deadlines.arm(_GRACE + name, self._wall() + _GRACE_S)
             return False
         with self._lock:
-            # a deferred settle (busy, grace, admission, an ended wait) run after the session woke again: its next settle comes
+            # a deferred settle (busy, admission, an ended wait) run after the session woke again: its next settle comes
             return name not in self._awake
 
     def _holder_wake(self, name: str, verdict: str) -> None:
@@ -3587,13 +3573,9 @@ class TaskActor:
 
     def _send_nudge(self, name: str, count: Callable[[], None]) -> None:
         """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
-        holder whose nudge was lost settles no more and no later settle comes; a timeout is sent again, not lost."""
+        holder whose nudge was lost settles no more and no later settle comes."""
         try:
             self._idle(name, "nudge")
-        except subprocess.TimeoutExpired as error:  # the board is restarting: settle it again, never park
-            logger.info("task actor: %s settled but its holder's nudge timed out: %s", name, error)
-            self._retry_later(name, lambda: self.holder_settled(name))
-            return
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
             self._nudge_failed(name, error)
@@ -3721,7 +3703,7 @@ class TaskActor:
         elif (data.get("agent") or {}).get("state") == "active":  # the session works again, so a settle will follow
             self._memory.keep(name, busy=None)
 
-    def _settle_graced(self, name: str) -> None:
+    def _settle_busy_hold(self, name: str) -> None:
         if self._memory.has(name, "busy"):
             self._memory.keep(name, busy=None)
             self._queue(name, lambda: self.holder_settled(name))

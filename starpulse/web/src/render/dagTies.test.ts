@@ -6,6 +6,7 @@ import { backStep } from "../shared/nav";
 import { build, sample, type Curve, type Scene } from "./scene";
 import { fitLevel } from "./zoom";
 import { merge, Moves, PULSE, TRAVEL, type Move } from "./sky";
+import { laidOut } from "../tests/sceneFixtures";
 import type { Cue, Dag, Machine, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -52,7 +53,7 @@ const liveSky = (status: Record<string, Dag["status"]> = {}, sub: Record<string,
     dags: names.map((n) => dag(n, status[n])),
     domains: [], cues: CUES, roles: LIFECYCLE_ROLES, settled: {}, error: null, now: 1000,
   };
-  const S = merge(snap), moves = new Moves();
+  const S = merge(laidOut(snap)), moves = new Moves();
   moves.observe(S, 1000);
   return { S, moves, W: 1920, H: 1080, T: 1000 };
 };

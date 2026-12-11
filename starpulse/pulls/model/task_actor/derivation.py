@@ -364,8 +364,8 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 
 
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
-    """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`. A delivering task with criteria never closes here: its pull request or an archive does. A delivered
+    """The criteria count when every criterion is checked or struck and the task cites no pull request of its own: its phase
+    sequence has no `deliver`, or it delivers none and its final summary is recorded (another task's merged pull request landed it). A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
@@ -381,13 +381,12 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
         # handed-off one a follow-up task delivers
         return None
-    if not ticks and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
+    # a delivering task closes unshipped only on its final summary, which names the merge that landed it
+    if (not ticks or ships_pr) and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
-    if ships_pr and ticks:
-        return None  # a delivering task closes through its pull request: a final summary can precede the push
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
 
@@ -691,6 +690,12 @@ def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
     return deps_done(facts, agent)
 
 
+def deps_done_asked(facts: TaskFacts, agent: Agent) -> Held:
+    """`deps_done` for a Waiting task that kept its question when it parked on a board fix: the fix finished, so the
+    question goes back to the operator."""
+    return deps_done(facts, agent) if question(agent) else None
+
+
 def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     """When the task's service level expectation ends, in epoch seconds, and what it is counted from; None while the
     task is exempt (gated only on dependencies, each still In Progress or Review) or has no entry time.
@@ -841,6 +846,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "move_requested": move_requested,
     "deps_done": by_start(deps_done, started=False),
     "deps_done_with_pr": deps_done_with_pr,
+    "deps_done_asked": deps_done_asked,
     "deps_done_started": by_start(deps_done, started=True),
     "deps_done_unasked": deps_done_unasked,
     "answer_recorded": answer_recorded,

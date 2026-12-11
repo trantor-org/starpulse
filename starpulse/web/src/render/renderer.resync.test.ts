@@ -3,6 +3,7 @@
 // shown or the stream dropped, so the first Board frame after places every dot where the sky now puts it instead of playing the steps it missed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
+import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 
 const push = vi.hoisted(() => ({ opened: 0, closed: 0, handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
@@ -34,7 +35,7 @@ const machine = (ids: string[]): Machine => ({
   transitions: [],
 });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
-const snap = (state: string): Snapshot => ({
+const snap = (state: string): Snapshot => laidOut({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],
   dags: [],

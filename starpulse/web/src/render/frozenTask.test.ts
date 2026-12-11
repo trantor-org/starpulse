@@ -10,13 +10,14 @@ import { paintLog, rgbOf } from "./paintLog";
 import { ICE } from "./palette";
 import { build, orbitAngle } from "./scene";
 import { merge, Moves } from "./sky";
+import { laidOut } from "../tests/sceneFixtures";
 
 const snap = capture as unknown as Snapshot;
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 merged mid-rework" };
 
 /** The colors the tasks of the board level paint, with every task frozen or none. */
 function tasksPaint(freeze: boolean) {
-  const S = merge(structuredClone(snap)), moves = new Moves(), T = snap.now ?? 0;
+  const S = merge(laidOut(structuredClone(snap))), moves = new Moves(), T = snap.now ?? 0;
   for (const a of S.board.agents) a.frozen = freeze ? frozen : null;
   moves.observe(S, T);
   const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });

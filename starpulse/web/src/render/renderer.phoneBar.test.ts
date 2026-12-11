@@ -3,6 +3,7 @@
 // height, or the bar's arrival lays the Board out again and its states and flow lines glide into place with no viewport change.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
+import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 import type { Probe } from "./rendererTypes";
 
@@ -25,7 +26,7 @@ const machine = (ids: string[]): Machine => ({
   transitions: [],
 });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
-const snap = (tasks: RawTask[]): Snapshot => ({
+const snap = (tasks: RawTask[]): Snapshot => laidOut({
   graphs: ["board"],
   flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
   dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] }],

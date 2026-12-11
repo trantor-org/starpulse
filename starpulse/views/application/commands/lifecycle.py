@@ -208,9 +208,21 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     }
 
 
-def _waiting_on_task(current: dict[str, Any]) -> dict[str, Any]:
-    """The edit a task makes when it parks on a task: its question is moot and its Start Criteria field clears."""
-    return ({"startCriteria": []} if current.get("startCriteria") else {}) | _without_reason(current)
+def _waiting_on_task(current: dict[str, Any], *, keeps_ask: bool = False) -> dict[str, Any]:
+    """The edit a task makes when it parks on a task: its question is moot and its Start Criteria field clears, unless
+    `keeps_ask`: the question stays for the task actor to ask again once the task finishes."""
+    return ({"startCriteria": []} if current.get("startCriteria") else {}) | (
+        {} if keeps_ask else _without_reason(current)
+    )
+
+
+def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]) -> bool:
+    """Whether `current` holds an unanswered question that only the `blocker` tasks `value` names stand in the way of:
+    each one fixes a board fault, so the question outlives the wait."""
+    stored = current.get("ask")
+    if not stored or criteria.answer_of(current.get("startCriteria") or [], render(stored)):
+        return False
+    return all("blocker" in (feed.task(name) or {}).get("labels", ()) for name in value)
 
 
 def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
@@ -346,7 +358,10 @@ def park_task(
     elif reason == "until" and requested:
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
     plans = {
-        "untilTask": lambda current: _wait_on_tasks(feed, task, current, value) | _waiting_on_task(current),
+        "untilTask": lambda current: (
+            _wait_on_tasks(feed, task, current, value)
+            | _waiting_on_task(current, keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value))
+        ),
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _operators_ask(current, ask),
     }
