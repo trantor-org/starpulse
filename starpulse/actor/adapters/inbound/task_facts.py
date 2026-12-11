@@ -5,15 +5,15 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.model.derivation import Roles
 from starpulse.board.model.seam import HELD, LaneRequest
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
-from starpulse.pulls.model.task_actor.derivation import Roles
 
 if TYPE_CHECKING:
-    from starpulse.pulls.adapters.inbound.task_actor import TaskActor
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-logger = logging.getLogger("starpulse.pulls.adapters.inbound.task_actor")
+logger = logging.getLogger("starpulse.actor.adapters.inbound.task_actor")
 
 #: Seconds a judged event subject keeps its answer: a dead wait leaves Waiting at once, so a fix is seen within it.
 

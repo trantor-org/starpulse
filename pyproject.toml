@@ -107,6 +107,8 @@ layers = [
     "starpulse.runtime",
     "starpulse.views",
     "starpulse.cli",
+    # the task actor reads the producers and no producer reads it
+    "starpulse.actor",
     # producers
     "starpulse.pulls | starpulse.scheduler | starpulse.bridge",
     "starpulse.sessions",
@@ -130,7 +132,7 @@ type = "forbidden"
 # encodes them, and the runtime drives them. Every other tier reads `contracts.adapters` and the rest of `contracts`.
 source_modules = [
     "starpulse.cli",
-    "starpulse.pulls", "starpulse.scheduler",
+    "starpulse.actor", "starpulse.pulls", "starpulse.scheduler",
     "starpulse.board", "starpulse.runs", "starpulse.harness_telemetry",
     "starpulse.flow_metrics",
     "starpulse.event_log",
@@ -169,6 +171,7 @@ type = "layers"
 containers = [
     "starpulse.board", "starpulse.runs", "starpulse.views", "starpulse.github", "starpulse.harness_telemetry",
     "starpulse.pulls", "starpulse.flow_metrics", "starpulse.machine_engine", "starpulse.scheduler", "starpulse.sessions",
+    "starpulse.actor",
 ]
 layers = ["(bin)", "(adapters)", "(application.commands) | (application.queries)", "(ports)", "(model)"]
 

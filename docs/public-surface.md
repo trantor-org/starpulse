@@ -115,7 +115,7 @@ is public for the names listed here:
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
-- `starpulse.pulls.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
+- `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
 - `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.

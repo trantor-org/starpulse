@@ -77,7 +77,7 @@ FLAGGED = "Flagged in Waiting:"
 AGENT = "agent"
 #: Who a write is made by when it names no actor and no session: never the operator.
 ANONYMOUS = "anonymous"
-#: The task actor, who writes the moves no agent or operator makes (`pulls.adapters.inbound.task_actor.ACTOR`).
+#: The task actor, who writes the moves no agent or operator makes (`actor.adapters.inbound.task_actor.ACTOR`).
 TASK_ACTOR = "starpulse/task-actor"
 #: Every component of an engine that runs the task actor: a store written before one was retired names it as a writer, so
 #: the machine that does is warned about when it boots, not refused, until the policy chain's next migration drops it.
