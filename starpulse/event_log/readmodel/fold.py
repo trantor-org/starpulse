@@ -276,7 +276,9 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
             if (
                 states.role_of(held) == "attention"
-            ):  # its question is answered or moot; the description and comments keep the record
+                and row["state_key"] != "waiting"  # lane-rule: waits for a waiting role the machine does not declare
+            ):  # its question is answered or moot; the description and comments keep the record. A park on a board fix
+                # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = None
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task

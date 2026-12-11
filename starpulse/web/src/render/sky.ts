@@ -5,7 +5,7 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { Cue, Dag, FlowSnapshot, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
+import type { BoardLevel, Cue, Dag, FlowSnapshot, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -51,6 +51,8 @@ export interface Sky {
   dagGroup: Record<string, string>;
   /** Which of the Board's States plays which part, as its machine declares them; empty before the snapshot carries any. */
   roles: Roles;
+  /** The Board laid out once for each line count by the server; empty until it has. */
+  layout: BoardLevel[];
   tree: Tree;
   /** The lifecycle machines each Board state opens into; the first is the state's own. */
   subs: Record<string, string[]>;
@@ -196,6 +198,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     groups,
     dagGroup: Object.fromEntries(groups.flatMap((g) => g.dags.map((d) => [d, g.name]))),
     roles: snap.roles ?? {},
+    layout: snap.layout ?? [],
     tree: t,
     subs: t.subs,
     child,

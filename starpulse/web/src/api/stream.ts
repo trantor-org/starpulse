@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { Cue, Dag, Delta, Domain, GraphMachine, Jobs, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Cue, Dag, Delta, Domain, GraphMachine, Jobs, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
@@ -97,7 +97,7 @@ interface GqlChange {
 type GqlRow = GqlMachineTask & { machine: string };
 interface Read {
   tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks?: GqlRow[] };
-  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[] };
+  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[] };
 }
 
 const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
@@ -140,6 +140,7 @@ interface Held {
   archived: number;
   roles: Roles;
   machines: GraphMachine[];
+  layout: BoardLevel[];
   dags: Dag[];
   domains: Domain[];
   cues: Cue[];
@@ -156,7 +157,7 @@ const hold = (read: Read, jobs: Jobs | null): Held => {
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, dags: [], domains: [], cues: [], pools: [], error: null,
+    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, dags: [], domains: [], cues: [], pools: [], error: null,
     strip: null, pins: [], jobsRead: false,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
@@ -248,6 +249,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...ties[f.name] })),
     graphs: [...flows.map((f) => f.name), "runs"],
     roles: held.roles,
+    layout: held.layout,
     dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     mergeStrip: held.strip, mergePins: held.pins, jobsRead: held.jobsRead, reading, now,

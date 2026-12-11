@@ -13,6 +13,7 @@ import { paintLog, rgbOf } from "./paintLog";
 import { MUTED } from "./palette";
 import { build, type Scene } from "./scene";
 import { merge, Moves, type Move } from "./sky";
+import { laidOut } from "../tests/sceneFixtures";
 
 const snap = capture as unknown as Snapshot;
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
@@ -26,7 +27,7 @@ const LEGACY = [
 ].map((c) => (c.startsWith("#") ? rgbOf(c) : c));
 
 function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown = () => null) {
-  const S = merge(snap), moves = new Moves(), T = snap.now ?? 0;
+  const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
   moves.observe(S, T);
   const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, level);
   const { cx, seen } = paintLog(), hover = pick(sc);
@@ -78,7 +79,7 @@ describe("the Board's drawing", () => {
 
 describe("the saved picture's key", () => {
   function rig() {
-    const S = merge(snap), moves = new Moves(), T = snap.now ?? 0;
+    const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
     moves.observe(S, T);
     const scene = () => build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
     const dc = { cx: paintLog().cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: null as DrawCtx["hover"] };

@@ -37,11 +37,6 @@ class HolderUnreachable(ValueError):
     """The idle hook's resume reached no session: a retry on the next settle wakes no one, and none may come."""
 
 
-class HolderInGrace(ValueError):
-    """The idle hook's confirm found the holder busy in a way that may pass unannounced (a `deliver` launched a moment
-    ago, say), or got no answer to a read it needs: it is asked again on a clock."""
-
-
 def _task_of(entry: Entry, event: str) -> str | None:
     """The task whose branch's session `entry` reports as `event`, else None."""
     fields = entry.fields
