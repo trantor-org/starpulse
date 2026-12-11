@@ -9,7 +9,9 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine
 
+from starpulse.event_log.readmodel.lanes import resolve_held
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore
 from starpulse.event_log.store.machine_registry import (
     TASK_MACHINE,
@@ -23,6 +25,21 @@ from starpulse.machine_engine.model.machine_definition import MachineDefinitionE
 __all__ = ["MachineStore", "MissingMachine", "RefusedRetire"]
 
 _EVERY_TASK = 2**31 - 1
+
+
+def lanes_resolved(
+    name: object, within: Callable[[Connection], None] | None = None
+) -> Callable[[Connection], None] | None:
+    """`within`, then for the Board machine the lane ids its Tasks lack, in the activating transaction."""
+    if name != TASK_MACHINE:
+        return within
+
+    def run(db: Connection) -> None:
+        if within is not None:
+            within(db)
+        resolve_held(db, state_rows.state_index(db, TASK_MACHINE))
+
+    return run
 
 
 class MachineStore:
@@ -54,7 +71,9 @@ class MachineStore:
         """Activate `document` as a machine the store has no active version of, with `within` run in the same
         transaction and `revision` as in `activate`; `StaleBase` when the name is taken."""
         live = self._live(document.get("name"))
-        return self.registry.activate(document, live, base=None, within=within, revision=revision)
+        return self.registry.activate(
+            document, live, base=None, within=lanes_resolved(document.get("name"), within), revision=revision
+        )
 
     def put(
         self,
@@ -70,7 +89,9 @@ class MachineStore:
             raise MachineDefinitionError(f"{name}: the definition is named {document.get('name')}")
         if self.active_hash(name) is None:
             raise MissingMachine(name)
-        return self.registry.activate(document, self._live(name), base=base, within=within, revision=revision)
+        return self.registry.activate(
+            document, self._live(name), base=base, within=lanes_resolved(name, within), revision=revision
+        )
 
     def retire(self, name: str) -> None:
         self.registry.retire(name)

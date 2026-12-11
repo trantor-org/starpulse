@@ -18,7 +18,11 @@ from sqlalchemy import (
     text,
 )
 
-from starpulse.event_log.tables import metadata
+from starpulse.contracts.classification import ALLOWED
+from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
+    metadata,
+    one_of,
+)
 
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
 #: last Event folded in, which is the cursor a delta read resumes from.
@@ -100,6 +104,7 @@ tasks = Table(
     Column("substate", String),
     Column("skill", String),
     Column("prs", JSON, nullable=False, server_default="[]"),
+    *(one_of("tasks", field, allowed) for field, allowed in ALLOWED.items()),
     Index("ux_tasks_id", "id", unique=True),
     Index("ix_tasks_seq", "seq"),
     Index("ix_tasks_lower_id", text("lower(key)")),

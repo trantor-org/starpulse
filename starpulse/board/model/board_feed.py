@@ -110,6 +110,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
         self._threads: list[threading.Thread] = []
+        self._spawning = threading.Lock()  # a thread is listed only once started: `stop` joins what it lists
         #: Where the Board's Tasks are read from, on each request: the feed holds no board.
         self._read_model = read_model
         #: The `scheduled_tasks` list this thread's `one_read` took, None outside one.
@@ -211,14 +212,17 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     def spawn(self, target: Callable[[StopEvent], None], name: str) -> None:
         """Run `target(stopped)` on a daemon thread that `stop` ends: `target` returns once `stopped` is set."""
         thread = threading.Thread(target=target, args=(self.stopped,), name=name, daemon=True)
-        self._threads.append(thread)
-        thread.start()
+        with self._spawning:
+            thread.start()
+            self._threads.append(thread)
 
     def stop(self, timeout: float = 5.0) -> None:
         """End every thread `spawn` began, and wait up to `timeout` seconds for each, so the feed saves its last
         checkpoint before the log it saves to is closed."""
         self.stopped.set()
-        for thread in self._threads:
+        with self._spawning:
+            threads = list(self._threads)
+        for thread in threads:
             thread.join(timeout)
 
     # Built on first use: a feed given no cues names no workflow.

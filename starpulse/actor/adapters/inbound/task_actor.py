@@ -291,10 +291,11 @@ def _clock_label(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M %Z")
 
 
-def _later(delay: float, fn: Callable[..., None], *args: Any) -> None:
+def _later(delay: float, fn: Callable[..., None], *args: Any) -> threading.Timer:
     timer = threading.Timer(delay, fn, args=args)
     timer.daemon = True
     timer.start()
+    return timer
 
 
 def _ignore(*_args: str) -> None:
@@ -571,6 +572,10 @@ class TaskActor:
         self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
         self._deadlines = Deadlines(self._derive_overdue, clock=wall)
+        #: The one-shot timers a retry armed (`_later`), which `stop` cancels: none outlives the actor to run on a closed store.
+        self._timers: set[threading.Timer] = set()
+        self._timers_lock = threading.Lock()
+        self._halted: StopEvent | None = None
         #: The live reads of a pull request's facts, and the bound of each await on one: a head's checks, a base push's
         #: mergeability. The actor asks it, and gets a value or nothing.
         self.reads = PullReader(
@@ -584,7 +589,7 @@ class TaskActor:
             hand_in=self._hand_in,
             arm=self._deadlines.arm,
             cancel=self._deadlines.cancel,
-            later=_later,
+            later=self._retry_after,
             derive_main=self._derive_main_readers,
         )
         self._dates: dict[str, tuple[str, ...]] = {}
@@ -870,8 +875,26 @@ class TaskActor:
             f"{READY_METRIC} {ready}",
         ]
 
+    def _retry_after(self, delay: float, fn: Callable[..., None], *args: Any) -> None:
+        """Run `fn(*args)` once in `delay` seconds (`_later`), unless this actor's `stop` is set first: it cancels the
+        timers armed, so none outlives the actor to run on a closed store."""
+        with self._timers_lock:
+            if self._halted is not None and self._halted.is_set():
+                return
+            self._timers = {timer for timer in self._timers if not timer.finished.is_set()}
+            if timer := _later(delay, fn, *args):
+                self._timers.add(timer)
+
+    def _cancel_timers(self) -> None:
+        with self._timers_lock:
+            for timer in self._timers:
+                timer.cancel()
+            self._timers.clear()
+
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
+        self._halted = stop
+        stop.listen(self._cancel_timers)
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         threading.Thread(target=self._follow_store, args=(stop,), name="task-actor-store", daemon=True).start()
@@ -1347,7 +1370,8 @@ class TaskActor:
                 working = self._feed.roles.working
                 # the launch, revive or release resume of a move in waits for room across the record change telling of it
                 owed = self._waiting_verb(name) in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
-                if not (now[0] == working and owed):
+                # the scheduler may read a task's move into Ready before this actor does: that move keeps its pick
+                if not (now[0] == working and owed) and not self._picked_in(name, now[0]):
                     self._stop_waiting(name)
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
@@ -2928,7 +2952,7 @@ class TaskActor:
                 ):
                     # the backoffs ran out with no timer armed: a lock that long retries
                     if name not in self._lock_tries:
-                        _later(max(LOCK_BACKOFF_S, default=0.0), self.start_failed, name)
+                        self._retry_after(max(LOCK_BACKOFF_S, default=0.0), self.start_failed, name)
                     continue  # the failure stays until the retry parks the task
             start_requests.forgive(self._log, name)
 
@@ -2946,7 +2970,7 @@ class TaskActor:
             # a busy store is no fault of the task: raised, it would park the task
             logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
             self._blocked.add(name)
-            _later(max(LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb))
+            self._retry_after(max(LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb))
             return False
         if admitted:
             self._blocked.discard(name)
@@ -2983,6 +3007,14 @@ class TaskActor:
                 self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back
             logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
+
+    def _picked_in(self, name: str, lane: str) -> bool:
+        row = None if self._log is None else start_requests.waiting(self._log).get(name)
+        return (
+            row is not None
+            and row["verb"] == _PICK
+            and lane == (self._review if row["prompt"] == "Verify" else self._feed.roles.ready)
+        )
 
     def _stop_unpicked(self, name: str) -> None:
         """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
@@ -3456,7 +3488,7 @@ class TaskActor:
             self._unmoved(name, f"{name} {what}: {why}: not parked: {written.output}")
         longest = max(LOCK_BACKOFF_S, default=None)
         if written.transient and not explicit and longest is not None and name not in self._lock_tries:
-            _later(longest, again)  # the backoffs ran out with no timer armed: a lock that long retries
+            self._retry_after(longest, again)  # the backoffs ran out with no timer armed: a lock that long retries
         return not written.transient
 
     def _park_start(
@@ -4045,7 +4077,7 @@ class TaskActor:
         tries = self._lock_tries.get(name, 0)
         self._lock_tries[name] = tries + 1
         if tries < len(LOCK_BACKOFF_S):
-            _later(LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
+            self._retry_after(LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
         else:
             self._lock_tries.pop(name, None)
         return written._replace(transient=True)

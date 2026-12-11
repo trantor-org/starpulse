@@ -27,7 +27,11 @@ class Comment(TypedDict):
 
 
 class Task(BaseModel):
-    """A task, as the board stores it. Text a person writes (`description`, `plan`, `notes`, `final_summary`) stays prose."""
+    """A task, as the board stores it. Text a person writes (`description`, `plan`, `notes`, `final_summary`) stays prose.
+
+    A field the `tasks` table holds as NULL until something sets it (the routing fields, the milestone, `frozen`) takes
+    None; `tests/unit/contracts/test_task_model.py` fails when a column's nullability differs from its field's.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -43,23 +47,23 @@ class Task(BaseModel):
     ask: OperatorAsk | None
     status: str
     assignee: str
-    profile: str
+    profile: str | None
     type: str
     priority: str
-    impact: str
-    urgency: str
-    tier: str
+    impact: str | None
+    urgency: str | None
+    tier: str | None
     kind: Kind | None
     size: Size | None
     mode: Mode | None
     start_criteria: StartCriteria
-    milestone: str
-    source: str
+    milestone: str | None
+    source: str | None
     adr_needed: str
     duplicate_search: str
     duplicate_resolution: str
-    follows: str
-    created_by: str
+    follows: str | None
+    created_by: str | None
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
@@ -70,7 +74,7 @@ class Task(BaseModel):
     definition_of_done: list[ChecklistItem]
     actor_memory: dict[str, JsonValue]
     members: dict[str, MemberKindSize]
-    frozen: FrozenEdit
+    frozen: FrozenEdit | None
     released: ClaimRelease | None
     archived: bool
     archived_at: float | None

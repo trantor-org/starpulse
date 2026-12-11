@@ -22,7 +22,7 @@ import yaml
 
 from starpulse.board.adapters.project_machines import DIRECTORY
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.machine_store import MachineStore, lanes_resolved
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, StrandedTasks
 from starpulse.machine_engine.adapters.machine_loader import read_document
@@ -59,7 +59,7 @@ def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None 
             raise MachineDefinitionError(f"{path}: the Board's machine is named {document['name']}, not {TASK_MACHINE}")
         try:
             hashes[document["name"]] = machines.registry.activate(
-                document, live if document["name"] == TASK_MACHINE else []
+                document, live if document["name"] == TASK_MACHINE else [], within=lanes_resolved(document["name"])
             )
         except StrandedTasks as exc:
             stranded = exc

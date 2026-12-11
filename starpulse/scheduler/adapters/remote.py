@@ -63,8 +63,10 @@ def publisher(
     *,
     clock: Callable[[], float] = time.monotonic,
     after: Callable[[float, Callable[[], None]], Callable[[], None]] = _after,
+    stop: StopEvent | None = None,
 ) -> Callable[[str, dict[str, Any]], None]:
-    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the log."""
+    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the log; a `stop`
+    cancels the trailing timer, which would keep it to a log the worker has closed."""
     lock = threading.Lock()  # the sampler, the loop and the trailing timer all write
     latest: dict[str, Any] = {}
     kept: dict[str, Any] | None = None
@@ -88,6 +90,16 @@ def publisher(
             if cancel is not None:  # a write since has already kept the latest
                 keep()
 
+    def halt() -> None:
+        nonlocal cancel
+        with lock:
+            if cancel is not None:
+                cancel()
+                cancel = None
+
+    if stop is not None:
+        stop.listen(halt)
+
     def publish(kind: str, status: dict[str, Any]) -> None:
         nonlocal latest, cancel
         feed.publish(kind, status)
@@ -96,7 +108,9 @@ def publisher(
             wait = kept_at + SAMPLE_KEPT_S - clock()
             if _unsampled(status) != kept or wait <= 0:
                 keep()
-            elif cancel is None:  # the host may go quiet, with no later publish to keep this one
+            elif cancel is None and not (
+                stop is not None and stop.is_set()
+            ):  # the host may go quiet, with no later publish to keep this one
                 cancel = after(wait, keep_trailing)
 
     return publish
