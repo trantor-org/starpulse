@@ -108,6 +108,7 @@ def _run_from(fields: Mapping[str, Any]) -> _Run | None:
             dict(fields.get("peak") or {}),
             str(fields.get("harness") or DEFAULT_HARNESS),
             bool(fields.get("claimed", False)),
+            bool(fields.get("handed", False)),
         )
     except KeyError, TypeError, ValueError:
         return None
@@ -126,6 +127,7 @@ class _Run:
     peak: dict[str, float] = field(default_factory=dict)
     harness: str = DEFAULT_HARNESS
     claimed: bool = False  # the task was seen In Progress: a return to Ready means its session let go
+    handed: bool = False  # the start went to the task actor, which answered no session: none exists until it moves
 
 
 class Loop:
@@ -241,6 +243,8 @@ class Loop:
         if state not in self._lanes() or run.claimed:
             return False
         seen = self._feed.machine_task(HARNESS.name, task)
+        if run.handed and not (seen and seen["active"] > run.started_at):
+            return False  # its pick left the waiting starts and no session moved: the pick was withdrawn, not sent
         return now - max(run.started_at, seen["active"] if seen else 0.0) <= STALE_S
 
     def _gone(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
@@ -882,6 +886,7 @@ class Loop:
             picked.demand,
             self._use(),
             harness=harness,
+            handed=not session,
         )
         self._remember()
         logger.info("StarPulse scheduler: picked %s%s", picked.task, f", started at {session}" if session else "")

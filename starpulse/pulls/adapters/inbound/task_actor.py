@@ -2363,7 +2363,7 @@ class TaskActor:
                 self._unread_settles.discard(name)
             if agent is None or agent["state"] != self._feed.roles.working:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None, nudged=None)
-                self._stop_waiting(name)
+                self._stop_unpicked(name)
                 self._end_closed(name)
                 return
             if self._idle is None or agent.get("frozen"):  # a frozen task's session is halted, never idle
@@ -2551,7 +2551,7 @@ class TaskActor:
             if agent is None or not (operators or agent["state"] == roles.working):
                 self._end_closed(name)
                 self._memory.keep(name, release_due=None, revive=None)
-                self._stop_waiting(name)
+                self._stop_unpicked(name)
                 return
             if self._idle is None or agent.get("frozen"):
                 self._stop_waiting(name)
@@ -3188,6 +3188,12 @@ class TaskActor:
                 self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back
             logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
+
+    def _stop_unpicked(self, name: str) -> None:
+        """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
+        settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
+        if self._waiting_verb(name) != _PICK:
+            self._stop_waiting(name)
 
     def _session_live(self, name: str, since: float = 0.0) -> bool:
         """Whether `name`'s session moved after `since` and has not ended."""
