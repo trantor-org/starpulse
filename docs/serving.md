@@ -1121,8 +1121,7 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
 Each ended run is observed on `/metrics`, by `tier`, `points` and `outcome`: `starpulse_autopilot_runs_total`, the
 `starpulse_autopilot_run_seconds` histogram of its duration, and `starpulse_autopilot_run_peak_cpu_percent` and
 `starpulse_autopilot_run_peak_memory_percent` of the most CPU and memory it drew. The loop keeps the exposition in the
-store and the Page API relays it, so a restart starts the series from zero. The `scheduler_runs` table is dead: nothing
-reads or writes it, and the next release drops it.
+store and the Page API relays it, so a restart starts the series from zero.
 
 ### Session capacity
 
