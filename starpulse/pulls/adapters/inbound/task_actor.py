@@ -3885,7 +3885,7 @@ class TaskActor:
             self._hold_review(name, written.output)
         elif target == self._review and source == self._feed.roles.ready and written.lint:
             moved = self._park_merged(name, source, target, written.output)
-        elif not written.lint and target != self._moves.get((source, "ACTOR_FAULT")):
+        elif not written.lint and target != self._moves.get((source, self._fault_event(source))):
             faulted = self._feed.task(name, lean=True)
             moved = faulted is not None and self._fault(faulted, f"move {source} to {target}", written.output)
         self._refused_by(written)
@@ -3930,7 +3930,7 @@ class TaskActor:
         )
 
     def _fault(self, agent: dict[str, Any], step: str, error: object) -> bool:
-        """Move the task, naming the failed `step` and `error`, to Needs attention through `ACTOR_FAULT`, and say whether it
+        """Move the task, naming the failed `step` and `error`, to Needs attention through its fault event, and say whether it
         moved now; with no such move the machine allows, the failure is published (`_unmoved`) and the task keeps its lane.
         A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
         only."""
@@ -3941,10 +3941,22 @@ class TaskActor:
         self._faults[name] = (lane, fault)
         self._unreserve(name)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
-        if self._moves.get((lane, "ACTOR_FAULT")) is None:
-            self._unmoved(name, fault)
-            return False
         return self._write_fault(agent, fault)
+
+    def _fault_event(self, lane: str) -> str | None:
+        """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it
+        for `lane`, else the first event the machine draws from `lane` into its attention state, whatever it calls it."""
+        if (lane, "ACTOR_FAULT") in self._moves:
+            return "ACTOR_FAULT"
+        attention = self._feed.roles.attention
+        return next(
+            (
+                event
+                for (source, event), to in self._moves.items()
+                if source == lane and to == attention and ":" not in event
+            ),
+            None,
+        )
 
     def _unmoved(self, name: str, reason: str) -> None:
         """Publish the failure of `name` on the `task-actor` machine when no move to Needs attention carries it: the
@@ -3960,20 +3972,25 @@ class TaskActor:
             )
 
     def _write_fault(self, agent: dict[str, Any], fault: str) -> bool:
-        """Move the task to Needs attention through `ACTOR_FAULT` with `fault` as its reason, and say whether it moved. A
-        task already there keeps its lane and its stored ask, and gets the reason as a comment."""
+        """Move the task to Needs attention through its fault event with `fault` as its reason, and say whether it moved;
+        a machine with no such move leaves the task and publishes the failure. A task already there keeps its lane and its
+        stored ask, and gets the reason as a comment."""
         name, lane = agent["id"], agent["state"]
+        event = self._fault_event(lane)
+        if event is None:
+            self._unmoved(name, fault)
+            return False
         reason = f"{FAULT} {fault}"
         dependencies = tuple(agent.get("dependencies", ()))
         if dependencies:  # a fault drops the wait: the reason names them
             reason += f" (was waiting on {', '.join(dependencies)})"
-        target = self._moves[(lane, "ACTOR_FAULT")]
+        target = self._moves[(lane, event)]
         changes: dict[str, Any] = {}
         if target != lane:
             changes["status"] = target
             if dependencies:
                 changes["dependencies"] = []
-        with moved_by("ACTOR_FAULT"):
+        with moved_by(event):
             written = self._apply(name, changes, f"{reason}\n{FAULT_NEXT}")
         if not written.ok:
             logger.warning("task actor: the fault of %s was not written: %s", name, written.output)

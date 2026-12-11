@@ -1375,7 +1375,7 @@ park the task in Needs attention through the `ACTOR_FAULT` event, legal from eve
 the line under it tells the operator to fix the cause and move the task back to In Progress.
 A task already in Needs attention keeps its lane and gets both lines ahead of its earlier text. The board draws an `actor error`
 chip on the card of a task whose reason opens so. A fault is written once and never retried on a clock or health event; a
-failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault the machine has no `ACTOR_FAULT` move for, a refused fault write, and a refused park into Needs attention leave the task in its lane and publish `ACTOR_FAULT_UNMOVED` on the engine's one-state `task-actor` machine, keyed by the task, with the failure as `reason`: the Recent feed draws each one as a line for the task. `GET /metrics` carries:
+failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault whose lane the machine draws no event into its attention state from (the event is `ACTOR_FAULT` when the machine names it, else the first one into the attention role's state), a refused fault write, and a refused park into Needs attention leave the task in its lane and publish `ACTOR_FAULT_UNMOVED` on the engine's one-state `task-actor` machine, keyed by the task, with the failure as `reason`: the Recent feed draws each one as a line for the task. `GET /metrics` carries:
 
 - `starpulse_task_actor_refusals_total{reason}`: refused writes, one series per guard rule that refused, keyed by the
   rule's `key` (a slug of its reason), and `other` for a refusal no rule made (a hook, a store error).
