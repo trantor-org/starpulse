@@ -894,6 +894,8 @@ export interface components {
          */
         BoardLevel: {
             lines: number;
+            /** @description The canvas shape this layout was made for: its width over its height. */
+            shape: number;
             /** @description The sky's width, in sky units. */
             width: number;
             /** @description The sky's height, in sky units. */

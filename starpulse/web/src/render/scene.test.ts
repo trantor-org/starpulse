@@ -354,6 +354,13 @@ describe("Board paths", () => {
     expect(place(600, 1400).bEdges).toHaveLength(0);
   });
 
+  it("takes the layout made for the canvas shape nearest its own", () => {
+    // the square layout holds no paths, so which shape was taken shows in the paths drawn
+    const shaped = (W: number, H: number) => build(savedBoardSky(W, H, (snap) => { const [one] = layoutOf(snap); snap.layout = [one, { ...one, shape: 1, paths: [] }]; }), { kind: "board" });
+    expect(shaped(1920, 1080).bEdges.length).toBeGreaterThan(0);
+    expect(shaped(1000, 900).bEdges).toHaveLength(0);
+  });
+
   it("prints each state's name from the layout and its count as it stands", () => {
     const sky = savedBoardSky(1920, 1080), scene = build(sky, { kind: "board" });
 

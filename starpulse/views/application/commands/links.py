@@ -1,8 +1,8 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import ValidationError
 
@@ -14,12 +14,19 @@ from starpulse.contracts.adapters import ChangeRef
 from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, StaleVersion
+from starpulse.github.adapters.outbound.rest import GitHubError
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held
 lazy from starpulse.sessions.identity import same_session
 
+if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
+    from starpulse.pulls.adapters.outbound.pulls import PullStore
+
 #: The forge adapters by instance name: the one place a URL turns into a change reference and back.
 type Forges = Mapping[str, GitHubAdapter]
+
+#: One pull request's GitHub record, as `(repository, number)` reads it; raises `GitHubError`.
+type ReadPull = Callable[[str, int], dict[str, Any]]
 
 
 def _text(ref: ChangeRef) -> str:
@@ -56,6 +63,29 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
         except ValueError as error:
             reasons.append(str(error))
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
+
+
+def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadPull) -> None:
+    """Raises `LinkRefused` for a pull request that is missing or merged: the store (webhook deliveries) answers, and
+    GitHub is read once only for one the store lacks, since `deliver` links a pull request before its webhook lands."""
+    repo, _, number = named.id.rpartition(":")
+    if records := pulls.find(repo=repo, number=int(number), bodies=False):
+        merged = records[0]["state"] == "MERGED"
+    else:
+        try:
+            merged = bool(read_pull(repo, int(number)).get("merged"))
+        except GitHubError as error:
+            if error.status != 404:
+                raise LinkRefused(
+                    "pull-unreadable", {"error": f"{ref} could not be read from GitHub: {error}", "ref": ref}
+                ) from None
+            raise LinkRefused(
+                "pull-missing", {"error": f"{ref} is a pull request GitHub does not know", "ref": ref}
+            ) from None
+    if merged:
+        raise LinkRefused(
+            "pull-merged", {"error": f"{ref} is already merged: only an unmerged pull request is linked", "ref": ref}
+        )
 
 
 def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
@@ -127,16 +157,20 @@ def write_link(
     feed: BoardFeed,
     tasks: ReadModel,
     links: TaskLinks,
+    pulls: PullStore,
     forges: Forges,
     read: TaskReader,
     store: EventStore,
+    read_pull: ReadPull,
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token, read, store)
-    ref, who = _text(_target(request, forges)), f"session:{request.harness}:{request.session}"
+    named = _target(request, forges)
+    ref, who = _text(named), f"session:{request.harness}:{request.session}"
     try:
         with EDIT_LOCK:
             _require_holder(feed, handle, request.session, request.harness)
+            _require_open(named, ref, pulls, read_pull)
             link, written = links.put(uuid, request.role, ref, who)
     except DeliveredElsewhere as other:
         owner = tasks.task(other.task)
@@ -161,9 +195,11 @@ def answer_link(
     feed: BoardFeed,
     tasks: ReadModel,
     links: TaskLinks,
+    pulls: PullStore,
     forges: Forges,
     read: TaskReader,
     store: EventStore,
+    read_pull: ReadPull,
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
     is published under and its data, naming the `request`."""
@@ -172,7 +208,7 @@ def answer_link(
         request = LinkAsk.model_validate(
             {key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask}
         )
-        link = write_link(request, token, feed, tasks, links, forges, read, store)
+        link = write_link(request, token, feed, tasks, links, pulls, forges, read, store, read_pull)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault

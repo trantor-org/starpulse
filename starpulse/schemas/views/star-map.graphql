@@ -30,7 +30,7 @@ fragment StatusRow on MachineTask { machine id title model task state steps acti
 query StarMap {
   tasks { position items { ...StarMapCard } settled { ...Settled } milestoneDone { milestone done } archivedToday }
   board { taskPrefix roles { initial final done working ready waiting review verifying attention startable lanes } machines { ...BoardMachine }
-    layout { width height zoom states { id x y r R lines { text size y sub } } paths { source target bends { x y } } } }
+    layout { shape width height zoom states { id x y r R lines { text size y sub } } paths { source target bends { x y } } } }
 }
 
 query StarMapRows {

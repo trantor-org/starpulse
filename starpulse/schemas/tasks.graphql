@@ -54,6 +54,9 @@ type Board {
 type BoardLevel {
   lines: Int!
 
+  """The canvas shape this layout was made for: its width over its height."""
+  shape: Float!
+
   """The sky's width, in sky units."""
   width: Float!
 

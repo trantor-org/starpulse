@@ -24,7 +24,7 @@ GROW_KEEP = 0.5
 LARGEST_TEXT = 1.5
 AXIS_Y = 675
 EDGE_PAD = 10
-REFERENCE_CANVAS = (1920, 1080)
+CANVAS_SHAPES = ((1920, 1080), (1440, 1080), (1080, 1080))
 
 type State = Mapping[str, Any]
 type Pair = tuple[str, str]
@@ -381,7 +381,7 @@ class Board:
         assert best
         return best
 
-    def levels(self, canvas: tuple[float, float] = REFERENCE_CANVAS) -> list[dict[str, Any]]:
+    def levels(self, canvas: tuple[float, float]) -> list[dict[str, Any]]:
         """The Board laid out for each line count that holds, as `board.layout` carries it."""
         grids = [self.grid(True), self.grid(False)] if self.pull else [self.grid(False)]
         grown, fixed = self.choose(grids, canvas, True), self.choose(grids, canvas, False)
@@ -412,6 +412,7 @@ class Board:
             states.append({"id": sid, "x": x, "y": y, "r": laid.sunr[sid], "R": band + 6, "lines": lines})
         return {
             "lines": rows,
+            "shape": canvas[0] / canvas[1],
             "width": width,
             "height": height,
             "zoom": zoom,
@@ -480,14 +481,14 @@ _computing = threading.Lock()
 def board_layout(
     machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
-    """The Board laid out for each line count at the reference canvas, from the machines the page draws and the board's open lanes. It is worked
-    out once per version of them and held in memory; a caller during the work waits for it."""
+    """The Board laid out for each line count at each canvas shape (16:9, 4:3, 1:1), from the machines the page draws and the board's open lanes.
+    It is worked out once per version of them and held in memory; a caller during the work waits for it."""
     board = _board_of(machines, lanes)
     key = hashlib.sha256(json.dumps(board.spec, sort_keys=True, default=str).encode()).hexdigest()
     with _computing:
         if key not in _held:
             _held.clear()
-            _held[key] = board.levels()
+            _held[key] = [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
         return _held[key]
 
 

@@ -610,6 +610,7 @@ class BoardLevel(_Api):
     """The Board laid out in `lines` lines of states."""
 
     lines: int
+    shape: float = Field(..., description="The canvas shape this layout was made for: its width over its height.")
     width: float = Field(..., description="The sky's width, in sky units.")
     height: float = Field(..., description="The sky's height, in sky units.")
     zoom: float = Field(..., description="The zoom this line count holds down to.")
