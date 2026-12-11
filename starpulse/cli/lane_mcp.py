@@ -82,7 +82,9 @@ class LaneTools:
         api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
         local: Mapping[str, LocalTool] | None = None,
+        unread: bool = False,
     ) -> None:
+        self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
@@ -301,19 +303,21 @@ def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
 
 def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
     """The one server of every session: each request's tools are `make(caller, base)`, kept for the caller's next request,
-    where `base` is the address the service answers on, from the request's own socket."""
+    where `base` is the address the service answers on, from the request's own scheme and socket."""
     held: dict[tuple[Caller, str], LaneTools] = {}
     keeping = threading.Lock()
 
     async def resolve() -> LaneTools:
         request: Request = get_http_request()
         host, port = request.scope.get("server") or ("127.0.0.1", 8766)
-        key = (caller_of(request.headers), f"http://{host}:{port}")
+        key = (caller_of(request.headers), f"{request.scope['scheme']}://{host}:{port}")
         with keeping:
             if key in held:
                 return held[key]
         # off the event loop: `make` reads the board, which this very loop serves, so on the loop it waits out its timeout
         made = await anyio.to_thread.run_sync(make, *key)
+        if made.unread:
+            return made
         with keeping:
             while key not in held and len(held) >= _CALLERS:
                 del held[next(iter(held))]
@@ -545,7 +549,7 @@ def session_tools(base: str, caller: Caller, service: Mapping[str, str] = os.env
         prefix = agent_wire.graphql(server, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
     except agent_wire.CliError:
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
-        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local)
+        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local, unread=True)
     if task is not None and not (keys := native_keys(prefix)).matches(task):
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
