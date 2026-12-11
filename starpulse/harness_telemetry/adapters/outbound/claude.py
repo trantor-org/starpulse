@@ -29,7 +29,7 @@ class ClaudeHarness:
 
     def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
         agent = ["--agent", profile] if profile else []
-        return ["claude", *agent, "--remote-control", task, f"{verb} {task}"]
+        return ["claude", *agent, "--name", task, f"{verb} {task}"]
 
     def model(self, tier: str, effort: str | None) -> str:
         return self.tiers[tier].model_for(effort)
