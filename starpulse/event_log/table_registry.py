@@ -20,6 +20,7 @@ _DURABLE = (
     "tasks",
     "task_criteria",
     "task_comments",
+    "task_dependencies",
     "machine_tasks",
     "stream_events",
     "checkpoints",
@@ -105,6 +106,7 @@ READERS: dict[str, str] = {
     "tasks": "the Board and task views",
     "task_criteria": "the task view and the task actor",
     "task_comments": "the task view",
+    "task_dependencies": "the task view, the Board's ready check and the task actor",
     "machine_tasks": "the Board's lanes",
     "milestones": "the milestone views",
 }

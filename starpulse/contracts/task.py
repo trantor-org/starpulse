@@ -15,7 +15,7 @@ from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
 
-__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task"]
+__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
 
 
 class Comment(TypedDict):
@@ -81,6 +81,18 @@ class Task(BaseModel):
     comments: list[Comment]
     created_at: float
     updated_at: float
+
+
+class TaskDependency(BaseModel):
+    """One task a task waits on, as the `task_dependencies` table stores it: both ends by `id`, `n` the place in the
+    task's list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    task_id: str
+    depends_on_task_id: str
+    n: int
 
 
 #: The names a write body gives a field other than its canonical one. The ones below spell a record field in camel case.

@@ -166,6 +166,27 @@ def _differing(store: EventStore, task: str, record: Record) -> list[str]:
     return [name for name, value in seed(record, 0.0).items() if row.get(name) != value]
 
 
+def dependencies_first(records: Mapping[str, Record]) -> list[str]:
+    """The tasks of `records`, each after the tasks it waits on that `records` holds: a dependency is a row naming a task, so the
+    task it names is written first. A cycle is broken where it is met."""
+    found = {name.casefold(): name for name in records}
+    ordered: dict[str, None] = {}
+    met: set[str] = set()
+
+    def visit(task: str) -> None:
+        if task in met:
+            return
+        met.add(task)
+        for name in records[task].get("dependencies") or ():
+            if (waited := found.get(str(name).casefold())) is not None:
+                visit(waited)
+        ordered[task] = None
+
+    for task in records:
+        visit(task)
+    return list(ordered)
+
+
 def import_board(
     store: EventStore,
     records: Mapping[str, Record],
@@ -180,7 +201,8 @@ def import_board(
     for lane in lanes:
         by_task[lane[1]].append(lane)
     report = Report(tasks=len(records))
-    for task, record in records.items():
+    for task in dependencies_first(records):
+        record = records[task]
         if refusal := _refusal(record):
             report.refused[task] = refusal
             continue

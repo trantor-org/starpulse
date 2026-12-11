@@ -13,8 +13,8 @@ from sqlalchemy import JSON, Boolean, ColumnElement, Float
 
 from starpulse.contracts.tiers import DEFAULT_TIER
 from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
-from starpulse.event_log.readmodel.queries import CARD, SUMMARY
-from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.readmodel.queries import CARD, SUMMARY, dependency_keys
+from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import pull_requests, task_links
 
@@ -57,6 +57,8 @@ def _named(field: str) -> str:
         return f"coalesce({_milestone_key()}, '') AS \"milestone\""
     if field in ("state_key", "previous_key"):
         return f'{_key_of(_column(field.replace("_key", "_id")))} AS "{field}"'
+    if field == "dependencies":
+        return f'{dependency_keys(_column("uuid"))} AS "dependencies"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -64,12 +66,11 @@ def _q(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-#: Whether the Task has no dependency outside the done lanes; a dependency with no row blocks too: it is a Task the board
-#: has not imported yet.
+#: Whether the Task has no dependency outside the done lanes: each one is a Task some row holds (a foreign key), so one
+#: that is neither archived nor done blocks it.
 _UNBLOCKED = (
-    f'NOT (EXISTS (SELECT 1 FROM json_each({_T}."dependencies") AS dependency '
-    f"LEFT OUTER JOIN {_T} AS target ON {_column('id', 'target')} = dependency.value "
-    f'WHERE {_column("id", "target")} IS NULL OR target."archived" = 0 AND (target."state_id" IS NOT {_DONE})))'
+    f'NOT EXISTS (SELECT 1 FROM "{dependencies.name}" JOIN {_T} AS target ON target."id" = "{dependencies.name}"."depends_on_task_id" '
+    f'WHERE "{dependencies.name}"."task_id" = {_column("uuid")} AND target."archived" = 0 AND (target."state_id" IS NOT {_DONE}))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
 #: index `ix_tasks_live_set` on `(archived, state_id, updated_at)` serves it.
@@ -212,18 +213,15 @@ def _card_milestone(shape: Shape) -> str:
 
 def _card_dependencies(shape: Shape) -> str:
     text = "dependency.value"
-    mark = f"instr({text} || '#', '#')"
-    after = f"substr({text}, {mark} + 1)"
-    criterion = f"CASE WHEN ({after} != '' AND ({after} NOT GLOB '*[^0-9]*')) THEN CAST({after} AS INTEGER) END"
-    fixed = {"kind": "'TASK'", "criterion": criterion, "question": "NULL"}
+    fixed = {"kind": "'TASK'", "criterion": "NULL", "question": "NULL"}
 
     def part(name: str, sub: Shape | None) -> str:
-        return _card_ref(f"trim(substr({text}, 1, {mark} - 1))", sub or ()) if name == "task" else fixed[name]
+        return _card_ref(text, sub or ()) if name == "task" else fixed[name]
 
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     return (
         f'json((SELECT json_group_array({item} ORDER BY dependency."key") '
-        f"FROM json_each(coalesce({_T}.\"dependencies\", '[]')) AS dependency))"
+        f"FROM json_each({dependency_keys(_column('uuid'))}) AS dependency))"
     )
 
 
