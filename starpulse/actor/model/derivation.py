@@ -367,7 +367,7 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`. A delivering task with criteria never closes here: its pull request or an archive does. A delivered
+    sequence has no `deliver`, or its holder's session settled with its delivery never begun (no change to ship). A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
@@ -388,8 +388,10 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
-    if ships_pr and ticks:
-        return None  # a delivering task closes through its pull request: a final summary can precede the push
+    began = facts.machine_task(facts.delivery_phase, agent["id"]) if ships_pr and facts.delivery_phase else None
+    recorded = (agent.get("final_summary") or "").strip()
+    if ships_pr and ticks and (began or not recorded or not facts.settling(agent["id"])):
+        return None  # a final summary can precede the push: only a settled session that never began its delivery shipped nothing
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
 
