@@ -50,7 +50,7 @@ __all__ = ["Placed", "assembled"]
 KIND = "task"
 #: What `follow` wakes on: the rows a fold moves, and the outbox, where a machine event another process appended with no
 #: writer of this placer's waits for `place_logged` and moves no row.
-_WAKE = f"{FOLDED_ROWS}, (SELECT max(id) FROM {event_outbox.name})"
+_WAKE = f"{FOLDED_ROWS}, (SELECT max(seq) FROM {event_outbox.name})"
 _ROUTED = ("profile", "impact", "urgency", "tier")
 
 

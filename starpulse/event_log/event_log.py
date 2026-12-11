@@ -46,6 +46,7 @@ from sqlalchemy import (
     event,
     func,
     literal,
+    literal_column,
     select,
     text,
     update,
@@ -852,8 +853,10 @@ class EventLog:
 
 
 _OUTBOX_INFO = "outbox"
-#: The newest cursor the outbox ever handed out: its row is deleted at the ack, SQLite's sequence is not.
-_HEAD = f"SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = '{event_outbox.name}'"
+#: The outbox row's cursor is its `seq`; a row is deleted at the ack, so the newest cursor ever handed out is kept here.
+_MARK = "event_outbox.head"
+_MARKED = f"coalesce((SELECT cast(value AS INTEGER) FROM settings WHERE key = '{_MARK}'), 0)"
+_HEAD = f"SELECT max(coalesce((SELECT max(seq) FROM {event_outbox.name}), 0), {_MARKED})"
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:
@@ -862,12 +865,20 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     its event here lands with it or not at all."""
     statement = (
         sqlite.insert(event_outbox)
-        .values(stream=stream, event_id=key, fields=dict(fields), at=time.time())
+        .values(
+            seq=literal_column(f"(SELECT max(coalesce(max(seq), 0), {_MARKED}) + 1 FROM {event_outbox.name})"),
+            stream=stream,
+            event_id=key,
+            fields=dict(fields),
+            at=time.time(),
+        )
         .on_conflict_do_nothing()
-        .returning(event_outbox.c.id)
+        .returning(event_outbox.c.seq)
     )
     if (cursor := db.execute(statement).scalar()) is None:  # in flight already, from this event's earlier append
-        return db.execute(select(event_outbox.c.id).where(event_outbox.c.event_id == key)).scalar(), False
+        return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
+    mark = sqlite.insert(settings).values(key=_MARK, value=cursor, updated_at=time.time())
+    db.execute(mark.on_conflict_do_update(index_elements=[settings.c.key], set_={"value": cursor}))
     db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
     return cursor, True
 

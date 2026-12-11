@@ -41,18 +41,17 @@ def task_key() -> ForeignKey:
 
 
 #: Events not yet acked by JetStream: a row is written in the transaction of the state change that raised the event
-#: and deleted once the stream acked its publish, so it holds only what is in flight.
+#: and deleted once the stream acked its publish, so it holds only what is in flight. `seq` is the publish order and the
+#: cursor: `insert_event` takes the next one past every cursor it handed out, deleted rows included.
 event_outbox = Table(
     "event_outbox",
     metadata,
-    Column(
-        "id", Integer, primary_key=True, autoincrement=True
-    ),  # the readers' cursor: SQLite's AUTOINCREMENT never hands an acked row's id out again, so it only moves forward
+    uuid_id(),
+    Column("seq", Integer, nullable=False, unique=True),
     Column("stream", String, nullable=False),
     Column("event_id", String, nullable=False, unique=True),
     Column("fields", JSON, nullable=False),
     Column("at", Float, nullable=True),  # when the event was appended; a row an earlier release wrote has none
-    sqlite_autoincrement=True,
 )
 
 #: How far each reader of the log got: an integer position and, for a reader that rebuilds state, the snapshot it

@@ -26,7 +26,7 @@ from starpulse.event_log.wake import StopEvent
 
 logger = logging.getLogger(__name__)
 #: Moves when a row is written or deleted, so the drain wakes for those and no other commit.
-SIGNAL = f"SELECT count(*), coalesce(max(id), 0) FROM {event_outbox.name}"
+SIGNAL = f"SELECT count(*), coalesce(max(seq), 0) FROM {event_outbox.name}"
 _BATCH = 500
 #: Commit-to-ack seconds of each event this process published, kept in the log's state for the Page API (`outbox_metrics`).
 LATENCY_STATE = "outbox.latency."
@@ -78,13 +78,13 @@ def drain(log: EventLog, stream: Stream) -> None:
         _keep_latency(log)
 
 
-def publish_rows(stream: Stream, rows: Sequence[Row], remove: Callable[[list[int]], None]) -> None:
+def publish_rows(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str]], None]) -> None:
     """Publish `rows` in order and pass the ids of those the stream took or refused for good to `remove`, even when one raises."""
-    done: list[int] = []
+    done: list[str] = []
     try:
         for row in rows:
             body = json.dumps(
-                {"id": row.id, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
+                {"id": row.seq, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
             )
             try:
                 stream.publish(subject_of(row.stream), body.encode(), row.event_id)
@@ -105,7 +105,7 @@ def follow(log: EventLog, stream: Stream, stop: StopEvent) -> None:
 
 def pending_rows(log: EventLog) -> list:
     with log.engine.connect() as db:
-        return list(db.execute(select(event_outbox).order_by(event_outbox.c.id).limit(_BATCH)))
+        return list(db.execute(select(event_outbox).order_by(event_outbox.c.seq).limit(_BATCH)))
 
 
 def _keep_latency(log: EventLog) -> None:
@@ -117,7 +117,7 @@ def _keep_latency(log: EventLog) -> None:
             logger.warning("event outbox: the publish latency was not kept for the metric", exc_info=True)
 
 
-def _delete(log: EventLog, ids: list[int]) -> None:
+def _delete(log: EventLog, ids: list[str]) -> None:
     if ids:
         with log.engine.begin() as db:
             db.execute(delete(event_outbox).where(event_outbox.c.id.in_(ids)))
@@ -141,7 +141,7 @@ def relay(log: EventLog, stream: Stream) -> None:
                 with log.engine.connect() as db:
                     rows = list(
                         db.execute(
-                            select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.id)
+                            select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.seq)
                         )
                     )
                 publish_rows(stream, rows, lambda done: _delete(log, done))
