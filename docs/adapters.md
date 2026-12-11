@@ -73,7 +73,7 @@ A task record also carries `start_criteria`: each start-gate entry of the task's
 form (`id`, `kind`, `expr`, and `status` `met` or `unmet` where the entry holds a `met` state), never evaluated; a Done
 task's is empty. `startCriteria` carries every typed entry, `{id, kind, gate, subject, met, evidence}`: besides the
 `event` waits a `task edit --start-criteria` writes, an `operator_answer` entry a park for the operator stores (met by
-the answer comment) and a `check` entry of gate `stop` per stop condition of the task's brief. A write replaces only the
+the answer comment) and a `check` entry of gate `stop` per item under `## Stop Conditions` in the task's description. A write replaces only the
 entries of the kinds it carries, `[]` the event waits. A Waiting task waits on events: each `kind: event` entry names an event subject (`subject`), and the task actor releases the task on
 the first event of any of them (see Serving). The `[board] criteria` key is still read and does nothing.
 Each open task in the snapshot carries `workable` and `workable_since` (epoch seconds, null when not workable). A task is

@@ -1,14 +1,13 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
-import re
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.model import criteria, write_steps
+from starpulse.board.model import criteria, readable, write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
@@ -35,6 +34,7 @@ from starpulse.contracts.api.dto.requests import (
     CREATE_TEXT,
     CreateRequest,
     CreateSpec,
+    CriterionCheckRequest,
     TaskArchiveOp,
     TaskBatchRequest,
     TaskCreateOp,
@@ -54,7 +54,7 @@ from starpulse.contracts.api.dto.results import (
     TasksBatched,
 )
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.task_events import FrozenEdit
+from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -89,25 +89,6 @@ logger = logging.getLogger(__name__)
 
 
 _REF = "ref:"  # a dependency naming a sibling in the same batch create by its `ref`
-#: Sections the board writes into a description itself: never a brief field, kept when an edit renders a brief again.
-_BOARD_SECTIONS = (
-    "Needs attention",
-    "Operator decision",
-    "Start Criteria",
-    "Retired Start Criteria",
-    "Gate behind bug",
-)
-_SECTION_HEADING = re.compile(r"^## +(.*?)[ \r]*$", re.MULTILINE)
-
-
-def _board_sections(description: str, names: tuple[str, ...] = _BOARD_SECTIONS) -> str:
-    found = list(_SECTION_HEADING.finditer(description))
-    kept = [
-        description[match.start() : found[i + 1].start() if i + 1 < len(found) else len(description)].strip()
-        for i, match in enumerate(found)
-        if match[1] in names
-    ]
-    return "\n\n".join(kept)
 
 
 def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader) -> dict[str, Any]:
@@ -208,16 +189,6 @@ def _move_refused(
     return done_hint(refused, task) if closes else refused
 
 
-def _expanded_brief(changes: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
-    follows = changes.get("follows", current.get("follows")) or None
-    rendered = changes["brief"].render(follows)
-    kept = _board_sections(current.get("description") or "")
-    return {
-        **{field: value for field, value in changes.items() if field != "brief"},
-        "description": f"{rendered}\n\n{kept}" if kept else rendered,
-    }
-
-
 def _field_refusal(
     task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any], roles: StateRoles
 ) -> Refusal | None:
@@ -238,12 +209,10 @@ def _changed(
     fields: Mapping[str, Any],
     changes: Mapping[str, Any],
     current: Mapping[str, Any],
-    *,
-    brief: Any,
 ) -> dict[str, Any]:
     todo = {field: value for field, value in fields.items() if value != current[field]}
     held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
-    if brief is not None and (stops := criteria.stop_entries(brief.stop_conditions)) != held:
+    if "description" in todo and (stops := _stops(todo["description"])) != held:
         todo["startCriteria"] = stops
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
@@ -339,10 +308,6 @@ def _edited(
         write_steps.step("edit_lock")
         if (current := read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
-        if (brief := changes.get("brief")) is not None:
-            if "description" in changes:
-                raise refusal(400, {"error": "an edit names a brief or a description, not both"})
-            changes = _expanded_brief(changes, current)
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {
             field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER)
@@ -353,7 +318,6 @@ def _edited(
             fields,
             changes,
             current,
-            brief=brief,
         )
         comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if asked is None and request_to is not None:
@@ -409,7 +373,7 @@ def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
 
 def _freeze_requested(
     task: str,
-    freeze: FrozenEdit | None,
+    freeze: FrozenRequest | None,
     who: Who,
     feed: BoardFeed,
     edit: TaskEditor,
@@ -463,13 +427,18 @@ def _retired(task: str, retire: TaskRetirer) -> Retired:
     return Retired(task=task)
 
 
+def _stops(description: str) -> list[dict[str, Any]]:
+    """The `stop` Start Criteria a description's `## Stop Conditions` items name."""
+    return criteria.stop_entries(readable.section_items(description, "Stop Conditions"))
+
+
 def _create_details(request: CreateSpec) -> dict[str, Any]:
     """The filled details of a create, as the board's writer takes them."""
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
     details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
-    details["description"] = request.brief.render(request.follows)
-    details["startCriteria"] = criteria.stop_entries(request.brief.stop_conditions)
+    details["description"] = request.description
+    details["startCriteria"] = _stops(request.description)
     if request.members:
         details["members"] = request.members
     if "definitionOfDone" in details:
@@ -703,6 +672,25 @@ def write_tasks(
 def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
     return _patch(request, task, onto)
+
+
+@with_request(CriterionCheckRequest, "Checking a criterion")
+def check_criterion(request: CriterionCheckRequest, task: str, n: str, onto: Onto) -> BaseModel:
+    """Check criterion `n` of `task` as `PATCH /api/tasks/{id}/criteria/{n}` says: the edit of the whole list over the
+    list as it is now, with the evidence as the edit's comment."""
+    if (current := onto.board.read(task)) is None:
+        raise refusal(404, {"error": f"{task} has no record to read"})
+    held = current.get("acceptanceCriteria") or []
+    if not n.isdecimal() or not 1 <= int(n) <= len(held):
+        raise refusal(404, {"error": f"{task} has no acceptance criterion {n}: it has {len(held)}"})
+    changed = [{**item, "checked": request.checked} if place == int(n) else item for place, item in enumerate(held, 1)]
+    patch = TaskPatchRequest(
+        base={"acceptanceCriteria": held},
+        changes={"acceptanceCriteria": changed},
+        comment=request.evidence,
+        **request.model_dump(include={"actor", "session", "harness"}),
+    )
+    return _patched(patch, task, onto)
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")

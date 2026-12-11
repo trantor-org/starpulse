@@ -14,11 +14,10 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
-from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
+from starpulse.contracts.task_events import FrozenEdit, FrozenRequest, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
@@ -96,7 +95,6 @@ class _Fields(TypedDict, total=False):
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]
     members: dict[str, MemberKindSize]
-    frozen: FrozenEdit | None
 
 
 class EditBase(_Fields, total=False):
@@ -106,6 +104,7 @@ class EditBase(_Fields, total=False):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: str
     documentation: list[str]
+    frozen: FrozenEdit | None
 
 
 class Changes(_Fields, total=False):
@@ -116,10 +115,10 @@ class Changes(_Fields, total=False):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: Title
     documentation: list[DocLink] | None
-    brief: Brief
     appendNotes: str
     planReason: str
     answer: OperatorAnswer
+    frozen: FrozenRequest | None
 
 
 @with_config(ConfigDict(extra="forbid"))

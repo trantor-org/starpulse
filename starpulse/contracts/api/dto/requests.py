@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     AfterValidator,
     Field,
+    StrictBool,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -13,7 +14,6 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
-from starpulse.contracts.api.dto.brief import Brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
@@ -150,6 +150,14 @@ class TaskPatchRequest(_Writer):
         return self
 
 
+class CriterionCheckRequest(_Writer):
+    """`PATCH /api/tasks/{id}/criteria/{n}`: check acceptance criterion `n` (or uncheck it, `checked: false`) in one write
+    that records the `evidence` it holds, as the task comment: the command run and its result."""
+
+    checked: StrictBool = True
+    evidence: NonBlank
+
+
 class TaskDeleteRequest(_Writer):
     """`DELETE /api/tasks/{id}`: archive the task, recording `reason` when it is not blank; the body is optional."""
 
@@ -172,7 +180,10 @@ class CreateSpec(_Request):
 
     ref: str | None = None
     title: Title
-    brief: Brief
+    description: str = Field(
+        description="The task's description as Markdown. The board's guard policy refuses one off its description "
+        "template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria.",
+    )
     notes: str | None = None
     priority: str | None = None
     impact: str | None = None

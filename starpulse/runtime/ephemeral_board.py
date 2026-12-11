@@ -15,16 +15,34 @@ from typing import Any
 
 from starpulse.runtime.write_instance import WriteInstance, write_instance
 
-#: The brief a seed with none of its own is created from: a create takes a typed brief, never a description.
-DEFAULT_BRIEF = {
-    "outcome": "A seeded task exists.",
-    "why": "A test or evaluation needs a task on a board.",
-    "current_state": "The board holds no such task.",
-    "scope": ["Open the seeded task"],
-    "out_of_scope": ["Anything beyond the seed"],
-    "blast_radius": {"reach": 0, "data": 0, "undo": 0, "detect": 0, "note": "A scratch board."},
-    "stop_conditions": ["The board refuses the seed: report the reason"],
-}
+#: The description a seed with none of its own is created from.
+DEFAULT_DESCRIPTION = """## Outcome
+
+A seeded task exists.
+
+## Why
+
+A test or evaluation needs a task on a board.
+
+## Current State
+
+The board holds no such task.
+
+## Scope
+
+- Open the seeded task
+
+## Out of Scope
+
+- Anything beyond the seed
+
+## Blast Radius
+
+reach 0 · data 0 · undo 0 · detect 0. A scratch board.
+
+## Stop Conditions
+
+- The board refuses the seed: report the reason"""
 
 #: The config a board with no `starpulse.toml` of its own is served from: the default machine, the board at `board/`.
 DEFAULT_CONFIG = '[board]\npath = "board"\n'
@@ -36,21 +54,21 @@ class EphemeralBoardError(RuntimeError):
 
 @dataclass(frozen=True)
 class TaskSeed:
-    """One task to open: its title and, optionally, its brief, criteria and labels.
+    """One task to open: its title and, optionally, its description, criteria and labels.
 
-    `brief` is the typed description a create takes (`DEFAULT_BRIEF` when none). `fields` is any other field of the
+    `description` is the Markdown a create takes (`DEFAULT_DESCRIPTION` when none). `fields` is any other field of the
     `POST /api/tasks` body (`{"status": "ready"}`).
     """
 
     title: str
-    brief: dict | None = None
+    description: str | None = None
     criteria: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
     fields: Mapping[str, Any] = field(default_factory=dict)
 
     def body(self) -> dict[str, Any]:
         lists = {"acceptanceCriteria": list(self.criteria), "labels": list(self.labels)}
-        return {"brief": self.brief or DEFAULT_BRIEF, **lists, **self.fields}
+        return {"description": self.description or DEFAULT_DESCRIPTION, **lists, **self.fields}
 
 
 @dataclass(frozen=True)

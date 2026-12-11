@@ -3,6 +3,7 @@
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
+- `PATCH /api/tasks/{id}/criteria/{n}` checks one acceptance criterion with its evidence.
 """
 
 from collections.abc import Sequence
@@ -13,6 +14,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
+    CriterionCheckRequest,
     TaskBatchRequest,
     TaskDeleteRequest,
     TaskPatchRequest,
@@ -24,6 +26,7 @@ from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
     Onto,
+    check_criterion,
     create_task,
     delete_task,
     patch_task,
@@ -99,6 +102,25 @@ def routes(api: Api) -> list[ApiRoute]:
                 ),
             ),
             op=Op("Start a session on a task and pin it as the holder", BODIES["start"], TaskStartRequest),
+        ),
+        WriteRoute(
+            "/tasks/{id:path}/criteria/{n}",
+            ("PATCH",),
+            returned(
+                "criterion_check",
+                lambda request: check_criterion(
+                    client(request),
+                    whole(request),
+                    feed.locate(request.path_params["id"])[0],
+                    request.path_params["n"],
+                    onto,
+                ),
+            ),
+            op=Op(
+                "Check acceptance criterion n of a task, or uncheck it, with the evidence it holds as the task comment",
+                BODIES["criterion_check"],
+                CriterionCheckRequest,
+            ),
         ),
         WriteRoute(
             "/tasks",

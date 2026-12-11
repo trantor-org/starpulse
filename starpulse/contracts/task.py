@@ -79,10 +79,8 @@ class Task(BaseModel):
     updated_at: float
 
 
-#: The names a write body gives a field other than its canonical one. `brief` is the input alias of `description`: a
-#: create or an edit takes the typed brief, and the board stores the description it renders to.
+#: The names a write body gives a field other than its canonical one. The ones below spell a record field in camel case.
 _WRITE = {
-    "brief": "description",
     "finalSummary": "final_summary",
     "needsAttention": "needs_attention",
     "adrNeeded": "adr_needed",
@@ -156,11 +154,9 @@ EXTRA: dict[str, frozenset[str]] = {
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria
-#: as text where the record holds items, and a create or an edit takes the typed brief where the record holds the
-#: description it renders to. An Event holds both criteria lists as one list tagged by kind, with evidence, and a comment
-#: with the stamp its task file showed.
+#: as text where the record holds items. An Event holds both criteria lists as one list tagged by kind, with evidence,
+#: and a comment with the stamp its task file showed.
 FORMS: dict[str, frozenset[str]] = {
-    "create": frozenset({"brief", "acceptanceCriteria", "definitionOfDone"}),
-    "edit": frozenset({"brief"}),
+    "create": frozenset({"acceptanceCriteria", "definitionOfDone"}),
     "event": frozenset({"criteria", "comments"}),
 }

@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{id}/criteria/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Check acceptance criterion n of a task, or uncheck it, with the evidence it holds as the task comment */
+        patch: operations["patch_api_tasks_id_criteria_n"];
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -879,17 +896,6 @@ export interface components {
             refuse?: components["schemas"]["Refusal"] | null;
         };
         /**
-         * BlastRadius
-         * @description The four scores, each 0 to 3, and the sentence on the worst axis.
-         */
-        BlastRadius: {
-            reach: number;
-            data: number;
-            undo: number;
-            detect: number;
-            note: string;
-        };
-        /**
          * Board
          * @description How long each view keeps a Done card; a write names only the views and fields that change.
          */
@@ -948,29 +954,6 @@ export interface components {
             y: number;
             /** @description True for the task count's line, false for a name's. */
             sub: boolean;
-        };
-        /**
-         * Brief
-         * @description A task's description as fields; `rollback` is required when `blast_radius.undo` is 2 or more.
-         */
-        Brief: {
-            outcome: string;
-            why: string;
-            current_state: string;
-            scope: string[];
-            out_of_scope: string[];
-            blast_radius: components["schemas"]["BlastRadius"];
-            stop_conditions: string[];
-            /** @default null */
-            rollback?: string | null;
-            /** @default null */
-            terms?: components["schemas"]["Term"][] | null;
-            /** @default null */
-            example?: string | null;
-            /** @default null */
-            open_questions?: string[] | null;
-            /** @default null */
-            cited?: string[] | null;
         };
         /**
          * ChecklistItem
@@ -1114,7 +1097,8 @@ export interface components {
             /** @default null */
             ref?: string | null;
             title: string;
-            brief: components["schemas"]["Brief"];
+            /** @description The task's description as Markdown. The board's guard policy refuses one off its description template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria. */
+            description: string;
             /** @default null */
             notes?: string | null;
             /** @default null */
@@ -1230,6 +1214,22 @@ export interface components {
             at: number;
             /** @description The session `created_by` names, else the actor that made the task. */
             by: string;
+        };
+        /**
+         * CriterionCheckRequest
+         * @description `PATCH /api/tasks/{id}/criteria/{n}`: check acceptance criterion `n` (or uncheck it, `checked: false`) in one write
+         *     that records the `evidence` it holds, as the task comment: the command run and its result.
+         */
+        CriterionCheckRequest: {
+            /** @default null */
+            actor?: string | null;
+            /** @default null */
+            session?: string | null;
+            /** @default null */
+            harness?: components["schemas"]["Harness"] | null;
+            /** @default true */
+            checked?: boolean;
+            evidence: string;
         };
         /**
          * Cue
@@ -1522,9 +1522,9 @@ export interface components {
             members?: {
                 [key: string]: components["schemas"]["MemberKindSize"];
             };
-            frozen?: components["schemas"]["FrozenEdit"] | null;
             title?: string;
             documentation?: string[];
+            frozen?: components["schemas"]["FrozenEdit"] | null;
         };
         /**
          * Edited
@@ -1621,6 +1621,13 @@ export interface components {
         FrozenEdit: {
             by?: string | null;
             at?: string | number | null;
+            reason?: string | null;
+        };
+        /**
+         * FrozenRequest
+         * @description What a freeze request names: why. Who and when the task actor records.
+         */
+        FrozenRequest: {
             reason?: string | null;
         };
         /**
@@ -4307,13 +4314,12 @@ export interface components {
             members?: {
                 [key: string]: components["schemas"]["MemberKindSize"];
             };
-            frozen?: components["schemas"]["FrozenEdit"] | null;
             title?: string;
             documentation?: string[] | null;
-            brief?: components["schemas"]["Brief"];
             appendNotes?: string;
             planReason?: string;
             answer?: components["schemas"]["OperatorAnswer"];
+            frozen?: components["schemas"]["FrozenRequest"] | null;
             /** @constant */
             archived?: false;
             /** @constant */
@@ -4329,7 +4335,8 @@ export interface components {
             /** @default null */
             ref?: string | null;
             title: string;
-            brief: components["schemas"]["Brief"];
+            /** @description The task's description as Markdown. The board's guard policy refuses one off its description template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria. */
+            description: string;
             /** @default null */
             notes?: string | null;
             /** @default null */
@@ -4641,11 +4648,6 @@ export interface components {
         TasksBatched: {
             results: (components["schemas"]["Created"] | components["schemas"]["Edited"] | components["schemas"]["Archived"] | components["schemas"]["Dispatched"] | components["schemas"]["Parked"] | components["schemas"]["FreezeRequested"] | components["schemas"]["Restored"] | components["schemas"]["Retired"] | components["schemas"]["Completed"] | components["schemas"]["Reopened"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"] | components["schemas"]["SkillRefusal"] | components["schemas"]["ApiError"])[];
         };
-        /** Term */
-        Term: {
-            term: string;
-            meaning: string;
-        };
         /**
          * Theme
          * @description The color pack and background every device draws in, built in or imported; a write names only the fields that
@@ -4909,14 +4911,12 @@ export type Awaiting = components['schemas']['Awaiting'];
 export type BadGateway = components['schemas']['BadGateway'];
 export type BadRequest = components['schemas']['BadRequest'];
 export type Binding = components['schemas']['Binding'];
-export type BlastRadius = components['schemas']['BlastRadius'];
 export type Board = components['schemas']['Board'];
 export type BoardLevel = components['schemas']['BoardLevel'];
 export type BoardPlace = components['schemas']['BoardPlace'];
 export type BoardPoint = components['schemas']['BoardPoint'];
 export type BoardRoute = components['schemas']['BoardRoute'];
 export type BoardSunLine = components['schemas']['BoardSunLine'];
-export type Brief = components['schemas']['Brief'];
 export type ChecklistItem = components['schemas']['ChecklistItem'];
 export type Cite = components['schemas']['Cite'];
 export type ClaimRelease = components['schemas']['ClaimRelease'];
@@ -4933,6 +4933,7 @@ export type CreateMilestoneOp = components['schemas']['CreateMilestoneOp'];
 export type CreateRequest = components['schemas']['CreateRequest'];
 export type Created = components['schemas']['Created'];
 export type Creation = components['schemas']['Creation'];
+export type CriterionCheckRequest = components['schemas']['CriterionCheckRequest'];
 export type Cue = components['schemas']['Cue'];
 export type DagBody = components['schemas']['DagBody'];
 export type Dependency = components['schemas']['Dependency'];
@@ -4958,6 +4959,7 @@ export type Forbidden = components['schemas']['Forbidden'];
 export type FreezeRequested = components['schemas']['FreezeRequested'];
 export type Frozen = components['schemas']['Frozen'];
 export type FrozenEdit = components['schemas']['FrozenEdit'];
+export type FrozenRequest = components['schemas']['FrozenRequest'];
 export type GraphBoard = components['schemas']['GraphBoard'];
 export type GraphMachine = components['schemas']['GraphMachine'];
 export type GraphMachineEvent = components['schemas']['GraphMachineEvent'];
@@ -5115,7 +5117,6 @@ export type TaskSession = components['schemas']['TaskSession'];
 export type TaskSkill = components['schemas']['TaskSkill'];
 export type TaskStartRequest = components['schemas']['TaskStartRequest'];
 export type TasksBatched = components['schemas']['TasksBatched'];
-export type Term = components['schemas']['Term'];
 export type Theme = components['schemas']['Theme'];
 export type Tie = components['schemas']['Tie'];
 export type TooLarge = components['schemas']['TooLarge'];
@@ -5359,6 +5360,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description A refusal */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                };
+            };
+            /** @description A refusal */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unauthorized"];
+                };
+            };
+            /** @description A refusal */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Forbidden"];
+                };
+            };
+            /** @description A refusal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFound"];
+                };
+            };
+            /** @description A refusal */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                };
+            };
+            /** @description A refusal */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TooLarge"];
+                };
+            };
+            /** @description A refusal */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnsupportedMedia"];
+                };
+            };
+            /** @description A refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unprocessable"];
+                };
+            };
+            /** @description A refusal */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unimplemented"];
+                };
+            };
+            /** @description A refusal */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BadGateway"];
+                };
+            };
+            /** @description A refusal */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unavailable"];
+                };
+            };
+        };
+    };
+    patch_api_tasks_id_criteria_n: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The task's key, an alias it carries or its UUID. */
+                id: string;
+                /** @description The task's key, an alias it carries or its UUID. */
+                n: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriterionCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Edited"];
                 };
             };
             /** @description A refusal */

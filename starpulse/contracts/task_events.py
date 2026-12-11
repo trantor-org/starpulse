@@ -11,7 +11,7 @@ from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.tiers import Tier
 
-__all__ = ["PAYLOADS", "FrozenEdit", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
+__all__ = ["PAYLOADS", "FrozenEdit", "FrozenRequest", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
 
 _STRICT = ConfigDict(extra="forbid")
 
@@ -22,6 +22,13 @@ class FrozenEdit(TypedDict, total=False):
     __pydantic_config__ = _STRICT  # type: ignore[misc]  # pydantic reads it off a TypedDict
     by: str | None
     at: str | float | None
+    reason: str | None
+
+
+@with_config(_STRICT)
+class FrozenRequest(TypedDict, total=False):
+    """What a freeze request names: why. Who and when the task actor records."""
+
     reason: str | None
 
 

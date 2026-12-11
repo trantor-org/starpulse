@@ -5,39 +5,46 @@ from collections.abc import Callable
 from typing import Any
 
 from starpulse.board import Board
-from starpulse.contracts.api.dto.brief import Brief
 
 logger = logging.getLogger(__name__)
 
 
 def owner_creator(board: Board, actor: str) -> Callable[[str, str], str | None]:
     """The writer that files the owner of the incident `source` under `title` and answers its id, or None when the board
-    refuses: the owner reads as `Brief` renders it, in the `@agent-standard-high` profile, labelled `incident`."""
+    refuses: the owner reads as the description template has it, in the `@agent-standard-high` profile, labelled `incident`."""
 
     def create(title: str, source: str) -> str | None:
-        brief = Brief.model_validate(
-            {
-                "outcome": f"What `{source}` broke is back to a working state.",
-                "why": "A session found a fault that blocks others; sessions it blocks wait on this task.",
-                "current_state": f"The fault is open under `{source}`.",
-                "scope": [
-                    "Restore service, or file the task that does.",
-                    "File leftover work as a task with `--follows` naming this one and a `demand-failure` or "
-                    "`demand-emergent` label, never as its dependency or criterion.",
-                ],
-                "out_of_scope": ["Fully resolving the fault.", "Work the fault does not block."],
-                "blast_radius": {
-                    "reach": 1,
-                    "data": 0,
-                    "undo": 0,
-                    "detect": 0,
-                    "note": "Sessions the fault blocks stay waiting.",
-                },
-                "stop_conditions": ["The cause lies outside this network."],
-            }
-        )
+        description = f"""## Outcome
+
+What `{source}` broke is back to a working state.
+
+## Why
+
+A session found a fault that blocks others; sessions it blocks wait on this task.
+
+## Current State
+
+The fault is open under `{source}`.
+
+## Scope
+
+- Restore service, or file the task that does.
+- File leftover work as a task with `--follows` naming this one and a `demand-failure` or `demand-emergent` label, never as its dependency or criterion.
+
+## Out of Scope
+
+- Fully resolving the fault.
+- Work the fault does not block.
+
+## Blast Radius
+
+reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
+
+## Stop Conditions
+
+- The cause lies outside this network."""
         details: dict[str, Any] = {
-            "description": brief.render(None),
+            "description": description,
             "profile": "@agent-standard-high",
             "labels": ["incident"],
             "type": "bug",

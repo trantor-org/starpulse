@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Template", "broken", "parse"]
+__all__ = ["Template", "broken", "parse", "section_items"]
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^## +(\S.*?) *$")
@@ -275,6 +275,12 @@ def _radius(template: Template, found: list[_Section]) -> str:
     if int(scores.group(3)) >= radius.rollback_at and radius.rollback not in by_name:
         return f"`undo` is {scores.group(3)}, so a `{radius.rollback}` section is required (line {first[0]})"
     return ""
+
+
+def section_items(body: str, heading: str) -> list[str]:
+    """The paragraphs and list items under the `## ` section `heading` of the description in `body`; none when it has none."""
+    _, found = _sections(description(body))
+    return [text for section in found if section.name == heading for _, text in _blocks(_prose(section))]
 
 
 def broken(template: Template, body: str) -> str:

@@ -83,6 +83,7 @@ BODIES: dict[str, Any] = {
     | FreezeRequested
     | Dispatched
     | ApiError,
+    "criterion_check": Edited | StaleEdit | ApiError,
     "task_delete": Archived | ApiError,
     "milestones": Milestones | ApiError,
     "milestone": MilestoneRecord | ApiError,
