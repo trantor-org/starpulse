@@ -47,6 +47,10 @@ CLASSES: dict[str, str] = {
     **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
 }
 
+#: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other
+#: table naming one is in `readmodel.retention.naming_task`.
+TASK_KEPT: dict[str, str] = {}
+
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
 UNREAD_VIEWS = frozenset({"counted_steps", "steps"})

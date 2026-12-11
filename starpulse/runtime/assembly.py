@@ -34,6 +34,7 @@ lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
 lazy from starpulse.bridge.intake import STREAM, Intake
 lazy from starpulse.bridge.metrics import ConsumerLag
+lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
@@ -248,3 +249,11 @@ def intake_metrics(config: Any) -> Callable[[], str]:
     from the NATS server at each scrape, so a consumer of any adapter is on it, and empty while the server does not answer."""
     stream = Intake(f"nats://127.0.0.1:{config.bridge.port}")
     return ConsumerLag((STREAM, stream, stream.consumers), kind="intake").exposition
+
+
+def prune_done(log: EventLog, config: Config, base: Path) -> int:
+    """One pass of the retention prune: each task Done 30 days ago with every row naming it, and each pull request closed
+    that long ago that no task links; the number of those it pruned."""
+    pruned = retention.prune(log.engine, declared(config, base)[0].roles.done)
+    logger.info("Retention: pruned %d tasks and pull requests", pruned)
+    return pruned
