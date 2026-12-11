@@ -20,7 +20,6 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
-    literal_column,
     text,
 )
 
@@ -39,17 +38,6 @@ def task_key() -> ForeignKey:
     """The key a table that holds a task's id declares: its rows go with the task's row. It is checked at the commit, so
     a Task that takes its UUID late moves its rows to it before the row under it is written."""
     return ForeignKey("tasks.uuid", ondelete="CASCADE", deferrable=True, initially="DEFERRED")
-
-
-def seq_column(table: str) -> Column:
-    """A table's position: unique, and each new row takes the next one, SQLite having one writer."""
-    return Column(
-        "seq",
-        Integer,
-        nullable=False,
-        unique=True,
-        default=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {table})"),
-    )
 
 
 #: Events not yet acked by JetStream: a row is written in the transaction of the state change that raised the event
@@ -112,24 +100,6 @@ worker_state = Table(
     Column("state", JSON, nullable=False),
     Column("version", Integer, nullable=False),
     Column("updated_at", Float, nullable=False),
-)
-
-#: The scheduler's retired run ledger, classed dead: nothing writes or reads it, since a run is a `/metrics` observation
-#: and admission prices a task by its prior. The release after the one that stopped using it drops it.
-scheduler_runs = Table(
-    "scheduler_runs",
-    metadata,
-    uuid_id(),
-    seq_column("scheduler_runs"),
-    Column("tier", String, nullable=False),
-    Column("points", Integer, nullable=False),
-    Column("outcome", String, nullable=False),
-    Column("duration_s", Float, nullable=False),
-    Column("peak", JSON, nullable=False),
-    Column("recorded_at", Float, nullable=False),
-    Column("task_id", String, task_key(), nullable=False),
-    Index("ix_scheduler_runs_tier_points", "tier", "points"),
-    Index("ix_scheduler_runs_task_id", "task_id"),
 )
 
 #: The native board's retired tasks: a finished task's file taken off the board, so its reads and numbering scan fewer
