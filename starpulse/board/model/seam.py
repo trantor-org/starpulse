@@ -304,7 +304,6 @@ class Attacher(Protocol):
         /,
         *,
         drawn: Mapping[str, dict] | None = None,
-        docs: bool = False,
     ) -> None: ...
 
 
@@ -386,7 +385,7 @@ class Board:
     move_doc: DocMover
     """Moves an open doc to another folder under the board's docs."""
     attach: Attacher
-    """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index, docs=True)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction. `docs` imports the doc files on disk into the index and warms the parsed-doc cache, so only the child that serves doc reads sets it."""
+    """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction."""
     reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext
     """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all; the default reads each on its own."""
     remember: TaskRememberer | None = None

@@ -7325,10 +7325,34 @@
       },
       "DocCreateRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
+        "description": "`POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and\none owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.",
         "properties": {
           "title": {
             "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the task that owns the doc, such as `TASK-12`; name this or `milestone`."
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the milestone that owns the doc, such as `m-3`; name this or `task`."
           },
           "type": {
             "anyOf": [
@@ -7480,6 +7504,30 @@
             "description": "The doc was archived: read from the archive, off the open ones.",
             "type": "boolean"
           },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the task that owns the doc, null for a milestone's doc."
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the milestone that owns the doc, null for a task's doc."
+          },
           "body": {
             "type": "string"
           }
@@ -7534,6 +7582,30 @@
             "default": false,
             "description": "The doc was archived: read from the archive, off the open ones.",
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the task that owns the doc, null for a milestone's doc."
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The key of the milestone that owns the doc, null for a task's doc."
           }
         },
         "required": [
@@ -10899,20 +10971,6 @@
             ],
             "default": null
           },
-          "specs": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "adrs": {
             "anyOf": [
               {
@@ -11023,20 +11081,6 @@
             ],
             "default": null
           },
-          "specs": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "adrs": {
             "anyOf": [
               {
@@ -11080,13 +11124,6 @@
           "outcome": {
             "default": null,
             "type": "string"
-          },
-          "specs": {
-            "default": null,
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "adrs": {
             "default": null,

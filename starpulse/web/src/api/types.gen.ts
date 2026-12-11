@@ -1320,10 +1320,21 @@ export interface components {
         };
         /**
          * DocCreateRequest
-         * @description `POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.
+         * @description `POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
+         *     one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type.
          */
         DocCreateRequest: {
             title: string;
+            /**
+             * @description The key of the task that owns the doc, such as `TASK-12`; name this or `milestone`.
+             * @default null
+             */
+            task?: string | null;
+            /**
+             * @description The key of the milestone that owns the doc, such as `m-3`; name this or `task`.
+             * @default null
+             */
+            milestone?: string | null;
             /** @default null */
             type?: string | null;
             /** @default null */
@@ -1388,6 +1399,16 @@ export interface components {
              * @default false
              */
             archived?: boolean;
+            /**
+             * @description The key of the task that owns the doc, null for a milestone's doc.
+             * @default null
+             */
+            task?: string | null;
+            /**
+             * @description The key of the milestone that owns the doc, null for a task's doc.
+             * @default null
+             */
+            milestone?: string | null;
             body: string;
         };
         /**
@@ -1411,6 +1432,16 @@ export interface components {
              * @default false
              */
             archived?: boolean;
+            /**
+             * @description The key of the task that owns the doc, null for a milestone's doc.
+             * @default null
+             */
+            task?: string | null;
+            /**
+             * @description The key of the milestone that owns the doc, null for a task's doc.
+             * @default null
+             */
+            milestone?: string | null;
         };
         /**
          * Docs
@@ -2540,8 +2571,6 @@ export interface components {
             /** @default null */
             outcome?: string | null;
             /** @default null */
-            specs?: string[] | null;
-            /** @default null */
             adrs?: string[] | null;
             /** @default null */
             retro?: string | null;
@@ -2572,8 +2601,6 @@ export interface components {
             /** @default null */
             outcome?: string | null;
             /** @default null */
-            specs?: string[] | null;
-            /** @default null */
             adrs?: string[] | null;
             /** @default null */
             retro?: string | null;
@@ -2587,8 +2614,6 @@ export interface components {
             title?: string;
             /** @default null */
             outcome?: string;
-            /** @default null */
-            specs?: string[];
             /** @default null */
             adrs?: string[];
             /** @default null */

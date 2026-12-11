@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -28,7 +28,7 @@ import yaml
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_doc_import, native_docs, stored_milestones
+from starpulse.board.adapters import item_uuid, native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
@@ -78,7 +78,7 @@ from starpulse.board.model.seam import (
     lane_request,
 )
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.doc_links import upcast
+from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import TIERS, implied_tier
 from starpulse.event_log.migration_steps import RETIRED
@@ -1051,15 +1051,15 @@ def _unlinked(changes: Mapping[str, Any]) -> Mapping[str, Any]:
     return changes
 
 
-def _doc_linker(index: DocIndex) -> _Linker:
-    """`changes` with its `documentation` list as `native_docs.linked` stores it; an id no doc has, or an entry that is
-    a JSON object or array (a command's reply), raises ValueError."""
+def _doc_linker() -> _Linker:
+    """`changes` with its `documentation` list as `native_docs.linked` stores it; an entry that names a doc, which its
+    owner holds, or is a JSON object or array (a command's reply), raises ValueError."""
 
     def link(changes: Mapping[str, Any]) -> Mapping[str, Any]:
         listed = changes.get("documentation")
         if not isinstance(listed, list) or not all(isinstance(item, str) for item in listed):
             return changes  # `_set_front` refuses a value that is not a list of text
-        return {**changes, "documentation": native_docs.linked(index, "documentation", listed)}
+        return {**changes, "documentation": native_docs.linked("documentation", listed)}
 
     return link
 
@@ -1690,7 +1690,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     root = base / str(settings.get("path", DEFAULT_PATH))
     _create(root, base.resolve().name)
     docs_index = index_of(root)
-    link = _doc_linker(docs_index)
+    link = _doc_linker()
     restore_doc = native_docs.restorer(root, docs_index)
     migrations: Mapping[str, str] = {}
     states: Mapping[str, Mapping[str, Any]] = {}
@@ -1736,9 +1736,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "assign": assign,
             "create": _creator(shelf, config, retired, gate, link, bool(settings.get("cohort_milestone"))),
             "prime": lambda: _next_id(view, config.prefix, retired),
-            "read": _served(view, spelled, roles.done, archived=False, waiting=roles.waiting),
-            "read_archived": _served(view, spelled, roles.done, archived=True),
-            "reading": view.reading,
+            "read": _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting),
+            "read_archived": _served(view, docs_index, spelled, roles.done, archived=True),
+            "reading": _reading(view, docs_index),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
             "archive": _archiver(shelf, gate),
@@ -1755,8 +1755,8 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "move_doc": native_docs.mover(root, docs_index),
             "milestones": stored_milestones.lister(stored),
             "read_milestone": stored_milestones.reader(stored),
-            "create_milestone": stored_milestones.creator(stored, root),
-            "edit_milestone": stored_milestones.editor(stored, root),
+            "create_milestone": stored_milestones.creator(stored),
+            "edit_milestone": stored_milestones.editor(stored),
             "archive_milestone": stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names)),
             "restore_milestone": stored_milestones.restorer(stored, restore_doc),
         }
@@ -1776,12 +1776,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         log: EventLog,
         *,
         drawn: Mapping[str, dict] | None = None,
-        docs: bool = False,
     ) -> None:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
-        if docs:  # a doc file added on disk since the last start gets its row
-            native_doc_import.import_files(root, docs_index)
         history.attach(log.engine, drawn=drawn)
         view.attach(log.engine)
         prime()  # the first id read searches every retired text: no create waits on it
@@ -1918,15 +1915,27 @@ def _state_from(view: TaskView) -> Callable[[str], str | None]:
     return state
 
 
+def _reading(view: TaskView, docs: DocIndex) -> Callable[[Collection[str]], AbstractContextManager[Any]]:
+    """The block in which a read of the tasks named takes their rows and their owned docs each from one read of them all."""
+
+    @contextmanager
+    def reading(tasks: Collection[str]) -> Generator[None]:
+        with view.reading(tasks), docs.reading(tasks):
+            yield
+
+    return reading
+
+
 def _served(
     view: TaskView,
+    docs: DocIndex,
     spelled: Mapping[str, str],
     done: str | None,
     *,
     archived: bool,
     waiting: str | None = None,
 ) -> TaskReader:
-    """A board reader of a task's History record; the archived reader answers any task, the live one an unarchived task or
+    """A board reader of a task's History record, its `documentation` the docs it owns then its links that name none; the archived reader answers any task, the live one an unarchived task or
     an archived Done one, which the board keeps readable.
     A Done or archived task has nothing left to start, and a task outside Waiting no event wait."""
 
@@ -1937,6 +1946,10 @@ def _served(
         if not archived and row["archived"] and lane != done:
             return None
         record = _record_from(row, spelled)
+        record["documentation"] = [
+            *docs.owned_by(row["id"], row["uuid"]),
+            *(link for link in record["documentation"] if not doc_id(link)),
+        ]
         return {**record, "start_criteria": [] if archived else _live_criteria(record, lane, done, waiting)}
 
     return read

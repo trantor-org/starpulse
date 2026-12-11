@@ -1,4 +1,5 @@
-"""Doc records on the native board: Backlog.md's `docs/**/doc-N - slug.<extension>` files, found through the doc index.
+"""Doc records on the native board: Backlog.md's `docs/**/doc-N - slug.<extension>` files, found through the `documents` rows.
+Each doc is owned by one task or one milestone, which a create names and which never changes.
 
 A Markdown file holds `id`, `title`, `type`, `created_date` and `updated_date` in its front matter and the doc's text after
 it; a file of any other type holds the content alone, and its title and type live in its index row. Folders under `docs/`
@@ -34,10 +35,10 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.doc_links import doc_id, doc_link, upcast
+from starpulse.contracts.doc_types import TYPES as _TYPES
 from starpulse.yaml_load import load_yaml
 
-_TYPES = ("specification", "guide", "readme", "postmortem", "other")
-_CREATE = {"type", "folder", "body", "extension"}
+_CREATE = {"type", "folder", "body", "extension", "task", "milestone"}
 _EDIT = {"title", "type", "body"}
 _FOLDER = re.compile(r"[\w -]+(/[\w -]+)*")
 
@@ -144,7 +145,9 @@ def counts(index: DocIndex) -> Counter[str]:
     return by_type
 
 
-def _record(prefix: str, path: Path, frontmatter: dict, archived: bool = False) -> dict[str, Any]:
+def _record(
+    prefix: str, path: Path, frontmatter: dict, archived: bool = False, entry: Entry | None = None
+) -> dict[str, Any]:
     return {
         "id": str(frontmatter["id"]).strip(),
         "uuid": str(frontmatter.get("uuid") or ""),
@@ -155,16 +158,17 @@ def _record(prefix: str, path: Path, frontmatter: dict, archived: bool = False) 
         "updated_date": str(frontmatter.get("updated_date") or ""),
         "path": str(path).removeprefix(prefix),
         "archived": archived,
+        "task": entry.task if entry else None,
+        "milestone": entry.milestone if entry else None,
     }
 
 
-def linked(index: DocIndex, field: str, entries: list[str]) -> list[str]:
-    """The links a task or milestone list `field` holds, each naming a board doc stored as its id, once, and every other
-    link as given; ValueError naming `field` for an id no open or archived doc has, or for a command's JSON reply."""
+def linked(field: str, entries: list[str]) -> list[str]:
+    """The links a task's list `field` holds, once and as given; ValueError naming `field` for an entry that names a doc,
+    which its owner holds and a list never does, or for a command's JSON reply."""
     links = [doc_link(entry) for entry in entries]
     for doc in filter(None, map(doc_id, links)):
-        if not index.filed(doc):
-            raise ValueError(f"{field} names {doc}, which the doc index does not hold")
+        raise ValueError(f"{field} names {doc}: a doc is owned by one task or milestone, so file it with that owner")
     return upcast(links)
 
 
@@ -176,7 +180,7 @@ def reader(root: Path, index: DocIndex) -> DocReader:
             return None
         found, archived = either
         prefix = f"{root / 'archive' / 'docs'}/" if archived else f"{root / 'docs'}/"
-        return {**_record(prefix, found.path, found.front, archived), "body": found.body}
+        return {**_record(prefix, found.path, found.front, archived, found.entry), "body": found.body}
 
     return read
 
@@ -191,7 +195,11 @@ def lister(root: Path, index: DocIndex) -> DocLister:
         for entry in entries:
             if found := _read(root, entry):
                 archived = entry.path.startswith(ARCHIVE)
-                records.append(_record(f"{root}/{ARCHIVE if archived else 'docs/'}", found.path, found.front, archived))
+                records.append(
+                    _record(
+                        f"{root}/{ARCHIVE if archived else 'docs/'}", found.path, found.front, archived, found.entry
+                    )
+                )
         return records, total
 
     return listed
@@ -256,6 +264,18 @@ def _on_disk(root: Path) -> int:
     return max(numbers, default=0)
 
 
+def _owner(index: DocIndex, details: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The UUIDs of the task and the milestone `details` name, exactly one of them: ValueError for none, both, or an owner
+    that does not exist."""
+    named = {field: details[field] for field in ("task", "milestone") if details.get(field)}
+    if len(named) != 1:
+        raise ValueError("a doc needs exactly one owner: a task or a milestone")
+    ((field, key),) = named.items()
+    if not isinstance(key, str) or (owner := index.uuid_of(key, milestone=field == "milestone")) is None:
+        raise ValueError(f"{field} {key} does not exist")
+    return (owner, None) if field == "task" else (None, owner)
+
+
 def creator(root: Path, index: DocIndex) -> DocCreator:
     """A board writer that files a doc: the next id, `<id> - <title as a slug>.<extension>`, in the folder it names under
     `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone."""
@@ -275,10 +295,12 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
                 raise ValueError("folder must be a path of plain names under docs/")
             if not (isinstance(extension, str) and _EXTENSION.fullmatch(extension)):
                 raise ValueError("extension must be 1 to 8 letters or digits")
+            task_id, milestone_id = _owner(index, details)
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock:
             doc, now = f"doc-{max(index.highest(), _on_disk(root)) + 1}", _stamp()
+            owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
             path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
             minted = item_uuid.mint()
             names = minted if path.suffix == ".md" else ""  # a file that is not Markdown holds no UUID
@@ -289,7 +311,7 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body)
-                index.put([Entry(_rel(root, path), doc, title.strip(), kind, names)])
+                index.put([Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)])
             except _UNSTORED as error:
                 path.unlink(missing_ok=True)
                 return Written(False, f"{path}: {error}")
@@ -313,7 +335,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
         try:
             if unknown := sorted(changes.keys() - _EDIT):
                 raise ValueError(f"{unknown[0]} is not an editable field")
-            title, kind, body = str(frontmatter.get("title") or ""), str(frontmatter.get("type") or ""), text
+            title, kind, body = str(frontmatter.get("title") or ""), str(frontmatter.get("type") or entry.type), text
             if "title" in changes:
                 if not isinstance(changes["title"], str) or not changes["title"].strip():
                     raise ValueError("title must be text that is not blank")
@@ -325,13 +347,14 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
         except ValueError as refusal:  # raised before any file is written, so a refusal writes nothing
             return Written(False, f"{doc}: {refusal}")
         was = _record(f"{root / 'docs'}/", path, frontmatter)
-        if (title, kind, body) == (was["title"], was["type"], text):
+        was_kind = was["type"] or entry.type  # a doc with no type in its front matter has its row's
+        if (title, kind, body) == (was["title"], was_kind, text):
             return Written(True, f"Updated doc {doc}")
         markdown = path.suffix.lower() == ".md"
         if markdown:
             if title != was["title"]:
                 head = _set(head, "title", _line("title", title))
-            if kind != was["type"]:
+            if kind != was_kind:
                 head = _set(head, "type", f"type: {kind}\n")
             head = _set(head, "updated_date", f"updated_date: '{_stamp()}'\n")
         target = path.with_name(f"{entry.key} - {_slug(title)}{path.suffix}")
@@ -345,7 +368,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
             elif renamed:
                 os.link(path, target)  # a title alone leaves the bytes as they are, a file that is not text included
             try:
-                index.put([Entry(_rel(root, target), entry.key, title, kind, entry.names)], replacing=entry.path)
+                index.put([entry._replace(path=_rel(root, target), title=title, type=kind)], replacing=entry.path)
             except _UNSTORED:
                 if original is None:
                     target.unlink(missing_ok=True)
@@ -404,7 +427,9 @@ def restorer(root: Path, index: DocIndex) -> DocRestorer:
         found, archived = either
         if not archived:
             return Written(False, f"{doc} is already on the board at {found.path}")
-        return _relink(root, index, found, root / "docs" / folder / found.path.name) or Written(True, f"Restored doc {doc}")
+        return _relink(root, index, found, root / "docs" / folder / found.path.name) or Written(
+            True, f"Restored doc {doc}"
+        )
 
     return restore
 

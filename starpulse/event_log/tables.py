@@ -6,6 +6,7 @@ the tables they share are declared here, where neither module has to import the 
 
 import uuid
 from collections.abc import Iterable
+from typing import get_args
 
 from sqlalchemy import (
     JSON,
@@ -24,6 +25,8 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+
+from starpulse.contracts.doc_types import DocType
 
 metadata = MetaData()
 
@@ -203,7 +206,6 @@ milestones = Table(
     Column("outcome", Text, nullable=False, server_default=""),
     Column("description", Text, nullable=False, server_default=""),
     Column("retro", Text, nullable=False, server_default=""),
-    Column("specs", JSON, nullable=False),
     Column("adrs", JSON, nullable=False),
     Column("archived", Boolean, nullable=False, server_default=text("0")),
     Column("at", Float, nullable=False),
@@ -230,21 +232,28 @@ task_links = Table(
     Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text("role = 'delivers'")),
 )
 
-#: The native board's doc index: one row per doc file, `path` relative to the board's root (`docs/specs/doc-1 - x.md`, or
-#: `archive/docs/...` once archived), found by `key` (`doc-N`), which an archived doc may share. `id` is the doc's front
-#: matter UUID, else one minted when it is indexed. The file holds the content, of any type; a Markdown file keeps its title
-#: and type in its front matter too. `names` holds a Markdown doc's UUID and former ids, space-separated, so neither is
-#: looked for in the files; NULL until a start reads them. Event-log pruning never touches it.
-doc_index = Table(
-    "doc_index",
+#: The board's documents: one row per doc file, owned by exactly one task (`task_id`, its UUID) or one milestone
+#: (`milestone_id`), and deleted with its owner; the application then deletes the file. `path` is relative to the board's
+#: root (`docs/specs/doc-1 - x.md`, or `archive/docs/...` once archived), found by `key` (`doc-N`), which an archived doc
+#: may share. The file holds the content, of any type; a Markdown file keeps its title and type in its front matter too.
+#: `names` holds a Markdown doc's UUID and former ids, space-separated, so neither is looked for in the files; NULL until
+#: a start reads them. Event-log pruning deletes a Done task's rows with it, and its files.
+documents = Table(
+    "documents",
     metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("path", String, nullable=False, unique=True),
+    uuid_id(),
     Column("key", String, nullable=False),
+    Column("path", String, nullable=False, unique=True),
     Column("title", String, nullable=False),
     Column("type", String, nullable=False),
     Column("names", String, nullable=True),
-    Index("ix_doc_index_key", "key"),
+    Column("task_id", String, task_key(), nullable=True),
+    Column("milestone_id", String, ForeignKey("milestones.id", ondelete="CASCADE"), nullable=True),
+    one_of("documents", "type", get_args(DocType)),
+    CheckConstraint("(task_id IS NULL) != (milestone_id IS NULL)", name="ck_documents_owner"),
+    Index("ix_documents_key", "key"),
+    Index("ix_documents_task", "task_id"),
+    Index("ix_documents_milestone", "milestone_id"),
 )
 
 #: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it). `spend`

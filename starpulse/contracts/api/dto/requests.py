@@ -313,7 +313,6 @@ class MilestoneCreateRequest(_Request):
 
     title: str
     outcome: str | None = None
-    specs: list[str] | None = None
     adrs: list[str] | None = None
     retro: str | None = None
 
@@ -383,9 +382,16 @@ class JobListRequest(_Request):
 
 
 class DocCreateRequest(_Request):
-    """`POST /api/docs`: file a doc; only the title is required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
+    """`POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
+    one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
 
     title: str
+    task: str | None = Field(
+        None, description="The key of the task that owns the doc, such as `TASK-12`; name this or `milestone`."
+    )
+    milestone: str | None = Field(
+        None, description="The key of the milestone that owns the doc, such as `m-3`; name this or `task`."
+    )
     type: str | None = None
     folder: str | None = None
     body: str | None = None
@@ -396,6 +402,12 @@ class DocCreateRequest(_Request):
         max_length=128,
         description="The client's key for this send: a create sent again with it answers the first send's doc.",
     )
+
+    @model_validator(mode="after")
+    def _has_one_owner(self) -> Self:
+        if bool(self.task) == bool(self.milestone):
+            raise ValueError("a doc needs exactly one owner: name its task or its milestone")
+        return self
 
 
 class DocListRequest(_Request):
@@ -454,7 +466,6 @@ class MilestoneBase(_Request):
 
     title: str | None = None
     outcome: str | None = None
-    specs: list[str] | None = None
     adrs: list[str] | None = None
     retro: str | None = None
     archived: bool | None = None
@@ -465,7 +476,6 @@ class MilestoneFields(_Request):
 
     title: str | SkipJsonSchema[None] = None
     outcome: str | SkipJsonSchema[None] = None
-    specs: list[str] | SkipJsonSchema[None] = None
     adrs: list[str] | SkipJsonSchema[None] = None
     retro: str | SkipJsonSchema[None] = None
     archived: Literal[False] | SkipJsonSchema[None] = None

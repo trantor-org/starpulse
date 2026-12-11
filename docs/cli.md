@@ -219,18 +219,18 @@ or that has none, is a gap the earlier writes left: it is imported as the board 
 code is 0 when every task is equal, 1 when one differs, and 2 for a config or board that cannot be read. A second run
 imports nothing and verifies again. `--dry-run` imports into a scratch store and reports, leaving the real store untouched.
 
-## Indexing a board's docs
+## The board's documents
 
-A doc is found by its id, UUID or former id through the store's `doc_index` table (id, title, type, path and
-`names`, the UUID and former ids, of every file under `docs/` and `archive/docs/`), never by walking the tree. `serve`
-gives every doc file with no row its row, and every row whose file's `names` changed the new ones, at start;
-the doc writers (create, edit, archive, restore, move) keep the rows current. A doc of another file type (`.csv`,
-`.png`) is indexed by its `doc-N - slug.<ext>` name, with type `other`.
+A doc is found by its id, UUID or former id through the store's `documents` table (id, key, title, type, path, `names`, the
+UUID and former ids, and the owner), never by walking the tree. Each doc is owned by exactly one task or milestone, named
+when it is created (`task: TASK-N` or `milestone: m-N`; neither or both is a 422), and goes, row and file, when its owner is
+deleted. The doc writers (create, edit, archive, restore, move) keep the rows current. A doc of another file type (`.csv`,
+`.png`) is named `doc-N - slug.<ext>`. A task lists the docs it owns in `documentation`, with its links that name no doc; a
+milestone lists its docs as `specs`.
 
-`starpulse doc-index [--config starpulse.toml] [--check]` gives every doc file with no row its row, then lists where
-the files and the index disagree. It is not an agent verb. It prints one JSON line: `indexed` (rows added now),
-`unindexed` (files with no row) and `missing` (rows with no file), as paths under the board. The exit code is 0 when
-they agree, 1 when they do not, and 2 for a config that cannot be read or a board that does not assemble. `--check`
-writes nothing. A file added by hand while `serve` runs shows in `unindexed`, and an alias edited into a file by hand does not
-resolve, until the next start or a `doc-index` run.
+`starpulse doc-index [--config starpulse.toml] [--remove-unowned]` lists where the files and the table disagree. It is not
+an agent verb. It prints one JSON line: `unindexed` (files with no row, so no owner), `missing` (rows with no file) and
+`removed` (the unindexed files `--remove-unowned` deleted), as paths under the board. The exit code is 0 when they agree,
+1 when they do not, and 2 for a config that cannot be read or a board that does not assemble. A file added by hand is never
+given an owner, so it shows in `unindexed` until it is removed.
 

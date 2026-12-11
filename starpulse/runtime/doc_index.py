@@ -1,11 +1,10 @@
-"""`starpulse doc-index`: index the board's doc files, and list where the files and the index disagree.
+"""`starpulse doc-index`: list where the board's doc files and its `documents` rows disagree, and remove the files no row owns.
 
-    starpulse doc-index --config starpulse.toml [--check]
+    starpulse doc-index --config starpulse.toml [--remove-unowned]
 
-Without `--check` it gives every doc file with no row its row, then reports as `--check` does. It prints one JSON line:
-`indexed` (rows added now), `unindexed` (doc files with no row) and `missing` (rows with no file), as paths under the
-board. The exit code is 0 when the files and the rows agree, 1 when they do not, and 2 for a config that cannot be read
-or a board that does not assemble. `serve` imports at start, so an unindexed file shows only until the next start.
+It prints one JSON line: `unindexed` (doc files with no row, so no owner), `missing` (rows with no file) and, with
+`--remove-unowned`, `removed` (the unindexed files it deleted). The exit code is 0 when the files and the rows agree, 1 when
+they do not, and 2 for a config that cannot be read or a board that does not assemble.
 """
 
 import argparse
@@ -24,10 +23,14 @@ __all__ = ["main"]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Import unless `--check`, then report the disagreement; 0 when there is none."""
-    parser = argparse.ArgumentParser(prog="starpulse doc-index", description="index the doc files with no row, then list the files and rows that disagree")
+    """Report the disagreement, removing the unowned files first when asked; 0 when none is left."""
+    parser = argparse.ArgumentParser(
+        prog="starpulse doc-index", description="list the doc files with no row and the rows with no file"
+    )
     parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
-    parser.add_argument("--check", action="store_true", help="write nothing: only list the files and rows that disagree")
+    parser.add_argument(
+        "--remove-unowned", action="store_true", help="delete the doc files that have no row, so no owner"
+    )
     args = parser.parse_args(argv)
     path = discover(args.config)
     try:
@@ -41,9 +44,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"the board does not assemble: {exc}")
     root = base / str(config.board.get("path", DEFAULT_PATH))
     index = DocIndex(root, history_store(config, base, machines).engine)
-    indexed = 0 if args.check else native_doc_import.import_files(root, index)
     unindexed, missing = native_doc_import.check(root, index)
-    print(json.dumps({"indexed": indexed, "unindexed": unindexed, "missing": missing}))
+    removed = unindexed if args.remove_unowned else []
+    native_doc_import.remove(root, removed)
+    unindexed = [path for path in unindexed if path not in removed]
+    print(json.dumps({"unindexed": unindexed, "missing": missing, "removed": removed}))
     return 1 if unindexed or missing else 0
 
 

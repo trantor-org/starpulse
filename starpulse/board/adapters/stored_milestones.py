@@ -8,13 +8,11 @@ stream's fold. A milestone with no row does not exist, and before the board is a
 import re
 import threading
 from collections.abc import Callable, Collection, Mapping
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, or_, select, update
 
 from starpulse.board.adapters import item_uuid, native_docs
-from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.model.seam import (
     RETRO_MARKER,
     DocRestorer,
@@ -28,15 +26,15 @@ from starpulse.board.model.seam import (
 )
 from starpulse.contracts.doc_links import upcast
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
-from starpulse.event_log.tables import milestones
+from starpulse.event_log.tables import documents, milestones
 
 __all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
 
 KIND = "milestone"
 WRITER = "board-api"
 _TEXTS = ("outcome", "retro")
-_LISTS = ("specs", "adrs")
-_FIELDS = ("title", "outcome", "description", "retro", "specs", "adrs")
+_LISTS = ("adrs",)
+_FIELDS = ("title", "outcome", "description", "retro", "adrs")
 _SECTIONS = (("Outcome", "outcome"), ("Spec", "specs"), ("ADRs", "adrs"), ("Retro", "retro"))
 
 Engines = Callable[[], Engine | None]
@@ -45,14 +43,24 @@ Engines = Callable[[], Engine | None]
 def _description(record: Mapping[str, Any]) -> str:
     """The stored prose, then each non-empty section as a milestone file's `## Description` holds it."""
     sections = {
-        name: "\n".join(f"- {item}" for item in record[field]) if field in _LISTS else record[field] for name, field in _SECTIONS
+        name: "\n".join(f"- {item}" for item in record[field]) if field in (*_LISTS, "specs") else record[field]
+        for name, field in _SECTIONS
     }
-    return "\n\n".join([record["description"], *(f"## {name}\n\n{text}" for name, text in sections.items() if text)]).strip()
+    return "\n\n".join(
+        [record["description"], *(f"## {name}\n\n{text}" for name, text in sections.items() if text)]
+    ).strip()
 
 
-def _record(row: Any) -> dict[str, Any]:
-    """The row's fields, a spec or ADR link stored as a doc's file path before links were ids read as its id."""
-    fields = {"id": row.key, "uuid": row.id} | {
+def _specs(db: Connection, milestone: str) -> list[str]:
+    """The ids of the docs the milestone with UUID `milestone` owns, its specs, by number."""
+    held = db.execute(select(documents.c.key).where(documents.c.milestone_id == milestone)).scalars()
+    return sorted(dict.fromkeys(held), key=lambda doc: int(doc.removeprefix("doc-") or 0))
+
+
+def _record(db: Connection, row: Any) -> dict[str, Any]:
+    """The row's fields and the docs it owns as its specs, an ADR link stored as a doc's file path before links were ids
+    read as its id."""
+    fields = {"id": row.key, "uuid": row.id, "specs": _specs(db, row.id)} | {
         field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS
     }
     # a row is never renamed: it carries no keys a rename left
@@ -60,19 +68,21 @@ def _record(row: Any) -> dict[str, Any]:
 
 
 def _row(db: Connection, milestone: str) -> Any:
-    return db.execute(select(milestones).where(or_(milestones.c.key == milestone, milestones.c.id == milestone))).first()
+    return db.execute(
+        select(milestones).where(or_(milestones.c.key == milestone, milestones.c.id == milestone))
+    ).first()
 
 
 def _number(milestone: str) -> int:
     return int(re.sub(r"\D", "", milestone) or 0)
 
 
-def _value(field: str, value: Any, root: Path) -> Any:
-    """A detail as the store holds it, a doc a spec or ADR link names as its id, or a ValueError naming what it must be."""
+def _value(field: str, value: Any) -> Any:
+    """A detail as the store holds it, or a ValueError naming what it must be."""
     if field in _LISTS:
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise ValueError(f"{field} must be a list of text")
-        return native_docs.linked(index_of(root), field, [item for item in value if item.strip()])
+        return native_docs.linked(field, [item for item in value if item.strip()])
     if not isinstance(value, str):
         raise ValueError(f"{field} must be text")
     return value.strip()
@@ -92,7 +102,9 @@ def lister(engine: Engines) -> MilestoneLister:
         if (bound := engine()) is None:
             return []
         with bound.connect() as db:
-            held = [_record(row) for row in db.execute(select(milestones).where(milestones.c.archived.is_(False)))]
+            held = [
+                _record(db, row) for row in db.execute(select(milestones).where(milestones.c.archived.is_(False))).all()
+            ]
         return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed
@@ -105,12 +117,12 @@ def reader(engine: Engines) -> MilestoneReader:
         if (bound := engine()) is None:
             return None
         with bound.connect() as db:
-            return None if (row := _row(db, milestone)) is None else _record(row)
+            return None if (row := _row(db, milestone)) is None else _record(db, row)
 
     return read
 
 
-def creator(engine: Engines, root: Path) -> MilestoneCreator:
+def creator(engine: Engines) -> MilestoneCreator:
     """A board writer that stores a new milestone under the next id past every stored one."""
     lock = threading.Lock()  # two adds must not both take the same next id
 
@@ -122,15 +134,21 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
         try:
             if unknown := sorted(details.keys() - {*_TEXTS, *_LISTS}):
                 raise ValueError(f"{unknown[0]} is not a milestone detail")
-            given = {field: _value(field, value, root) for field, value in details.items()}
+            given = {field: _value(field, value) for field, value in details.items()}
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock, bound.begin() as db:
             stored = max((_number(ident) for ident in db.execute(select(milestones.c.key)).scalars()), default=-1)
             milestone = f"m-{stored + 1}"
             fields = {
-                "id": milestone, "uuid": item_uuid.mint(), "title": title.strip(), "outcome": "", "description": "",
-                "retro": RETRO_MARKER, "specs": [], "adrs": [], **given,
+                "id": milestone,
+                "uuid": item_uuid.mint(),
+                "title": title.strip(),
+                "outcome": "",
+                "description": "",
+                "retro": RETRO_MARKER,
+                "adrs": [],
+                **given,
             }
             written = _append(db, milestone, "milestone-created", fields)
             stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
@@ -149,7 +167,7 @@ def creator(engine: Engines, root: Path) -> MilestoneCreator:
     return create
 
 
-def editor(engine: Engines, root: Path) -> MilestoneEditor:
+def editor(engine: Engines) -> MilestoneEditor:
     """A board writer that applies every change to a stored milestone in one event, or refuses the whole edit."""
 
     def edit(milestone: str, changes: Mapping[str, Any], /) -> Written:
@@ -162,7 +180,7 @@ def editor(engine: Engines, root: Path) -> MilestoneEditor:
                 raise ValueError(f"{unknown[0]} is not an editable field")
             if "title" in changes and (not isinstance(changes["title"], str) or not changes["title"].strip()):
                 raise ValueError("title must be text that is not blank")
-            fields = {field: _value(field, value, root) for field, value in changes.items()}
+            fields = {field: _value(field, value) for field, value in changes.items()}
         except ValueError as refusal:
             return Written(False, f"{milestone}: {refusal}")
         _write(bound, milestone, "milestone-edited", fields, fields)
@@ -184,10 +202,13 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
         bound, row = found
         milestone = row.key
         if (open_tasks := holding({milestone, row.title})) is None:
-            return Written(False, f"{milestone}: the board reads no task history yet, so it cannot tell its tasks are done")
+            return Written(
+                False, f"{milestone}: the board reads no task history yet, so it cannot tell its tasks are done"
+            )
         if open_tasks:
             return Written(
-                False, f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done"
+                False,
+                f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done",
             )
         _write(bound, milestone, "milestone-archived", {}, {"archived": True})
         return Written(True, f"Archived milestone {milestone}")
@@ -209,7 +230,9 @@ def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
         if not row.archived:
             return Written(False, f"{milestone} is already open")
         _write(bound, milestone, "milestone-restored", {}, {"archived": False})
-        for spec in _record(row)["specs"]:
+        with bound.connect() as db:
+            specs = _specs(db, row.id)
+        for spec in specs:
             restore_doc(spec)
         return Written(True, f"Restored milestone {milestone}")
 
