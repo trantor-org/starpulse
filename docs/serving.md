@@ -20,7 +20,7 @@ runs a bare `starpulse serve --config <path>`; a flag overrides its key, and wit
 (`127.0.0.1`, `8766`). Serve binds its address once the config is accepted and before it creates the board, opens the history or starts a
 worker: when another process holds the port, it exits 1 with one line naming `--host:--port` and saying to pass `--port`,
 and prints no startup line.
-The Admin page's Board card sets how long each view keeps a Done card, for everyone viewing: the `admin.display` row of the history store's `settings` table keeps it across restarts. The server reads the widest of the two views' keeps (up to 720 hours) and machine lanes follow it; a setting write publishes no event, so a widened keep reaches the served board on its next 30 s refresh. A config that still sets `hours`, or a unit that still passes `--hours`, now fails to load: delete it.
+The Admin page's Board card sets how long each view keeps a Done card, for everyone viewing: the one row of the history store's `ui_preferences` table keeps it across restarts. The server reads the widest of the two views' keeps (up to 720 hours) and machine lanes follow it; a setting write publishes no event, so a widened keep reaches the served board on its next 30 s refresh. A config that still sets `hours`, or a unit that still passes `--hours`, now fails to load: delete it.
 
 ### Serve on a socket the service manager passes in
 
@@ -943,7 +943,7 @@ client-chosen name. One operation's slow traces are `{ span.graphql.operation.na
 ## Scheduler
 
 The scheduler is a switch, a capacity reading, an admission rule and a loop that acts on the rule. The switch is persisted in
-the `scheduler.enabled` row of the history store's `settings` table, so it survives a restart, and it starts off. A missing row,
+the `enabled` column of the history store's `scheduler_settings` row, so it survives a restart, and it starts off. A missing row,
 an unreadable store or a malformed value reads as off. `[scheduler] state_dir` (relative to the config file) is where `starpulse migrate` looks for the older
 state files. The toggle file of that older name (`TOGGLE_FILE` in `scheduler/model/toggle.py`) beside the config or in `state_dir` is imported once by `starpulse migrate`, keeping its modification
 time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`.
@@ -970,8 +970,8 @@ plus the settings the Autopilot card writes:
 Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
 account full, and session-start reads it from this `GET` on each start. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
 `starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PUT`
-naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the `admin.display` row of the
-history store's settings, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
+naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the one row of the
+history store's `ui_preferences` table, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
 `prefs` holds `scale` (font size in percent, 85 to 150 in steps of 5), `motion`, `opensOn` (what a bare address opens:
 `constellation` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
@@ -1069,8 +1069,8 @@ scheduler control.
 ### Session cap
 
 The Scheduler card's **Session cap** row sets the selected harness's cap from StarPulse Admin, over `starpulse.toml`.
-`PUT /api/admin {"sessionCap": 12}` keeps 12 for that harness in the history store (setting
-`scheduler.session_caps`, one value per harness); `{"sessionCap": null}` clears it, and the config's cap applies again.
+`PUT /api/admin {"sessionCap": 12}` keeps 12 for that harness in the history store (a
+`session_cap_<harness>` column of `scheduler_settings`, one per harness); `{"sessionCap": null}` clears it, and the config's cap applies again.
 Anything but a whole number above zero is a 400 that changes the stored cap not at all. The admission loop reads the
 override on every pass and a save wakes it, so a new cap takes effect with no restart; sessions already running past a
 lowered cap continue and the admission loop starts nothing new until the count falls under it. The cap bounds only
@@ -1081,7 +1081,7 @@ sampler's full/free log lines still read the configured limit.
 
 The Scheduler card's **CPU limit** and **Memory limit** rows set the two host limits from StarPulse Admin, over
 `[scheduler.limits]` in `starpulse.toml`. `PUT /api/admin {"cpuLimit": 95, "memoryLimit": 70}` keeps both in the
-history store (setting `scheduler.capacity_limits`, one percent per dimension); `null` clears one, and the config's limit
+history store (the `cpu_limit` and `memory_limit` columns of `scheduler_settings`, one percent per dimension); `null` clears one, and the config's limit
 applies again. Anything but a number above 0 and up to 100 is a 400 that changes neither stored limit. The sampler reads
 the limit on every call and a save wakes the loop, so the next admission pass judges cpu and memory against the new limit
 with no restart, and the sampler's full/free lines follow it. The override survives a restart and a reload; the
@@ -1091,8 +1091,8 @@ with no restart, and the sampler's full/free lines follow it. The override survi
 
 The quiet hours are a daily window, from `start` up to but not including `end` on `timezone`'s wall clock, in which the
 loop admits nothing; an `end` before the `start` runs past midnight. Sessions already running continue, and the loop
-still finishes and settles them: only admission stops, as with the switch off. The window is the `scheduler.quiet_hours`
-row of `settings`, so it survives a restart; no row, or one that cannot be read, is no window. Setting it wakes
+still finishes and settles them: only admission stops, as with the switch off. The window is the `quiet_start`, `quiet_end` and `quiet_timezone`
+columns of `scheduler_settings`, so it survives a restart; null columns, or a row that cannot be read, are no window. Setting it wakes
 the loop, so a window that no longer covers now admits at once. There is no config key: the operator sets it from
 StarPulse Admin, whose Scheduler card has a **Quiet hours** row (a switch, start and end times, and Save) that
 sends the browser's own zone with the times.

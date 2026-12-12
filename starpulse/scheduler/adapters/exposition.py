@@ -12,21 +12,20 @@ from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
 from starpulse.scheduler.adapters.run_metrics import STATE as RUN_METRICS
 from starpulse.scheduler.model.admission import GATES, holding
 from starpulse.scheduler.model.state import SchedulerState
-from starpulse.scheduler.model.toggle import KEY as SWITCH_KEY
 
 
 def autopilot_exposition(log: EventLog) -> str:
     """The `starpulse_autopilot_*` series as exposition text."""
     tally = log.state(TALLY_KEY)[1] or {}
     gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
-    switched = log.setting_updated_at(SWITCH_KEY) or 0
+    switched = log.scheduler_settings().enabled_at or 0
     sample = SchedulerState(log).sample()
     held = dict(sorted(start_requests.waiting(log).items()))
     return "\n".join(
         [
             "# HELP starpulse_autopilot_enabled Whether the autopilot switch is on (1) or off (0).",
             "# TYPE starpulse_autopilot_enabled gauge",
-            f"starpulse_autopilot_enabled {int(log.setting(SWITCH_KEY) is True)}",
+            f"starpulse_autopilot_enabled {int(log.scheduler_settings().enabled)}",
             "# HELP starpulse_autopilot_switch_changed_timestamp_seconds Unix time the autopilot switch was last written.",
             "# TYPE starpulse_autopilot_switch_changed_timestamp_seconds gauge",
             f"starpulse_autopilot_switch_changed_timestamp_seconds {int(switched)}",

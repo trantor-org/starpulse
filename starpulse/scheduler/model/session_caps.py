@@ -1,12 +1,15 @@
-"""The session caps an operator sets from StarPulse Admin: one per harness, kept in the history store, which override the
+"""The session caps an operator sets from StarPulse Admin: one column per harness of `scheduler_settings`, which override the
 `[scheduler]` limits in `starpulse.toml` until cleared. The loop reads them on every pass, so a change needs no restart."""
+
+import logging
 
 from starpulse.contracts.harness import Harness
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
-from starpulse.scheduler.model.override_store import OverrideStore
 
-KEY = "scheduler.session_caps"
+logger = logging.getLogger(__name__)
+
+_COLUMN = "session_cap_{}"
 
 
 def _cap(value: object) -> int | None:
@@ -19,20 +22,22 @@ class SessionCapSetting:
 
     def __init__(self, log: EventLog) -> None:
         self.log = log
-        self.store = OverrideStore(log, KEY, _cap)
 
     def get(self, harness: str) -> int | None:
-        return _cap(self.store.get(harness))
+        if harness not in Harness:
+            return None
+        try:
+            return self.log.scheduler_settings().session_cap(harness)
+        except Exception as exc:  # an unreadable cap is none; the config limit still holds
+            logger.warning("StarPulse scheduler: reading the session cap failed: %s", exc)
+            return None
 
     def set(self, harness: str, value: object) -> None:
         """Keep `value` as `harness`'s cap, or with None clear it; anything but a whole number above zero raises
         ValueError and changes nothing."""
         if value is not None and _cap(value) is None:
             raise ValueError(f"session cap must be a whole number above zero; got {value!r}")
-        harness = Harness(harness).value
+        harness = Harness(harness)
         old = self.get(harness)
-        caps = {name: cap for name, cap in self.store.all().items() if name != harness}
-        if value is not None:
-            caps[harness] = value
-        self.store.save(caps)
-        record(self.log, "session_cap", old, value, harness=harness)
+        self.log.put_scheduler_settings(**{_COLUMN.format(harness.name.lower()): value})
+        record(self.log, "session_cap", old, value, harness=harness.value)

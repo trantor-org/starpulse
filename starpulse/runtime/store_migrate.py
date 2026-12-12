@@ -24,15 +24,13 @@ lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.bridge.intake import Intake
 lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision
+lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked
 lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.migration_steps import migrate as run_steps
+lazy from starpulse.event_log.migration_steps import pending as unfolded
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel.lost_criteria import restore as restore_criteria
-lazy from starpulse.event_log.readmodel.lost_criteria import restored as criteria_restored
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import EventStore
-lazy from starpulse.event_log.table_registry import clear_stamp, is_stamped, stamp_of, write_stamp
 lazy from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 lazy from starpulse.pulls.adapters.inbound.github_intake import consumer_types, external_types
 lazy from starpulse.runtime import buckets
@@ -52,9 +50,6 @@ RETIRED_SUFFIX = ".imported"
 #: refold that gave up mid-release left the store at a revision the live release lacked (2026-11-28). The release's
 #: migrate budget bounds the whole run.
 _BUSY_TIMEOUT = 600.0
-#: The stamp family recording the schema revision whose refold finished, so a migrate that committed a revision and then
-#: failed or died is found by `settled` and finished by the next one.
-_REFOLD = "refold"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -123,11 +118,12 @@ def _take_back(url: str, to: str) -> None:
 
 
 def settled(url: str) -> bool:
-    """Whether `maintain` has nothing to change: the store is at the chain's head, the refold of the head revision finished and the lost criteria are restored. It writes
-    nothing, and reads no stamp of a store behind the head, which may hold none of the tables."""
+    """Whether `maintain` has nothing to change: the store is at the chain's head and no open task lacks a migration step,
+    which a migrate killed after its schema committed and before its refold finished leaves. It writes nothing, and reads
+    no task of a store behind the head, which may hold none of the tables."""
     engine = store_engine(url)
     try:
-        return at_head(engine) and _refolded(engine) and criteria_restored(engine)
+        return at_head(engine) and not unfolded(EventStore(engine), ReadModel(engine).unarchived_uuids())
     finally:
         engine.dispose()
 
@@ -150,8 +146,8 @@ def maintain(
 
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
     With `fold` (the `starpulse migrate` run) it runs the migration steps over the open Tasks (and gives an archived
-    `kind-decide` Task its kind), each Event folding onto its row as it is appended, and once per store gives back the
-    criteria revision 0113 deleted (`readmodel.lost_criteria`). It never rebuilds a row: a table's shape changes by
+    `kind-decide` Task its kind), each Event folding onto its row as it is appended, with no stamp: a step an open Task's History
+    records is not run again, so a run killed part-way is finished by the next. It never rebuilds a row: a table's shape changes by
     a migration, and `starpulse replay` repairs a named Task.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
@@ -168,27 +164,10 @@ def maintain(
             )
             if report.legacy:
                 logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
-            logger.info(
-                "migrate: gave %d tasks back the criteria their History records",
-                restore_criteria(engine),
-            )
-            _record_refold(engine)
         if base is not None:
             import_files(log, base, base / (state_dir or ""))
     finally:
         engine.dispose()
-
-
-def _refolded(engine: Engine) -> bool:
-    with engine.connect() as db:
-        return is_stamped(db, _REFOLD, stamp_of(revision(engine)))
-
-
-def _record_refold(engine: Engine) -> None:
-    stamp = stamp_of(revision(engine))
-    with engine.begin() as db:
-        clear_stamp(db, _REFOLD)
-        write_stamp(db, _REFOLD, stamp)
 
 
 def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
@@ -198,7 +177,7 @@ def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
     after a reset.
     """
 
-    _import_setting(log, toggle.KEY, state_dir / toggle.TOGGLE_FILE, "enabled")
+    _import_toggle(log, state_dir / toggle.TOGGLE_FILE)
 
 
 def _cut_over(engine: Engine, config: Any, base: Path) -> None:
@@ -223,19 +202,19 @@ def _cut_over(engine: Engine, config: Any, base: Path) -> None:
             bucket.close()
 
 
-def _import_setting(log: EventLog, key: str, file: Path, field: str) -> None:
+def _import_toggle(log: EventLog, file: Path) -> None:
     try:
         text = file.read_text()
         written = file.stat().st_mtime
     except FileNotFoundError:
         return
     try:
-        value: Any = json.loads(text)[field]
+        value: Any = json.loads(text)["enabled"]
     except ValueError, KeyError, TypeError:
         value = None
-    if value is not None and log.setting(key) is None:
-        log.set_setting(key, value, updated_at=written)
-        logger.info("migrate: imported %s from %s", key, file)
+    if isinstance(value, bool) and log.scheduler_settings().enabled_at is None:
+        log.put_scheduler_settings(enabled=value, enabled_at=written)
+        logger.info("migrate: imported the scheduler switch from %s", file)
     _retire(file)
 
 

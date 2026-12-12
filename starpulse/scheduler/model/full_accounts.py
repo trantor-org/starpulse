@@ -1,12 +1,10 @@
-"""Whether Claude sessions may start on an account at its usage cap: a row in the history store, off unless it says `true`."""
+"""Whether Claude sessions may start on an account at its usage cap: a column of `scheduler_settings`, off unless it says true."""
 
 import logging
 
 from starpulse.event_log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
-
-KEY = "scheduler.full_accounts"
 
 
 class FullAccountsSetting:
@@ -17,10 +15,10 @@ class FullAccountsSetting:
 
     def get(self) -> bool:
         try:
-            return self.log.setting(KEY) is True
+            return self.log.scheduler_settings().full_accounts
         except Exception as exc:
-            logger.warning("StarPulse scheduler: reading %s failed: %s", KEY, exc)
+            logger.warning("StarPulse scheduler: reading the full-accounts flag failed: %s", exc)
             return False
 
     def set(self, value: bool) -> None:
-        self.log.set_setting(KEY, value)
+        self.log.put_scheduler_settings(full_accounts=value)

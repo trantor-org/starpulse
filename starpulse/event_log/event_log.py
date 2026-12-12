@@ -45,6 +45,7 @@ from sqlalchemy import (
     delete,
     event,
     func,
+    insert,
     literal,
     literal_column,
     select,
@@ -59,6 +60,7 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
+from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.follower_wakes import STATE as WAKES_STATE
@@ -67,7 +69,14 @@ from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
 from starpulse.event_log.stream import Stream
-from starpulse.event_log.tables import event_outbox, settings, worker_state
+from starpulse.event_log.tables import (
+    checkpoints,
+    event_outbox,
+    harness_config,
+    scheduler_settings,
+    ui_preferences,
+    worker_state,
+)
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
 
@@ -81,8 +90,8 @@ logger = logging.getLogger(__name__)
 #: Set once the process has logged that it has no file watch, so the line appears once however many logs it opens.
 _NO_WATCH_LOGGED = threading.Event()
 
-#: The read of a setting's value, as fixed SQL a cold worker runs with no statement compile (`fixed_sql`).
-_SETTING = f'SELECT "value" FROM "{settings.name}" WHERE "key" = :key'
+#: The `id` of the one row `scheduler_settings` and `ui_preferences` hold.
+_ONE_ROW = 1
 
 #: How long SQLite waits on another process's write lock before a write gives up, in seconds; `publish` then tries again. It
 #: outlasts the multi-second disk stalls of the host's weekly snapshot backup, which held writes past a 5 s wait.
@@ -406,7 +415,6 @@ class EventLog:
         self.url = url
         self._fallback_interval = fallback_interval
         self._engine = engine
-        self._unpooled: Engine | None = None
         self._ready = False
         self._lock = threading.Lock()
         self._appended = threading.Condition()
@@ -462,24 +470,21 @@ class EventLog:
         return Checkpoints(self.engine)
 
     @contextmanager
-    def holding(self, keys: Collection[str], states: Collection[str] = ()) -> Iterator[None]:
-        """Within the block, answer `setting` for each of `keys` and `state` for each of `states` on this thread from one
-        read of them all, so a caller of many small reads takes one connection instead of one each: under load each
-        connection and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store
-        and fails as it would have; a write in the block is not seen by its reads."""
+    def holding(self, states: Collection[str] = ()) -> Iterator[None]:
+        """Within the block, answer `scheduler_settings` and `state` for each of `states` on this thread from one read of
+        them all, so a caller of many small reads takes one connection instead of one each: under load each connection
+        and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store and fails
+        as it would have; a write in the block is not seen by its reads."""
         before = getattr(self._held, "reads", None)
         try:
             with self.engine.connect() as db:
-                kept = dict(db.execute(select(settings.c.key, settings.c.value).where(settings.c.key.in_(keys))).all())
+                kept = _scheduler_row(db)
                 rows = select(worker_state.c.name, worker_state.c.version, worker_state.c.state)
                 found = {
                     row.name: (row.version, row.state)
                     for row in db.execute(rows.where(worker_state.c.name.in_(states)))
                 }
-            self._held.reads = (
-                {key: kept.get(key) for key in keys},
-                {name: found.get(name, (0, None)) for name in states},
-            )
+            self._held.reads = (kept, {name: found.get(name, (0, None)) for name in states})
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
         try:
@@ -487,43 +492,56 @@ class EventLog:
         finally:
             self._held.reads = before
 
-    def setting(self, key: str) -> Any | None:
-        """The value kept under `key`, or None when no row holds one. Raises on a database error, so a caller that
-        must fail closed decides what an unreadable setting means."""
+    def scheduler_settings(self) -> SchedulerSettings:
+        """What an operator set on the scheduler, the defaults while none is. Raises on a database error, so a caller
+        that must fail closed decides what an unreadable setting means."""
         held = getattr(self._held, "reads", None)
-        if held is not None and key in held[0]:
-            return held[0][key]
+        if held is not None:
+            return held[0]
         with self.engine.connect() as db:
-            value = db.exec_driver_sql(_SETTING, {"key": key}).scalar()
-        return None if value is None else fixed_sql.loads(value)
+            return _scheduler_row(db)
 
-    def set_setting(self, key: str, value: Any, *, updated_at: float | None = None) -> None:
-        """Keep `value` under `key`, replacing what was there, stamped now or at `updated_at`. Raises on a database
-        error."""
-        engine = self.engine
-        with self._lock:
-            if self._unpooled is None:
-                self._unpooled = unpooled_engine(engine)  # a checkpoint is megabytes, so no pooled connection keeps one
-            writer = self._unpooled
-        now = time.time() if updated_at is None else updated_at
-        # The values go in at execution: SQLAlchemy keeps the statement it compiled, with any value written into it.
-        upsert = sqlite.insert(settings)
-        upsert = upsert.on_conflict_do_update(
-            index_elements=[settings.c.key],
-            set_={"value": upsert.excluded.value, "updated_at": upsert.excluded.updated_at},
-        )
-        with writer.begin() as db:
-            db.execute(upsert, {"key": key, "value": value, "updated_at": now})
-
-    def setting_updated_at(self, key: str) -> float | None:
-        """The epoch second `key` was last written, or None when no row holds it. Raises on a database error."""
-        with self.engine.connect() as db:
-            return db.execute(select(settings.c.updated_at).where(settings.c.key == key)).scalar()
-
-    def delete_setting(self, key: str) -> None:
-        """Drop `key`'s row, so the setting reads as its default again. Raises on a database error."""
+    def put_scheduler_settings(self, **changes: Any) -> None:
+        """Keep each of `changes`, a field of `SchedulerSettings`, leaving the others as they are. Raises `ValidationError`
+        for a value the model refuses, changing nothing, and on a database error."""
+        merged = {**self.scheduler_settings().model_dump(), **changes}
+        SchedulerSettings.model_validate(merged)
+        upsert = sqlite.insert(scheduler_settings).values(id=_ONE_ROW, **changes)
+        upsert = upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.id], set_=changes)
         with self.engine.begin() as db:
-            db.execute(delete(settings).where(settings.c.key == key))
+            db.execute(upsert)
+
+    def ui_preferences(self) -> UiPreferences:
+        """How every device draws the page, the defaults while none is chosen. Raises on a database error."""
+        with self.engine.connect() as db:
+            row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
+        return (
+            UiPreferences()
+            if row is None
+            else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
+        )
+
+    def put_ui_preferences(self, preferences: UiPreferences) -> None:
+        """Keep `preferences` whole. Raises on a database error."""
+        values = preferences.model_dump(mode="json")
+        upsert = sqlite.insert(ui_preferences).values(id=_ONE_ROW, **values)
+        upsert = upsert.on_conflict_do_update(index_elements=[ui_preferences.c.id], set_=values)
+        with self.engine.begin() as db:
+            db.execute(upsert)
+
+    def harness_config(self) -> list[HarnessConfig]:
+        """The harness config an operator kept, one row per harness, none while the declared config holds. Raises on a
+        database error."""
+        with self.engine.connect() as db:
+            rows = db.execute(select(harness_config).order_by(text("rowid"))).mappings().all()
+        return [HarnessConfig.model_validate(dict(row)) for row in rows]
+
+    def put_harness_config(self, rows: Collection[HarnessConfig]) -> None:
+        """Keep exactly `rows`, one per harness, in one transaction. Raises on a database error."""
+        with self.engine.begin() as db:
+            db.execute(delete(harness_config))
+            if rows:
+                db.execute(insert(harness_config), [row.model_dump(mode="json") for row in rows])
 
     def state(self, name: str) -> tuple[int, Any | None]:
         """The `(version, state)` a worker kept under `name`, version 0 and no state before it kept any. Raises on a
@@ -844,8 +862,17 @@ class EventLog:
 _OUTBOX_INFO = "outbox"
 #: The outbox row's cursor is its `seq`; a row is deleted at the ack, so the newest cursor ever handed out is kept here.
 _MARK = "event_outbox.head"
-_MARKED = f"coalesce((SELECT cast(value AS INTEGER) FROM settings WHERE key = '{_MARK}'), 0)"
+_MARKED = f"coalesce((SELECT position FROM {checkpoints.name} WHERE name = '{_MARK}'), 0)"
 _HEAD = f"SELECT max(coalesce((SELECT max(seq) FROM {event_outbox.name}), 0), {_MARKED})"
+
+
+def _scheduler_row(db: Connection) -> SchedulerSettings:
+    row = db.execute(select(scheduler_settings).where(scheduler_settings.c.id == _ONE_ROW)).mappings().first()
+    return (
+        SchedulerSettings()
+        if row is None
+        else SchedulerSettings.model_validate({k: v for k, v in row.items() if k != "id"})
+    )
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:
@@ -866,8 +893,8 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     )
     if (cursor := db.execute(statement).scalar()) is None:  # in flight already, from this event's earlier append
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
-    mark = sqlite.insert(settings).values(key=_MARK, value=cursor, updated_at=time.time())
-    db.execute(mark.on_conflict_do_update(index_elements=[settings.c.key], set_={"value": cursor}))
+    mark = sqlite.insert(checkpoints).values(name=_MARK, position=cursor, saved_at=time.time())
+    db.execute(mark.on_conflict_do_update(index_elements=[checkpoints.c.name], set_={"position": cursor}))
     db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
     return cursor, True
 

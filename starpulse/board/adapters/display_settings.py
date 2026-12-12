@@ -1,36 +1,34 @@
-"""The Admin display and theme choices every device shares: one JSON value kept in the history store."""
+"""The Admin display and theme choices every device shares: the one row of `ui_preferences`."""
 
 import logging
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from starpulse.board.model.feed.keep import Keep, kept_keep
+from starpulse.board.model.feed.keep import Keep
+from starpulse.contracts.settings import UiPreferences
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 
-KEY = "admin.display"
-
 
 class DisplaySettings:
-    """What Admin kept for `display` and `theme`, read back as it was written; the request models own what a value may be."""
+    """What Admin kept for the display, the theme and the Board keeps; the row's model owns what a value may be."""
 
     def __init__(self, log: EventLog) -> None:
         self._log = log
 
-    def read(self) -> dict[str, Any]:
+    def read(self) -> UiPreferences:
         try:
-            value = self._log.setting(KEY)
-        except Exception as exc:  # fail closed: an unreadable value is no choice made
-            logger.warning("display settings: reading %s failed: %s", KEY, exc)
-            return {}
-        return value if isinstance(value, dict) else {}
+            return self._log.ui_preferences()
+        except Exception as exc:  # fail closed: an unreadable row is no choice made
+            logger.warning("display settings: reading the preferences failed: %s", exc)
+            return UiPreferences()
 
-    def write(self, value: dict[str, Any]) -> None:
-        self._log.set_setting(KEY, value)
+    def write(self, value: UiPreferences) -> None:
+        self._log.put_ui_preferences(value)
 
 
 def board_keeps(settings: DisplaySettings, *, ttl: float = 2.0) -> Callable[[], tuple[Keep, ...]]:
@@ -41,9 +39,11 @@ def board_keeps(settings: DisplaySettings, *, ttl: float = 2.0) -> Callable[[], 
     def read() -> tuple[Keep, ...]:
         nonlocal held
         if held is None or time.monotonic() - held[0] >= ttl:
-            board = settings.read().get("board")
-            board = board if isinstance(board, dict) else {}
-            held = (time.monotonic(), tuple(kept_keep(board.get(view)) for view in ("starmap", "kanban")))
+            kept = settings.read()
+            held = (
+                time.monotonic(),
+                (Keep(kept.starmap_keep, kept.starmap_hours), Keep(kept.kanban_keep, kept.kanban_hours)),
+            )
         return held[1]
 
     return read

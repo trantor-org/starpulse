@@ -1,14 +1,15 @@
 """The cpu and memory limits an operator sets from StarPulse Admin: kept in the history store, they override the
-`[scheduler.limits]` in `starpulse.toml` until cleared. The sampler reads them on every reading, so a change needs no
+`[scheduler.limits]` in `starpulse.toml` until cleared, in `scheduler_settings`. The sampler reads them on every reading, so a change needs no
 restart."""
 
+import logging
 import math
 from collections.abc import Mapping
 
 from starpulse.event_log.event_log import EventLog
-from starpulse.scheduler.model.override_store import OverrideStore
 
-KEY = "scheduler.capacity_limits"
+logger = logging.getLogger(__name__)
+
 NAMES = ("cpu", "memory")
 
 
@@ -24,10 +25,16 @@ class CapacityLimitSetting:
     config limit."""
 
     def __init__(self, log: EventLog) -> None:
-        self.store = OverrideStore(log, KEY, _limit)
+        self.log = log
 
     def get(self, name: str) -> float | None:
-        return _limit(self.store.get(name))
+        if name not in NAMES:  # the loop asks of every capacity dimension, and only cpu and memory have a limit to set
+            return None
+        try:
+            return getattr(self.log.scheduler_settings(), f"{name}_limit")
+        except Exception as exc:  # an unreadable limit is none; the config limit still holds
+            logger.warning("StarPulse scheduler: reading the %s limit failed: %s", name, exc)
+            return None
 
     def set(self, changes: Mapping[str, object]) -> None:
         """Keep each `changes` value as that dimension's limit, or with None clear it; a dimension left out stays. A name
@@ -37,6 +44,4 @@ class CapacityLimitSetting:
                 raise ValueError(f"{name} has no limit to set; only {' and '.join(NAMES)} do")
             if value is not None and _limit(value) is None:
                 raise ValueError(f"{name} limit must be a percent above 0 and at most 100; got {value!r}")
-        merged = {**self.store.all(), **changes}
-        self.store.save({name: value for name, value in merged.items() if value is not None})
-
+        self.log.put_scheduler_settings(**{f"{name}_limit": value for name, value in changes.items()})

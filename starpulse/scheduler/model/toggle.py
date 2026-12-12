@@ -1,6 +1,7 @@
-"""The scheduler's on/off switch: a row in the history store, so a restart keeps it and flipping it needs no config edit."""
+"""The scheduler's on/off switch: a column of `scheduler_settings`, so a restart keeps it and flipping it needs no config edit."""
 
 import logging
+import time
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
@@ -9,7 +10,6 @@ logger = logging.getLogger(__name__)
 
 #: The switch's file before it moved into the store; `starpulse migrate` imports a file by this name once.
 TOGGLE_FILE = "starpulse-scheduler.json"
-KEY = "scheduler.enabled"
 
 
 class Toggle:
@@ -23,12 +23,12 @@ class Toggle:
 
     def get(self) -> bool:
         try:
-            return self.log.setting(KEY) is True
+            return self.log.scheduler_settings().enabled
         except Exception as exc:  # fail closed: an unreadable switch is off
-            logger.warning("scheduler toggle: reading %s failed: %s", KEY, exc)
+            logger.warning("scheduler toggle: reading the switch failed: %s", exc)
             return False
 
     def set(self, value: bool) -> None:
         old = self.get()
-        self.log.set_setting(KEY, value)
+        self.log.put_scheduler_settings(enabled=value, enabled_at=time.time())
         record(self.log, "enabled", old, value)
