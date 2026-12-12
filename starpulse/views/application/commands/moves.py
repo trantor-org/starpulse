@@ -297,8 +297,9 @@ def start_task(
     now = held_task(feed, task) or {}  # read again: the start took a while
     holder = str(now.get("assignee") or "")
     # A running holder keeps its task: the start reused its session and typed nothing, so a dispatch would only arm the
-    # actor's wait for it to start.
-    kept = holder and (same_session(holder, session) or live is None or live(holder))
+    # actor's wait for it to start. An ended holder is matched by its id alone: every session started for a task shares
+    # its name, so `same_session` reads the two as one.
+    kept = holder and (holder == session or live is None or live(holder))
     if (
         not kept
         and dispatch is not None

@@ -218,9 +218,11 @@ def _resumer(
         session = start(task, harness=selected(), verb="Resume", **({"text": text} if text else {}))
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
-        if holder and identity.same_session(holder, session):
+        if holder == session:
             return  # the start reused the holder's session
         if holder and identity.current().live(holder):
+            if identity.same_session(holder, session):
+                return  # reused too, under another of its ids
             raise StartFailedError(
                 f"{task} is held by running {holder}, so the session {session} started for it is unpinned"
             )
