@@ -73,7 +73,10 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
-them back into path, query and body, and a call that breaks the schema is refused before it is sent. Every request carries
+them back into path, query and body, and a call that breaks the schema is refused before it is sent. A session on no task is
+never restarted on a tool change, so it is also refused an argument the served schema does not name, and its refusal of a
+schema miss or an unknown tool says its list may be from before a release and names `/mcp` to list the new set; a schema
+miss also names the arguments the refusing object takes now. Every request carries
 `X-StarPulse-Session` and `X-StarPulse-Harness` (`claude-code`) naming the calling session, one the session lacks left
 out. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same two when the call leaves them out.

@@ -196,8 +196,10 @@ class LogStream(MemoryStream):
 
     def end(self) -> None:
         self._stop.set()
-        if self._follower:
-            self._follower.join(timeout=10)
+        with self._opening:  # a reader's `subscribe` names its follower before the start it holds this lock through
+            follower = self._follower
+        if follower:
+            follower.join(timeout=10)
 
 
 def stream_of(log: EventLog) -> LogStream:
