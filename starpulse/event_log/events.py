@@ -26,6 +26,32 @@ MOVES_STREAM = "machine:moves"
 EARLIEST_TIME = 1_672_531_200.0
 
 
+def fields_of(
+    machine: str,
+    event: str,
+    *,
+    actor: str,
+    task: str | None = None,
+    run: str | None = None,
+    now: float | None = None,
+    event_id: str | None = None,
+    data: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The fields of the entry `publish` appends. Refuses an entry keyed by neither or both of `task` and `run`: a
+    consumer keeps one latest state per key, so an unkeyed or doubly keyed move would land nowhere or twice."""
+    if (task is None) == (run is None):
+        raise ValueError(f"{machine} {event}: key an event by exactly one of task or run")
+    return {
+        "machine": machine,
+        "event": event,
+        **({"task": task} if task is not None else {"run": run}),
+        "actor": actor,
+        "time": time.time() if now is None else now,
+        **({"event_id": event_id} if event_id else {}),
+        **({"data": dict(data)} if data else {}),
+    }
+
+
 def publish(
     machine: str,
     event: str,
@@ -43,19 +69,6 @@ def publish(
     `data` is the event's extra fields, which a subscriber's line carries.
 
     With an `event_id`, an entry of that id the log already holds is not appended again and its cursor is returned.
-
-    Refuses an entry keyed by neither or both of `task` and `run`: a consumer keeps one latest state per key, so an
-    unkeyed or doubly keyed move would land nowhere or twice.
     """
-    if (task is None) == (run is None):
-        raise ValueError(f"{machine} {event}: key an event by exactly one of task or run")
-    fields: dict[str, Any] = {
-        "machine": machine,
-        "event": event,
-        **({"task": task} if task is not None else {"run": run}),
-        "actor": actor,
-        "time": time.time() if now is None else now,
-        **({"event_id": event_id} if event_id else {}),
-        **({"data": dict(data)} if data else {}),
-    }
+    fields = fields_of(machine, event, actor=actor, task=task, run=run, now=now, event_id=event_id, data=data)
     return log.publish(STREAM, fields)
