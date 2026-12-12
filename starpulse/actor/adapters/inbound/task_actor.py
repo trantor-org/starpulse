@@ -2900,8 +2900,8 @@ class TaskActor:
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
     ) -> tuple[dict[str, str], bool]:
         """Park on `owner` each Ready task, Waiting task and held working task `reach` selects that does not wait on it
-        yet: never the owner, a task it depends on directly or transitively, or a task a session that opened the incident
-        holds. With `failing`, only a task whose own open pull request's checks read failing.
+        yet: never the owner, a task it depends on directly or transitively, or, unless `failing`, a task a session that opened
+        the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
         Answers each parked task's holder, empty for one nobody holds, and whether a locked board left one unparked: its
         retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
@@ -2916,7 +2916,8 @@ class TaskActor:
             holder = self._holder(name)
             if agent["state"] == self._feed.roles.working and not holder:
                 continue
-            if any(same_session(holder, finder) for finder in finders):
+            # a finder's task is spared unless `failing`: its own failing pull request is what it found
+            if not failing and any(same_session(holder, finder) for finder in finders):
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
