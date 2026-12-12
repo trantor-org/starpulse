@@ -244,6 +244,7 @@ def serve_page(
         start_session=starter(config.session_start_url),
         dispatch=dispatcher(log, config.session_harness().local_id),
         open_incident=partial(incident_requests.request, log) if config.task_actor else None,
+        incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         events=cloudevents,

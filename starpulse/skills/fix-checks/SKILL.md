@@ -54,8 +54,10 @@ Done when the PR's head holds every fix and its checks are green.
 A base fault or a flaky check is shared, never this task's alone: the engine fingerprints no log and files no owner for
 it, so the session that finds it opens the incident and names it. Call `board_incident` with `type`, `key` and
 `failing_pull: true`, the key naming the cause (`github-quota`, `ci-host-starved`):
-a second finder of the same cause uses the same key and files no second owner task. It files the owner task once, parks
-the tasks with a failing pull request on it, and releases them when it is Done. Pass `owner: PROJ-46` when an open task
+a second finder of the same cause uses the same key and files no second owner task. Pass `cites` naming the failed run,
+`pipeline:woodpecker:<owner/repo>:<n>`, and for a failing test its module,
+`test:pytest:<owner/repo>:<module path>`: an open lacking a ref its type requires is refused, naming the kind. It files
+the owner task once, parks the tasks with a failing pull request on it, and releases them when it is Done. Pass `owner: PROJ-46` when an open task
 already owns the cause, which `board_search` for `<check name> <error terms>` finds. A flaky check the branch did not touch
 may go back through delivery once first; a second failure of it opens the incident.
 

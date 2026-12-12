@@ -3,7 +3,8 @@
 - `PUT /api/incidents`: ask the task actor to open `incident.<type>.<key>`; it files the incident's owner task, or
   joins the one it has, records the incident on it, parks the working tasks its scope (`kinds` and `areas`, else the type's) covers on it, and publishes
   it. The answer is 202
-  `{"accepted": true}` once the request is kept; the opens land as the actor makes them.
+  `{"accepted": true}` once the request is kept; the opens land as the actor makes them. An open whose `cites` names no
+  ref of a kind its type `requires` answers 400 naming that kind.
 """
 
 from typing import TYPE_CHECKING
@@ -32,6 +33,15 @@ def routes(api: Api) -> list[ApiRoute]:
             raise refusal(501, {"error": "this server opens no incident: its task actor is off"})
         if not incident.session:
             raise refusal(400, {"error": "an incident open names the finder's `session`"})
+        cited = {ref.partition(":")[0] for ref in incident.cites}
+        if missing := [kind for kind in api.services.incident_requires.get(incident.type, ()) if kind not in cited]:
+            raise refusal(
+                400,
+                {
+                    "error": f"incident {incident.type} cites no `{missing[0]}` ref: "
+                    f"`[bridge.incidents.{incident.type}]` requires one in `cites`"
+                },
+            )
         owner = feed.task(feed.locate(incident.owner)[0], lean=True) if incident.owner else None
         if incident.owner and (owner is None or owner["state"] == feed.roles.done):
             raise refusal(404, {"error": f"the incident owner {incident.owner} is not an open task"})

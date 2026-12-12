@@ -90,6 +90,8 @@ class Bridge:
     """Where session inboxes are registered, instead of beside the config: `[bridge] sessions_dir`."""
     incidents: Mapping[str, Reach] = field(default_factory=dict)
     """The sessions an incident of each type reaches: `[bridge.incidents.<type>]`."""
+    incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """The ref kinds an open of each incident type must cite: `[bridge.incidents.<type>] requires`."""
     quiet_moves: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The writers whose moves into each lane are acked without notifying the session: `[bridge] quiet_moves`."""
     end: tuple[str, ...] = ()

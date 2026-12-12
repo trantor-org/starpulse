@@ -37,6 +37,8 @@ class Services:
     open_incident: Callable[[str, dict[str, Any]], None] | None = None
     """Asks the task actor to open the incident a source names, with its `type`, `key`, `owner`, `finder` and
     `failingPull`; None refuses `PUT /api/incidents`."""
+    incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """The ref kinds an open of each incident type must cite; `PUT /api/incidents` refuses one citing none of a kind."""
     entrypoint: Callable[[str], str] | None = None
     """The `claude_code.entrypoint` of a session's running process, empty when none runs: a project thread's is `sdk-cli`."""
     live: Callable[[str], bool] | None = None

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class BridgeAddress(Protocol):
-    """Where the page asks the bridge for its metrics."""
+    """Where the page asks the bridge for its metrics, and what an incident open must cite."""
 
     @property
     def enabled(self) -> bool: ...
@@ -24,6 +24,8 @@ class BridgeAddress(Protocol):
     def port(self) -> int: ...
     @property
     def board(self) -> str: ...
+    @property
+    def incident_requires(self) -> Mapping[str, tuple[str, ...]]: ...
 
 
 class ApiConfig(Protocol):

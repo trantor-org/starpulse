@@ -9,7 +9,7 @@ Each model is also published as a JSON Schema under `schemas/`, regenerated with
 
 import uuid
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol, Self
+from typing import Annotated, Any, Literal, Protocol, Self, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, model_validator
 
@@ -46,6 +46,7 @@ __all__ = [
     "TestRef",
     "PipelineRef",
     "REF_PATTERN",
+    "RefKind",
     "MAX_CITES",
     "StartFailedError",
     "StartIntent",
@@ -682,7 +683,8 @@ class TestRef(_Ref):
 
 #: A reference written as `<kind>:<adapter instance>:<id>`: the core reads the kind and the instance, and only the owning
 #: adapter parses the id.
-REF_PATTERN = r"^(change|commit|session|repository|check|pipeline|test):[a-z][a-z0-9-]*:.+$"
+RefKind = Literal["change", "commit", "session", "repository", "check", "pipeline", "test"]
+REF_PATTERN = rf"^({'|'.join(get_args(RefKind))}):[a-z][a-z0-9-]*:.+$"
 #: The most references one incident open cites.
 MAX_CITES = 20
 
