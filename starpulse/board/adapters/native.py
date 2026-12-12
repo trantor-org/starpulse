@@ -953,7 +953,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "type": row["type"],
         "status": spelled.get(row["state_key"] or "", row["state"]),
         "profile": row["profile"] or "",
-        "priority": row["priority"],
+        "priority": row["priority"] or "",
         "impact": row["impact"] or "",
         "urgency": row["urgency"] or "",
         "tier": row["tier"] or "",

@@ -6488,6 +6488,12 @@
           "priority": {
             "anyOf": [
               {
+                "enum": [
+                  "urgent",
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -6499,6 +6505,11 @@
           "impact": {
             "anyOf": [
               {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -6510,6 +6521,11 @@
           "urgency": {
             "anyOf": [
               {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -6521,6 +6537,13 @@
           "tier": {
             "anyOf": [
               {
+                "enum": [
+                  "regression",
+                  "bug",
+                  "leverage",
+                  "standard",
+                  "decide"
+                ],
                 "type": "string"
               },
               {
@@ -7761,21 +7784,6 @@
           "assignee": {
             "type": "string"
           },
-          "type": {
-            "type": "string"
-          },
-          "priority": {
-            "type": "string"
-          },
-          "impact": {
-            "type": "string"
-          },
-          "urgency": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string"
-          },
           "kind": {
             "anyOf": [
               {
@@ -7859,9 +7867,6 @@
           "follows": {
             "type": "string"
           },
-          "profile": {
-            "type": "string"
-          },
           "status": {
             "type": "string"
           },
@@ -7937,6 +7942,24 @@
                 "type": "null"
               }
             ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
           }
         },
         "title": "EditBase",
@@ -15563,21 +15586,6 @@
           "assignee": {
             "type": "string"
           },
-          "type": {
-            "type": "string"
-          },
-          "priority": {
-            "type": "string"
-          },
-          "impact": {
-            "type": "string"
-          },
-          "urgency": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string"
-          },
           "kind": {
             "anyOf": [
               {
@@ -15661,9 +15669,6 @@
           "follows": {
             "type": "string"
           },
-          "profile": {
-            "type": "string"
-          },
           "status": {
             "type": "string"
           },
@@ -15741,6 +15746,88 @@
               }
             ]
           },
+          "type": {
+            "enum": [
+              "spike",
+              "story",
+              "bug",
+              "chore",
+              "incident",
+              "check",
+              "retro"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "urgent",
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ]
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ]
+          },
+          "urgency": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ]
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regression",
+                  "bug",
+                  "leverage",
+                  "standard",
+                  "decide"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ]
+          },
+          "profile": {
+            "type": "string"
+          },
           "appendNotes": {
             "type": "string"
           },
@@ -15817,6 +15904,12 @@
           "priority": {
             "anyOf": [
               {
+                "enum": [
+                  "urgent",
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -15828,6 +15921,11 @@
           "impact": {
             "anyOf": [
               {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -15839,6 +15937,11 @@
           "urgency": {
             "anyOf": [
               {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
                 "type": "string"
               },
               {
@@ -15850,6 +15953,13 @@
           "tier": {
             "anyOf": [
               {
+                "enum": [
+                  "regression",
+                  "bug",
+                  "leverage",
+                  "standard",
+                  "decide"
+                ],
                 "type": "string"
               },
               {

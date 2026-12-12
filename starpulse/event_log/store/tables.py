@@ -5,7 +5,7 @@ from typing import get_args
 
 from sqlalchemy import JSON, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, UniqueConstraint, text
 
-from starpulse.contracts.store_rows import MachineStateRole, PolicyEnd
+from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
 from starpulse.event_log.tables import one_of, uuid_id
 
 metadata = MetaData()

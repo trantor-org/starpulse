@@ -1087,13 +1087,13 @@ export interface components {
             /** @default null */
             notes?: string | null;
             /** @default null */
-            priority?: string | null;
+            priority?: ("urgent" | "high" | "medium" | "low") | null;
             /** @default null */
-            impact?: string | null;
+            impact?: ("high" | "medium" | "low") | null;
             /** @default null */
-            urgency?: string | null;
+            urgency?: ("high" | "medium" | "low") | null;
             /** @default null */
-            tier?: string | null;
+            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | null;
             /** @default null */
             milestone?: string | null;
             /** @default null */
@@ -1491,11 +1491,6 @@ export interface components {
             finalSummary?: string;
             needsAttention?: string;
             assignee?: string;
-            type?: string;
-            priority?: string;
-            impact?: string;
-            urgency?: string;
-            tier?: string;
             kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
             size?: (1 | 2 | 3 | 5 | 8) | null;
             mode?: ("attended" | "unattended") | null;
@@ -1507,7 +1502,6 @@ export interface components {
             duplicateSearch?: string;
             duplicateResolution?: string;
             follows?: string;
-            profile?: string;
             status?: string;
             labels?: string[];
             dependencies?: string[];
@@ -1525,6 +1519,12 @@ export interface components {
             title?: string;
             documentation?: string[];
             frozen?: components["schemas"]["FrozenEdit"] | null;
+            type?: string;
+            priority?: string;
+            impact?: string;
+            urgency?: string;
+            tier?: string;
+            profile?: string;
         };
         /**
          * Edited
@@ -4285,11 +4285,6 @@ export interface components {
             finalSummary?: string;
             needsAttention?: string;
             assignee?: string;
-            type?: string;
-            priority?: string;
-            impact?: string;
-            urgency?: string;
-            tier?: string;
             kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
             size?: (1 | 2 | 3 | 5 | 8) | null;
             mode?: ("attended" | "unattended") | null;
@@ -4301,7 +4296,6 @@ export interface components {
             duplicateSearch?: string;
             duplicateResolution?: string;
             follows?: string;
-            profile?: string;
             status?: string;
             labels?: string[];
             dependencies?: string[];
@@ -4318,6 +4312,13 @@ export interface components {
             };
             title?: string;
             documentation?: string[] | null;
+            /** @enum {string} */
+            type?: "spike" | "story" | "bug" | "chore" | "incident" | "check" | "retro";
+            priority?: ("urgent" | "high" | "medium" | "low") | "";
+            impact?: ("high" | "medium" | "low") | "";
+            urgency?: ("high" | "medium" | "low") | "";
+            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | "";
+            profile?: string;
             appendNotes?: string;
             planReason?: string;
             answer?: components["schemas"]["OperatorAnswer"];
@@ -4343,13 +4344,13 @@ export interface components {
             /** @default null */
             notes?: string | null;
             /** @default null */
-            priority?: string | null;
+            priority?: ("urgent" | "high" | "medium" | "low") | null;
             /** @default null */
-            impact?: string | null;
+            impact?: ("high" | "medium" | "low") | null;
             /** @default null */
-            urgency?: string | null;
+            urgency?: ("high" | "medium" | "low") | null;
             /** @default null */
-            tier?: string | null;
+            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | null;
             /** @default null */
             milestone?: string | null;
             /** @default null */

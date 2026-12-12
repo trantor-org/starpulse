@@ -138,9 +138,10 @@ class TaskFields(TypedDict, total=False):
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     title: str
+    #: Free text as an Event holds it, since the History keeps what each writer sent: the fold reads it as `TaskType` and `Priority`.
     type: str
     state: str
-    priority: str
+    priority: str | None
     milestone: str
     description: str
     plan: str

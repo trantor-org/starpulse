@@ -16,11 +16,12 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
-from starpulse.contracts.classification import Kind, Mode, Size, TaskType, refuse_shape
+from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, Profile, TaskChanges, Title
+from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
+from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import MemberKindSize
-from starpulse.contracts.tiers import TIERS
+from starpulse.contracts.tiers import Tier
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
 #: single write: a second write to finish a task is refused as not on the board until the next scan places the card.
@@ -44,7 +45,6 @@ CREATE_TEXT = (
 CREATE_LISTS = ("labels", "dependencies", "acceptanceCriteria", "references", "documentation", "definitionOfDone")
 #: The lists whose every item must be nonblank, rather than dropped when blank.
 _CREATE_NONBLANK = ("acceptanceCriteria", "definitionOfDone")
-_PRIORITIES = frozenset({"high", "medium", "low"})  # also the levels of Impact and Urgency
 
 
 def _nonblank(value: str) -> str:
@@ -180,12 +180,12 @@ class CreateSpec(_Request):
         "template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria.",
     )
     notes: str | None = None
-    priority: str | None = None
-    impact: str | None = None
-    urgency: str | None = None
-    tier: str | None = None
+    priority: Priority | None = None
+    impact: Level | None = None
+    urgency: Level | None = None
+    tier: Tier | None = None
     milestone: str | None = None
-    profile: str | None = None
+    profile: Profile | None = None
     assignee: str | None = None
     status: str | None = None
     type: TaskType | None = None
@@ -226,19 +226,11 @@ class CreateSpec(_Request):
     def _trimmed(cls, value: str | None) -> str | None:
         return None if value is None else value.strip()
 
-    @field_validator("priority", "impact", "urgency")
+    @field_validator("priority", "impact", "urgency", "tier", mode="before")
     @classmethod
-    def _known_priority(cls, value: str | None) -> str | None:
-        if value and value.lower() not in _PRIORITIES:
-            raise ValueError("must be high, medium or low")
-        return value and value.lower()
-
-    @field_validator("tier")
-    @classmethod
-    def _known_tier(cls, value: str | None) -> str | None:
-        if value and value.lower() not in TIERS:
-            raise ValueError(f"must be one of {', '.join(TIERS)}")
-        return value and value.lower()
+    def _spelled(cls, value: object) -> object:
+        """A blank is none and any case is the lower-case member, as a create has always taken them."""
+        return (value.strip().lower() or None) if isinstance(value, str) else value
 
     @field_validator(*CREATE_LISTS, "blocks")
     @classmethod

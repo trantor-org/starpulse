@@ -405,7 +405,7 @@ _RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]"}
 
 def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> None:
     """Refuse a `[board.default_profiles]` cell whose kind or size no task takes, or whose profile no harness offers."""
-    offered = {profile for each in harnesses.harnesses.values() for profile in each.profiles()} if harnesses else None
+    offered = harnesses.offered() if harnesses else None
     kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
     for kind, cells in board.get("default_profiles", {}).items():
         if kind not in kinds:

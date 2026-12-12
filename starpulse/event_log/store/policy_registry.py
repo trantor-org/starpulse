@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
 
-from starpulse.contracts.store_rows import PolicyEnd
+from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
 
 

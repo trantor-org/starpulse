@@ -52,7 +52,7 @@ from starpulse.contracts.api.dto.results import (
     Retired,
     TasksBatched,
 )
-from starpulse.contracts.api.dto.task_fields import LandedRequest
+from starpulse.contracts.api.dto.task_fields import LandedRequest, Offered
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -577,9 +577,10 @@ def _board_keys(
     create: TaskCreator,
     feed: BoardFeed | None = None,
     board: Board | None = None,
+    profiles: Offered | None = None,
     **_: Any,
 ) -> dict[str, Any]:
-    return {"keys": getattr(board, "keys", None)}
+    return {"keys": getattr(board, "keys", None), "profiles": profiles}
 
 
 @with_request(CreateRequest, "Creating a task", context=_board_keys)
@@ -592,6 +593,7 @@ def create_task(
     dispatch: Dispatcher | None = None,
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
+    profiles: Offered | None = None,
 ) -> Created:
     """Create the task `request` names: its id, or the refusal raised, which files nothing.
 
@@ -623,6 +625,7 @@ class Onto(NamedTuple):
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
+    profiles: Offered | None = None
 
 
 def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
@@ -668,7 +671,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 @with_request(
     TaskBatchRequest,
     "Writing tasks",
-    context=lambda onto, create, **__: {"keys": getattr(onto.board, "keys", None)},
+    context=lambda onto, create, **__: {"keys": getattr(onto.board, "keys", None), "profiles": onto.profiles},
 )
 def write_tasks(
     request: TaskBatchRequest,
@@ -687,7 +690,9 @@ def write_tasks(
 
 
 @with_request(
-    TaskPatchRequest, "Writing a task", context=lambda task, onto: {"keys": getattr(onto.board, "keys", None)}
+    TaskPatchRequest,
+    "Writing a task",
+    context=lambda task, onto: {"keys": getattr(onto.board, "keys", None), "profiles": onto.profiles},
 )
 def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""

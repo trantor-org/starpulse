@@ -26,7 +26,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
-from starpulse.contracts.classification import ALLOWED, from_labels
+from starpulse.contracts.classification import ALLOWED, from_labels, settled
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
@@ -61,7 +61,7 @@ def placed_events(
     columns: dict[str, Any] = {
         "title": task.title,
         "state": task.lane,
-        "type": task.type,
+        "type": settled("type", task.type),
         "milestone": task.milestone,
         "description": task.description,
         "labels": list(task.labels),

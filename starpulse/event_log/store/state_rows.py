@@ -10,9 +10,9 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, Engine, delete, insert, select
 
-from starpulse.contracts.store_rows import MachineStateRow
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
+lazy from starpulse.contracts.store_rows import MachineStateRow
 lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, declared_role
 
 

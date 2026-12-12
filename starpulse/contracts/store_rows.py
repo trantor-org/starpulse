@@ -5,9 +5,9 @@ A table's columns, their nullability and each closed set of values are checked a
 (<values>)` CHECK its table declares, built from the model's own values.
 """
 
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, JsonValue
+
+from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
 
 __all__ = [
     "EventOutboxRow",
@@ -23,11 +23,6 @@ __all__ = [
     "PolicyStateRow",
     "PolicyVersionRow",
 ]
-
-#: The engine's five roles, and the `initial` and `final` a machine's state declares by its flags.
-MachineStateRole = Literal["initial", "final", "ready", "working", "review", "attention", "done"]
-#: The end of a binding's Transition hook a policy state names.
-PolicyEnd = Literal["from", "to"]
 
 
 class _Row(BaseModel):
