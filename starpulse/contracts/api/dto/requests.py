@@ -226,6 +226,12 @@ class CreateSpec(_Request):
     def _trimmed(cls, value: str | None) -> str | None:
         return None if value is None else value.strip()
 
+    @field_validator("profile", mode="before")
+    @classmethod
+    def _stripped(cls, value: object) -> object:
+        """The profile as trimmed text, so the offered-set check sees what the board stores."""
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("priority", "impact", "urgency", "tier", mode="before")
     @classmethod
     def _spelled(cls, value: object) -> object:

@@ -32,7 +32,9 @@ def _files(root: Path, engine: Engine) -> Iterator[tuple[str, dict, bool]]:
 def import_task_files(root: Path, engine: Engine) -> None:
     history = TaskHistory()
     history.attach(engine)
-    files = {task: (record, archived) for task, record, archived in _files(root, engine)}
+    files: dict[str, tuple[dict, bool]] = {}
+    for task, record, archived in _files(root, engine):
+        files.setdefault(task, (record, archived))  # the open file comes first, so an older copy never replaces it
     for task in dependencies_first({task: record for task, (record, _) in files.items()}):
         record, archived = files[task]
         if record.get("milestone"):
