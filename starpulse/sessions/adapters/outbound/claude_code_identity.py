@@ -1,5 +1,6 @@
 """Claude Code's answer to which ids name one session: its registry of running sessions, then its transcripts."""
 
+import functools
 import re
 import time
 from collections.abc import Callable
@@ -40,6 +41,12 @@ def _task_name(name: str) -> str:
     return name.lower() if _TASK_NAME.fullmatch(name) else ""
 
 
+@functools.lru_cache(maxsize=512)
+def _declared_bridges(path: Path, mtime_ns: int, size: int) -> frozenset[str]:
+    matches = map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(_ends(path)))
+    return frozenset(match[1] for match in matches if match)
+
+
 class ClaudeCodeIdentity:
     """Every id a Claude Code session answers to, and whether the harness confirms it running.
 
@@ -72,11 +79,14 @@ class ClaudeCodeIdentity:
         running = running_session_ids(self._sessions)
         return next((sid for sid in running if bridge[1] in self._bridges(sid)), session)
 
-    def _bridges(self, session: str) -> set[str]:
+    def _bridges(self, session: str) -> frozenset[str]:
         # `transcript_path` remembers where each is: a glob per running session would walk every project each time.
         path = transcript_path(self._transcripts, session)
-        found = _BRIDGE_FIELD.findall(_ends(path)) if path else []
-        return {match[1] for match in map(BRIDGE_ID.fullmatch, found) if match}
+        try:
+            stat = path.stat() if path else None
+        except FileNotFoundError:
+            stat = None
+        return _declared_bridges(path, stat.st_mtime_ns, stat.st_size) if path and stat else frozenset()
 
     def _from_record(self, session: str) -> frozenset[str]:
         if (record := record_of(self._sessions, session)) is None:

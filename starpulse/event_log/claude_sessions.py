@@ -13,6 +13,7 @@ import functools
 import json
 import os
 import re
+import sys
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import datetime
@@ -221,12 +222,19 @@ def _boot_time() -> float:
     return psutil.boot_time()
 
 
+def _start_ticks(pid: int) -> int:
+    """When `pid` started, in clock ticks since boot, as `procStart` records it. Linux reads it from the process's own
+    `stat`: psutil's `create_time` reads the boot time, the whole of `/proc/stat`, on every call."""
+    if sys.platform.startswith("linux"):
+        return int(Path(f"/proc/{pid}/stat").read_bytes().rpartition(b")")[2].split()[19])
+    return round((psutil.Process(pid).create_time() - _boot_time()) * os.sysconf("SC_CLK_TCK"))
+
+
 def _running(record: dict[str, Any]) -> bool:
     """Whether the recorded pid runs with the recorded start time, so a reused pid is not the session."""
     try:
-        started = psutil.Process(int(record["pid"])).create_time() - _boot_time()
-        return round(started * os.sysconf("SC_CLK_TCK")) == int(record["procStart"])  # `procStart` is in clock ticks
-    except psutil.Error, KeyError, ValueError, TypeError:
+        return _start_ticks(int(record["pid"])) == int(record["procStart"])
+    except psutil.Error, OSError, KeyError, ValueError, TypeError:
         return False
 
 

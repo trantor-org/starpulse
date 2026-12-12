@@ -145,8 +145,8 @@ class TaskFilter:
     cites: list[str] | None = strawberry.field(
         default=None,
         description="The tasks with a `cites` link to any of these refs, matched exactly "
-        "(`test:pytest:owner/name:tests/test_a.py`). With no `archived`, none archived; with no `status` or "
-        "`doneWithinDays` either, open ones only.",
+        "(`test:pytest:owner/name:tests/test_a.py`). With no `archived` or `doneWithinDays`, none archived, and with "
+        "no `status` either, open ones only.",
     )
 
 
@@ -311,7 +311,8 @@ async def _tasks(
         done = feed.roles.done if narrowing.keys().isdisjoint({"archived", "status", "doneWithinDays"}) else None
         linked = await _worker(info, feed.citers, narrowing["cites"], done)
         narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
-        narrowing.setdefault("archived", False)
+        if "doneWithinDays" not in narrowing:  # which reads the Done tasks the board no longer draws
+            narrowing.setdefault("archived", False)
     days = narrowing.get("doneWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
     if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):

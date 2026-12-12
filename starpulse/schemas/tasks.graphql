@@ -1596,7 +1596,7 @@ input TaskFilter {
   pull: String = null
 
   """
-  The tasks with a `cites` link to any of these refs, matched exactly (`test:pytest:owner/name:tests/test_a.py`). With no `archived`, none archived; with no `status` or `doneWithinDays` either, open ones only.
+  The tasks with a `cites` link to any of these refs, matched exactly (`test:pytest:owner/name:tests/test_a.py`). With no `archived` or `doneWithinDays`, none archived, and with no `status` either, open ones only.
   """
   cites: [String!] = null
 }

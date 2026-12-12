@@ -13,6 +13,7 @@ An exit, and a write whose tool takes a `request_key`, is sent under one. While 
 made again carries it and the server applies the write once; after an answer the same call is a new write.
 """
 
+import asyncio
 import http.client
 import json
 import os
@@ -21,6 +22,7 @@ import subprocess
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -44,6 +46,7 @@ lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
+lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
 
@@ -62,6 +65,8 @@ _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
 #: import the service's release over the worktree's code.
 _SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM", "PYTHONPATH")
+#: The tools that run a step as a process of its own, which a reload's exit of the server leaves running.
+_STEPS = frozenset({"command_run", "deliver"})
 
 
 class LocalTool(NamedTuple):
@@ -214,10 +219,41 @@ class _LaneTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         # off the event loop: a command step can run for minutes while the session calls other tools
-        text, error, entered = await anyio.to_thread.run_sync(self.lane.call, self.name, arguments)
+        if self.name in _STEPS and (stopping := _stopping()):
+            text, error, entered = await _unless(stopping, partial(self.lane.call, self.name, arguments))
+        else:
+            text, error, entered = await anyio.to_thread.run_sync(self.lane.call, self.name, arguments)
         if entered:
             await get_context().send_notification(ToolListChangedNotification())
         return ToolResult(content=[TextContent(type="text", text=text)], is_error=error)
+
+
+def _stopping() -> asyncio.Event | None:
+    try:
+        return get_http_request().scope.get(STOPPING)
+    except RuntimeError:  # `lane_server` answers in-process, with no request and no stop to hear of
+        return None
+
+
+async def _unless(stopping: asyncio.Event, call: Callable[[], tuple[str, bool, bool]]) -> tuple[str, bool, bool]:
+    # a step can outlast the stop's drain, so its caller is answered as the stop begins and the step is left running
+    if stopping.is_set():
+        return "StarPulse is stopping and ran nothing: call again.", True, False
+    step = asyncio.ensure_future(anyio.to_thread.run_sync(call, abandon_on_cancel=True))
+    stopped = asyncio.ensure_future(stopping.wait())
+    try:
+        await asyncio.wait((step, stopped), return_when=asyncio.FIRST_COMPLETED)
+        if step.done():
+            return step.result()
+    finally:
+        stopped.cancel()
+        step.cancel()
+    return (
+        "StarPulse began stopping before this step answered, so its outcome is unknown: "
+        "check what it changed before calling it again.",
+        True,
+        False,
+    )
 
 
 class _LaneProvider(Provider):
