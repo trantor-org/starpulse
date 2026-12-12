@@ -42,19 +42,19 @@ def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]
 
 
 #: How far back a task's peers entered a board state, in hours, for its spend to be weighed against theirs.
-_PEER_HOURS = 168.0
+PEER_HOURS = 168.0
 
 
 def spend_response(telemetry: SignalFoldReader | None, task: str, now: float) -> tuple[bytes, int]:
     """The body and status of `task`'s spend: its tokens by phase (`spend.task_spend`), from its Stays' running totals,
-    against the phases of its cell's peers that entered a board state in the last `_PEER_HOURS`; no telemetry is 501, and
+    against the phases of its cell's peers that entered a board state in the last `PEER_HOURS`; no telemetry is 501, and
     a database that cannot be read 503."""
     if telemetry is None:
         return _error("this instance receives no harness telemetry, so it cannot report spend"), 501
     try:
-        rows, peers, tasks = telemetry.task_spend(task, now - _PEER_HOURS * 3600)
+        rows, peers, tasks = telemetry.task_spend(task, now - PEER_HOURS * 3600)
     except Exception as exc:  # the event log's database is unreachable
         logger.warning("spend: stays unreadable: %s", exc)
         return _error("the telemetry log cannot be read"), 503
     report = task_spend(rows, tasks, peers)
-    return encode("spend", {"now": now, "window_s": _PEER_HOURS * 3600, "spend": report}), 200
+    return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": report}), 200

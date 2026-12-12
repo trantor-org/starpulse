@@ -97,55 +97,63 @@ def of_tasks(
     """Each state each of `tasks` has left, oldest first, on `machine` or on every machine when None, read by UUID for all
     of them at once: when it entered it, for how many `seconds` (None while it is open), whether it is `reconstructed`
     (never), and its `spend` per model and effort pair (`[]` for none). `live` adds the open ones."""
-    return {task: [stay_of(row) for row in rows] for task, rows in stored(engine, tasks, machine, live).items()}
+    return {task: [_stay(*row) for row in rows] for task, rows in _computed(engine, tasks, machine, live).items()}
 
 
 def stored(
     engine: Engine, tasks: Iterable[str], machine: str | None = None, live: bool = False
 ) -> dict[str, list[tuple]]:
     """`of_tasks`' Stays as hashable rows, so a caller can key a cache on one: its `spend` still text."""
+    computed = _computed(engine, tasks, machine, live)
+    return {task: [(*row[:-1], json.dumps(row[-1])) for row in rows] for task, rows in computed.items()}
+
+
+def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: bool) -> dict[str, list[tuple]]:
+    """Each Stay of `tasks` as (machine, state, entered at, seconds, spend pairs)."""
     found: dict[str, list[tuple]] = {task: [] for task in tasks}
     params = {"tasks": json.dumps(list(found)), "machine": machine or None, "live": live}
     with engine.connect() as db:
         stays = db.exec_driver_sql(_STAYS, params).all()
         points: dict[str, list[tuple]] = defaultdict(list)
         if stays:
-            for task, at, *point in db.exec_driver_sql(_POINTS, params):
+            for task, at, *point in db.exec_driver_sql(_POINTS, params).all():
                 points[task].append((at, *point))
     times = {task: [point[0] for point in held] for task, held in points.items()}
     for task, _, machine_name, state, entered_at, seconds, left_at in stays:
         held, at = points.get(task, []), times.get(task, [])
         inside = held[bisect_left(at, entered_at) : len(held) if left_at is None else bisect_left(at, left_at)]
-        found[task].append((machine_name, state, entered_at, seconds, json.dumps(_pairs(inside))))
+        found[task].append((machine_name, state, entered_at, seconds, _pairs(inside) if inside else []))
     return found
 
 
 def stay_of(row: tuple) -> dict[str, Any]:
     """The Stay a `stored` row holds."""
-    machine, state, entered_at, seconds, spent = row
+    return _stay(*row[:-1], json.loads(row[-1]))
+
+
+def _stay(machine: str, state: str, entered_at: float, seconds: float | None, spent: list) -> dict[str, Any]:
     return {
         "machine": machine,
         "state": state,
         "enteredAt": entered_at,
         "seconds": seconds,
         "reconstructed": False,
-        "spend": json.loads(spent),
+        "spend": spent,
     }
 
 
 def _pairs(points: Iterable[tuple]) -> list[dict[str, Any]]:
     """The model and effort pairs of the spend `points` of a Stay: their totals, in model then effort order."""
-    pairs: dict[tuple[str, str | None], dict[str, Any]] = {}
-    for _, model, effort, *totals in points:
-        key = model, effort or None
-        pair = pairs.setdefault(key, {"model": key[0], "effort": key[1], **dict.fromkeys(_TOTALS, 0)})
-        for name, value in zip(_TOTALS, totals, strict=True):
-            pair[name] += float(value) if name == "wte" else value
-    return [_camel(pair) for _, pair in sorted(pairs.items(), key=lambda item: (item[0][0], item[0][1] or ""))]
+    pairs: dict[tuple[str, str], dict[str, Any]] = {}
+    for _, model, effort, *counts, wte_text in points:
+        totals = (*counts, float(wte_text))
+        if (pair := pairs.get((model, effort))) is None:
+            pairs[model, effort] = {"model": model, "effort": effort or None} | dict(zip(_NAMES, totals, strict=True))
+        else:
+            for name, value in zip(_NAMES, totals, strict=True):
+                pair[name] += value
+    return [pairs[key] for key in sorted(pairs)]
 
 
-def _camel(pair: dict[str, Any]) -> dict[str, Any]:
-    return {_CAMEL.get(name, name): value for name, value in pair.items()}
-
-
-_CAMEL = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
+#: `_TOTALS` as a Stay's pair names them.
+_NAMES = tuple({"cache_read": "cacheRead", "cache_write": "cacheWrite"}.get(name, name) for name in _TOTALS)
