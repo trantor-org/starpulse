@@ -126,6 +126,16 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool
     return ended
 
 
+def background_running(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
+    """Whether the session holding a task, given its id, still runs a command it moved to the background."""
+
+    def running(name: str) -> bool:
+        holder = str((feed.task(name, lean=True) or {}).get("assignee") or "")
+        return bool(holder) and harness.background_running(holder)
+
+    return running
+
+
 def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) -> Callable[[str], bool]:
     """Whether the session holding a task has a running process: the stored claim, read by the harness the task's
     session runs on, and no command."""
@@ -377,6 +387,7 @@ def start_delivery(
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(harness, board.read),
+            background=background_running(harness, feed),
             live=live,
             main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,
