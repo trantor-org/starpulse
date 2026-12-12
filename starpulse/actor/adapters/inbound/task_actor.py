@@ -2235,8 +2235,7 @@ class TaskActor:
         the session is idle; a session busy now is ended by `holder_settled` when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
-            holder = str((self._read(name) or {}).get("assignee") or "")
-            unheld = lane == self._feed.roles.attention and (not holder or self._session_gone(holder))
+            unheld = lane == self._feed.roles.attention and self._port.holder_gone(name)
         if unheld:  # whatever moved it there, an operator's answer needs a session to land in
             self._queue(name, lambda: self.holder_ended(name, entered=True))
 
@@ -2381,6 +2380,10 @@ class TaskActor:
                 return
             if wait_ended and name in self._awake:
                 return
+            if parked and self.touch([TaskTouched(name, Trigger.ON_IDLE, "session ended")]):
+                return  # the ended holder leaves a lifecycle rule to take the task: nothing to resume
+            if parked and (self._feed.task(name, lean=True) or {}).get("frozen"):
+                return  # `touch` applied a freeze without moving the task
             reentered = parked and entered
             if not operators and isinstance(self._memory.of(name).get("resumed"), str):
                 # a lane's mark, "operator" or an older "review"; the working lane's is True
@@ -2389,8 +2392,7 @@ class TaskActor:
             if owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
                 self._memory.keep(name, release_due=None, resumed=None)
             if parked and not reentered:  # the operator's answer needs a session: each end of one is a loss to resume
-                holder = str((self._read(name) or {}).get("assignee") or "")
-                if holder and not self._session_gone(holder):
+                if not self._port.holder_gone(name):
                     return  # an earlier session's end heard again: another holds the task
                 if self._wall() < float(self._memory.of(name).get("resume_sent") or 0) + _START_BOUND_S:
                     self._retry_later(name, lambda: self.holder_ended(name, unreachable=unreachable))

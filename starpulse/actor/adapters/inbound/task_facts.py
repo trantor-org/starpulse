@@ -123,6 +123,20 @@ class ActorFacts:
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None:
         return self._actor._feed.machine_task(phase, name)
 
+    def delivery_begun(self, name: str) -> bool:
+        feed = self._actor._feed
+        phase = feed.delivery_phase
+        if not phase or not (placed := feed.machine_task(phase, name)):
+            return False
+        # entering the phase places the row at its initial state; a delivery step can return it there, as a re-run of the docs
+        # check does, so the trail says whether it ever left
+        initial = {state["id"] for state in feed.machines[phase]["states"] if state["initial"]}
+        return any(step["state"] not in initial for step in (placed, *(placed.get("trail") or ())))
+
+    def holder_gone(self, name: str) -> bool:
+        holder = str((self._actor._read(name) or {}).get("assignee") or "")
+        return not holder or self._actor._session_gone(holder)
+
     def phases(self) -> list[str]:
         return sorted({phase for sequence in self._actor._sequences.values() for phase in sequence})
 
