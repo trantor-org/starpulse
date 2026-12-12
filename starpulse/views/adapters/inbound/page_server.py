@@ -291,4 +291,5 @@ class PageServer:
             await asyncio.to_thread(self.stopping)
         await self.app.end_streams()
         if not await self.app.drained(self._drain_s):
-            logger.warning("stopping with requests still running after %.0f s", self._drain_s)
+            waiting = ", ".join(self.app.running)
+            logger.warning("stopping with requests still running after %.0f s: %s", self._drain_s, waiting)
