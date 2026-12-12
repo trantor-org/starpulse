@@ -13,8 +13,6 @@ from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
 TABLES = (
     "machine_events",
     "session_tasks",
-    "stays",
-    "point_spend",
 )
 
 

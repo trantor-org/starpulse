@@ -264,34 +264,15 @@ documents = Table(
     Index("ix_documents_milestone", "milestone_id"),
 )
 
-#: Each Stay of a task: a state it held on a machine from `entered_at` for `seconds` (null while it holds it). `spend`
-#: is, per model and effort, the Model step count, the four token classes and the WTE the Stay held before spend moved to
-#: `point_spend` (`[]` for none; null when unknown, for a state entered before this table); nothing adds to it.
-#: The history write opens and closes it (`flow_metrics.adapters.outbound.stays`).
-stays = Table(
-    "stays",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_id", String, task_key(), nullable=False),
-    Column("machine", String, nullable=False),
-    Column("state", String, nullable=False),
-    Column("entered_at", Float, nullable=False),
-    Column("seconds", Float),
-    Column("reconstructed", Boolean, nullable=False, server_default="0"),
-    Column("spend", JSON(none_as_null=True)),
-    UniqueConstraint("task_id", "machine", "entered_at"),
-)
-
-#: What the Model requests of a task spent while it was at one Trajectory point, per model and effort ('' when the
-#: harness recorded none): `at` is the entry of the newest Stay of the task, on any machine, at or before the request's
-#: own time, so each request is held once. A Stay's spend is the points inside it. Added to as requests arrive and never
-#: rebuilt.
-point_spend = Table(
-    "point_spend",
+#: What the Model requests of a task spent while it was at one of its Trajectory points, per model and effort ('' when the
+#: harness recorded none): `machine_event_id` is the newest state-bearing `machine_events` row of the task, on any machine,
+#: at or before the request's own time, so each request is held once, and the row goes with its event. A Stay's spend is
+#: the rows of the events inside it. Added to as requests arrive and never rebuilt.
+task_spend = Table(
+    "task_spend",
     metadata,
     uuid_id(),
-    Column("task_id", String, task_key(), nullable=False),
-    Column("at", Float, nullable=False),
+    Column("machine_event_id", String, ForeignKey("machine_events.id", ondelete="CASCADE"), nullable=False),
     Column("model", String, nullable=False),
     Column("effort", String, nullable=False),
     Column("steps", Integer, nullable=False),
@@ -301,7 +282,7 @@ point_spend = Table(
     Column("cache_write", Integer, nullable=False),
     Column("wte", Float, nullable=False),
     Column("compactions", Integer, nullable=False, server_default="0"),
-    UniqueConstraint("task_id", "at", "model", "effort"),
+    UniqueConstraint("machine_event_id", "model", "effort"),
 )
 
 #: The task (its UUID, `task_id`) the board dispatched each session to, by the session's own (transcript) id, a UUID, with
