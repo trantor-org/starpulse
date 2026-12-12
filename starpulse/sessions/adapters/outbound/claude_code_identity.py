@@ -76,8 +76,8 @@ class ClaudeCodeIdentity:
         bridge = BRIDGE_ID.fullmatch(session)
         if not bridge or record_of(self._sessions, session) is not None:
             return session
-        running = running_session_ids(self._sessions)
-        return next((sid for sid in running if bridge[1] in self._bridges(sid)), session)
+        declaring = running_session_ids(self._sessions, lambda sid: bridge[1] in self._bridges(sid))
+        return next(declaring, session)
 
     def _bridges(self, session: str) -> frozenset[str]:
         # `transcript_path` remembers where each is: a glob per running session would walk every project each time.

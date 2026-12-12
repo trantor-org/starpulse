@@ -282,9 +282,10 @@ def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) ->
     return (record for record in _records(sessions) if match(record) and _running(record))
 
 
-def running_session_ids(sessions: Path) -> list[str]:
-    """The transcript id of each running session."""
-    return [str(record.get("sessionId", "")) for record in _running_records(sessions, lambda record: True)]
+def running_session_ids(sessions: Path, match: Callable[[str], bool]) -> Iterator[str]:
+    """The transcript id of each running session `match` accepts, liveness read only for an accepted one."""
+    records = _running_records(sessions, lambda record: match(str(record.get("sessionId", ""))))
+    return (str(record.get("sessionId", "")) for record in records)
 
 
 def record_of(sessions: Path, session: str) -> dict[str, Any] | None:
