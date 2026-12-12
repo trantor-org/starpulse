@@ -233,7 +233,7 @@ def apply(
     """Write the fields `delivery`'s event and action name, and a pull request's changed state and draft, to the records they
     concern, and say whether it wrote. `amended` is
     called once the record is written; `kept` names a base's required checks for a result the record does not list yet.
-    The reads that refresh it are `consume_reads`'s."""
+    The reads that refresh it are the `pull-reads` consumer's (`read`)."""
     if delivery.event == "repository_ruleset":
         return False
     if delivery.event == "push":
@@ -311,9 +311,14 @@ def read(
     burst: Sequence[Delivery] = (),
     judged: Judged | None = None,
 ) -> None:
-    """Make the reads `delivery` names (`refresh`), first opening the record of a `pull_request` delivery whose write never landed."""
+    """Make the reads `delivery` names (`refresh`), first opening the record of a `pull_request` delivery whose write never
+    landed, and store merged or closed each open record a read finds GitHub reports over."""
     if delivery.event == "pull_request" and not store.find(
         delivery.repository, json.loads(delivery.body)["pull_request"]["number"]
     ):
         apply(store, delivery, now)
-    refresh(store, reads, delivery, clock(), burst, judged)
+
+    def ended(record: Record, pull: Mapping[str, Any]) -> None:
+        apply_merge(store, record["repo"], record["number"], pull, clock())
+
+    refresh(store, reads, delivery, clock(), burst, judged, ended)
