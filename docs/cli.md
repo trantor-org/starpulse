@@ -83,6 +83,11 @@ to open.
 `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the service's directory.
 
+`board_incident` takes `cites`, at most 20 refs of the failure the finder observed:
+`pipeline:woodpecker:<owner/repo>:<n>` for the failed pipeline run, `test:pytest:<owner/repo>:<module path>` for the
+failing test module. The owner task holds each as a `cites` link, on filing and on every join, a board-down incident's
+included once the board records it.
+
 `deliver` is served in every lane and runs the project's `deliver` step as `command_run` does, with typed arguments:
 `message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 

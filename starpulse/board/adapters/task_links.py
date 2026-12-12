@@ -1,11 +1,13 @@
-"""A task's pull request links: each stored with its `link-written` event, keyed by the task's UUID.
+"""A task's links, to pull requests and the other things a ref names: each stored with its `link-written` event, keyed by the task's UUID.
 
 A link is a row of `task_links` and an event on the `task-link` stream of the same UUID, committed in one transaction, so
-a rename of the task's key moves neither. Only the task actor writes one, on the request of the session that holds the task.
+a rename of the task's key moves neither. Only the task actor writes one: on the request of the session that holds the task,
+for a pull request whose branch or title names it, for its holder's session, and for the refs an incident it owns cites.
 """
 
+import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Connection, Engine, delete, insert, select
@@ -16,7 +18,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store import EventStore, NewEvent, StaleVersion
 from starpulse.event_log.tables import task_links
 
-__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "deliver_by_branch", "hold_by_link"]
+__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref", "deliver_by_branch", "hold_by_link"]
 
 KIND = "task-link"
 WRITER = "task-actor"
@@ -140,6 +142,32 @@ def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     )
 
 
+def _put(links: TaskLinks, uuid: str, role: str, ref: str) -> bool:
+    """Whether this call wrote the link, sending again while a write moves the task's stream first: `put` reads the new
+    head each time, and the last `StaleVersion` is raised."""
+    for _ in range(STREAM_TRIES - 1):
+        with contextlib.suppress(StaleVersion):
+            return links.put(uuid, role, ref, WRITER)[1]
+    return links.put(uuid, role, ref, WRITER)[1]
+
+
+def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[str, str, Sequence[str]], None]:
+    """The task actor's `cite` seam: store each of `refs` the task `name`, of UUID `uuid`, lacks as a `cites` link of it,
+    and tell `relinked` when one was written. A stream that kept moving is logged and that ref skipped."""
+
+    def cite(name: str, uuid: str, refs: Sequence[str]) -> None:
+        wrote = False
+        for ref in refs:
+            try:
+                wrote = _put(links, uuid, "cites", ref) or wrote
+            except StaleVersion as error:
+                logger.warning("no cites link of %s for %s: %s", ref, name, error)
+        if wrote:
+            relinked(name)
+
+    return cite
+
+
 def hold_by_link(
     links: TaskLinks, tasks: ReadModel, session_ref: Callable[[str], str]
 ) -> Callable[[str, str | None], None]:
@@ -180,16 +208,10 @@ def deliver_by_branch(
         if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
             logger.warning("no delivers link for %s: the task has no uuid", name)
             return
-        for attempt in range(STREAM_TRIES):
-            try:
-                if links.put(uuid, "delivers", ref_of(url), WRITER)[1]:
-                    relinked(name)
-                return
-            except StaleVersion as error:  # a write that moved the stream first: put reads the new head and sends again
-                if attempt == STREAM_TRIES - 1:
-                    logger.warning("no delivers link of %s for %s: %s", url, name, error)
-            except (DeliveredElsewhere, ValueError) as error:
-                logger.warning("no delivers link of %s for %s: %s", url, name, error)
-                return
+        try:
+            if _put(links, uuid, "delivers", ref_of(url)):
+                relinked(name)
+        except (StaleVersion, DeliveredElsewhere, ValueError) as error:
+            logger.warning("no delivers link of %s for %s: %s", url, name, error)
 
     return link

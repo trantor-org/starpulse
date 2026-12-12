@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.cli import agent_wire
+from starpulse.contracts.adapters import MAX_CITES
 lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import agent_incident, agent_subscribe, board_read
 lazy from starpulse.cli.lane_mcp import LocalTool
@@ -268,6 +269,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             failing_pull=a.get("failing_pull", False),
             kinds=a.get("kinds"),
             areas=a.get("areas"),
+            cites=a.get("cites"),
             server=base,
             config=None,
             session=a.get("session"),
@@ -327,6 +329,12 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
                 "failing_pull": {"type": "boolean", "description": "hold only tasks whose pull request checks fail"},
                 "kinds": {**texts, "description": "task kinds held, instead of the type's"},
                 "areas": {**texts, "description": "`area-*` labels held, instead of the type's"},
+                "cites": {
+                    **texts,
+                    "maxItems": MAX_CITES,
+                    "description": "refs of the failure observed, linked to the owner task "
+                    "(`pipeline:woodpecker:<owner/repo>:<n>`, `test:pytest:<owner/repo>:<module path>`)",
+                },
                 "session": session,
             },
             incident,

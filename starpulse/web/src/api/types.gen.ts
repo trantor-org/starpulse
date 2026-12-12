@@ -2168,6 +2168,9 @@ export interface components {
          *     with `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open
          *     task to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks
          *     read failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.
+         *     `cites` names the failure the finder observed, `pipeline:woodpecker:<owner/repo>:<n>` for a pipeline run and
+         *     `test:pytest:<owner/repo>:<module path>` for a test module: the owner task holds each as a `cites` link, and a join
+         *     adds those it lacks.
          */
         IncidentRequest: {
             /** @default null */
@@ -2186,6 +2189,8 @@ export interface components {
             kinds?: string[];
             /** @default [] */
             areas?: string[];
+            /** @default [] */
+            cites?: string[];
         };
         /**
          * Jobs
@@ -4462,12 +4467,12 @@ export interface components {
         };
         /**
          * TaskLink
-         * @description One link a task holds to a change, as stored.
+         * @description One link a task holds, as stored.
          */
         TaskLink: {
-            /** @description What the link says of the change: `delivers`, `cites` or `holds`. */
+            /** @description What the link says of what it names: `delivers`, `cites` or `holds`. */
             role: string;
-            /** @description The change the link names, as stored (`change:github:acme/widgets:7`). */
+            /** @description What the link names, as stored (`change:github:acme/widgets:7`). */
             ref: string;
             /** @description Who asked for the link. */
             requestedBy: string;

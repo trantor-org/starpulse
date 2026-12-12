@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "description": "A test module.",
+  "properties": {
+    "adapter": {
+      "description": "The configured adapter instance that owns the thing and turns it to and from a URL.",
+      "title": "Adapter",
+      "type": "string"
+    },
+    "id": {
+      "description": "The thing's id within that adapter, opaque to StarPulse.",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "const": "test",
+      "default": "test",
+      "description": "The kind of thing named: a test module.",
+      "title": "Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "adapter",
+    "id"
+  ],
+  "title": "TestRef",
+  "type": "object"
+}

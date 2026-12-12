@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         MachineEvent,
         Move,
         PipelineEvent,
+        PipelineRef,
         Pool,
         RecentRun,
         RunEvent,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
         StartFailedError,
         StartIntent,
         Step,
+        TestRef,
         VerdictEvent,
     )
 
@@ -60,6 +62,8 @@ __all__ = [
     "RunStatus",
     "RunsSink",
     "SessionRef",
+    "TestRef",
+    "PipelineRef",
     "StartFailedError",
     "StartIntent",
     "Step",

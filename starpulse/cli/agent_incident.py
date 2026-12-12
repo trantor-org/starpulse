@@ -3,6 +3,7 @@ only the board-down type publishes straight to NATS."""
 
 import argparse
 import json
+import re
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -14,6 +15,7 @@ from starpulse.bridge.subjects import token
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_subscribe import bridge
 from starpulse.cli.agent_tasks import record_call, writer
+from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
 from starpulse.event_log.incident_requests import BOARD_DOWN
 from starpulse.event_log.incident_scope import chosen
 
@@ -33,6 +35,7 @@ def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, ke
         **({"owner": args.owner} if args.owner else {}),
         **({"kinds": args.kinds} if args.kinds else {}),
         **({"areas": args.areas} if args.areas else {}),
+        **({"cites": args.cites} if args.cites else {}),
         **writer(args, environ),
     }
     status, reply = agent_wire.put(base, path, body | ({"failingPull": True} if args.failing_pull else {}))
@@ -58,6 +61,13 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     kind, key = token(args.type), token(args.key)
     if not (kind and key):
         raise agent_wire.CliError("refused", "an incident's type and key each need a letter, digit, `_` or `-`")
+    cites = args.cites or []
+    if len(cites) > MAX_CITES or not all(re.fullmatch(REF_PATTERN, ref) for ref in cites):
+        raise agent_wire.CliError(
+            "refused",
+            f"`cites` takes at most {MAX_CITES} refs, such as `pipeline:woodpecker:<owner/repo>:<n>` or "
+            "`test:pytest:<owner/repo>:<module path>`",
+        )
     source = f"incident.{kind}.{key}"
     config = bridge(args)
     if chosen(args.kinds, args.areas, config.incidents.get(kind)) is None:
@@ -76,6 +86,8 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     if kind != BOARD_DOWN:
         return answer | {"published": False}
     body = {"type": kind, "key": key, "finder": session, "task": None, "at": int(time.time())}
+    if cites:
+        body["cites"] = cites
     try:
         _publish(config.port, config.board, source, json.dumps(body).encode())
     except agent_wire.CliError:

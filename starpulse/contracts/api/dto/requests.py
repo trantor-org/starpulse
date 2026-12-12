@@ -12,6 +12,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
@@ -550,11 +551,18 @@ class HarnessesRequest(_Request):
     harnesses: list[HarnessBodyRequest] | None = None
 
 
+#: A reference as `contracts.adapters.REF_PATTERN` writes it.
+RefText = Annotated[str, StringConstraints(pattern=REF_PATTERN)]
+
+
 class IncidentRequest(_Writer):
     """`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,
     with `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open
     task to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks
-    read failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`."""
+    read failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.
+    `cites` names the failure the finder observed, `pipeline:woodpecker:<owner/repo>:<n>` for a pipeline run and
+    `test:pytest:<owner/repo>:<module path>` for a test module: the owner task holds each as a `cites` link, and a join
+    adds those it lacks."""
 
     type: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
@@ -562,6 +570,7 @@ class IncidentRequest(_Writer):
     failing_pull: bool = Field(False, alias="failingPull")
     kinds: list[str] = []
     areas: list[str] = []
+    cites: list[RefText] = Field([], max_length=MAX_CITES)
 
 
 class StepsRequest(_Request):
@@ -578,8 +587,6 @@ class StepsRequest(_Request):
     reuse: Literal["hit", "miss"] | None = None
 
 
-#: `<kind>:<adapter instance>:<id>`: the core reads the kind and the instance, and only the owning adapter parses the id.
-RefText = Annotated[str, StringConstraints(pattern=r"^(change|commit|session|repository|check):[a-z][a-z0-9-]*:.+$")]
 #: The roles a session asks for; `holds` is written only by the task actor when it makes a session holder.
 LinkRole = Literal["delivers", "cites"]
 

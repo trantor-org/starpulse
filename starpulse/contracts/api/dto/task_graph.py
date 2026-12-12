@@ -230,10 +230,10 @@ class TaskMachineState(_Api):
 
 
 class TaskLink(_Api):
-    """One link a task holds to a change, as stored."""
+    """One link a task holds, as stored."""
 
-    role: str = Field(..., description="What the link says of the change: `delivers`, `cites` or `holds`.")
-    ref: str = Field(..., description="The change the link names, as stored (`change:github:acme/widgets:7`).")
+    role: str = Field(..., description="What the link says of what it names: `delivers`, `cites` or `holds`.")
+    ref: str = Field(..., description="What the link names, as stored (`change:github:acme/widgets:7`).")
     requestedBy: str = Field(..., description="Who asked for the link.")
     at: float = Field(..., description="Seconds since the epoch the link was written.")
 

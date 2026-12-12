@@ -116,7 +116,7 @@ READERS: dict[str, str] = {
     "task_comments": "the task view",
     "task_criteria": "the task view and the task actor",
     "task_dependencies": "the task view, the Board's ready check and the task actor",
-    "task_links": "a task's pull request links",
+    "task_links": "a task's links to pull requests and other refs",
     "task_spend": "a task's spend per state",
     "tasks": "the Board and task views",
     "worker_state": "worker status and the series `/metrics` relays",

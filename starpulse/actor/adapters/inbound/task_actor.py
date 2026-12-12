@@ -444,6 +444,7 @@ class TaskActor:
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
         link: Callable[[str, str], None] = lambda _task, _url: None,
+        cite: Callable[[str, str, Sequence[str]], None] = lambda _task, _uuid, _refs: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         alive: Callable[[str], bool] = lambda _task: False,
@@ -605,6 +606,8 @@ class TaskActor:
         self._released = self._wake_released if idle == IN_PROCESS else _ignore
         self._returned = self._wake_nudge if idle == IN_PROCESS else _ignore
         self._link = link
+        #: Stores each ref a task lacks as a `cites` link of it, given the task's name and UUID.
+        self._cite = cite
         self._answer_link = answer_link
         self._answer_start = answer_start
         self._branches_read: set[str] = set()
@@ -2870,6 +2873,8 @@ class TaskActor:
             if row["finder"] not in _finders(kept):  # a session that joins works the fault too
                 kept = {**kept, "finders": [*_finders(kept), row["finder"]]}
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
+            if cites := row.get("cites"):
+                self._cite_owner(owner, cites)
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
                 self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
             finders = set(_finders(kept))
@@ -2903,6 +2908,13 @@ class TaskActor:
         if not kept.get("published"):
             self._memory.keep(owner, **{INCIDENT_LABEL: {**kept, "published": True}})
         return not locked
+
+    def _cite_owner(self, owner: str, refs: Sequence[str]) -> None:
+        # the UUID comes from the board's record: an owner just filed is not in the feed yet
+        if uuid := str((self._read(owner) or {}).get("uuid") or ""):
+            self._cite(owner, uuid, refs)
+        else:
+            logger.warning("task actor: %s has no uuid, so its incident's refs %s were not linked", owner, refs)
 
     def _park_on_incident(
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool

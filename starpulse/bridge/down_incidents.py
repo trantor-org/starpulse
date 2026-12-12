@@ -11,14 +11,15 @@ begins at the stream's end, and a cursor past the stream's last message (the str
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 from nats.js.api import ConsumerConfig, DeliverPolicy
-
 from sqlalchemy.exc import OperationalError
 
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import INCIDENT
+from starpulse.contracts.adapters import REF_PATTERN
 from starpulse.event_log import incident_requests
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -40,6 +41,9 @@ def _request(log: EventLog, message: Any) -> None:
     try:
         body = json.loads(message.data)
         row = {"type": body["type"], "key": body["key"], "finder": body["finder"]}
+        cites = body.get("cites")  # a publisher's body is checked as the API checks a request
+        if isinstance(cites, list) and (refs := [ref for ref in cites if re.fullmatch(REF_PATTERN, str(ref))]):
+            row["cites"] = refs
     except ValueError, KeyError, TypeError:
         logger.exception("bridge: the board-down incident %s is unreadable", message.subject)
     else:
