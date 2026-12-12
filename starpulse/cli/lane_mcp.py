@@ -62,6 +62,12 @@ __all__ = [
 ]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
+#: Ends the refusal of a session on no task: the bridge restarts only a task's holder on a tool change, so this one may
+#: call with a list from before a release.
+_OLD_LIST = (
+    "This session may hold a tool list from before a StarPulse release: call again with what is served now, or "
+    "reconnect the `starpulse` server with `/mcp` to list the new set."
+)
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
 #: import the service's release over the worktree's code.
 _SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM", "PYTHONPATH")
@@ -143,10 +149,10 @@ class LaneTools:
         if tool is None:
             held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api] + list(self._local)) or "none"
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
-            return f"{name} is not a tool {holder}; its tools: {held}", True, False
-        refusal = _refused(tool.schema, arguments)
-        if refusal:
-            return f"{name}: {refusal}", True, False
+            gone = f"{name} is not a tool {holder}; its tools: {held}"
+            return f"{gone}. {_OLD_LIST}" if self._listed_before() else gone, True, False
+        if refusal := self._missed(name, tool.schema, arguments):
+            return refusal, True, False
         sent = dict(cast(Mapping[str, Any], arguments))
         if self._task and "task" in tool.params:
             sent.setdefault("task", self._task)  # a verb tool of a held task is for it
@@ -183,12 +189,29 @@ class LaneTools:
                     del self._unanswered[call]
         return status, body
 
+    def _listed_before(self) -> bool:
+        """Whether the caller may hold a list from before a tool change: a session on no task, on a board that was read."""
+        return self._task is None and not self.unread
+
+    def _missed(self, name: str, schema: Mapping[str, Any], arguments: object) -> str | None:
+        """The refusal of `arguments` that miss the served `schema`, None when they meet it. A caller that may hold an old
+        list is also refused an argument the schema does not name, and told the names the refusing object takes now."""
+        if old := self._listed_before():
+            schema = {**schema, "additionalProperties": False}
+        if not (refusal := _refused(schema, arguments)):
+            return None
+        if old:
+            error = best_match(Draft202012Validator(schema).iter_errors(arguments))
+            at = error.schema if "properties" in error.schema else schema
+            where = name if at is schema else ".".join(str(key) for key in error.path)
+            refusal += f". {_OLD_LIST} {where} takes: {', '.join(cast(Mapping[str, Any], at)['properties'])}."
+        return f"{name}: {refusal}"
+
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
         if local := self._local.get(name):
-            refusal = _refused(local.schema, arguments)
-            if refusal:
-                return f"{name}: {refusal}", True, False
+            if refusal := self._missed(name, local.schema, arguments):
+                return refusal, True, False
             document, error = local.call(dict(cast(Mapping[str, Any], arguments)))
             return json.dumps(document), error, False
         tool = next((tool for tool in self._exits() if tool["name"] == name), None)
