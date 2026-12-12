@@ -15,11 +15,11 @@ __all__ = [
     "OPERATOR_ANSWER",
     "accepting_met",
     "answer_of",
+    "asks",
     "authored",
     "commits",
     "expect_dates",
     "meet_answer",
-    "questions",
     "stop_entries",
     "subjects",
     "waits",
@@ -73,9 +73,10 @@ def _scope(entry: dict[str, Any]) -> tuple[str, str]:
     return entry["kind"], entry.get("gate", "start")
 
 
-def questions(entries: _Entries) -> list[str]:
-    """The questions the `operator_answer` criteria ask, whether answered or not."""
-    return [each["subject"] for each in entries if each["kind"] == OPERATOR_ANSWER]
+def asks(entries: _Entries) -> list[str | None]:
+    """The paragraphs the `operator_answer` criteria ask, whether answered or not: a changed paragraph is another ask even
+    when its question is the same."""
+    return [each.get("ask") for each in entries if each["kind"] == OPERATOR_ANSWER]
 
 
 def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:

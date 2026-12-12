@@ -212,8 +212,12 @@ def _resumer(
         session = start(task, harness=selected(), verb="Resume", **({"text": text} if text else {}))
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
-        if holder and (identity.same_session(holder, session) or identity.current().live(holder)):
-            return  # a running holder keeps its task: the start reused its session
+        if holder and identity.same_session(holder, session):
+            return  # the start reused the holder's session
+        if holder and identity.current().live(holder):
+            raise StartFailedError(
+                f"{task} is held by running {holder}, so the session {session} started for it is unpinned"
+            )
         rebind = agent.get("state") in (feed.roles.attention, feed.roles.review)
         if not dispatch(task, session, holder, rebind):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
