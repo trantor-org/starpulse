@@ -77,9 +77,16 @@ def pending(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
         except CannotUpcast:
             continue
         todo = [run for name, run in (STEPS if steps is None else steps).items() if stored and not _ran(stored, name)]
-        if todo and (row := replay(stored)) and any(run(row) for run in todo):
+        if todo and (row := replay(stored)) and any(_appends(run, row) for run in todo):
             found.append(task)
     return found
+
+
+def _appends(run: Step, row: Row) -> bool:
+    try:
+        return bool(run(row))
+    except CannotUpcast:
+        return False
 
 
 def _ran(stored: list[StoredEvent], name: str) -> bool:

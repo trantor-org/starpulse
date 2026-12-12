@@ -222,7 +222,10 @@ def _repeat(event: Event, heard: Collection[tuple[str, str]]) -> bool:
     body = _incident(event)
     if body is None or body.get("task") or not isinstance(at := body.get("at"), int):
         return False
-    return any(subject == event.subject and abs(at - int(then)) < INCIDENT_FRESH_S for subject, then in heard)
+    return any(
+        subject == event.subject and then.isdigit() and abs(at - int(then)) < INCIDENT_FRESH_S
+        for subject, then in heard
+    )
 
 
 def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator[Event]:
@@ -350,9 +353,9 @@ def route(
             received = seen[key] = seen.pop(key, {})
             sent = [
                 event
-                for event in _new(events, received)
-                if not _stale(event)
-                and not _unaddressed(event, name)
+                # a stale incident goes first, or it records the key a fresh one of this batch is known by
+                for event in _new([event for event in events if not _stale(event)], received)
+                if not _unaddressed(event, name)
                 and not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)

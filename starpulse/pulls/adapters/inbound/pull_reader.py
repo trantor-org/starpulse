@@ -316,12 +316,24 @@ class PullReader:
             pull = self._live_pull(repo, number)
         except Exception as error:
             self._failed("ended", f"whether {url} ended", error)
-            self._later(RETRY_S, self._ended_read.discard, url)
+            self._retry_ended(url)
             return False
         if pull.get("state", "open") == "open" and not pull.get("merged"):
             return False
-        self._hand_in(url, "ended read", lambda: apply_merge(self._store, repo, number, pull, self._wall()))
+
+        def store() -> bool:
+            try:
+                return apply_merge(self._store, repo, number, pull, self._wall())
+            except Exception:
+                self._retry_ended(url)
+                raise
+
+        self._hand_in(url, "ended read", store)
         return True
+
+    def _retry_ended(self, url: str) -> None:
+        # no PR event may follow to derive again, so the retry derives on its own
+        self._later(RETRY_S, self._hand_in, url, "ended retry", lambda: self._ended_read.discard(url))
 
     def _settle_mergeable(self, url: str, version: Version, repo: str, number: int) -> None:
         try:
