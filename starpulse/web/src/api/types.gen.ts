@@ -4037,6 +4037,8 @@ export interface components {
             profile?: string;
             /** @description `wte` summed over the task's phases. */
             task_wte: number;
+            /** @description The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored once per machine tracking the task: its steps, tokens and `wte` read high. */
+            overcounted: boolean;
             /** @description The sum of `phase_norm_wte` over the task's phases; null when any is null. */
             norm_wte: number | null;
             /** @description `task_wte` is over three times `norm_wte`. */

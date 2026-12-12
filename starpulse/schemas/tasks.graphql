@@ -1107,6 +1107,11 @@ type SpendPhase {
   task_wte: Float!
 
   """
+  The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored once per machine tracking the task: its steps, tokens and `wte` read high.
+  """
+  overcounted: Boolean!
+
+  """
   The sum of `phase_norm_wte` over the task's phases; null when any is null.
   """
   norm_wte: Float

@@ -28,6 +28,10 @@ class SpendPhase(_Api):
         "", description="`<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded."
     )
     task_wte: float = Field(description="`wte` summed over the task's phases.")
+    overcounted: bool = Field(
+        description="The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored "
+        "once per machine tracking the task: its steps, tokens and `wte` read high."
+    )
     norm_wte: float | None = Field(
         description="The sum of `phase_norm_wte` over the task's phases; null when any is null."
     )

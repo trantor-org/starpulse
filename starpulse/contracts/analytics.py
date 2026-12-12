@@ -41,11 +41,14 @@ More keys name the instance's vocabulary for reading its sessions and scoring it
 - `size_bands`: a table of each task size (`"5"`) to the `[steps, active minutes]` a task of that size lands within (its
   p90); no verb reads it now that `analytics estimates` is gone, and the key stays so a config that sets it loads.
 - `default_repo`: an `owner/name` no verb reads now; the key stays so a config that sets it loads.
+- `counted_once_since`: an ISO 8601 date-time with its offset, as text, when this instance began storing a model call once per task rather
+  than once per machine tracking it; a task with spend from before then is marked `overcounted`. None: no task is.
 """
 
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 __all__ = ["Analytics", "AnalyticsError", "Labeller", "parse_analytics"]
 
@@ -64,6 +67,7 @@ _KEYS = {
     "weights",
     "size_bands",
     "default_repo",
+    "counted_once_since",
 }
 _LABELLER_KEYS = {"url", "model", "instructions", "criteria", "timeout"}
 
@@ -115,6 +119,8 @@ class Analytics:
     not measured against a size."""
     default_repo: str = ""
     """The `owner/name` no verb reads now; none: the key stays so a config that sets it loads."""
+    counted_once_since: float | None = None
+    """The epoch time a model call began to be stored once per task; none: no spend is marked over-counted."""
 
 
 def _texts(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
@@ -135,6 +141,20 @@ def _text(raw: Mapping[str, object], key: str) -> str:
     if not isinstance(value, str):
         raise AnalyticsError(f"analytics: {key} must be text")
     return value
+
+
+def _since(raw: object) -> float | None:
+    if raw is None:
+        return None
+    try:
+        since = datetime.fromisoformat(raw) if isinstance(raw, str) else None
+    except ValueError:
+        since = None
+    if since is None or since.tzinfo is None:
+        raise AnalyticsError(
+            'analytics: counted_once_since must be a date-time with its offset, as "2026-01-31T12:00:00Z"'
+        )
+    return since.timestamp()
 
 
 def _weights(raw: object) -> tuple[tuple[str, float], ...]:
@@ -228,6 +248,7 @@ def parse_analytics(raw: object) -> Analytics:
         weights=_weights(raw.get("weights", {})),
         size_bands=_size_bands(raw.get("size_bands", {})),
         default_repo=_text(raw, "default_repo"),
+        counted_once_since=_since(raw.get("counted_once_since")),
         roots=roots,
         injected_openings=_texts(raw, "injected_openings"),
         session_origins=_origins(raw.get("session_origins", {})),

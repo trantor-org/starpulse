@@ -108,6 +108,10 @@ when the window is longer than the folded history or the instance receives no te
   there. `norm_profile`: the profile of the cell used, `mixed` for the fallback pooling every profile, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
   peers' qa. `above_norm`: `task_wte` is over 3 times `norm_wte`.
+- `overcounted`: true when two of the task's events before `[analytics] counted_once_since` hold spend. Until an
+  install reaches that time's fix, a model call is stored once per machine tracking the task, so `steps`, the tokens and
+  `wte` read high; the stored rows are left as written. Set the key to when this install upgraded; without it no task is
+  marked. The task view's Spend section says "reads high". The norms and the `starpulse_slice_*` metrics carry no mark.
 
 Blind spot: `setup` holds only the work before the build machine's first `worktree_ready` Stay ends, so a task that
 never entered it reports none. A task with no labels has no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do

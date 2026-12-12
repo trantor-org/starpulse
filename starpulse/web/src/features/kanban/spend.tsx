@@ -10,7 +10,7 @@ const FAILED_TTL_MS = 5_000;
 
 /** Every field of a `SpendPhase` the rail draws or totals. */
 const SPEND_FIELDS =
-  "task phase kind size steps input output cache_read cache_write wte compactions models profile task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm";
+  "task phase kind size steps input output cache_read cache_write wte compactions models profile task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm overcounted";
 
 /** A task's spend phases and the split-out members it was, or became, a party to. */
 export interface TaskSpend { spend: SpendPhase[]; spendSplits: SpendSplit[] }
@@ -89,6 +89,7 @@ function SpendFrame({ head, rows = [], pending, split = {} }: { head: ReactNode;
       <span className="v">{splitWte == null ? "—" : compactWte(splitWte)}</span>
       <span className="sub">{splitWte == null ? "spend unavailable" : tasks.length === 1 ? "1 task, billed on its own" : `${tasks.length} tasks, each billed on its own`}</span>
     </div>}
+    {rows[0]?.overcounted && <div><span className="spend-flag">reads high</span> <span className="k">older model calls are counted more than once</span></div>}
   </div>;
 }
 
@@ -110,14 +111,15 @@ export function SpendRows({ rows, split }: { rows: SpendPhase[]; split?: SplitSp
 const splitText = (wte: number | null | undefined): string => wte == null ? "spend unavailable" : wte > 0 ? `${compactWte(wte)} WTE` : "no spend in 7 days";
 
 /** The split-out members that tie this task's spend to another task's: the tasks split out of it, each opening the task its own spend is recorded on, and the umbrella that was billed for it. */
-function SplitRows({ task, splits, split, open }: { task: string; splits: SpendSplit[]; split: SplitSpend; open: (id: string) => void }) {
-  const row = (id: string, text: string) => <button key={id} className="dep" onClick={() => open(id)}><span className="id">{id}</span><span className="tt" title={text}>{text}</span></button>;
+function SplitRows({ task, splits, split, high, open }: { task: string; splits: SpendSplit[]; split: SplitSpend; high: string[]; open: (id: string) => void }) {
+  // a marked row wraps: its "reads high" ends the line, which an ellipsis would cut
+  const row = (id: string, text: string, marked = false) => <button key={id} className="dep" onClick={() => open(id)}><span className="id">{id}</span><span className={marked ? "tt wrap" : "tt"} title={text}>{text}</span></button>;
   const out = splits.filter((s) => s.umbrella === task);
   const from = splits.filter((s) => s.task === task);
   if (out.length + from.length === 0) return null;
   return <div className="deps">
     {out.length > 0 && <div className="lb">Split-out tasks</div>}
-    {out.map((s) => row(s.task, `member ${s.member} · ${splitText(split[s.task])}`))}
+    {out.map((s) => row(s.task, `member ${s.member} · ${splitText(split[s.task])}${high.includes(s.task) ? " · reads high" : ""}`, high.includes(s.task)))}
     {from.length > 0 && <div className="lb">Billed before the split to</div>}
     {from.map((s) => row(s.umbrella, `as member ${s.member}`))}
   </div>;
@@ -125,7 +127,7 @@ function SplitRows({ task, splits, split, open }: { task: string; splits: SpendS
 
 /** The task's spend and split-out members, and each split-out task's own spend total, read once per minute per task; until the read answers a skeleton of the phase rows' loaded height (the split rows, which few tasks have, appear below them), "Spend unavailable" when it fails; a failed read, its own or a split-out task's, is read again after `FAILED_TTL_MS` until it answers. */
 export function SpendRail({ task, open }: { task: string; open: (id: string) => void }) {
-  const [read, setRead] = useState<(TaskSpend & { split: SplitSpend }) | null | "unavailable">(null);
+  const [read, setRead] = useState<(TaskSpend & { split: SplitSpend; high: string[] }) | null | "unavailable">(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
@@ -134,10 +136,11 @@ export function SpendRail({ task, open }: { task: string; open: (id: string) => 
       const out = found?.spendSplits.filter((s) => s.umbrella === task).map((s) => s.task) ?? [];
       const totals = await Promise.all(out.map(async (id) => {
         const theirs = await fetchSpend(id);
-        return [id, theirs && (phasesOf(theirs.spend, id)[0]?.task_wte ?? 0)] as const;
+        const first = theirs && phasesOf(theirs.spend, id)[0];
+        return [id, theirs && (first?.task_wte ?? 0), first?.overcounted] as const;
       }));
       if (!live) return;
-      setRead(found ? { ...found, split: Object.fromEntries(totals) } : "unavailable");
+      setRead(found ? { ...found, split: Object.fromEntries(totals.map(([id, total]) => [id, total])), high: totals.filter(([, , over]) => over).map(([id]) => id) } : "unavailable");
       if (found === null || totals.some(([, total]) => total === null)) retry = setTimeout(() => setAttempt((n) => n + 1), FAILED_TTL_MS);
     });
     return () => { live = false; clearTimeout(retry); };
@@ -146,6 +149,6 @@ export function SpendRail({ task, open }: { task: string; open: (id: string) => 
   if (read === "unavailable") return <SpendFrame head={<span className="none" role="status">Spend unavailable</span>} />;
   return <>
     <SpendRows rows={phasesOf(read.spend, task)} split={read.split} />
-    <SplitRows task={task} splits={read.spendSplits} split={read.split} open={open} />
+    <SplitRows task={task} splits={read.spendSplits} split={read.split} high={read.high} open={open} />
   </>;
 }

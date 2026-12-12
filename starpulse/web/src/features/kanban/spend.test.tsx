@@ -8,7 +8,7 @@ import { SpendRail, SpendRows, compactWte, fetchSpend, forgetSpend, phasesOf } f
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   task: "TASK-1", phase: "implement", steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
   compactions: 0, models: ["claude-sonnet-5-5"], kind: "execute", size: 3,
-  task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, ...over,
+  task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, overcounted: false, ...over,
 });
 const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend, spendSplits: [] } } }) }) as unknown as Response);
 
@@ -36,6 +36,11 @@ afterEach(() => {
 describe("spend", () => {
   it("compacts weighted tokens", () => {
     expect([812, 4200, 130_000, 1_300_000].map(compactWte)).toEqual(["812", "4.2K", "130K", "1.3M"]);
+  });
+
+  it("says the total reads high only on a task holding spend from before calls were counted once", async () => {
+    expect(await draw(<SpendRows rows={[phase({ overcounted: true })]} />)).toContain("reads high");
+    expect(await draw(<SpendRows rows={[phase({})]} />)).not.toContain("reads high");
   });
 
   it("keeps one task's phases in lifecycle order", () => {
@@ -97,7 +102,7 @@ describe("spend", () => {
 
   it("draws the umbrella a bar summing its split-out tasks' own spend and lists each task with its spend", async () => {
     const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }, { umbrella: "TASK-1", member: "M2", task: "TASK-3" }];
-    const own: Record<string, SpendPhase[]> = { "TASK-1": [phase({})], "TASK-2": [phase({ task: "TASK-2", task_wte: 4200 })], "TASK-3": [] };
+    const own: Record<string, SpendPhase[]> = { "TASK-1": [phase({})], "TASK-2": [phase({ task: "TASK-2", task_wte: 4200, overcounted: true })], "TASK-3": [] };
     vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
       const id: string = JSON.parse(init.body as string).variables.id;
       return { ok: true, json: async () => ({ data: { task: { spend: own[id], spendSplits: spendSplits.filter((s) => s.umbrella === id || s.task === id) } } }) } as unknown as Response;
@@ -111,7 +116,7 @@ describe("spend", () => {
 
     expect(bar?.textContent).toBe("Split out4.2K2 tasks, each billed on its own");
     expect(bar?.querySelector(".bar i")).not.toBeNull();
-    expect(rows.map((r) => r.textContent)).toEqual(["TASK-2member M1 · 4.2K WTE", "TASK-3member M2 · no spend in 7 days"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["TASK-2member M1 · 4.2K WTE · reads high", "TASK-3member M2 · no spend in 7 days"]);
     expect(open.mock.calls).toEqual([["TASK-2"]]);
   });
 
