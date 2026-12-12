@@ -11,9 +11,11 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
-from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
+from starpulse.contracts.tiers import Tier
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
 
@@ -48,11 +50,11 @@ class Task(BaseModel):
     status: str
     assignee: str
     profile: str | None
-    type: str
-    priority: str
-    impact: str | None
-    urgency: str | None
-    tier: str | None
+    type: TaskType
+    priority: Priority | None
+    impact: Level | None
+    urgency: Level | None
+    tier: Tier | None
     kind: Kind | None
     size: Size | None
     mode: Mode | None

@@ -84,3 +84,8 @@ class Services:
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/harnesses` answers and `/start` checks: the kept one, else the declared one."""
         return self.harness_settings.read() if self.harness_settings else self.harnesses
+
+    def profiles(self) -> frozenset[str] | None:
+        """The profiles a task may name: those a harness of `harness_config` offers, none where no harness offers any."""
+        config = self.harness_config()
+        return (config.offered() or None) if config else None

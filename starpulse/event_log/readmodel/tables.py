@@ -18,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import ALLOWED, CHECKED
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     metadata,
     one_of,
@@ -47,7 +47,7 @@ tasks = Table(
     #: The id of the `machine_states` row the Task's lane is, null for a lane the Board machine lacks. It names no foreign
     #: key: a machine write replaces the rows under the same ids. `state` stays the label the Task shows.
     Column("state_id", String(36), nullable=True),
-    Column("priority", String, nullable=False),
+    Column("priority", String, nullable=True),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     Column("assignee", String, nullable=False),
@@ -103,7 +103,7 @@ tasks = Table(
     Column("substate", String),
     Column("skill", String),
     Column("prs", JSON, nullable=False, server_default="[]"),
-    *(one_of("tasks", field, allowed) for field, allowed in ALLOWED.items()),
+    *(one_of("tasks", field, allowed) for field, allowed in (ALLOWED | CHECKED).items()),
     Index("ux_tasks_id", "id", unique=True),
     Index("ix_tasks_seq", "seq"),
     Index("ix_tasks_lower_id", text("lower(key)")),

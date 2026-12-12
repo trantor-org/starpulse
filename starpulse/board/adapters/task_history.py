@@ -20,7 +20,7 @@ from starpulse.board.model.entry import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.seam import OPERATOR, Written, chain_depth, lane_request, moving_event, request_settled
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import ALLOWED, settled
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row, replay
@@ -132,6 +132,8 @@ def _column(record: Record, key: str) -> Any:
         return dict(value or {})
     if key == "ask":
         return dict(value) if value else None
+    if key in ("type", "priority"):
+        return settled(key, value)  # a type or priority outside its enum is written as the member it reads as
     return value if key in ALLOWED else value or ""
 
 

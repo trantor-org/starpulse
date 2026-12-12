@@ -10,18 +10,18 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import ALLOWED, CHECKED, settled
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
 from starpulse.event_log.store.state_rows import StateIndex
 
 Row = dict[str, Any]
 
-TEXT_FIELDS = ("title", "type", "state", "priority", "milestone", "description", "plan", "notes", "final_summary")
+TEXT_FIELDS = ("title", "type", "state", "milestone", "description", "plan", "notes", "final_summary")
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
 #: The fields held as the value they name, or None while unset: the classification and the routing data, `frozen` among
 #: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
-VALUE_FIELDS = (*ALLOWED, *routing.FIELDS)
+VALUE_FIELDS = (*ALLOWED, "priority", *routing.FIELDS)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 #: The identity and actor fields, each by the record key it is read under.
 IDENTITY_KEYS = {
@@ -71,6 +71,7 @@ def _blank(event: StoredEvent) -> Row:
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
     row |= dict.fromkeys(VALUE_FIELDS)
+    row["type"] = settled("type", "")
     row |= copy.deepcopy(IDENTITY_FIELDS)
     row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
@@ -95,7 +96,9 @@ def _set(row: Row, values: dict[str, Any]) -> None:
     for name, value in values.items():
         if name not in _HELD:
             raise UnheldField(f"{row['id']}: {name!r} is not a Task field")
-        if name in OWN_FIELDS:
+        if name in CHECKED:
+            row[name] = settled(name, value)
+        elif name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
         else:
             row[name] = copy.deepcopy(value)

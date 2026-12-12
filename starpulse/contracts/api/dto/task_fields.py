@@ -1,6 +1,7 @@
 """The task fields an edit names: `base` holds each as the record reads it, `changes` as the board's writer takes it."""
 
 import re
+from collections.abc import Callable, Collection
 from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import (
@@ -15,11 +16,13 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.classification import Kind, Mode, Size
+from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskType
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
+from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, FrozenRequest, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
+from starpulse.contracts.tiers import Tier
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -51,6 +54,21 @@ def _title(value: str, info: ValidationInfo) -> str:
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(_title)]
 
 
+#: The profiles a harness offers, or None where none is declared, read when a request is validated.
+Offered = Callable[[], Collection[str] | None]
+
+
+def _offered(value: str | None, info: ValidationInfo) -> str | None:
+    offered = (info.context or {}).get("profiles")
+    if value and (profiles := offered() if offered else None) is not None and value not in profiles:
+        raise ValueError(f"is no profile a harness offers: use one of {', '.join(sorted(profiles))}")
+    return value
+
+
+#: A task's profile: blank, or one a harness offers when the validation context's `profiles` names the offered set.
+Profile = Annotated[str, AfterValidator(_offered)]
+
+
 class ChecklistItem(TypedDict):
     """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given."""
 
@@ -67,11 +85,6 @@ class _Fields(TypedDict, total=False):
     finalSummary: str
     needsAttention: str
     assignee: str
-    type: str
-    priority: str
-    impact: str
-    urgency: str
-    tier: str
     kind: Kind | None
     size: Size | None
     mode: Mode | None
@@ -85,7 +98,6 @@ class _Fields(TypedDict, total=False):
     duplicateSearch: str
     duplicateResolution: str
     follows: str
-    profile: str
     status: str
     labels: list[str]
     dependencies: list[str]
@@ -106,6 +118,12 @@ class EditBase(_Fields, total=False):
     title: str
     documentation: list[str]
     frozen: FrozenEdit | None
+    type: str
+    priority: str
+    impact: str
+    urgency: str
+    tier: str
+    profile: str
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -124,6 +142,13 @@ class Changes(_Fields, total=False):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: Title
     documentation: list[DocLink] | None
+    type: TaskType
+    #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
+    priority: Priority | Literal[""]
+    impact: Level | Literal[""]
+    urgency: Level | Literal[""]
+    tier: Tier | Literal[""]
+    profile: Profile
     appendNotes: str
     planReason: str
     answer: OperatorAnswer

@@ -78,7 +78,9 @@ def routes(api: Api) -> list[ApiRoute]:
     def started(task: str) -> bool:
         return started_by(api.history.engine, task)
 
-    onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
+    onto = Onto(
+        feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live, services.profiles
+    )
 
     return [
         WriteRoute(
@@ -115,6 +117,7 @@ def routes(api: Api) -> list[ApiRoute]:
                         dispatch=services.dispatch,
                         entrypoint=services.entrypoint,
                         live=services.live,
+                        profiles=services.profiles,
                     )
                 ),
                 201,

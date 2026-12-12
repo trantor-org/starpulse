@@ -6,13 +6,43 @@ Each was a `kind-*`, `size-*` or `mode-*` label, named by the field and a hyphen
 from collections.abc import Iterable
 from typing import Literal, get_args
 
+from starpulse.contracts.routing import LEVELS
+from starpulse.contracts.tiers import TIERS
+
 Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"]
 TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
+Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
 Mode = Literal["attended", "unattended"]
 
 #: Each field's allowed values, in the order a refusal names them.
 ALLOWED: dict[str, tuple[str | int, ...]] = {"kind": get_args(Kind), "size": get_args(Size), "mode": get_args(Mode)}
+
+#: The columns a task's row holds to a closed set that is no label prefix, each by its allowed values: `impact` and `urgency`
+#: are the routing levels, `tier` the board's tiers.
+CHECKED: dict[str, tuple[str, ...]] = {
+    "type": get_args(TaskType),
+    "priority": get_args(Priority),
+    "impact": LEVELS,
+    "urgency": LEVELS,
+    "tier": TIERS,
+}
+#: Each type a task once took that the enum retired, with the one it reads as now; any other value outside the enum reads as `chore`.
+RETIRED_TYPES = {
+    **dict.fromkeys(("feature", "enhancement"), "story"),
+    **dict.fromkeys(("task", "docs", "refactor", "perf", "execute"), "chore"),
+    "fix": "bug",
+    "validation": "check",
+}
+
+
+def settled(field: str, value: object) -> str | None:
+    """`value` as a `CHECKED` field holds it: its allowed spelling, a retired type as its replacement, else a type `chore`
+    and any other field none (a task that names no priority, or a level or tier the board lacks, has none)."""
+    named = str(value or "").strip().lower()
+    if named in CHECKED[field]:
+        return named
+    return RETIRED_TYPES.get(named, "chore") if field == "type" else None
 
 
 def from_labels(labels: list[str]) -> dict[str, str | int]:

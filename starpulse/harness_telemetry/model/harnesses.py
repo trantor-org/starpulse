@@ -70,6 +70,10 @@ class Harnesses:
     tiers: tuple[str, ...]
     harnesses: dict[str, Harness]
 
+    def offered(self) -> frozenset[str]:
+        """Every profile some harness offers."""
+        return frozenset(profile for each in self.harnesses.values() for profile in each.profiles())
+
     def can_start(self, name: str) -> bool:
         """Whether a session can start on the harness `name`."""
         return getattr(self.harnesses.get(name), "sessions", False)
