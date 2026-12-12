@@ -29,6 +29,8 @@ DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
 DELIVERS_LINK_ASK = "Re-run deliver from its worktree to link the pull request, then resume it. Which?"
 DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
+#: How the blocker of an idle escalation's ask opens: the actor's own stall, which only that escalation writes.
+SPENT_NUDGE = "it settled idle again after its one nudge"
 DONE_HELD = "Held from Done:"
 #: The opening of the comment the actor writes as it pins a dispatched session.
 DISPATCHED_NOTE = "Dispatched:"
@@ -406,6 +408,13 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
 def question(agent: Agent) -> str:
     """The question a task's stored ask puts to the operator, empty with none."""
     return render(ask) if (ask := agent.get("ask")) else ""
+
+
+def idle_escalated(agent: Agent) -> bool:
+    """Whether the task's stored ask is the actor's own, filed for a holder still idle after its one nudge: a wait
+    replaces it with no operator answer, as it never replaces an ask a session or the operator raised."""
+    ask = agent.get("ask")
+    return bool(ask) and ask["blocker"].startswith(SPENT_NUDGE)
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

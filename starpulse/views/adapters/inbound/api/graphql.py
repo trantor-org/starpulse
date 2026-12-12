@@ -537,7 +537,7 @@ _DECLARED = Op(
         (
             "200",
             "text/event-stream",
-            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays` or `pull` is refused with 400",
+            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays`, `pull` or `cites` is refused with 400",
         ),
         ("400", "application/json", "The body or the subscription is refused: `errors` says why", GraphqlBadRequest),
         ("413", "application/json", "The body is over the size limit", GraphqlTooLarge),

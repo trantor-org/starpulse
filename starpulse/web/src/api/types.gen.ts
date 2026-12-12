@@ -8643,7 +8643,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays` or `pull` is refused with 400 */
+            /** @description A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays`, `pull` or `cites` is refused with 400 */
             200: {
                 headers: {
                     [name: string]: unknown;

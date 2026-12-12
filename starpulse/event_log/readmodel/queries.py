@@ -190,6 +190,14 @@ def citing(ref: str, any_case: bool = False) -> Select[Any]:
     return cited().where(func.lower(task_links.c.ref) == ref.lower() if any_case else task_links.c.ref == ref)
 
 
+def citers(refs: Collection[str], done: str | None = None) -> Select[Any]:
+    """The Tasks, archived or not, with a `cites` link to any of `refs`, matched exactly, in id order, less those in the
+    `done` lane when given: a seek of the links' reference per ref."""
+    linked = select(task_links.c.task_id).where(task_links.c.ref.in_(refs), task_links.c.role == "cites")
+    found = select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
+    return found if done is None else found.where(tasks.c.state_id.is_not(state_named(done)))
+
+
 def _cold(done: str, since: float) -> ColumnElement[bool]:
     return and_(
         tasks.c.archived == false(),
