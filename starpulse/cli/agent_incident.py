@@ -42,7 +42,7 @@ def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, ke
 def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Ask the task actor to open `incident.<type>.<key>`: the actor files the incident's owner task, or joins the one it
     has, records the incident on it, parks the working tasks its scope covers on it (released when it is Done) and
-    publishes it to NATS; the finder's own task is never parked.
+    publishes it to NATS; the finder's own task is parked only by a `failing_pull` open when its own pull request fails.
 
     The scope is `--kinds` and `--areas`, else the type's `[bridge.incidents.<type>]` reach; one selecting nothing is
     refused before any request, so no owner is filed.

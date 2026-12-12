@@ -222,7 +222,7 @@ in the Ready, Waiting or In Progress lane on the owner (adding it to the task's 
 incident: a holder is told by the task's move on its consumer and by the comment, and a Ready or Waiting task learns of
 the incident without being dispatched. A Waiting task in reach that enters after the open is given the owner when its own
 wait clears, before it moves to In Progress. The actor releases each when the owner task is Done, as for any dependency.
-The owner, a task the owner depends on, a task a finder holds, an In Progress task no session holds and a task in Review
+The owner, a task the owner depends on, a task a finder holds (unless the open is `failing_pull` and that task's own pull request fails), an In Progress task no session holds and a task in Review
 or Needs attention never wait. The actor's `covering(task)` read answers the owners of the open incidents whose scope
 selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
