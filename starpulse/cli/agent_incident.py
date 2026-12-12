@@ -22,7 +22,7 @@ def _publish(port: int, board: str, subject: str, body: bytes) -> None:
     try:
         publish_incident(port, board, subject, body)
     except (NatsError, OSError, TimeoutError) as exc:
-        raise agent_wire.CliError("unavailable", f"the NATS server did not answer: {exc}") from exc
+        raise agent_wire.CliError("unavailable", f"the NATS server did not take the incident: {exc}") from exc
 
 
 def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, key: str) -> None:

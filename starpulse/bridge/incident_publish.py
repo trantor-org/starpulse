@@ -4,6 +4,8 @@ opened, and the board-down finder's straight from the CLI."""
 import asyncio
 
 import nats
+from nats.errors import TimeoutError as NatsTimeoutError
+from nats.js.errors import NoStreamResponseError, NotFoundError
 
 from starpulse.bridge.subjects import wake_subject
 
@@ -11,15 +13,27 @@ TIMEOUT_S = 5.0
 
 
 def publish_incident(port: int, board: str, subject: str, body: bytes) -> None:
-    """One core NATS publish to the server on `port`, then an empty wake on `board`'s wake subject over the same
-    connection, so the bridge's delivery looks for the incident once it is stored; flushed, so both left this process. No
-    stream or consumer is needed, so it works whenever the server listens, with StarPulse's API down. Raises the
-    `nats.errors.Error`, `OSError` or `TimeoutError` of a server that does not answer."""
+    """Publish the incident to the server on `port`, wait for its stream to acknowledge storing it, then send an empty
+    wake on `board`'s wake subject over the same connection, so the delivery pass it starts finds the incident; flushed,
+    so it left this process. No stream or consumer is needed, so it works whenever the server listens, with StarPulse's
+    API down. Raises the `nats.errors.Error`, `OSError` or `TimeoutError` of a server that does not answer, or of a
+    stream that holds the subject and refuses or does not acknowledge the incident."""
 
     async def send() -> None:
         client = await nats.connect(f"nats://127.0.0.1:{port}", connect_timeout=TIMEOUT_S, allow_reconnect=False)
         try:
-            await client.publish(subject, body)
+            stream = client.jetstream()
+            try:
+                await stream.publish(subject, body, timeout=TIMEOUT_S)
+            except NoStreamResponseError:  # no stream and no subscriber: nothing keeps it
+                pass
+            except NatsTimeoutError:
+                try:
+                    await stream.find_stream_name_by_subject(subject)
+                except NotFoundError:  # only a plain subscriber has it, and it never acknowledges
+                    pass
+                else:
+                    raise
             await client.publish(wake_subject(board))
             await client.flush(timeout=TIMEOUT_S)
         finally:
