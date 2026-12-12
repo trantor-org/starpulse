@@ -5,6 +5,7 @@ The files use the front matter Backlog.md's tasks use, and `starpulse.board.adap
 creates the board, empty, when its directory is absent. It is the default `[board]` adapter.
 """
 
+import copy
 import fcntl
 import hashlib
 import json
@@ -447,7 +448,7 @@ def _scanned() -> Generator[None]:
 def _land(
     shelf: _Shelf,
     task: str,
-    before: str | None,
+    before: tuple[dict, str] | None,
     head: int | None,
     frontmatter: dict,
     body: str,
@@ -456,17 +457,18 @@ def _land(
     *,
     audit: bool = False,
 ) -> Written:
-    """Append `task`'s write to its History at `head`, the one `before` (None: a new task) was drawn at, unless `guard` refuses `actor`'s
-    write or the History moved: the refusal (`_STALE` for a moved History), or once it landed an ok `Written` naming the lane rules it
-    broke. The lane the write enters runs its entry effects first, whoever writes. An `audit` appends nothing: it is
-    the verdict of the rules on the write."""
+    """Append `task`'s write to its History at `head`, the one `before` (the split text of the task as it was, None: a
+    new task) was drawn at, unless `guard` refuses `actor`'s write or the History moved: the refusal (`_STALE` for a
+    moved History), or once it landed an ok `Written` naming the lane rules it broke. The lane the write enters runs its
+    entry effects first, whoever writes. An `audit` appends nothing: it is the verdict of the rules on the write."""
     members = frontmatter.pop("members", None)
-    earlier = None
+    earlier = was = None
     if before is not None:
-        held, held_body = _split_record(before)
-        earlier = rules.Record(held | _typed(_record_of(before)), held_body, key_of=guard.key_of)
+        was = _record_in(*before)
+        earlier = rules.Record(before[0] | _typed(was), before[1], key_of=guard.key_of)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
     text = f"---\n{_dump(frontmatter)}---{body}"
+    record = _record_of(text)
     with _scanned():
         judged = guard.verdict(
             earlier,
@@ -474,7 +476,7 @@ def _land(
             body,
             actor,
             audit=audit,
-            typed=_typed(_record_of(text)),
+            typed=_typed(record),
         )
     write_steps.step("guard")
     if audit or not judged.ok:
@@ -482,9 +484,9 @@ def _land(
     try:
         _commit(
             task,
-            text,
+            record,
             actor,
-            before,
+            was,
             members,
             head,
             shelf.spelled.key_of(frontmatter.get("status")) != shelf.done,
@@ -496,12 +498,11 @@ def _land(
 
 
 def _commit(
-    task: str, text: str, actor: str, before: str | None, members: dict | None, head: int | None, rehydrates: bool
+    task: str, record: dict, actor: str, before: dict | None, members: dict | None, head: int | None, rehydrates: bool
 ) -> None:
-    """Append to the History of the task `text` replaces `before` with, at `head`, the Events that write is: what it
+    """Append to the History of the task `record` replaces `before` with, at `head`, the Events that write is: what it
     changed in the task, so a field the History holds beyond its rendering is never overwritten. A completed task
     written into a lane other than Done leaves the archive (`rehydrates`)."""
-    record = _record_of(text)
     if members is not None:
         record["members"] = members
     appended(
@@ -509,7 +510,7 @@ def _commit(
         record,
         actor,
         created=before is None,
-        before=None if before is None else _record_of(before),
+        before=before,
         rehydrates=rehydrates,
         head=head,
     )
@@ -538,10 +539,11 @@ def _update(
         version = hashlib.sha256(before.encode()).hexdigest()
         if over and version != over:
             return _CHANGED
-        frontmatter, body = _split(before)
-        body = edit(frontmatter, body)
+        was = _split_record(before)
+        frontmatter = copy.deepcopy(was[0])
+        body = edit(frontmatter, was[1])
         landed = _land(
-            shelf, str(row["id"]), before, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
+            shelf, str(row["id"]), was, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
         )
         if landed.ok:
             return Written(True, f"Updated task {task}", warnings=landed.warnings, version=version if audit else "")
@@ -619,7 +621,10 @@ def _live_criteria(record: dict[str, Any], lane: str, done: str | None, waiting:
 
 def _record_of(text: str) -> dict[str, Any]:
     """The record of the task file `text`, keyed by the fields the task view draws and edits."""
-    frontmatter, body = _split(text)
+    return _record_in(*_split(text))
+
+
+def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
     description = _description(body)
     notes, comments = _section(_NOTES, body), _comments(body)
     assigned = _assigned(frontmatter)
@@ -710,7 +715,6 @@ _LISTS = {
 }
 #: The lists whose key a task file leaves out while it holds nothing.
 _OPTIONAL_LISTS = {"references", "documentation", "modified_files", "dependency_needs"}
-_COMMENTS = re.compile(r"[ \t]*<!-- COMMENTS:END -->")
 
 
 def _text(field: str, value: Any) -> str:
@@ -789,8 +793,9 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
     entry = "".join(
         f"created: {created or now}\nauthor: {actor}\n---\n{text.strip()}\n---\n\n" for text, actor, created in written
     )
-    if _COMMENTS.search(body):
-        return _COMMENTS.sub(lambda end: f"{entry}{end.group()}", body, count=1)
+    if (end := body.find(_COMMENTS_END)) >= 0:  # a regex with a blank prefix scans a long body position by position
+        start = len(body[:end].rstrip(" \t"))
+        return body[:start] + entry + body[start:]
     return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
 
 
@@ -1141,7 +1146,7 @@ def _editor(
                     raise ValueError(
                         f"a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
                     )
-                recorded = _recorded(text, _comments(body))
+                recorded = text.startswith((MERGE_EVIDENCE, HELD, FLAGGED)) and _recorded(text, _comments(body))
                 body = _comment(body, text, actor) if text.strip() and not recorded else body
             return body
 
@@ -1428,8 +1433,8 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
         if lane == held:
             appended(key, _record_of(text), OPERATOR, rehydrates=True, head=head)
             return Written(True, "")
-        frontmatter, body = _split(text)
-        return _land(shelf, key, text, head, _stamped(shelf, frontmatter | {"status": lane}), body, guard, OPERATOR)
+        was = _split_record(text)
+        return _land(shelf, key, was, head, _stamped(shelf, was[0] | {"status": lane}), was[1], guard, OPERATOR)
 
     def restore(task: str, /) -> Written:
         if kept := retired.rows(task):
