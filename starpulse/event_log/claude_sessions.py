@@ -313,6 +313,16 @@ def live_process(sessions: Path) -> Callable[[str], tuple[str, int] | None]:
     return find
 
 
+def live_started(sessions: Path) -> Callable[[str], float | None]:
+    """When the running process of a session (any id `live_session` takes) started, epoch seconds, None when none runs."""
+
+    def find(session: str) -> float | None:
+        record = record_of(sessions, session)
+        return float(record["startedAt"]) / 1000 if record and record.get("startedAt") else None
+
+    return find
+
+
 def live_socket(sessions: Path) -> Callable[[str], str | None]:
     """The inbox socket of the running process of a session, from Claude Code's per-process records in `sessions`."""
 

@@ -349,6 +349,15 @@ class BridgeFile(_Table):
         default_factory=list,
         description="The command a policy's `resume_session` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.",
     )
+    restart: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The command the bridge runs, before it posts an event to a live task session, when that session's process "
+            "started before the MCP tool set the service serves last changed: a running client keeps the tools it listed "
+            "at its start. `{task}` in an element is replaced by the task id. The command restarts the session in place "
+            "and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none."
+        ),
+    )
 
     @field_validator("incidents")
     @classmethod

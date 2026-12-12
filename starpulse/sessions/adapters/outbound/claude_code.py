@@ -11,7 +11,7 @@ from starpulse.event_log import claude_sessions
 from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
-from starpulse.sessions.ports.notify import Line
+from starpulse.sessions.ports.notify import Line, Registration
 
 #: A consumer named for a claude.ai URL holder: its bridge id.
 _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
@@ -29,6 +29,7 @@ class ClaudeCodeSessions:
         self._entrypoint = claude_sessions.entrypoint_of(self._sessions)
         self._process = claude_sessions.live_process(self._sessions)
         self._socket = claude_sessions.live_socket(self._sessions)
+        self._started = claude_sessions.live_started(self._sessions)
         self._identity = ClaudeCodeIdentity(self.transcripts, self._sessions)
 
     def identity(self) -> ClaudeCodeIdentity:
@@ -67,8 +68,14 @@ class ClaudeCodeSessions:
     def socket(self, session: str) -> str | None:
         return self._socket(self._identity.resolve(session))
 
+    def started(self, session: str) -> float | None:
+        return self._started(self._identity.resolve(session))
+
     def notifier(
-        self, resume: Sequence[str], delivered: Callable[[str, Sequence[Line]], None]
+        self,
+        resume: Sequence[str],
+        delivered: Callable[[str, Sequence[Line]], None],
+        refresh: Callable[[Registration], bool] | None = None,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
@@ -76,7 +83,16 @@ class ClaudeCodeSessions:
             alive=self._socket,
             now=time.monotonic,
             delivered=delivered,
+            refresh=refresh,
         )
+
+    def refresh_with(
+        self,
+        since: Callable[[], float | None],
+        task_of: Callable[[str], str | None],
+        restart: Callable[[str, str], bool] | None,
+    ) -> Callable[[Registration], bool] | None:
+        return claude_code_notify.refresh_with(since, self.started, task_of, restart) if restart else None
 
     def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
         return claude_code_notify.end_with(command)

@@ -37,7 +37,7 @@ from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.contracts import task_graphql
-from starpulse.event_log import incident_requests
+from starpulse.event_log import incident_requests, served_tools
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
@@ -299,7 +299,7 @@ def serve_page(
     # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app())
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served_tools.noted(log)))
     try:
         httpd = PageServer(
             app,
