@@ -7,7 +7,7 @@ the read model's column and an Event's payload by the field.
 from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
-from starpulse.contracts.tiers import TIERS
+from starpulse.contracts.tiers import OVERRIDE
 
 Level = Literal["high", "medium", "low"]
 LEVELS: tuple[str, ...] = get_args(Level)
@@ -26,7 +26,7 @@ ROUTED: dict[str, str] = {
 #: Every routing field of the read model's row, `frozen` last.
 FIELDS: tuple[str, ...] = (*ROUTED.values(), "frozen")
 
-_VOCABULARY = {"impact": LEVELS, "urgency": LEVELS, "tier": TIERS}
+_VOCABULARY = {"impact": LEVELS, "urgency": LEVELS, "tier": (OVERRIDE,)}
 
 
 def held(mapping: Mapping[str, Any]) -> dict[str, Any]:

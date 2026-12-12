@@ -22,7 +22,7 @@ from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, FrozenRequest, MemberKindSize, StartCriteria
 from starpulse.contracts.task_keys import native_keys
-from starpulse.contracts.tiers import Tier
+from starpulse.contracts.tiers import Override
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -147,7 +147,7 @@ class Changes(_Fields, total=False):
     priority: Priority | Literal[""]
     impact: Level | Literal[""]
     urgency: Level | Literal[""]
-    tier: Tier | Literal[""]
+    tier: Override | Literal[""]
     profile: Profile
     appendNotes: str
     planReason: str

@@ -3,7 +3,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
-  title: "T", profile: "@agent-standard-high", priority: "High", tier: "leverage", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
+  title: "T", profile: "@agent-standard-high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
   description: "d", plan: "1. a", notes: "n", acceptanceCriteria: [{ n: 1, text: "a gate", checked: true }], definitionOfDone: [],
 };
 const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
@@ -183,7 +183,7 @@ describe("saving one section", () => {
   });
 
   it("writes Details' fields and labels and nothing else", async () => {
-    const draft = { ...base, profile: "@agent-light-low", tier: "bug", milestone: "m-90", labels: ["x"], notes: "z" };
+    const draft = { ...base, profile: "@agent-light-low", tier: "regression", milestone: "m-90", labels: ["x"], notes: "z" };
     const fetcher = ok();
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);

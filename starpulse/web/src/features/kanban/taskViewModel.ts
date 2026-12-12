@@ -26,7 +26,7 @@ export interface TaskRecord {
   title: string;
   profile: string;
   priority: string;
-  /** The board's tier (`regression` … `decide`); empty when the task names none, which the view draws as `standard`. */
+  /** The board's tier (`regression`, `bug`, `standard` or `decide`), derived from the type and kind unless the task stores `regression`; empty on a task the board has not read. */
   tier?: string;
   /** The fields a task holds beside its labels, each null when it names none. */
   kind?: RawTask["kind"];
@@ -236,8 +236,8 @@ export function editKey(key: string, ctrl: boolean, meta: boolean): EditAction |
 }
 
 export const PRIORITIES = ["High", "Medium", "Low"];
-/** The tiers a task takes, highest first, each with the label its Select draws. */
-export const TIERS: [string, string][] = [["regression", "regression"], ["bug", "bug"], ["leverage", "leverage"], ["standard", "standard"], ["decide", "decide (leftover only)"]];
+/** The tier a task stores, each with the label its Select draws: blank derives it from the type and kind. */
+export const TIERS: [string, string][] = [["", "derived"], ["regression", "regression"]];
 
 /** The values the Details selects offer for the kind, size and mode fields (doc-3051 D4). */
 export const FIELD_VALUES: { [F in "kind" | "size" | "mode"]: NonNullable<RawTask[F]>[] } = {

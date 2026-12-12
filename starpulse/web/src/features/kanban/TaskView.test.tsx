@@ -50,9 +50,9 @@ describe("the task view in read mode", () => {
     expect(draw()).toContain("Edit");
   });
 
-  it("selects the tier's own option, and standard when the task names none", () => {
-    expect(draw({ record: { ...record, tier: "bug" }, initialEditing: "details" })).toContain('<option value="bug" selected="">bug</option>');
-    expect(draw({ record: { ...record, tier: "" }, initialEditing: "details" })).toContain('<option value="standard" selected="">standard</option>');
+  it("selects the regression override when the task stores it, else the derived option", () => {
+    expect(draw({ record: { ...record, tier: "regression" }, initialEditing: "details" })).toContain('<option value="regression" selected="">regression</option>');
+    expect(draw({ record: { ...record, tier: "bug" }, initialEditing: "details" })).toContain('<option value="" selected="">derived</option>');
   });
 
   it("falls back to the snapshot's fields until the record arrives", () => {
@@ -376,7 +376,7 @@ describe("the task view's right rail", () => {
   it("draws the details as a read table, and when the task was created", () => {
     const html = rows(draw({ task: { ...task, created: 400 } }), "Details");
 
-    for (const text of ["profile", "@agent-standard-high", "tier", "leverage", "labels", "milestone", "m-89", "created", "10m ago"]) expect(html, text).toContain(text);
+    for (const text of ["profile", "@agent-standard-high", "tier", "bug", "labels", "milestone", "m-89", "created", "10m ago"]) expect(html, text).toContain(text);
     expect(html).toContain('<span class="chip">needs-review</span>');
     expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(/created<\/td><td><span class="k">—<\/span>/);
   });

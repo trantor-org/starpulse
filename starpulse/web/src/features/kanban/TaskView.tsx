@@ -665,7 +665,7 @@ export function TaskView(p: TaskViewProps) {
                   {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
                   {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
                   {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
-                  {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier || "standard"} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
+                  {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
                   {row("profile", live ? <Select {...fp("profile", "details")} label="Profile" value={draft.profile} options={[["", "unassigned"], ...(draft.profile && !p.profiles.includes(draft.profile) ? [...p.profiles, draft.profile] : p.profiles).map((v): [string, string] => [v, v])]} onChange={(value) => change("profile", value)} /> : draft.profile || "—")}
                   {!live && draft.type && row("type", draft.type)}
                   {row("labels", live ? <>

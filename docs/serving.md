@@ -1105,15 +1105,15 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
 - **Fit.** A task whose profile names no tier with a weight is refused as `no agent profile`, since its session would
   run on whatever model the harness defaults to. Any other task is admitted only if its demand is at most the headroom
   (limit less use) on every dimension; otherwise the decision names the first dimension it overfits, in the order
-  sessions, cpu, memory, review, so a `cpu` refusal of a new session means a slot was free. A task labelled
-  `kind-decide` fits against the headroom less the demand of every other admitted task, so it never takes room a
+  sessions, cpu, memory, review, so a `cpu` refusal of a new session means a slot was free. A task of kind `decide` (the `decide` tier)
+  fits against the headroom less the demand of every other admitted task, so it never takes room a
   mitigation, bug or story task needs.
-- **Order.** The admitted tasks go first by class: the tasks labelled `regression`, then a bug another open task waits on,
-  then the other bugs (type `bug`, or labelled `board-state` or `regression`), then the tasks labelled `throughput`, then those labelled `leverage`, then the rest, then the `kind-decide` tasks. Within a class they go by
-  the most open tasks waiting on them directly, then the deepest critical path (the task itself plus the longest chain
-  of open tasks waiting on it), then the heaviest Priority weight, the lowest id breaking a tie. The weight is the `[scheduler.priority_matrix]`
-  cell of the task's `<impact>/<urgency>` (`high/low`), 1 to 9 by default as the product of the two levels' places
-  (low 1, medium 2, high 3); a task missing either field ranks under `default`, 4.
+- **Order.** The admitted tasks go first by tier: `regression` (a stored override), then `bug` (type `bug`), then
+  `standard`, then `decide` (kind `decide`); a `blocker` task goes before every tier. Within a tier they go by the
+  heaviest Priority weight, then the most open tasks waiting on them directly, then the deepest critical path (the task
+  itself plus the longest chain of open tasks waiting on it), the lowest id breaking a tie. The weight is the
+  `[scheduler.priority_matrix]` cell of the task's `<impact>/<urgency>` (`high/low`), 1 to 9 by default as the product
+  of the two levels' places (low 1, medium 2, high 3); a task missing either field ranks under `default`, 4.
 - **Log.** Each decision logs one line:
   `StarPulse scheduler: <task> admitted|refused (<dimension> full|no agent profile) enforced_rank=<n>`.
   The rank numbers the admitted tasks from 1; a refused task has none.

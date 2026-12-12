@@ -1,23 +1,26 @@
 """The tiers a Board task takes. It imports no model library, so a board load reads them without `pydantic`;
 `starpulse.contracts.adapters` re-exports them beside `BoardTask`."""
 
-from collections.abc import Iterable
 from typing import Literal, get_args
 
-#: A task's tier, highest first: the one field that says how soon the scheduler admits it among Ready tasks.
-Tier = Literal["regression", "bug", "leverage", "standard", "decide"]
+#: A task's tier, highest first: how soon the scheduler admits it among Ready tasks. A task derives it (`derived_tier`).
+Tier = Literal["regression", "bug", "standard", "decide"]
 TIERS: tuple[str, ...] = get_args(Tier)
-#: The tier of a task that names none.
+#: The one tier a task stores: the override that puts it first. Any other value a writer sends is refused.
+Override = Literal["regression"]
+OVERRIDE: Override = "regression"
+#: The tier of a task that derives none.
 DEFAULT_TIER: Tier = "standard"
 #: The tiers that take only the room every other tier leaves, and rank after them whatever their position.
 LEFTOVER_TIERS: frozenset[str] = frozenset({"decide"})
 
 
-def implied_tier(task_type: str, labels: Iterable[str], kind: object) -> Tier:
-    """The tier a task that names none takes from its type, labels and kind: a `regression` label, then the `decide`
-    kind, then `type: bug`, else `DEFAULT_TIER` (ADR "The Autopilot Admits Ready Tasks by Their Tier Field")."""
-    if "regression" in set(labels):
-        return "regression"
-    if kind == "decide":
-        return "decide"
-    return "bug" if task_type.strip().lower() == "bug" else DEFAULT_TIER
+def derived_tier(stored: str | None, task_type: str, kind: object) -> Tier:
+    """A task's tier, first match winning: the stored `regression` override, `type: bug`, the `decide` kind, else
+    `DEFAULT_TIER`; any other stored value is no override (ADR "The Autopilot Admits Ready Tasks by Their Tier Field",
+    decision 5)."""
+    if stored == OVERRIDE:
+        return OVERRIDE
+    if task_type.strip().lower() == "bug":
+        return "bug"
+    return "decide" if kind == "decide" else DEFAULT_TIER

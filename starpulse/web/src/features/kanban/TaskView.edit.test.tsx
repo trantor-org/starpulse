@@ -162,25 +162,23 @@ describe("editing one section at a time", () => {
     expect(q(host, ".toast")?.textContent).toBe("✓ Saved details");
   });
 
-  it("draws tier in the slot priority had: lowercase options, standard when unset, saved like the other Details selects", async () => {
+  it("draws the derived tier in the slot priority had, and the Select offers only the regression override, saved like the other Details selects", async () => {
     const fetcher = stubWriter();
-    const host = mount({ record: { ...props().record!, tier: "" } });
+    const host = mount({ record: { ...props().record!, tier: "bug" } });
     const rows = [...host.querySelectorAll(".tvrail .props tr")].map((tr) => tr.children[0].textContent);
 
     expect(rows).not.toContain("priority");
     expect(rows.indexOf("tier")).toBe(rows.indexOf("profile") - 1);
-    expect(inRail(host)).toContainEqual(["tier", "standard"]);
+    expect(inRail(host)).toContainEqual(["tier", "bug"]);
 
     click(pen(host, "details"));
     const tier = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Tier"]')!;
-    expect([...tier.options].map((o) => [o.value, o.textContent])).toEqual([
-      ["regression", "regression"], ["bug", "bug"], ["leverage", "leverage"], ["standard", "standard"], ["decide", "decide (leftover only)"],
-    ]);
-    expect(tier.value).toBe("standard");
-    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(tier, "bug"); tier.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect([...tier.options].map((o) => [o.value, o.textContent])).toEqual([["", "derived"], ["regression", "regression"]]);
+    expect(tier.value).toBe("");
+    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(tier, "regression"); tier.dispatchEvent(new Event("change", { bubbles: true })); });
     await key("Enter", { ctrlKey: true });
 
-    expect((await wrote(fetcher)).changes).toEqual({ tier: "bug" });
+    expect((await wrote(fetcher)).changes).toEqual({ tier: "regression" });
   });
 
   const inRail =(host: HTMLElement) => [...host.querySelectorAll(".tvrail .props tr")].map((tr) => [tr.children[0].textContent, tr.children[1].textContent]);
@@ -234,7 +232,7 @@ describe("editing one section at a time", () => {
     const host = mount({ record: labelled });
 
     expect(inRail(host)).toEqual([
-      ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["mode", "attended"], ["tier", "leverage"],
+      ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["mode", "attended"], ["tier", "bug"],
       ["profile", "@agent-standard-high"], ["type", "story"], ["labels", "follow-upneeds-review"], ["milestone", "m-89"], ["created", "15m ago"],
     ]);
     expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual(["follow-up", "needs-review"]);

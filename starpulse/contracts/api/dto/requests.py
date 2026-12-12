@@ -21,7 +21,7 @@ from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskT
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import MemberKindSize
-from starpulse.contracts.tiers import Tier
+from starpulse.contracts.tiers import Override
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
 #: single write: a second write to finish a task is refused as not on the board until the next scan places the card.
@@ -183,7 +183,7 @@ class CreateSpec(_Request):
     priority: Priority | None = None
     impact: Level | None = None
     urgency: Level | None = None
-    tier: Tier | None = None
+    tier: Override | None = None
     milestone: str | None = None
     profile: Profile | None = None
     assignee: str | None = None

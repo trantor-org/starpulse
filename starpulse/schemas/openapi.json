@@ -6537,13 +6537,7 @@
           "tier": {
             "anyOf": [
               {
-                "enum": [
-                  "regression",
-                  "bug",
-                  "leverage",
-                  "standard",
-                  "decide"
-                ],
+                "const": "regression",
                 "type": "string"
               },
               {
@@ -12738,7 +12732,7 @@
               }
             ],
             "default": null,
-            "description": "A Board task's tier (regression, bug, leverage, standard or decide); absent on a row an adapter does not tier."
+            "description": "A Board task's tier (regression, bug, standard or decide), derived from its type and kind unless it stores the regression override; absent on a row an adapter does not tier."
           },
           "kind": {
             "anyOf": [
@@ -15810,13 +15804,7 @@
           "tier": {
             "anyOf": [
               {
-                "enum": [
-                  "regression",
-                  "bug",
-                  "leverage",
-                  "standard",
-                  "decide"
-                ],
+                "const": "regression",
                 "type": "string"
               },
               {
@@ -15953,13 +15941,7 @@
           "tier": {
             "anyOf": [
               {
-                "enum": [
-                  "regression",
-                  "bug",
-                  "leverage",
-                  "standard",
-                  "decide"
-                ],
+                "const": "regression",
                 "type": "string"
               },
               {
