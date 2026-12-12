@@ -12173,12 +12173,22 @@
           },
           "state": {
             "description": "`OPEN`, `MERGED` or `CLOSED`.",
+            "enum": [
+              "OPEN",
+              "MERGED",
+              "CLOSED"
+            ],
             "type": "string"
           },
           "isDraft": {
             "type": "boolean"
           },
           "mergeable": {
+            "enum": [
+              "MERGEABLE",
+              "CONFLICTING",
+              "UNKNOWN"
+            ],
             "type": "string"
           },
           "baseRefName": {
@@ -12204,6 +12214,12 @@
           },
           "checks": {
             "description": "`pass`, `failing`, `pending` or `none`.",
+            "enum": [
+              "pass",
+              "pending",
+              "failing",
+              "none"
+            ],
             "type": "string"
           },
           "requiredChecks": {
@@ -16424,6 +16440,11 @@
         "properties": {
           "role": {
             "description": "What the link says of what it names: `delivers`, `cites` or `holds`.",
+            "enum": [
+              "delivers",
+              "cites",
+              "holds"
+            ],
             "type": "string"
           },
           "ref": {

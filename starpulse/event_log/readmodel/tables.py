@@ -2,6 +2,7 @@
 every row is written with its Events and read through `ReadModel`."""
 
 import uuid
+from typing import get_args
 
 from sqlalchemy import (
     JSON,
@@ -19,6 +20,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.classification import ALLOWED, CHECKED
+from starpulse.contracts.task_rows import CriterionKind
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     metadata,
     one_of,
@@ -172,6 +174,7 @@ criteria = Table(
     Column("text", Text, nullable=False),
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
+    one_of("task_criteria", "kind", get_args(CriterionKind)),
     UniqueConstraint("task_id", "kind", "n"),
 )
 
