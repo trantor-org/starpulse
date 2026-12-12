@@ -9825,7 +9825,7 @@
       },
       "IncidentRequest": {
         "additionalProperties": false,
-        "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.",
+        "description": "`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,\nwith `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open\ntask to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks\nread failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.\n`cites` names the failure the finder observed, `pipeline:woodpecker:<owner/repo>:<n>` for a pipeline run and\n`test:pytest:<owner/repo>:<module path>` for a test module: the owner task holds each as a `cites` link, and a join\nadds those it lacks.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -9888,6 +9888,15 @@
             "items": {
               "type": "string"
             },
+            "type": "array"
+          },
+          "cites": {
+            "default": [],
+            "items": {
+              "pattern": "^(change|commit|session|repository|check|pipeline|test):[a-z][a-z0-9-]*:.+$",
+              "type": "string"
+            },
+            "maxItems": 20,
             "type": "array"
           }
         },
@@ -16411,14 +16420,14 @@
         "type": "object"
       },
       "TaskLink": {
-        "description": "One link a task holds to a change, as stored.",
+        "description": "One link a task holds, as stored.",
         "properties": {
           "role": {
-            "description": "What the link says of the change: `delivers`, `cites` or `holds`.",
+            "description": "What the link says of what it names: `delivers`, `cites` or `holds`.",
             "type": "string"
           },
           "ref": {
-            "description": "The change the link names, as stored (`change:github:acme/widgets:7`).",
+            "description": "What the link names, as stored (`change:github:acme/widgets:7`).",
             "type": "string"
           },
           "requestedBy": {

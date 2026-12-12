@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
-from starpulse.board.adapters.task_links import TaskLinks, deliver_by_branch, hold_by_link
+from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref, deliver_by_branch, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.board.model.seam import (
     Board,
@@ -310,6 +310,7 @@ def start_delivery(
             link=lambda task, url: deliver_by_branch(
                 TaskLinks(log.engine), ReadModel(log.engine), _change_text, feed.relinked
             )(task, url),
+            cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
             answer_link=lambda ask: answer_link(
                 ask,
                 feed,

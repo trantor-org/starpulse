@@ -43,6 +43,7 @@ def routes(api: Api) -> list[ApiRoute]:
             **({"failingPull": True} if incident.failing_pull else {}),
             **({"kinds": incident.kinds} if incident.kinds else {}),
             **({"areas": incident.areas} if incident.areas else {}),
+            **({"cites": incident.cites} if incident.cites else {}),
         }
         open_incident(f"incident.{incident.type}.{incident.key}", row)
         return Accepted(accepted=True)

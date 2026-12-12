@@ -51,6 +51,9 @@ from sqlalchemy import (
     text,
     update,
 )
+from sqlalchemy import (
+    union as sql_union,
+)
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -536,10 +539,18 @@ class EventLog:
         """Keep `state` under `name`, replacing what was there, and raise its version. Raises on a database error."""
         self._upsert_state(name, state, state)
 
-    def put_state_entry(self, name: str, entry: str, value: Any) -> None:
+    def put_state_entry(self, name: str, entry: str, value: Any, *, union: str = "") -> None:
         """Keep `value` under `entry` of the object kept under `name`, leaving its other entries as they are, in one
-        statement so workers in separate processes never drop each other's entries. Raises on a database error."""
-        merged = func.json_set(worker_state.c.state, f'$."{entry}"', func.json(json.dumps(value)))
+        statement so workers in separate processes never drop each other's entries. `union` names a list of `value` that
+        also keeps the items the kept entry's list holds. Raises on a database error."""
+        path = f'$."{entry}"'
+        merged = func.json_set(worker_state.c.state, path, func.json(json.dumps(value)))
+        if union:
+            held = func.json_each(worker_state.c.state, f"{path}.{union}").table_valued("value")
+            added = func.json_each(json.dumps(value.get(union, []))).table_valued("value")
+            both = sql_union(select(held.c.value).correlate(worker_state), select(added.c.value)).subquery()
+            items = select(func.json_group_array(both.c.value)).scalar_subquery()
+            merged = func.json_set(merged, f"{path}.{union}", func.json(items))
         self._upsert_state(name, {entry: value}, merged)
 
     def clear_state_entry_at(self, name: str, entry: str, at: float) -> None:

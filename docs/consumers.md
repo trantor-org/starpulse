@@ -31,8 +31,9 @@ the entry's `event_id`, `stream`, `at` and its record as `fields`.
 
 ## References
 
-A pull request, a commit and a session are named by a typed reference: `change-ref` (`ChangeRef`), `commit-ref`
-(`CommitRef`) and `session-ref` (`SessionRef`), each with its `kind`, the configured `adapter` instance and an opaque
+A pull request, a commit, a session, a CI pipeline run and a test module are named by a typed reference: `change-ref`
+(`ChangeRef`), `commit-ref` (`CommitRef`), `session-ref` (`SessionRef`), `pipeline-ref` (`PipelineRef`) and
+`test-ref` (`TestRef`), each with its `kind`, the configured `adapter` instance and an opaque
 `id` the core never parses (`change`, `github`, `trantor-org/trantor:10702`). Only the owning adapter turns a URL into a
 reference or back: `GitHubAdapter.change_ref(url)` and `change_url(ref)`, which raise `ValueError` with the reason for a URL
 from another forge or one that is not a pull request.

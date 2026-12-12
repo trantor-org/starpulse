@@ -13,9 +13,9 @@ from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, model_validator
 
+from starpulse.contracts.harness import Harness, SessionId
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
-from starpulse.contracts.harness import Harness, SessionId
 
 __all__ = [
     "CONTRACTS",
@@ -43,6 +43,10 @@ __all__ = [
     "RunStatus",
     "RunsSink",
     "SessionRef",
+    "TestRef",
+    "PipelineRef",
+    "REF_PATTERN",
+    "MAX_CITES",
     "StartFailedError",
     "StartIntent",
     "Step",
@@ -664,6 +668,25 @@ class CommitRef(_Ref):
     kind: Literal["commit"] = Field(default="commit", description="The kind of thing named: a commit.")
 
 
+class PipelineRef(_Ref):
+    """A CI pipeline run."""
+
+    kind: Literal["pipeline"] = Field(default="pipeline", description="The kind of thing named: a CI pipeline run.")
+
+
+class TestRef(_Ref):
+    """A test module."""
+
+    kind: Literal["test"] = Field(default="test", description="The kind of thing named: a test module.")
+
+
+#: A reference written as `<kind>:<adapter instance>:<id>`: the core reads the kind and the instance, and only the owning
+#: adapter parses the id.
+REF_PATTERN = r"^(change|commit|session|repository|check|pipeline|test):[a-z][a-z0-9-]*:.+$"
+#: The most references one incident open cites.
+MAX_CITES = 20
+
+
 class SessionRef(_Ref):
     """A harness session: the harness is the adapter and the session's UUID is the id."""
 
@@ -737,6 +760,8 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "change-ref": ChangeRef,
     "commit-ref": CommitRef,
     "session-ref": SessionRef,
+    "pipeline-ref": PipelineRef,
+    "test-ref": TestRef,
 }
 #: The contract of each stream of the event log (`starpulse.event_log`), by the name `CONTRACTS` gives it: the
 #: `fields` of an `Entry` read from that stream are a record of that model. A package test fails for a stream a

@@ -1584,12 +1584,12 @@ input TaskFilter {
   pull: String = null
 }
 
-"""One link a task holds to a change, as stored."""
+"""One link a task holds, as stored."""
 type TaskLink {
-  """What the link says of the change: `delivers`, `cites` or `holds`."""
+  """What the link says of what it names: `delivers`, `cites` or `holds`."""
   role: String!
 
-  """The change the link names, as stored (`change:github:acme/widgets:7`)."""
+  """What the link names, as stored (`change:github:acme/widgets:7`)."""
   ref: String!
 
   """Who asked for the link."""
