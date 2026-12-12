@@ -45,6 +45,7 @@ lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.contracts.task_keys import native_keys
+lazy from starpulse.event_log.served_tools import fingerprint
 
 __all__ = [
     "Caller",
@@ -537,9 +538,16 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> d
     return env
 
 
-def session_tools(base: str, caller: Caller, service: Mapping[str, str] = os.environ) -> LaneTools:
+def session_tools(
+    base: str,
+    caller: Caller,
+    service: Mapping[str, str] = os.environ,
+    served: Callable[[str], None] = lambda fingerprint: None,
+) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
-    exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS."""
+    exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
+    `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
+    API document is read, so a change to it is a change a session started before must restart to see."""
     if caller.worktree and not _is_checkout(caller.worktree):
         caller = caller._replace(worktree=None)
     environ = step_environment(caller, base, service)
@@ -555,10 +563,17 @@ def session_tools(base: str, caller: Caller, service: Mapping[str, str] = os.env
     elif task is not None:
         task = keys.canonical(task)
     document: dict[str, Any] = {}
+    board = board_tools.tools(server, environ)
+    local = {**command_tools(root, task, environ), **board}
 
     def lane_api(lane: str | None) -> list[ApiTool]:
         if not document:
             document.update(agent_wire.get(server, "/api/openapi")[1] or {})
+            if document.get("paths"):
+                every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
+                # the checkout's own text (`deliver` names its pull request template) is no change to what is served
+                kept = {**command_tools(None, None), **board}
+                served(fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())]))
         return api_tools(document, lane is not None and lane not in _unworked(server), held=task is not None)
 
     writer = {"actor": "agent", **writer_of(environ)}
@@ -572,13 +587,13 @@ def session_tools(base: str, caller: Caller, service: Mapping[str, str] = os.env
         (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
-        {**command_tools(root, task, environ), **board_tools.tools(server, environ)},
+        local,
     )
 
 
-def mcp_app() -> StarletteWithLifespan:
+def mcp_app(served: Callable[[str], None] = lambda fingerprint: None) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
-    the service leaves a session nothing to reconnect."""
-    return shared_server(lambda caller, base: session_tools(base, caller)).http_app(
+    the service leaves a session nothing to reconnect. `served` is told the fingerprint of the tools it serves."""
+    return shared_server(lambda caller, base: session_tools(base, caller, served=served)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )

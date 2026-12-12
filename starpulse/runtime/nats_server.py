@@ -100,6 +100,9 @@ class Bridge:
     """The command a policy's `pause_session` runs with a task's id; empty means the host cannot pause."""
     unpause: tuple[str, ...] = ()
     """The command a policy's `resume_session` runs with a task's id."""
+    restart: tuple[str, ...] = ()
+    """The command run with a task's id to restart its live session when the MCP tools it listed at its start are no
+    longer the ones the service serves; empty restarts none."""
 
 
 def asset_name(system: str, machine: str) -> str:

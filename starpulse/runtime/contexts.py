@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
-from starpulse.event_log import child_cpu
+from starpulse.event_log import child_cpu, served_tools
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
@@ -292,7 +292,10 @@ def default_starters(
 
         harness = config.session_harness()
         wakes = Wakes(log, lane_of)
-        notifier = harness.notifier(config.bridge.resume, wakes)
+        refresh = harness.refresh_with(
+            lambda: served_tools.since(log), held_by, harness.end_with(config.bridge.restart)
+        )
+        notifier = harness.notifier(config.bridge.resume, wakes, refresh)
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:

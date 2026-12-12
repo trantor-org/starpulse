@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from starpulse.sessions.ports.notify import Line, Notifier
+from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
     from starpulse.sessions.ports.identity import SessionIdentity
@@ -57,8 +57,25 @@ class SessionHarness(Protocol):
         """The inbox socket of the session's running process, None when none runs."""
         ...
 
-    def notifier(self, resume: Sequence[str], delivered: Callable[[str, Sequence[Line]], None]) -> Notifier:
-        """The notifier that posts to a live session's inbox, else runs `resume` to wake it; `delivered` hears each delivery."""
+    def notifier(
+        self,
+        resume: Sequence[str],
+        delivered: Callable[[str, Sequence[Line]], None],
+        refresh: Callable[[Registration], bool] | None = None,
+    ) -> Notifier:
+        """The notifier that posts to a live session's inbox, else runs `resume` to wake it; `delivered` hears each
+        delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process."""
+        ...
+
+    def refresh_with(
+        self,
+        since: Callable[[], float | None],
+        task_of: Callable[[str], str | None],
+        restart: Callable[[str, str], bool] | None,
+    ) -> Callable[[Registration], bool] | None:
+        """The `refresh` of a notifier: it calls `restart` (`end_with`'s kind of command) with the session's task to
+        restart a live session whose process started before `since()`, the time the MCP tool set last changed; None
+        when the harness cannot tell a process's start, or `restart` is None."""
         ...
 
     def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:

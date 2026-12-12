@@ -558,6 +558,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             frozenset(file.bridge.end_lanes),
             tuple(file.bridge.pause),
             tuple(file.bridge.unpause),
+            tuple(file.bridge.restart),
         ),
         github_token_env=file.github_token_env,
         webhook_producer=file.webhook_producer,

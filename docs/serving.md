@@ -867,6 +867,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
 - `pause` (list of text): The command a policy's `pause_session` runs to freeze a task's session without ending it; `{task}` in an element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed and the session is left running.
 - `unpause` (list of text): The command a policy's `resume_session` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.
+- `restart` (list of text): The command the bridge runs, before it posts an event to a live task session, when that session's process started before the MCP tool set the service serves last changed: a running client keeps the tools it listed at its start. `{task}` in an element is replaced by the task id. The command restarts the session in place and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none.
 
 #### [ci]
 

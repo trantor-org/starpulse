@@ -13,7 +13,7 @@ from typing import Any
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
-from starpulse.sessions.ports.notify import Line
+from starpulse.sessions.ports.notify import Line, Registration
 
 
 class CursorAgentSessions:
@@ -61,13 +61,24 @@ class CursorAgentSessions:
         return None  # Cursor Agent opens no inbox socket.
 
     def notifier(
-        self, resume: Sequence[str], delivered: Callable[[str, Sequence[Line]], None]
+        self,
+        resume: Sequence[str],
+        delivered: Callable[[str, Sequence[Line]], None],
+        refresh: Callable[[Registration], bool] | None = None,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
             resume=cursor_agent_notify.resume_with(resume),
             now=time.monotonic,
             delivered=delivered,
         )
+
+    def refresh_with(
+        self,
+        since: Callable[[], float | None],
+        task_of: Callable[[str], str | None],
+        restart: Callable[[str, str], bool] | None,
+    ) -> Callable[[Registration], bool] | None:
+        return None  # no per-process registry, so no process start to compare.
 
     def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
         return cursor_agent_notify.end_with(command)

@@ -4,8 +4,9 @@ A live session takes each line as a message on its inbox socket (the path and to
 the sessions directory shows alive is posted at the socket it holds now). The text is wrapped in the envelope that
 attests a sender in `bypassPermissions`, as Claude Code holds a peer message that attests none for approval. A session
 whose process has exited is resumed under the same session id with those lines as its next turn, so ten events on
-one pull request while it was away read as one line. A session resumed a moment ago and not yet
-visible in the sessions directory is not resumed again, which would fork it: its events wait for the next delivery.
+one pull request while it was away read as one line. A live session's `refresh` runs first: it restarts a process whose
+MCP tools predate the served set, which a running Claude Code client never re-lists, and the lines go to the new one.
+A session resumed a moment ago and not yet visible in the sessions directory is not resumed again, which would fork it: its events wait for the next delivery.
 """
 
 import json
@@ -94,6 +95,26 @@ def end_with(command: Sequence[str]) -> Callable[[str, str], bool] | None:
     return end
 
 
+def refresh_with(
+    since: Callable[[], float | None],
+    started: Callable[[str], float | None],
+    task_of: Callable[[str], str | None],
+    restart: Callable[[str, str], bool],
+) -> Callable[[Registration], bool]:
+    """Restart the task's session with `restart` (it exits nonzero while the session is mid-turn, which then keeps its
+    process) when that process started before the tool set the service serves last changed (`since`, epoch seconds;
+    `started` is the process's start): a running Claude Code client keeps the tools it listed at its start."""
+
+    def refresh(registration: Registration) -> bool:
+        changed, began = since(), started(registration.session)
+        if changed is None or began is None or began >= changed:
+            return False
+        task = task_of(registration.session)
+        return bool(task) and restart(task, "")
+
+    return refresh
+
+
 class ClaudeCodeNotifier:
     def __init__(
         self,
@@ -103,9 +124,10 @@ class ClaudeCodeNotifier:
         alive: Callable[[str], str | None],
         now: Callable[[], float],
         delivered: Callable[[str, Sequence[Line]], None] = lambda session, lines: None,
+        refresh: Callable[[Registration], bool] | None = None,
     ) -> None:
         self._post, self._resume, self._alive, self._now = post, resume, alive, now
-        self._delivered = delivered
+        self._delivered, self._refresh = delivered, refresh
         self._resumed: dict[str, float] = {}
 
     def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
@@ -113,6 +135,8 @@ class ClaudeCodeNotifier:
         each subject is sent: an older one is superseded."""
         lines = list({line.subject: line for line in lines}.values())
         live = self._alive(registration.session)
+        if live and self._refresh and self._refresh(registration):
+            live = self._alive(registration.session)
         posted: list[Line] = []
         try:
             for line in lines:
