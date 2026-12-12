@@ -32,14 +32,12 @@ _A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
 _JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id"'
 _ACTIVE_VERSION = f'SELECT {_V}."hash" {_JOINED} WHERE {_A}."machine" = :machine'
 _ACTIVE_DEFINITIONS = f'SELECT {_A}."machine", {_V}."document" {_JOINED} ORDER BY {_A}."machine"'
-#: Folded into one row: a row's step releases the GIL, so 28 rows took 123 ms beside 4 busy threads and one takes 9 ms.
-_FOLD = {"sqlite": "group_concat", "postgresql": "string_agg"}
 _ACTIVE_VERSIONS = f"""({_A}."machine" || ' ' || {_V}."hash", '\n') {_JOINED}"""
 
 
 def active_versions(db: Connection) -> dict[str, str]:
     """The hash of the version each machine with an active version runs under, read on `db`."""
-    folded = db.exec_driver_sql(f"SELECT {_FOLD[db.dialect.name]}{_ACTIVE_VERSIONS}").scalar()
+    folded = db.exec_driver_sql(f"SELECT {state_rows.FOLD[db.dialect.name]}{_ACTIVE_VERSIONS}").scalar()
     return dict(line.rsplit(" ", 1) for line in folded.split("\n")) if folded else {}
 
 
