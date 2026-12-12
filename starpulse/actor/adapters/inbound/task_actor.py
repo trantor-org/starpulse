@@ -47,6 +47,7 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
@@ -2447,6 +2448,7 @@ class TaskActor:
                     logger.info("task actor: %s has no live session and its resume waits for an awaited event", name)
                     unreached = True if unreachable else None
                     self._memory.keep(name, awaited=awaited, resume_held=True, unreachable=unreached)
+                    self._arm_run_end(name)
                     return
             lane = (
                 self._feed.roles.attention if parked else self._feed.roles.review
@@ -2577,7 +2579,10 @@ class TaskActor:
         that dispatch being a fresh start. A `rebind` (a parked session resumed under a new id) pins it and leaves a Needs attention or Review task where it is.
         A task another live session holds keeps that holder; an ended one (`session_ended` keeps it) gives way. An answered task's move wakes the holder with `HOLDER_RESUME`: the move reads as the holder's
         own, which its bridge quiets, and the answering command found the task still in Needs attention."""
+        self._pin(name, session, rebind)
 
+    def _pin(self, name: str, session: str, rebind: bool) -> str | None:
+        # why the dispatch left the session without the task, else None
         with self._lock:
             agent = self._feed.task(name, lean=True)
             roles = self._feed.roles
@@ -2588,9 +2593,9 @@ class TaskActor:
             ):
                 why = "no session" if not session else "no feed row" if agent is None else f"state {agent['state']}"
                 logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
-                return
+                return f"{name}: the dispatch was not acted on: {why}"
             if agent["state"] == roles.review and not rebind:
-                return
+                return f"{name} is in {roles.review}: only a resume is dispatched to it"
             holder = str((self._read(name) or {}).get("assignee") or "")
             if holder and not same_session(holder, session) and self._session_gone(holder):
                 holder = ""  # an ended holder keeps the task until a session takes it: this one does
@@ -2598,7 +2603,7 @@ class TaskActor:
                 logger.info(
                     "task actor: %s stays with %s, which a dispatch of %s did not displace", name, holder, session
                 )
-                return
+                return f"{name} is held by {holder}"
             parked = agent["state"] == roles.attention
             rebound = rebind and agent["state"] in (
                 roles.attention,
@@ -2616,19 +2621,20 @@ class TaskActor:
                         name,
                         holder or "none",
                     )
-                    return  # the replay of the dispatch the task is parked for, which never started; an answer ends it
+                    # the replay of the dispatch the task is parked for, which never started; an answer ends it
+                    return f"{name} is parked for this session's unstarted dispatch until the operator answers"
                 if holder and key is None:
                     logger.info(
                         "task actor: %s stays parked on its unanswered ask, dispatched again to %s", name, session
                     )
                     self._hold(name, session)
-                    return
+                    return None
             if not rebound:
                 self._deadlines.arm(_STARTED + name, self._wall() + _START_BOUND_S)
             moving = agent["state"] != roles.working and not rebound
             if holder and not moving:
                 self._hold(name, session)  # a holder from before the link store: the dispatch adopts it
-                return
+                return None
             changes = {"status": roles.working, "assignee": session} if moving else {"assignee": session}
             comment = f"{derivation.DISPATCHED_NOTE} {session} holds it."
             refusal = self._judged(name, changes, comment) if moving else Written(True, name)
@@ -2644,11 +2650,16 @@ class TaskActor:
                 self._dispatching.pop(name, None)
         if not written.ok:
             logger.warning("task actor: a dispatch of %s to %s was not pinned: %s", session, name, written.output)
-            return
+            return (
+                f"{written.output}; the actor retries the hold: run start again"
+                if written.transient
+                else written.output
+            )
         self._hold(name, session)
         self._park_on_covering(name)
         if answered:
             self._wake_answered(name)
+        return None
 
     def _wake_answered(self, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
@@ -2782,7 +2793,17 @@ class TaskActor:
         session as the task's holder by the dispatch it publishes, once the harness confirms it live, and publish
         `start-adopted`, or `start-refused` with its reason and no holder, on the task's topic, naming the ask's `request`.
         A task a live session holds refuses it; the holder's session end frees it for the intent sent again."""
-        self._publish_answer(ask, self._answer_start, start_intents.MACHINE)
+        if answer := self._answer_start:
+            self._publish_answer(ask, partial(self._pinned_start, answer), start_intents.MACHINE)
+
+    def _pinned_start(
+        self, answer: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]], ask: Mapping[str, Any]
+    ) -> tuple[str, str, dict[str, Any]]:
+        # the dispatch's follower pins too late for the answer, and a write it refuses would read as adopted
+        event, task, data = answer(ask)
+        if event == start_intents.ADOPTED and (why := self._pin(task, data["session"], rebind=False)):
+            return start_intents.REFUSED, task, {**data, "error": why}
+        return event, task, data
 
     def _publish_answer(
         self,

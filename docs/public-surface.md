@@ -275,7 +275,8 @@ A hand-started session takes its task the same way: `agent-cmd start` publishes 
 names the `task` and the `session` (its harness id), which the ingest appends to `task:intents`. The task actor adopts the
 session as the task's holder once the harness confirms it live, replacing a holder the harness no longer confirms, and answers
 `start-adopted` on `starpulse.<board>.task.<uuid>.<event>`, naming the request. It answers `start-refused` with an `error`
-when a live session holds the task, the task is frozen or unknown, or the harness does not confirm the session; a resent
+when a live session holds the task, the task is frozen or unknown, the harness does not confirm the session, or the board
+refuses the write that makes the session the holder; `start-adopted` means the task already names it. A resent
 intent is adopted once the holder's session ended. `starpulse.bridge.link_ask.start` publishes an intent and waits for its answer.
 
 ## Versioning
