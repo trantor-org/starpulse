@@ -41,18 +41,22 @@ from starpulse.views.adapters.inbound.api.graphql_task import _history_key, _pin
 from starpulse.views.model.encoding import milestone_done, recent_settled
 
 #: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
-#: key and lane; a list selecting a field this does not name reads every card whole.
+#: key and lane: every `Task` field is named.
 _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("__typename", "id", "key", "state", "lanePath", "machinePath", "planRevisions", "events"), ()),
     "creation": (),
     "uuid": ("uuid",),
     "aliases": ("aliases",),
     **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "links"), ()),
-    **{name: (name,) for name in ("impact", "urgency", "tier", "source", "frozen")},
+    # these resolvers read by the card's id alone
+    **dict.fromkeys(("machineTasks", "stays", "sessions", "record", "archived", "finishedDependencies"), ()),
+    **{name: (name,) for name in ("impact", "urgency", "source", "frozen", "kind", "size", "mode")},
+    "tier": ("tier", "type", "kind"),
     "created": ("created_at",),
     "entered": ("entered_at",),
     "prs": ("prs",),
-    **dict.fromkeys(("description", "pauseReason"), ("description",)),
+    "description": ("description",),
+    "pauseReason": ("description", "ask"),  # the detail a description reads draws it, from the ask
     **{name: (name,) for name in ("title", "assignee", "labels", "type")},
     **{name: (name,) for name in ("milestone", "dependencies")},
     "machineStates": ("entered_at",),
@@ -190,13 +194,13 @@ def _archived_page(
     return feed.archived_cards(None, None, milestone, limit, offset, label), feed.archived_count(milestone, label)
 
 
-def _candidates(feed: Any, reads: list[set[str]], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
+def _candidates(feed: Any, reads: set[str], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
     """The cards `narrowing` picks from before it narrows them: the archived ones, the board's, or both when it names
     tasks by id or finish, the board's first. Ids it names are the only cards read."""
     archived, ids = narrowing.get("archived"), narrowing.get("ids")
     if archived:
         return feed.archived_cards(ids, since, label=narrowing.get("label"))
-    board = feed.listed(*reads, only=ids)
+    board = feed.listed(reads, only=ids)
     if archived is False:
         done = feed.roles.done
         settled = {card["id"] for card in feed.archived_cards([a["id"] for a in board if a["state"] == done])}
@@ -352,17 +356,13 @@ def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
     )
 
 
-def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> list[set[str]]:
-    """The `BoardFeed.listed` reads the `tasks` field's `items` and `filters` need, as its arguments: none, so every
-    read, when it selects a field `_CARD_READS` does not name."""
+def _card_reads(info: GraphQLResolveInfo, filters: Iterable[str]) -> set[str]:
+    """The `BoardFeed.listed` reads the `tasks` field's `items` and `filters` need."""
     items = [node for node in _selected(info) if node.name.value == "items" and node.selection_set]
     names = {field.name.value for item in items for field in _fields(info, item.selection_set.selections)}
-    if not names <= _CARD_READS.keys():
-        return []
-    return [
-        {read for name in names for read in _CARD_READS[name]}
-        | {read for name in filters for read in _FILTER_READS.get(name, ())}
-    ]
+    return {read for name in names for read in _CARD_READS[name]} | {
+        read for name in filters for read in _FILTER_READS.get(name, ())
+    }
 
 
 #: The feed reads each done field of a page answers from.
