@@ -374,11 +374,11 @@ class PageApp:
             math.inf
         )  # a stream's wait for its next frame is a thread the limit above counts
         self._streams = _Streams()
-        self._scopes: set[CancelScope] = set()  # the wait for a frame of each stream open, so a stop can end it
+        self._scopes: set[CancelScope] = set()  # what each open stream waits in, so a stop can end it
         self._stopping = asyncio.Event()
-        self._pending = (
-            0  # requests the app has taken and not yet started answering; `end_streams` ends a stream among them
-        )
+        # requests the app has taken and not yet started answering, each by the name a stop's warning gives it;
+        # `end_streams` ends a stream among them
+        self._running: dict[object, str] = {}
         self._quiet = asyncio.Event()
         self._quiet.set()
         # In match order: `/api`, `/metrics` and `/intake` first, the pages, and the files last, since a request a route matches
@@ -441,22 +441,23 @@ class PageApp:
     def open_streams(self) -> int:
         return self._streams.open
 
+    @property
+    def running(self) -> list[str]:
+        """The requests a stop still waits for."""
+        return list(self._running.values())
+
     async def __call__(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        self._pending += 1  # from the app's entry: a request taken before its endpoint holds a stop open too
+        held = object()
+        self._running[held] = _named(scope)  # from the app's entry: a request taken before its endpoint counts too
         self._quiet.clear()
-        held = True
 
         def started() -> None:
             # a response's start is what a stop waits for; a stream's body goes on after it, as before the count moved
-            nonlocal held
-            if held:
-                held = False
-                self._pending -= 1
-                if not self._pending:
-                    self._quiet.set()
+            if self._running.pop(held, None) is not None and not self._running:
+                self._quiet.set()
 
         try:
             await self._answer(scope, receive, send, started)
@@ -518,7 +519,34 @@ class PageApp:
             return
         assert self._mcp is not None
         scope[STOPPING] = self._stopping
+        if request.headers.get("mcp-method") == "subscriptions/listen":
+            await self._listen(self._mcp, scope, receive, send)
+            return
         await self._mcp(scope, receive, send)
+
+    async def _listen(self, mcp: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:
+        # a listen stream lasts until its client leaves, so a stop ends it: the client listens again on the next server
+        begun = False
+
+        async def answering(message: MutableMapping[str, Any]) -> None:
+            nonlocal begun
+            begun = True
+            await send(message)
+
+        with CancelScope() as listening:
+            self._scopes.add(listening)
+            if self._stopping.is_set():
+                listening.cancel()
+            try:
+                await mcp(scope, receive, answering)
+            finally:
+                self._scopes.discard(listening)
+        if not listening.cancelled_caught:
+            return
+        if begun:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        else:
+            await PlainTextResponse("StarPulse is stopping: listen again.", 503)(scope, receive, send)
 
     async def end_streams(self) -> None:
         """End every open stream and refuse a new one: a stopping server has no stream to wait for."""
@@ -588,6 +616,16 @@ class PageApp:
 
     async def _file(self, request: Incoming) -> Reply:
         return await self._files.get_response(request.path_params["path"], request.scope)
+
+
+def _named(scope: MutableMapping[str, Any]) -> str:
+    # each part a client sent is escaped, so it forges no log line; the query is left out, as it can hold a secret
+    headers = dict(scope["headers"])
+    sent = [
+        scope["path"],
+        *(headers[name].decode("latin-1") for name in (b"mcp-method", b"mcp-name") if name in headers),
+    ]
+    return " ".join([scope["method"], *(ascii(part)[1:-1] for part in sent)])
 
 
 def _on_this_host(source: str) -> bool:
