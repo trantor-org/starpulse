@@ -13,11 +13,11 @@ import logging
 import math
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
+from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge, head_moved
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state
@@ -63,7 +63,9 @@ class PullReader:
         cancel: Callable[[str], None],
         later: Callable[..., None],
         derive_main: Callable[[], None],
+        live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
     ) -> None:
+        self._live_pull = live_pull
         self._store, self._checks, self._mergeable, self._live_head = store, checks, mergeable, live_head
         self._main_green, self._clock, self._wall = main_green, clock, wall
         #: Runs a settle and derives the tasks citing a pull request once a read made off the actor's lock has its answer.
@@ -88,6 +90,8 @@ class PullReader:
         #: The versions whose conflict was confirmed against GitHub's head.
         self._head_read: set[tuple[str, Version]] = set()
         self._reading: set[tuple[str, Version]] = set()
+        #: The pull requests whose end was read once.
+        self._ended_read: set[str] = set()
 
     @property
     def watches_main(self) -> bool:
@@ -134,6 +138,7 @@ class PullReader:
         if not (record and record["state"] == "OPEN"):
             self._stop_judging(url)
             return record
+        self._read_ended(url, record["repo"], record["number"])
         detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
         version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
         settled = self._settled.get(url, ((), None, 0.0))
@@ -282,6 +287,28 @@ class PullReader:
         threading.Thread(
             target=self._settle_mergeable, args=(url, version, repo, number), name="task-actor-mergeable", daemon=True
         ).start()
+
+    def _read_ended(self, url: str, repo: str, number: int) -> None:
+        """Once per pull request, read on a thread of its own whether GitHub reports it merged or closed, and store that: a
+        pull request linked after its end gets no delivery of it, and its stored open record would wait on checks that
+        never come. A failed read is tried again after `RETRY_S`."""
+        if self._live_pull is None or url in self._ended_read:
+            return
+        self._ended_read.add(url)
+        threading.Thread(
+            target=self._settle_ended, args=(url, repo, number), name="task-actor-ended", daemon=True
+        ).start()
+
+    def _settle_ended(self, url: str, repo: str, number: int) -> None:
+        assert self._live_pull is not None
+        try:
+            pull = self._live_pull(repo, number)
+        except Exception as error:
+            self._failed("ended", f"whether {url} ended", error)
+            self._later(RETRY_S, self._ended_read.discard, url)
+            return
+        if pull.get("state", "open") != "open" or pull.get("merged"):
+            self._hand_in(url, "ended read", lambda: apply_merge(self._store, repo, number, pull, self._wall()))
 
     def _settle_mergeable(self, url: str, version: Version, repo: str, number: int) -> None:
         try:

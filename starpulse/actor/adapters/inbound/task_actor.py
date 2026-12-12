@@ -472,6 +472,7 @@ class TaskActor:
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         head: Callable[[str, int], str | None] | None = None,
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
+        live_ended: Callable[[str, int], Mapping[str, Any]] | None = None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
@@ -583,6 +584,7 @@ class TaskActor:
             checks=checks,
             mergeable=mergeable,
             live_head=head,
+            live_pull=live_ended,
             main_green=main_green,
             clock=lambda: self._clock(),  # a test swaps the actor's clock
             wall=lambda: self._wall(),
