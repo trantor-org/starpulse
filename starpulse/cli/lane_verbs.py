@@ -137,9 +137,9 @@ def verb_tools(held: bool) -> list[ApiTool]:
             {
                 "citation": {
                     **_TEXT,
-                    "description": "the operator's transcript turn that proves the answer, `harness:session#uuid`",
+                    "description": "where the operator wrote the words: a message id or turn, on one line with no parentheses",
                 },
-                "words": {**_TEXT, "description": "the operator's words, on one line"},
+                "words": {**_TEXT, "description": "the operator's own words, on one line; never an agent's"},
                 "choice": {
                     "enum": ["archive", "redeliver", "wait", "other"],
                     "description": "the action the words name (default: the words' first word, else other)",

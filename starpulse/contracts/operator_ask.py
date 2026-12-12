@@ -5,7 +5,17 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError, with_config
 
-__all__ = ["AnswerChoice", "ASK", "OperatorAnswer", "OperatorAsk", "fallback_ask", "from_text", "parse", "render"]
+__all__ = [
+    "ANSWER",
+    "AnswerChoice",
+    "ASK",
+    "OperatorAnswer",
+    "OperatorAsk",
+    "fallback_ask",
+    "from_text",
+    "parse",
+    "render",
+]
 
 
 def _one_line(text: str) -> str:
@@ -45,28 +55,20 @@ class OperatorAsk(TypedDict):
 
 #: What an answer chooses: the first word of the words names an action, else `other`.
 AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
-_CITATION = re.compile(r"\w+:[\w-]+#[\w-]+")
-
-
-def _cited(text: str) -> str:
-    """`text` when it is a transcript-proven citation, `{harness}:{session}#{uuid}`: an `agent:` one is an agent's own
-    words, no answer."""
-    if not _CITATION.fullmatch(text) or text.startswith("agent:"):
-        raise ValueError("must cite the operator's transcript turn as harness:session#uuid, never an agent's")
-    return text
 
 
 @with_config(ConfigDict(extra="forbid"))
 class OperatorAnswer(TypedDict):
-    """The operator's answer to the ask a task stores: the transcript turn that proves it, their words and the choice
-    they name. It meets the task's `operator_answer` criterion."""
+    """The operator's answer to the ask a task stores: where they wrote it (a message id or turn, not checked), their
+    words and the choice they name. It meets the task's `operator_answer` criterion."""
 
-    citation: Annotated[str, AfterValidator(_cited)]
+    citation: Annotated[_Line, StringConstraints(pattern=r"^[^()]*$")]  # the recorded line's parentheses delimit it
     words: _Line
     choice: AnswerChoice
 
 
 ASK = TypeAdapter(OperatorAsk)
+ANSWER = TypeAdapter(OperatorAnswer)
 _PARTS = re.compile(r"^(?P<happened>.*?)\bBlocker:(?P<blocker>.*?)\bOptions:(?P<rest>.*)$", re.DOTALL)
 _LINK_URL = re.compile(r"\]\([^)]*\)")  # a link's URL may hold a `?`, never a sentence end
 _SENTENCE_END = re.compile(r"(?<=[.!])\s+")

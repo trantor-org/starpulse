@@ -2793,8 +2793,8 @@ export interface components {
         };
         /**
          * OperatorAnswer
-         * @description The operator's answer to the ask a task stores: the transcript turn that proves it, their words and the choice
-         *     they name. It meets the task's `operator_answer` criterion.
+         * @description The operator's answer to the ask a task stores: where they wrote it (a message id or turn, not checked), their
+         *     words and the choice they name. It meets the task's `operator_answer` criterion.
          */
         OperatorAnswer: {
             citation: string;

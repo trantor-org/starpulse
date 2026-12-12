@@ -319,6 +319,8 @@ def _edited(
             changes,
             current,
         )
+        if _ANSWER in todo and who.session:  # the actor wakes no session about the answer it recorded itself
+            todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
         if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
             raise refused
         comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
