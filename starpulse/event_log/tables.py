@@ -26,8 +26,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.doc_types import DocType
-from starpulse.contracts.harness import Harness
-from starpulse.contracts.task_rows import Checks, Effort, LinkRole, Mergeable, PullState
+from starpulse.contracts.store_values import Checks, Effort, Harness, LinkRole, Mergeable, PullState
 
 metadata = MetaData()
 
