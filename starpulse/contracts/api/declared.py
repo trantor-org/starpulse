@@ -157,7 +157,6 @@ TAGS = {
     "intake": "Events and webhooks that feed the board",
     "doctor": "The diagnostics of the server",
     "health": "Whether the server is ready",
-    "steps": "The seconds each step of an agent command took",
 }
 
 

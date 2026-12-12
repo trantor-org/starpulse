@@ -410,23 +410,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/steps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Record the seconds each step of an agent command took */
-        post: operations["post_api_steps"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/incidents": {
         parameters: {
             query?: never;
@@ -4204,22 +4187,6 @@ export interface components {
             /** @description The step's outcomes in the runs that are over, newest first, at most five; empty when the scheduler keeps none or the step never ran. */
             last: ("not_started" | "queued" | "running" | "succeeded" | "failed" | "aborted" | "skipped")[];
         };
-        /**
-         * StepsRequest
-         * @description `POST /api/steps`: the seconds each step of one `command` run took, and its reuse hit or miss.
-         *
-         *     `steps` names at most 100 steps (`[a-z0-9_.:-]`, 64 characters) with their seconds; `outcome` is how the run ended.
-         */
-        StepsRequest: {
-            command: string;
-            /** @enum {string} */
-            outcome: "ok" | "failed";
-            steps?: {
-                [key: string]: number;
-            };
-            /** @default null */
-            reuse?: ("hit" | "miss") | null;
-        };
         /** StopSessionAction */
         StopSessionAction: {
             /**
@@ -5159,7 +5126,6 @@ export type Started = components['schemas']['Started'];
 export type Stay = components['schemas']['Stay'];
 export type StaySpend = components['schemas']['StaySpend'];
 export type Step = components['schemas']['Step'];
-export type StepsRequest = components['schemas']['StepsRequest'];
 export type StopSessionAction = components['schemas']['StopSessionAction'];
 export type StripBucket = components['schemas']['StripBucket'];
 export type Stuck = components['schemas']['Stuck'];
@@ -8302,129 +8268,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterConfig"];
-                };
-            };
-            /** @description A refusal */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
-                };
-            };
-            /** @description A refusal */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unauthorized"];
-                };
-            };
-            /** @description A refusal */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Forbidden"];
-                };
-            };
-            /** @description A refusal */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotFound"];
-                };
-            };
-            /** @description A refusal */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
-                };
-            };
-            /** @description A refusal */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TooLarge"];
-                };
-            };
-            /** @description A refusal */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UnsupportedMedia"];
-                };
-            };
-            /** @description A refusal */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unprocessable"];
-                };
-            };
-            /** @description A refusal */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unimplemented"];
-                };
-            };
-            /** @description A refusal */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BadGateway"];
-                };
-            };
-            /** @description A refusal */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unavailable"];
-                };
-            };
-        };
-    };
-    post_api_steps: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StepsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Accepted"];
                 };
             };
             /** @description A refusal */
