@@ -2193,7 +2193,8 @@ class TaskActor:
             if awaited := self._awaits(agent, lenses=False):  # a lens in flight is `confirm`'s busy, not a hold
                 self._memory.keep(name, awaited=awaited)
                 return
-            self._settling = name
+            # a lens in flight means the holder has not settled: `confirm` holds it until the lens ends
+            self._settling = "" if self._awaits(agent) else name
             try:
                 moved = self.touch([TaskTouched(name, Trigger.ON_IDLE, "session settled")])
             finally:

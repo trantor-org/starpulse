@@ -201,11 +201,11 @@ def import_board(
     for lane in lanes:
         by_task[lane[1]].append(lane)
     report = Report(tasks=len(records))
-    for task in dependencies_first(records):
-        record = records[task]
+    for task, record in records.items():
         if refusal := _refusal(record):
             report.refused[task] = refusal
-            continue
+    for task in dependencies_first({task: record for task, record in records.items() if task not in report.refused}):
+        record = records[task]
         try:
             _import_task(store, task, record, by_task.get(task, []), report)
             differing = _differing(store, task, record)

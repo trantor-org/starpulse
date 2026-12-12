@@ -226,8 +226,10 @@ class PullReader:
             self._cancel(CHECKS_AWAIT + url)
 
     def _stop_judging(self, url: str) -> None:
-        if self._judging.pop(url, None) is not None:
+        if (held := self._judging.pop(url, None)) is not None:
             self._cancel(JUDGE_AWAIT + url)
+            if (settled := self._settled.get(url)) and settled[0] == held[0] and settled[1] is None:
+                self._settled[url] = (held[0], None, 0.0)  # no wait runs for the answer now: a reopen reads it
 
     def _checks_lapsed(self, url: str) -> bool:
         record = pull_record(self._store, url)
