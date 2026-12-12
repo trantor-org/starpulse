@@ -43,6 +43,11 @@ class ClaudeCodeSessions:
             self.transcripts, self._sessions, self._identity.resolve(assignee), now=now
         )
 
+    def background_running(self, assignee: str) -> bool:
+        session = self.local_id(assignee)
+        since = self._started(session) if session else None
+        return since is not None and claude_sessions.background_running(self.transcripts, session, since=since)
+
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 

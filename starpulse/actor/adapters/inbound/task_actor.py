@@ -474,6 +474,7 @@ class TaskActor:
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
         session_gone: Callable[[str], bool] = lambda _session: False,
+        background: Callable[[str], bool] = lambda _task: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
@@ -534,6 +535,8 @@ class TaskActor:
         self._end_lanes = end_lanes
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
         self._session_gone = session_gone
+        #: Whether the session holding a task still runs a command it moved to the background, given the task's id.
+        self._background = background
         #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
         #: the move, whichever came first: the other is the same entry.
         self._entered_end: dict[str, str] = {}
@@ -3430,7 +3433,11 @@ class TaskActor:
             return None
 
     def _confirmed(self, name: str) -> bool:
+        """Whether a settled holder is idle: it runs no background command (a settle's own list of them may be lost, or
+        never sent) and `idle` confirms it."""
         try:
+            if self._background(name):  # off the lock: it reads the transcript
+                raise ValueError(f"{name} has a background command running")
             self._idle(name, "confirm")
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not confirm: %s", name, error)
@@ -3442,8 +3449,8 @@ class TaskActor:
             return name not in self._awake
 
     def _holder_wake(self, name: str, verdict: str) -> None:
-        """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is the
-        settle's own list, never asked here), `nudge` wakes the holder with its next step, `resume` starts its session."""
+        """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is
+        `_confirmed`'s), `nudge` wakes the holder with its next step, `resume` starts its session."""
         if verdict == "confirm":
             with self._lock:
                 agent = self._feed.task(name, lean=True)

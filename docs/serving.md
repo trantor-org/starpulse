@@ -1358,8 +1358,9 @@ A move from Waiting to Ready, Review or the working lane makes the task actor wa
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when 300 s pass with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A task In Progress whose holder
-settles (the harness machine's `SESSION_SETTLED`, from the session's Stop hook, which carries the turn's `background_tasks`) is judged by the actor: a settle that lists a running background task
-or leaves a delivery or lens running is a wait, and the next settle decides. Otherwise the actor nudges the holder in place with its next step (the recorded Review refusal, else its open phase
+settles (the harness machine's `SESSION_SETTLED`, from the session's Stop hook, which carries the turn's `background_tasks`) is judged by the actor: a settle that lists a running background task,
+whose holder's transcript shows a command moved to the background and not yet exited (a settle's list may be lost, or
+never sent), or that leaves a delivery or lens running is a wait, and the next settle decides. Otherwise the actor nudges the holder in place with its next step (the recorded Review refusal, else its open phase
 and state, then each open criterion), once per progress (a phase or submachine event, a new pull request head, or a criterion resolved). The next idle settle with no progress since moves the task to
 Needs attention, with no restart in between and its session kept; the reason names the nudge, when it was sent and that no progress followed. Only a dispatched session that never
 starts gets one `resume` restart, once Sessions has room for it, before its task moves to Needs attention. A holder with no live session is resumed instead of nudged; a resume the

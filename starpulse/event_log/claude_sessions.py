@@ -54,6 +54,9 @@ INTERRUPT = "[Request interrupted"
 SESSION_ID = re.compile(r"[\w-]+")
 BRIDGE_ID = re.compile(r"(?:https?://\S+/)?(?:session|cse)_(\w+)/?")
 TAIL_BYTES = 64 * 1024
+BACKGROUND_TAIL_BYTES = 4 * 1024 * 1024
+"""How far back `background_running` looks for a launch: one request's records outgrow `TAIL_BYTES`."""
+TASK_ID = re.compile(r"<task-id>([\w-]+)</task-id>")
 MESSAGE_CHARS = 2000
 """How much of a holder's latest report `session_activity` carries before an ellipsis."""
 MISS_TTL_S = 30.0
@@ -241,6 +244,32 @@ def session_activity(root: Path, session: str, *, now: float, tail: int = TAIL_B
         return None
     idle = {"idle_s": int(now - _seconds(found["last_turn_at"]))} if found["state"] == "idle" else {}
     return {**found, **idle}
+
+
+def background_running(root: Path, session: str, *, since: float) -> bool:
+    """Whether a command `session` moved to the background since `since`, when its running process started, has not
+    exited: its transcript holds the launch and no completion notice or stop of it after. A launch of an earlier process
+    died with that process. A subagent's launch is recorded in the subagent's own transcript, and one more than
+    `BACKGROUND_TAIL_BYTES` back is past the read: both read as not running."""
+    path = transcript_path(root, session)
+    running: set[str] = set()
+    for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
+        if not any(mark in line for mark in ('"backgroundTaskId"', "<task-id>", '"task_id"')):
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        result = entry.get("toolUseResult")
+        if isinstance(result, dict):
+            if "backgroundTaskId" in result and _seconds(entry["timestamp"]) >= since:
+                running.add(result["backgroundTaskId"])
+            running.discard(result.get("task_id"))  # a TaskStop
+        # the notice is queued, then handed to the turn as a user entry or an attachment
+        notice = entry.get("content") or (entry.get("attachment") or {}).get("prompt") or _text(entry)
+        if isinstance(notice, str) and notice.startswith("<task-notification>"):
+            running.difference_update(TASK_ID.findall(notice))
+    return bool(running)
 
 
 def sessions_dir(environ: Mapping[str, str]) -> Path:
