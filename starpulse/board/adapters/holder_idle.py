@@ -327,6 +327,8 @@ def follow_holder_idle(
                 )
             ]:
                 event, _data, at = newest[task]
+                if task in lost:  # its newest event, mid-turn, reads it awake: the dropped settle is told in its place
+                    session(task, SETTLED, started)
                 queue(task, partial(settle, task, at) if event == SETTLED else partial(settled, task))
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
             # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it

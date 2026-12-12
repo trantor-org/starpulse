@@ -570,7 +570,8 @@ class TaskActor:
         self._clock = clock
         #: Epoch seconds, which a task's `entered` and `expect_by` are in; `clock` is monotonic and has no date.
         self._wall = wall
-        #: The holders the raw tail last saw at work, never the read model, whose fold can lag a settle the tail reads.
+        #: The holders last seen at work by the raw tail, not the read model, whose fold can lag a settle the tail reads;
+        #: only the index, before the tail is read, seeds it from the harness row (`_mid_turn`).
         self._awake: set[str] = set()
         self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
         #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
@@ -1079,6 +1080,8 @@ class TaskActor:
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
+                    if self._mid_turn(agent["id"]):  # before any settle runs: `_awake` is empty until the tail is read
+                        self._awake.add(agent["id"])
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
@@ -2124,6 +2127,11 @@ class TaskActor:
             working = agent is not None and agent["state"] == self._feed.roles.working
             nudged = (working and self._memory.of(name).get("nudged")) or 0.0
             return max(nudged, self._ended.get(name, 0.0)) >= at
+
+    def _mid_turn(self, name: str) -> bool:
+        # a stop apart, as `follow_holder_idle` reads it: a reply exported mid-turn stops too, and a real end settles
+        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        return next((step["event"] for step in reversed(trail) if step["event"] != _STOPPED), "") in WOKE
 
     def session_moved(self, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
