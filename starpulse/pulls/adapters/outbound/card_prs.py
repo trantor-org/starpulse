@@ -18,13 +18,24 @@ def card_prs(pulls: PullStore, links: list[str]) -> list[dict[str, Any]]:
     return [{key: record.get(key) for key in CARD} for at in cited for record in pulls.find(at.repo, at.number, bodies=False)]
 
 
-def restater(model: ReadModel, pulls: PullStore, cited: Callable[[str], list[str]]) -> Callable[[Iterable[str]], None]:
-    """The call that sets the pull requests of each task id it is given from the store as it stands."""
+def restater(
+    model: ReadModel,
+    pulls: PullStore,
+    cited: Callable[[str], list[str]],
+    moved: Callable[[str], None] = lambda _: None,
+) -> Callable[[Iterable[str]], None]:
+    """The call that sets the pull requests of each task id it is given from the store as it stands, then calls `moved`
+    with each task whose row that changed."""
 
     def restate(ids: Iterable[str]) -> None:
         wanted = list(dict.fromkeys(ids))
         if wanted:
-            model.store_prs({task: card_prs(pulls, cited(task)) for task in wanted})
+            rows = {task: card_prs(pulls, cited(task)) for task in wanted}
+            held = model.stored_prs(wanted)
+            model.store_prs(rows)
+            for task in wanted:
+                if held.get(task, []) != rows[task]:
+                    moved(task)
 
     return restate
 
