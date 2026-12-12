@@ -455,7 +455,7 @@ def start_delivery(
         feed.on_relinked(lambda _: projected())  # a link written or removed changes which pull requests a task reads
         if log is not None:  # no log, no card rows
             model = ReadModel(log.engine)
-            restate = restater(model, pulls, feed.cited)
+            restate = restater(model, pulls, feed.cited, feed.redrawn)
             pulls.subscribe_saves(
                 saved(model, restate)
             )  # the card rows hold each task's pull requests, so a save restates them
