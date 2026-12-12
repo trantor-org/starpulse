@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import datetime
@@ -56,13 +57,15 @@ TAIL_BYTES = 64 * 1024
 MESSAGE_CHARS = 2000
 """How much of a holder's latest report `session_activity` carries before an ellipsis."""
 MISS_TTL_S = 30.0
-"""How long a session with no transcript stays unlooked-for: each lookup globs every transcript-project directory."""
+"""How long a session with no transcript stays unlooked-for."""
 RUNNING_MISS_TTL_S = 2.0
 """The same for a running session, whose transcript is about to appear."""
 SNAPSHOT_TTL_S = 1.0
 """How long the session records read for one lookup serve the next: one wake's holder lookups share one read."""
-_PATHS: dict[tuple[Path, str], Path] = {}
 _MISSES: dict[tuple[Path, str], float] = {}
+_LISTINGS: dict[Path, tuple[float, dict[str, Path]]] = {}
+"""Each transcripts directory's last listing: when it was made and where it found each session's transcript."""
+_LISTING = threading.Lock()
 _clock = time.monotonic
 
 
@@ -93,20 +96,48 @@ def tail(path: Path, size: int) -> list[str]:
     return lines[1:] if start else lines  # a read from mid-file starts inside a line
 
 
+def _entries(folder: Path | str) -> list[os.DirEntry[str]]:
+    try:
+        with os.scandir(folder) as entries:
+            return list(entries)
+    except OSError:
+        return []  # absent, unreadable or not a directory
+
+
+def _list_transcripts(root: Path, session: str, gone: Path | None) -> tuple[float, dict[str, Path]]:
+    """The last listing of the transcripts under `root`, made anew once it is `RUNNING_MISS_TTL_S` old or while it still
+    holds `session` at `gone`, a path found missing.
+
+    One listing answers every session asked for: a board read asks after thousands of them, and a search of every
+    project directory for each would hold the interpreter lock for tens of seconds after a restart.
+    """
+    with _LISTING:
+        kept = _LISTINGS.get(root)
+        stale = kept is None or _clock() >= kept[0] + RUNNING_MISS_TTL_S
+        if stale or (gone is not None and kept[1].get(session) == gone):
+            listed, paths = _clock(), {}
+            for project in _entries(root):
+                for entry in _entries(project.path):
+                    if entry.name.endswith(".jsonl"):
+                        paths.setdefault(entry.name.removesuffix(".jsonl"), Path(entry.path))
+            kept = _LISTINGS[root] = (listed, paths)
+        return kept
+
+
 def transcript_path(root: Path, session: str) -> Path | None:
     if not SESSION_ID.fullmatch(session):
         return None
     key = (root, session)
-    known = _PATHS.get(key)
+    kept = _LISTINGS.get(root)
+    known = kept[1].get(session) if kept else None
     if known is not None and known.exists():
         return known
-    if _clock() < _MISSES.get(key, 0.0):
+    if known is None and _clock() < _MISSES.get(key, 0.0):
         return None
-    path = next(root.glob(f"*/{session}.jsonl"), None)
+    listed, paths = _list_transcripts(root, session, known)
+    path = paths.get(session)
     if path is None:
-        _MISSES[key] = _clock() + MISS_TTL_S
-    else:
-        _PATHS[key] = path
+        _MISSES[key] = listed + MISS_TTL_S
     return path
 
 

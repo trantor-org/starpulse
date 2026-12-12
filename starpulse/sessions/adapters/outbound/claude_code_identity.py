@@ -80,7 +80,7 @@ class ClaudeCodeIdentity:
         return next(declaring, session)
 
     def _bridges(self, session: str) -> frozenset[str]:
-        # `transcript_path` remembers where each is: a glob per running session would walk every project each time.
+        # `transcript_path` lists the projects once for all of them.
         path = transcript_path(self._transcripts, session)
         try:
             stat = path.stat() if path else None
