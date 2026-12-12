@@ -92,14 +92,20 @@ class Publisher:
 
         self.run(send)
 
-    def run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
+    def run(
+        self, operation: Callable[[Any], Awaitable[T]], give_up: concurrent.futures.Future[float] | None = None
+    ) -> T:
         """Run `operation(jetstream)` on the loop thread once the stream exists, and return what it returns.
+
+        Once `give_up` holds a number of seconds, a call, one already waiting too, has only those left.
 
         A `MaxPayloadError` is permanent, not an outage: it reaches the caller as it is, and the connection stays.
         """
         future = asyncio.run_coroutine_threadsafe(self._run(operation), self._loop)
+        waited = [future] if give_up is None else [future, give_up]
         try:
-            return future.result(timeout=_TIMEOUT_S * 3)
+            concurrent.futures.wait(waited, _TIMEOUT_S * 3, concurrent.futures.FIRST_COMPLETED)
+            return future.result(timeout=give_up.result() if give_up is not None and give_up.done() else 0)
         except MaxPayloadError:
             raise
         except (NatsError, OSError, TimeoutError) as exc:
