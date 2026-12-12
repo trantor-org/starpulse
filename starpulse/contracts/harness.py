@@ -1,17 +1,13 @@
 """The harnesses StarPulse dispatches sessions on or reads telemetry from, and the id of one of their sessions."""
 
 import uuid
-from enum import StrEnum
 from typing import Annotated
 
 from pydantic import AfterValidator
 
+from starpulse.contracts.store_values import Harness
 
-class Harness(StrEnum):
-    """A harness arrives with its adapter in a release, so its name is one of these and no other."""
-
-    CLAUDE_CODE = "claude-code"
-    CURSOR = "cursor"
+__all__ = ["Harness", "SessionId", "checked_session_ref", "session_ref"]
 
 
 def _canonical_uuid(value: str) -> str:

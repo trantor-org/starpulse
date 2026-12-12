@@ -5,11 +5,12 @@ fails when a table or a response DTO differs from its model. A field with a clos
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """
 
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.harness import Harness, SessionId
+from starpulse.contracts.store_values import Checks, CriterionKind, Effort, LinkRole, Mergeable, PullState
 
 __all__ = [
     "Checks",
@@ -25,16 +26,6 @@ __all__ = [
     "SessionTaskRow",
     "SpendRow",
 ]
-
-#: What a link says of a pull request; `holds` is written only by the task actor, so a session's ask names the other two.
-LinkRole = Literal["delivers", "cites", "holds"]
-CriterionKind = Literal["ac", "dod"]
-PullState = Literal["OPEN", "MERGED", "CLOSED"]
-Mergeable = Literal["MERGEABLE", "CONFLICTING", "UNKNOWN"]
-#: The required-check rollup of a pull request.
-Checks = Literal["pass", "pending", "failing", "none"]
-#: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.
-Effort = Literal["", "low", "medium", "high", "xhigh", "max"]
 
 
 class _Row(BaseModel):
