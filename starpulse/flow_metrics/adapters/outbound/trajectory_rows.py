@@ -13,7 +13,7 @@ from starpulse.event_log.tables import BOARD_MACHINE, machine_events
 __all__ = ["of_task", "path_of"]
 
 _C = machine_events.c
-_ORDER = (_C.occurred_at, _C.id)
+_ORDER = (_C.occurred_at, _C.seq)
 
 
 def of_task(db: Connection, task: str, machine: str | None = None) -> list[Row]:
@@ -21,7 +21,7 @@ def of_task(db: Connection, task: str, machine: str | None = None) -> list[Row]:
     event, state, version)` rows."""
     query = (
         select(_C.occurred_at.label("at"), _C.machine, _C.event, _C.state, _C.machine_version.label("version"))
-        .where(_C.task_uuid == task_uuid.of(task), _C.machine != BOARD_MACHINE)
+        .where(_C.task_id == task_uuid.of(task), _C.machine != BOARD_MACHINE)
         .order_by(*_ORDER)
     )
     return list(db.execute(query if machine is None else query.where(_C.machine == machine)).all())
@@ -32,6 +32,6 @@ def path_of(db: Connection, task: str, machine: str) -> list[tuple[float, str, s
     on once rather than at every event."""
     step = func.json_array(func.printf("%!.17g", _C.occurred_at), _C.event, _C.state)  # the time whole
     query = select(func.json_group_array(step).aggregate_order_by(*_ORDER)).where(
-        _C.task_uuid == task_uuid.of(task), _C.machine == machine, _C.machine != BOARD_MACHINE
+        _C.task_id == task_uuid.of(task), _C.machine == machine, _C.machine != BOARD_MACHINE
     )
     return [(float(at), event, state) for at, event, state in json.loads(db.execute(query).scalar_one())]

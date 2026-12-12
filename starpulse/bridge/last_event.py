@@ -21,7 +21,7 @@ def _stored_run(engine: Engine, entity: str, run: str) -> str:
     """The run `entity` recorded whose subject token is `run`, newest first; the events store the name untokenized."""
     c = machine_events.c
     newest = (
-        select(c.run).where(c.machine == entity, c.run.is_not(None)).group_by(c.run).order_by(func.max(c.id).desc())
+        select(c.run).where(c.machine == entity, c.run.is_not(None)).group_by(c.run).order_by(func.max(c.seq).desc())
     )
     with engine.connect() as db:
         return next((name for name in db.execute(newest).scalars() if token(name) == run), run)
@@ -30,7 +30,7 @@ def _stored_run(engine: Engine, entity: str, run: str) -> str:
 def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, float] | None:
     c = machine_events.c
     newest = (
-        select(c.event, c.sha, c.occurred_at).where(c.machine == entity, c.run == run).order_by(c.id.desc()).limit(1)
+        select(c.event, c.sha, c.occurred_at).where(c.machine == entity, c.run == run).order_by(c.seq.desc()).limit(1)
     )
     with engine.connect() as db:
         row = db.execute(newest).first()

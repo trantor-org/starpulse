@@ -17,9 +17,9 @@ _RETAIN = 30 * 86400.0
 _BATCH = 200
 #: The tables with a column naming a task by its UUID but no key to `tasks`, so deleting its row leaves theirs.
 BY_UUID = {
-    "machine_events": "task_uuid",
+    "machine_events": "task_id",
     "machine_tasks": "task_id",
-    "session_tasks": "task",
+    "session_tasks": "task_id",
     "stream_events": "subject_id",
 }
 #: The tables that name a task by its key.
