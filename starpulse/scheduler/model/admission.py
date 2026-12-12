@@ -2,8 +2,8 @@
 
 A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
-the order of the task's `tier` field's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
-on it directly, the deepest critical path and the id; nothing but the field picks a task's tier, and no dependents lift
+the order of the task's tier's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
+on it directly, the deepest critical path and the id; nothing but its derived tier ranks a task, and no dependents lift
 crosses tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
 headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
 choice and parks for the operator.

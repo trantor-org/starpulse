@@ -262,11 +262,10 @@
     },
     "tier": {
       "default": "standard",
-      "description": "The tier the scheduler admits the task by (`regression`, `bug`, `leverage`, `standard` or `decide`); `standard` when the board keeps none.",
+      "description": "The `regression` override the task stores, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
       "enum": [
         "regression",
         "bug",
-        "leverage",
         "standard",
         "decide"
       ],

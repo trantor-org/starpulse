@@ -9,7 +9,6 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.routing import Level
-from starpulse.contracts.tiers import Tier
 
 __all__ = ["PAYLOADS", "FrozenEdit", "FrozenRequest", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
 
@@ -162,7 +161,8 @@ class TaskFields(TypedDict, total=False):
     profile: str | None
     impact: Level | None
     urgency: Level | None
-    tier: Tier | None
+    #: Free text as an Event holds it, since the History keeps `bug` and `leverage` writers sent: the fold reads it as `Override`.
+    tier: str | None
     source: str | None
     follows: str | None
     created_by: str | None

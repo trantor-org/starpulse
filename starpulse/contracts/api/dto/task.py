@@ -159,7 +159,7 @@ class RawTask(_Api):
     )
     tier: str | None = Field(
         default=None,
-        description="A Board task's tier (regression, bug, leverage, standard or decide); absent on a row an adapter does not tier.",
+        description="A Board task's tier (regression, bug, standard or decide), derived from its type and kind unless it stores the regression override; absent on a row an adapter does not tier.",
     )
     kind: Kind | None = Field(default=None, description="The kind of work a Board task is; absent until set.")
     size: Size | None = Field(default=None, description="A Board task's size in points; absent until set.")

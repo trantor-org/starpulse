@@ -15,7 +15,7 @@ from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskT
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
-from starpulse.contracts.tiers import Tier
+from starpulse.contracts.tiers import Override
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
 
@@ -54,7 +54,7 @@ class Task(BaseModel):
     priority: Priority | None
     impact: Level | None
     urgency: Level | None
-    tier: Tier | None
+    tier: Override | None
     kind: Kind | None
     size: Size | None
     mode: Mode | None

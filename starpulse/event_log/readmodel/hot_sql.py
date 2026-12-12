@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import JSON, Boolean, ColumnElement, Float
 
-from starpulse.contracts.tiers import DEFAULT_TIER
+from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY, dependency_keys
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
@@ -235,7 +235,8 @@ _PLAIN: dict[str, str] = {
     "impact": _text("impact"),
     "urgency": _text("urgency"),
     "source": _text("source"),
-    "tier": f"coalesce(nullif({_column('tier')}, ''), {_q(DEFAULT_TIER)})",
+    "tier": f"CASE WHEN {_column('tier')} = {_q(OVERRIDE)} THEN {_q(OVERRIDE)} WHEN {_column('type')} = 'bug' THEN 'bug' "
+    f"WHEN {_column('kind')} = 'decide' THEN 'decide' ELSE {_q(DEFAULT_TIER)} END",
     "assignee": _column("assignee"),
     "labels": f"json({_column('labels')})",
     "type": _column("type"),

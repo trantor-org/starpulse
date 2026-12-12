@@ -1093,7 +1093,7 @@ export interface components {
             /** @default null */
             urgency?: ("high" | "medium" | "low") | null;
             /** @default null */
-            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | null;
+            tier?: "regression" | null;
             /** @default null */
             milestone?: string | null;
             /** @default null */
@@ -3240,7 +3240,7 @@ export interface components {
              */
             urgency?: string | null;
             /**
-             * @description A Board task's tier (regression, bug, leverage, standard or decide); absent on a row an adapter does not tier.
+             * @description A Board task's tier (regression, bug, standard or decide), derived from its type and kind unless it stores the regression override; absent on a row an adapter does not tier.
              * @default null
              */
             tier?: string | null;
@@ -4317,7 +4317,7 @@ export interface components {
             priority?: ("urgent" | "high" | "medium" | "low") | "";
             impact?: ("high" | "medium" | "low") | "";
             urgency?: ("high" | "medium" | "low") | "";
-            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | "";
+            tier?: "regression" | "";
             profile?: string;
             appendNotes?: string;
             planReason?: string;
@@ -4350,7 +4350,7 @@ export interface components {
             /** @default null */
             urgency?: ("high" | "medium" | "low") | null;
             /** @default null */
-            tier?: ("regression" | "bug" | "leverage" | "standard" | "decide") | null;
+            tier?: "regression" | null;
             /** @default null */
             milestone?: string | null;
             /** @default null */

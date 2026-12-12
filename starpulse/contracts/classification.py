@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Literal, get_args
 
 from starpulse.contracts.routing import LEVELS
-from starpulse.contracts.tiers import TIERS
+from starpulse.contracts.tiers import OVERRIDE
 
 Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"]
 TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
@@ -19,13 +19,13 @@ Mode = Literal["attended", "unattended"]
 ALLOWED: dict[str, tuple[str | int, ...]] = {"kind": get_args(Kind), "size": get_args(Size), "mode": get_args(Mode)}
 
 #: The columns a task's row holds to a closed set that is no label prefix, each by its allowed values: `impact` and `urgency`
-#: are the routing levels, `tier` the board's tiers.
+#: are the routing levels, `tier` the one override a task stores.
 CHECKED: dict[str, tuple[str, ...]] = {
     "type": get_args(TaskType),
     "priority": get_args(Priority),
     "impact": LEVELS,
     "urgency": LEVELS,
-    "tier": TIERS,
+    "tier": (OVERRIDE,),
 }
 #: Each type a task once took that the enum retired, with the one it reads as now; any other value outside the enum reads as `chore`.
 RETIRED_TYPES = {

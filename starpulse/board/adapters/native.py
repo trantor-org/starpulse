@@ -80,7 +80,7 @@ from starpulse.board.model.seam import (
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
-from starpulse.contracts.tiers import TIERS, implied_tier
+from starpulse.contracts.tiers import OVERRIDE, derived_tier
 from starpulse.event_log.migration_steps import RETIRED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
@@ -628,7 +628,7 @@ def _record_of(text: str) -> dict[str, Any]:
         "priority": str(frontmatter.get("priority") or ""),
         "impact": str(frontmatter.get("impact") or ""),
         "urgency": str(frontmatter.get("urgency") or ""),
-        "tier": str(frontmatter.get("tier") or ""),
+        "tier": derived_tier(frontmatter.get("tier"), str(frontmatter.get("type") or ""), frontmatter.get("kind")),
         **{field: frontmatter.get(field) for field in ALLOWED},
         "labels": list(_strings(frontmatter.get("labels"))),
         "milestone": str(frontmatter.get("milestone") or ""),
@@ -806,10 +806,10 @@ def _append_notes(body: str, text: str) -> str:
 
 
 def _tier(text: str) -> str:
-    """`text` as a tier the board names (blank stays blank, which clears it), or raise."""
+    """`text` as the override a task stores (blank stays blank, which clears it), or raise."""
     tier = text.strip().lower()
-    if tier and tier not in TIERS:
-        raise ValueError(f"tier must be one of {', '.join(TIERS)}, not {text!r}")
+    if tier not in ("", OVERRIDE):
+        raise ValueError(f"tier must be {OVERRIDE} or blank, not {text!r}")
     return tier
 
 
@@ -956,7 +956,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "priority": row["priority"] or "",
         "impact": row["impact"] or "",
         "urgency": row["urgency"] or "",
-        "tier": row["tier"] or "",
+        "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
         **{field: row.get(field) for field in ALLOWED},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
@@ -1015,7 +1015,9 @@ def _front_of(record: Mapping[str, Any]) -> dict:
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
     for field in (*_SCALARS, *ALLOWED, "profile", "status", "actorMemory", "frozen", "startCriteria", "ask", *_LISTS):
-        if record.get(field):
+        if record.get(field) and (
+            field != "tier" or record[field] == OVERRIDE
+        ):  # any other tier is derived, not stored
             _set_front(frontmatter, field, record[field], spelled)
     frontmatter |= {
         key: record[field] for key, field in (("created_by", "createdBy"), ("aliases", "aliases")) if record.get(field)
@@ -1585,9 +1587,8 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
         frontmatter["profile"] = [profile]
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
-    frontmatter["tier"] = _tier(str(details.get("tier") or "")) or implied_tier(
-        str(details.get("type") or ""), details.get("labels") or (), details.get("kind")
-    )
+    if tier := _tier(str(details.get("tier") or "")):
+        frontmatter["tier"] = tier
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
     text = f"---\n{_dump(frontmatter)}---\n"
     if description := details.get("description"):

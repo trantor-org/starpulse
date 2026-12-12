@@ -21,9 +21,9 @@ from starpulse.board.model.feed.shared import (
 )
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.view import skill_of
-from starpulse.contracts.adapters import DEFAULT_TIER
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
+from starpulse.contracts.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
 from starpulse.machine_engine.model.machine_ties import derive
 
@@ -150,7 +150,7 @@ def summary_agent(
         "profile": profile,
         "impact": summary.get("impact") or "",
         "urgency": summary.get("urgency") or "",
-        "tier": summary.get("tier") or DEFAULT_TIER,
+        "tier": derived_tier(summary.get("tier"), summary.get("type") or "", summary.get("kind")),
         **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
         "start_criteria": list(summary.get("start_criteria") or []),
         "ask": summary.get("ask") or None,

@@ -16,7 +16,7 @@ from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.bindings import waits_of
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
-from starpulse.contracts.tiers import DEFAULT_TIER, TIERS
+from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.yaml_load import load_yaml
@@ -325,7 +325,6 @@ class NativeScan:
             return None
         criteria = _criteria(body)
         dependencies = _strings(frontmatter.get("dependencies"))
-        tier = str(frontmatter.get("tier") or "").strip().lower()
         return BoardTask(
             id=task_id,
             title=title,
@@ -342,7 +341,7 @@ class NativeScan:
             labels=_strings(frontmatter.get("labels")),
             impact=str(frontmatter.get("impact") or "").strip().lower(),
             urgency=str(frontmatter.get("urgency") or "").strip().lower(),
-            tier=tier if tier in TIERS else DEFAULT_TIER,
+            tier=OVERRIDE if str(frontmatter.get("tier") or "").strip().lower() == OVERRIDE else DEFAULT_TIER,
             adr_needed=str(frontmatter.get("adr_needed") or "").strip(),
             duplicate_search=str(frontmatter.get("duplicate_search") or "").strip(),
             duplicate_resolution=str(frontmatter.get("duplicate_resolution") or "").strip(),

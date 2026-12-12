@@ -198,7 +198,7 @@ class BoardTask(_Contract):
     )
     tier: Tier = Field(
         default=DEFAULT_TIER,
-        description="The tier the scheduler admits the task by (`regression`, `bug`, `leverage`, `standard` or `decide`); `standard` when the board keeps none.",
+        description="The `regression` override the task stores, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
     )
     adr_needed: str = Field(default="", description="Why the task needs an ADR; empty when it needs none.")
     duplicate_search: str = Field(
