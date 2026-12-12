@@ -79,9 +79,9 @@ def questions(entries: _Entries) -> list[str]:
 
 
 def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:
-    """Mark the unmet `operator_answer` criterion met by `answer`: its line is the evidence, its citation's session and
-    its words and choice are kept as fields."""
-    session = answer["citation"].partition(":")[2].partition("#")[0]
+    """Mark the unmet `operator_answer` criterion met by `answer`: its line is the evidence, its words, choice and the
+    session that recorded it (else the one a `harness:session#turn` citation names) are kept as fields."""
+    session = dict(answer).get("writer") or answer["citation"].partition(":")[2].partition("#")[0]
     line = f"Operator answer ({answer['citation']}): {answer['words']}"
     for each in held:
         if _unmet_answer(each):
