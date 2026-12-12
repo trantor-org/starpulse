@@ -44,7 +44,7 @@ from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_ve
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.flow_metrics.adapters.outbound import machine_moves, stays, trajectory_rows
+from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.stays import stay_of
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
@@ -273,9 +273,7 @@ class HistoryStore:
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
                 self._moved(db, task, row, before and before[1], _depth(fields))
-                if task and state is not None:
-                    stays.enter(db, task, row["machine"], state, row["occurred_at"], before)
-                elif not task and row["run"] is not None:  # an event with no task keeps only its latest state
+                if not task and row["run"] is not None:  # an event with no task keeps only its latest state
                     db.execute(_OLDER_RUN_ROWS, {"run": row["run"], "machine": row["machine"]})
 
     def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
@@ -399,10 +397,7 @@ class HistoryStore:
             "machine_version": recorded_version(db, TASK_MACHINE),
         }
         written = db.execute(self._insert(_machine_events).values(move).on_conflict_do_nothing(), {"task_key": task})
-        if not written.rowcount:
-            return False
-        stays.enter(db, task, BOARD_MACHINE, status, at, None if previous is None else (previous[1], left or ""))
-        return True
+        return bool(written.rowcount)
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
         """Add the lane changes of an earlier history, each once: how many of them the store holds that it did not.

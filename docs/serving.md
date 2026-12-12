@@ -415,11 +415,11 @@ POST /graphql      a Task's history is five fields of the Task detail: `lanePath
                    {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}], and
                    `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
                    output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
-                   `machine` is null, read by the task's UUID from its Stay rows; spend is stored once per Trajectory point
-                   (`point_spend`), a Stay's being the points inside it, so spend sums within one machine
+                   `machine` is null, computed by the task's UUID from its `machine_events` rows; spend is stored once per event
+                   (`task_spend`), a Stay's being the events inside it, so spend sums within one machine
                    without counting a request twice, and leaves out the open Stay and any time the task was off that
                    machine; `spend` is [] for a Stay no session spent
-                   in and null when unknown.
+                   in, and `reconstructed` is false for every Stay (a task's past is never rebuilt).
                    An unknown `machine` is a GraphQL error, and an id the board does not
                    hold, a run id included, answers `task: null`. The machine events are copied from their stream as they
                    arrive into the history database (`database_url`, else starpulse-history.sqlite beside

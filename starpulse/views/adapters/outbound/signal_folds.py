@@ -12,7 +12,7 @@ from sqlalchemy import bindparam, select
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import stays as stays_table
+from starpulse.event_log.tables import BOARD_MACHINE, machine_events
 from starpulse.flow_metrics.adapters.outbound import stays
 from starpulse.flow_metrics.adapters.outbound.session_ledger import Counting
 from starpulse.flow_metrics.model import cells, spend
@@ -23,8 +23,13 @@ __all__ = ["SignalFolds", "counting"]
 
 #: The key of each task that entered a board state since `since`.
 _RECENT = (
-    select(task_uuid.key_of(stays_table.c.task_id))
-    .where(stays_table.c.machine == "board", stays_table.c.entered_at >= bindparam("since"))
+    select(task_uuid.key_of(machine_events.c.task_id))
+    .where(
+        machine_events.c.machine == BOARD_MACHINE,
+        machine_events.c.task_id.is_not(None),
+        machine_events.c.state.is_not(None),
+        machine_events.c.occurred_at >= bindparam("since"),
+    )
     .distinct()
 )
 
