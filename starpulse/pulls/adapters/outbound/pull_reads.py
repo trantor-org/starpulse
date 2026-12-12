@@ -2,14 +2,18 @@
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
 and `synchronize`, the commits behind its base on `synchronize` and on a `push` to the base, whether it merges on a
-`push` to the base that changed one of its files, a base's required contexts on its first pull request and on each
+`push` to the base that changed one of its files (once per head and base tip, so a redelivery reads none again), a base's required contexts on its first pull request and on each
 `repository_ruleset`. Each read but `mergeable` sends the stored ETag, so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
-delivery on the queue's bounded backoff.
+delivery on the queue's bounded backoff, except a push's compare GitHub answers 404: a retry gets the same answer, so the
+pull request is read and, when GitHub reports it over, stored ended.
 """
 
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
+from operator import itemgetter
 from typing import Any
 
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
@@ -26,6 +30,7 @@ from starpulse.pulls.model.required import rollup_state, with_missing
 __all__ = [
     "PULL_READS",
     "READ_EVENTS",
+    "Ended",
     "Judged",
     "KeptReader",
     "PullReads",
@@ -34,8 +39,12 @@ __all__ = [
     "settle_checks",
 ]
 
+logger = logging.getLogger(__name__)
+
 #: What hears a mergeability a push to a base read for an open pull request: the record, GitHub's answer, the base tip.
 Judged = Callable[[dict[str, Any], str, str], None]
+#: What hears that a read found an open record's pull request merged or closed: the record, GitHub's pull request.
+Ended = Callable[[dict[str, Any], Mapping[str, Any]], None]
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
@@ -104,13 +113,19 @@ class PullReads:
         if save(first.body["ahead_by"]):
             self._etags.put(name, Cursor("", first.etag))
 
-    def mergeable(self, repository: str, number: int, head: str) -> str | None:
+    def mergeable(
+        self, repository: str, number: int, head: str, ended: Callable[[Mapping[str, Any]], None]
+    ) -> str | None:
         """GitHub's answer whether pull request `number` at `head` merges into its base now; None while GitHub still
-        computes it, which the first read after a base push starts, or when it answers for another head."""
+        computes it, which the first read after a base push starts, or when it answers for another head. A pull request
+        GitHub reports merged or closed has no answer and is passed to `ended`."""
         path = f"/repos/{repository}/pulls/{number}"
         reply = self._client("GET", path, None)
         if reply.status != 200:
             raise GitHubError(reply.status, path)
+        if reply.body.get("merged") or reply.body.get("state") == "closed":
+            ended(reply.body)
+            return None
         if (reply.body.get("head") or {}).get("sha") != head:
             return None
         return MERGEABLE.get(reply.body.get("mergeable"))
@@ -181,15 +196,20 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
     )
 
 
-def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str, heard: Judged | None) -> bool:
+def _judged(
+    store: PullStore, reads: PullReads, record: dict[str, Any], tip: str, heard: Judged | None, ended: Ended
+) -> bool:
     """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
     (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it. `heard`
-    is told the answer first, so a refusal leaves the record holding the old one and the read repeats."""
-    answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"])
+    is told the answer first, so a refusal leaves the record holding the old one and the read repeats. A record that
+    holds the answer for this head and tip is read no more."""
+    judged = [record["headRefOid"], tip]
+    if record["detail"].get("mergeableAt") == judged and record["mergeable"] in ("MERGEABLE", "CONFLICTING"):
+        return True
+    answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"], partial(ended, record))
     if answer:
         if heard is not None:
             heard(record, answer, tip)
-        judged = [record["headRefOid"], tip]
         _amend(
             store,
             record,
@@ -199,6 +219,20 @@ def _judged(store: PullStore, reads: PullReads, record: dict[str, Any], tip: str
             },
         )
     return answer is not None
+
+
+def _compared(store: PullStore, reads: PullReads, record: dict[str, Any], base: str, ended: Ended) -> None:
+    """Read `record`'s commits behind `base`. A 404 says GitHub no longer has its head, which no retry changes: the pull
+    request is read, and stored ended when GitHub says so, instead of failing every other read of the delivery."""
+    try:
+        _behind(store, reads, record, record["headRefOid"], base)
+    except GitHubError as error:
+        if error.status != 404:
+            raise
+        logger.warning(
+            "github pulls: %s#%s: GitHub answered 404 for its compare, reading it", record["repo"], record["number"]
+        )
+        reads.mergeable(record["repo"], record["number"], record["headRefOid"], partial(ended, record))
 
 
 def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str], now: float) -> None:
@@ -238,12 +272,14 @@ def refresh(
     now: float,
     burst: Sequence[Delivery] = (),
     heard: Judged | None = None,
+    ended: Ended = lambda _record, _pull: None,
 ) -> None:
     """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` for a
     pull request delivery whose head or base the record does not hold yet, so the queue retries it once the write lands; one
     a later delivery superseded returns with no read. `burst` is the earlier pushes to the same branch that this one stands
     in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
-    `heard` hears each mergeability a push read, before it is stored."""
+    `heard` hears each mergeability a push read, before it is stored, and `ended` each open record GitHub reports over.
+    A push redelivered after a newer one applied reads at the newer tip and rolls none back."""
     body = json.loads(delivery.body)
     repository = delivery.repository
     if delivery.event == "pull_request":
@@ -264,24 +300,40 @@ def refresh(
         base = str(body.get("ref", "")).removeprefix(_HEADS)
         pushes = [_pushed(push) for push in (delivery, *burst)]
         changed = None if None in pushes else frozenset().union(*pushes)
-        records = []
-        for open_pull in store.find(repository, state="OPEN"):
-            if open_pull["baseRefName"] == base and open_pull["headRefOid"]:
-                record = _detailed(store, repository, open_pull["number"], now)
-                files = record["detail"].get("files")
-                moved = changed is None or files is None or not changed.isdisjoint(files)
-                # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
-                judging = {"mergeBase": body["after"], "judgingAt": [record["headRefOid"], body["after"]]}
-                _put(store, record, baseOid=body["after"], **(judging if moved else {}))
-                records.append((record, moved))
+        records = [
+            _detailed(store, repository, open_pull["number"], now)
+            for open_pull in store.find(repository, state="OPEN")
+            if open_pull["baseRefName"] == base and open_pull["headRefOid"]
+        ]
+        # [push time, tip before, tip]: a redelivery judges at the newest tip any record holds, never rolling one back
+        this: list[Any] = [(body.get("repository") or {}).get("pushed_at") or 0, body.get("before"), body["after"]]
+        held = [record["detail"]["basePush"] for record in records if "basePush" in record["detail"]]
+        later = [seen for seen in held if seen[0] > this[0] or seen[1] == body["after"]]  # or the same second
+        newest = max(later, key=itemgetter(0), default=this)
+        tip, judged = newest[2], []
+        for record in records:
+            files = record["detail"].get("files")
+            moved = changed is None or files is None or not changed.isdisjoint(files)
+            # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
+            judging = {"mergeBase": tip, "judgingAt": [record["headRefOid"], tip]}
+            _put(store, record, baseOid=tip, basePush=newest, **(judging if moved else {}))
+            if moved:
+                judged.append(record)
         # a read GitHub refuses fails the delivery here, after every tip is saved, so its retry judges none by less;
         # GitHub sends no event when a base push turns a pull request conflicting, so each one the push moved is read
-        tip = body["after"]
-        unjudged = [record for record, moved in records if moved and not _judged(store, reads, record, tip, heard)]
-        for record, _ in records:
-            _behind(store, reads, record, record["headRefOid"], base)
+        over: set[int] = set()
+
+        def end(record: dict[str, Any], pull: Mapping[str, Any]) -> None:
+            over.add(record["number"])
+            ended(record, pull)
+
+        unjudged = [record for record in judged if not _judged(store, reads, record, tip, heard, end)]
+        for record in records:
+            if record["number"] not in over:
+                _compared(store, reads, record, base, end)
         for record in unjudged:  # the first read set GitHub computing, which the compares gave time to finish
-            _judged(store, reads, record, tip, heard)
+            if record["number"] not in over:
+                _judged(store, reads, record, tip, heard, end)
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         default = (body.get("repository") or {}).get("default_branch")  # MainGreen reads it, open pull requests or none
