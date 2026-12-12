@@ -8,6 +8,7 @@ from starlette.responses import HTMLResponse, Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
+from starpulse.views.adapters.inbound.compression import Encoded
 
 _DOCUMENT = Path(__file__).parents[4] / "schemas" / "openapi.json"
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.35.1"
@@ -31,8 +32,8 @@ PAGE = f"""<!doctype html>
 
 
 @cache
-def _built() -> bytes:
-    return _DOCUMENT.read_bytes()
+def _built() -> Encoded:
+    return Encoded.of(_DOCUMENT.read_bytes())
 
 
 @reading
