@@ -20,7 +20,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import machine_events, task_spend
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["compacted", "of_tasks", "spend", "stay_of", "stored"]
+__all__ = ["compacted", "of_tasks", "overcounted", "spend", "stay_of", "stored"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", *CLASSES, "compactions", "wte")
@@ -50,6 +50,19 @@ def compacted(db: Connection, task: str, times: Iterable[float]) -> None:
         if (event := _at(db, task, at)) is not None:
             row = {"machine_event_id": event, "model": "", "effort": ""} | dict.fromkeys(_TOTALS, 0)
             _add(db, row | {"compactions": 1})
+
+
+def overcounted(engine: Engine, task: str, before: float) -> bool:
+    """Whether two events of `task` earlier than `before`, when a call was stored once per machine, hold spend. A call
+    stored after it lands on at most one of them, the task's newest then, so one event alone proves nothing."""
+    e, s = machine_events.c, task_spend.c
+    held = (
+        select(s.machine_event_id)
+        .join(machine_events, s.machine_event_id == e.id)
+        .where(e.task_id == task_uuid.of(task), e.occurred_at < before)
+    )
+    with engine.connect() as db:
+        return len(db.execute(held.distinct().limit(2)).all()) == 2
 
 
 def _at(db: Connection, task: str, at: float) -> str | None:

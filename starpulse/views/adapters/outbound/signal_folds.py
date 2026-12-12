@@ -133,7 +133,9 @@ class SignalFolds:
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         in_cell: Callable[[tuple[str, int], Collection[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         phase_machine: str | None = None,
+        counted_once_since: float | None = None,
     ) -> None:
+        self._counted_once_since = counted_once_since  # `[analytics] counted_once_since`
         self._phase_machine = (
             phase_machine  # the machine whose states are a task's phases (`spend.phases`); none: no phase rows
         )
@@ -158,7 +160,9 @@ class SignalFolds:
         titled = self._titled or (lambda _: {})
         mine = titled({task})
         own = spend.phases(stays.of_tasks(self._engine, [task], live=True)[task], self._phase_machine)
-        rows = {(task, phase): row for phase, row in own.items()}
+        cutoff = self._counted_once_since
+        early = cutoff is not None and stays.overcounted(self._engine, task, cutoff)
+        rows = {(task, phase): row | {"overcounted": early} for phase, row in own.items()}
         weighed: dict[tuple[str, str], tuple[str, float]] = {}
         peers: dict[str, Mapping[str, Any]] = {}
         if cells_of := {cell for cell in cells.norm_cells(mine, task) if cell is not None}:

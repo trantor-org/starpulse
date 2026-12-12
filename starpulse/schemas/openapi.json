@@ -14751,6 +14751,10 @@
             "description": "`wte` summed over the task's phases.",
             "type": "number"
           },
+          "overcounted": {
+            "description": "The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored once per machine tracking the task: its steps, tokens and `wte` read high.",
+            "type": "boolean"
+          },
           "norm_wte": {
             "anyOf": [
               {
@@ -14818,6 +14822,7 @@
           "compactions",
           "models",
           "task_wte",
+          "overcounted",
           "norm_wte",
           "above_norm",
           "phase_norm_wte",
