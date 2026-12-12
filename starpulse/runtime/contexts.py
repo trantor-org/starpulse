@@ -301,7 +301,7 @@ def default_starters(
         refresh = harness.refresh_with(
             lambda: served_tools.since(log), held_by, harness.end_with(config.bridge.restart)
         )
-        notifier = harness.notifier(config.bridge.resume, wakes, refresh)
+        notifier = harness.notifier(config.bridge.resume if config.start_sessions else (), wakes, refresh)
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:

@@ -241,7 +241,7 @@ def serve_page(
         harness_settings=kept_harnesses,
         harness=config.harness,
         views=config.views,
-        start_session=starter(config.session_start_url),
+        start_session=starter(config.session_start_url) if config.start_sessions else None,
         dispatch=dispatcher(log, config.session_harness().local_id),
         open_incident=partial(incident_requests.request, log) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,

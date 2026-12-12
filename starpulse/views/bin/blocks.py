@@ -42,6 +42,7 @@ class ApiConfig(Protocol):
     scheduler: Scheduler
     bridge: BridgeAddress
     session_start_url: str | None
+    start_sessions: bool
     task_actor: bool
     webhook_producer: str | None
     webhook_token_env: str | None
