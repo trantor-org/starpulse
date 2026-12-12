@@ -24,7 +24,7 @@ GROW_KEEP = 0.5
 LARGEST_TEXT = 1.5
 AXIS_Y = 675
 EDGE_PAD = 10
-CANVAS_SHAPES = ((1920, 1080), (1440, 1080), (1080, 1080))
+CANVAS_SHAPES = ((3840, 1080), (2430, 1080), (1920, 1080), (1440, 1080), (1080, 1080))
 
 type State = Mapping[str, Any]
 type Pair = tuple[str, str]
@@ -481,7 +481,7 @@ _computing = threading.Lock()
 def board_layout(
     machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
-    """The Board laid out for each line count at each canvas shape (16:9, 4:3, 1:1), from the machines the page draws and the board's open lanes.
+    """The Board laid out for each line count at each canvas shape (32:9, 9:4, 16:9, 4:3, 1:1), from the machines the page draws and the board's open lanes.
     It is worked out once per version of them and held in memory; a caller during the work waits for it."""
     board = _board_of(machines, lanes)
     key = hashlib.sha256(json.dumps(board.spec, sort_keys=True, default=str).encode()).hexdigest()
