@@ -26,6 +26,7 @@ gave out, and under `pending` those no task took, so a later export that names o
 import json
 import logging
 import threading
+import time
 import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -39,12 +40,17 @@ from starpulse.flow_metrics.adapters.outbound import skill_cases, stays
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
 
-__all__ = ["Counting", "SessionLedger", "decode", "encode", "key_of"]
+__all__ = ["SPENT", "Counting", "SessionLedger", "decode", "encode", "key_of"]
 
 log = logging.getLogger(__name__)
 
 #: One advance at a time in a process: an export's fold and a session's end read and write the same key.
 _ADVANCING = threading.Lock()
+
+#: The state whose entries name each task a fold added spend to, at the time it did: a reader that keeps a task's sum
+#: follows it. An entry older than `_SPENT_KEPT_S` is dropped, so the state holds only the tasks spending lately.
+SPENT = "flow_metrics.spent"
+_SPENT_KEPT_S = 7 * 24 * 3600.0
 
 #: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.
 Counting = Callable[[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any]], None]
@@ -124,6 +130,11 @@ class SessionLedger:
                 stays.compacted(db, bound, fold.compacted)
             db.commit()
         self._ledgers.put(key, encode(fold.held))
+        compacted = {bound} if bound and fold.compacted else set()
+        try:
+            self._spent({step["task"] for step in fold.taken} | compacted)
+        except Exception:  # noqa: BLE001 - the spend is written; delivering the export again would add nothing
+            log.exception("the tasks %s session %s spent in were not published", harness, session)
         # A crash after the put and before these observations loses them; observing first would count them twice when
         # the export is delivered again. A case metric may miss a case, never count one twice.
         skill_cases.observe(fold.finished, unfinished=False)
@@ -139,6 +150,14 @@ class SessionLedger:
             except Exception:  # noqa: BLE001 - the fold is written; delivering the export again would count nothing
                 log.exception("the series of %s session %s were not counted", harness, session)
         return fold.untaken
+
+    def _spent(self, tasks: set[str]) -> None:
+        now = time.time()
+        for task in tasks:
+            self._events.put_state_entry(SPENT, task, now)
+        if tasks:
+            held = self._events.state(SPENT)[1] or {}
+            self._events.drop_state_entries(SPENT, {task for task, at in held.items() if at > now - _SPENT_KEPT_S})
 
     @staticmethod
     def _fold(held: dict[str, Any] | None, bound: str | None, batch: list[Signal], ended: bool) -> _Fold:

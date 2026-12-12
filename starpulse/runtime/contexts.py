@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -229,7 +230,9 @@ def default_starters(
     def signal_folds(own: StopEvent) -> Callable[[], None]:
         # the api worker serves the text these followers keep in the log, so their sums stay off its GIL
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
+        from starpulse.views.adapters.outbound.signal_folds import SpendNorm
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
+        from starpulse.views.application.queries.responses import PEER_HOURS
 
         _, feed = shared()
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
@@ -237,6 +240,9 @@ def default_starters(
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
+        norm = SpendNorm(log, feed.phase_machine)
+        recent = (own, lambda: time.time() - PEER_HOURS * 3600)
+        threading.Thread(target=norm.follow, args=recent, name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:
