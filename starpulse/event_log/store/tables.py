@@ -1,9 +1,12 @@
 """The event store's tables. Only this package imports them (the `store-table-private` import contract), so every
 write to a stream goes through `EventStore`."""
 
+from typing import get_args
+
 from sqlalchemy import JSON, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, UniqueConstraint, text
 
-from starpulse.event_log.tables import uuid_id
+from starpulse.contracts.store_rows import MachineStateRole, PolicyEnd
+from starpulse.event_log.tables import one_of, uuid_id
 
 metadata = MetaData()
 
@@ -69,6 +72,7 @@ machine_states = Table(
     Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
     Column("key", String, nullable=False),
     Column("role", String),
+    one_of("machine_states", "role", get_args(MachineStateRole)),
     UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
 )
 
@@ -103,6 +107,7 @@ policy_states = Table(
     Column("binding", String, nullable=False),
     Column("end", String, nullable=False),
     Column("machine_state_id", String(36), nullable=False),
+    one_of("policy_states", "end", get_args(PolicyEnd)),
     UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
 )
 

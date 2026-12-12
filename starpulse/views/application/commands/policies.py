@@ -14,6 +14,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     TransitionHook,
 )
 from starpulse.contracts.api.dto.requests import PolicyListRequest
+from starpulse.contracts.store_rows import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
@@ -60,10 +61,10 @@ def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
     return _policy(found[0])
 
 
-def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[str, str]]]:
+def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[PolicyEnd, str]]]:
     """Each machine `binding` names, with the event and the states by hook end it names of it."""
     if isinstance(hook := binding.hook, TransitionHook):
-        ends = {"from": hook.from_, "to": hook.to}
+        ends: dict[PolicyEnd, str | None] = {"from": hook.from_, "to": hook.to}
         yield hook.machine, hook.event, {end: state for end, state in ends.items() if state is not None}
     if isinstance(action := binding.action, PostEventAction):
         yield action.machine, action.event, {}

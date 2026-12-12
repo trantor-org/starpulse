@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.store_rows import MachineStateRole
 from starpulse.machine_engine.model.runner import Machine, State, Transition, field_matches, machine_class
 
 _LOG = logging.getLogger(__name__)
@@ -307,7 +308,7 @@ def _sources(transition: Mapping[str, Any]) -> list[str]:
     return [transition["from"]] if isinstance(transition["from"], str) else transition["from"]
 
 
-def declared_role(declared: Mapping[str, Any]) -> str | None:
+def declared_role(declared: Mapping[str, Any]) -> MachineStateRole | None:
     return (
         "initial" if declared.get("initial") else declared.get("role") or ("final" if declared.get("final") else None)
     )
