@@ -2189,7 +2189,8 @@ class TaskActor:
                 return
             if self._idle is None or agent.get("frozen"):  # a frozen task's session is halted, never idle
                 return
-            if wait_ended and name in self._awake:
+            # the holder woke after this settle: its next settle answers, and this one closes nothing
+            if name in self._awake:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None)  # a woken holder needs no restart
                 return
             if awaited := self._awaits(agent, lenses=False):  # a lens in flight is `confirm`'s busy, not a hold

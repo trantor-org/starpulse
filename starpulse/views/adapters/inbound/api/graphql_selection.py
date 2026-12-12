@@ -8,13 +8,16 @@ import strawberry
 from graphql import (
     FieldNode,
     FragmentSpreadNode,
+    GraphQLIncludeDirective,
     GraphQLList,
     GraphQLNonNull,
     GraphQLObjectType,
     GraphQLOutputType,
     GraphQLResolveInfo,
+    GraphQLSkipDirective,
     InlineFragmentNode,
     SelectionNode,
+    get_directive_values,
     get_named_type,
 )
 from graphql.pyutils import Undefined
@@ -90,13 +93,23 @@ def _plain(
     return tuple(shape) if len({key for key, _, _ in shape}) == len(shape) else None
 
 
+def _included(info: GraphQLResolveInfo, node: SelectionNode) -> bool:
+    """Whether `@skip` and `@include` on `node` leave it in the selection."""
+    skip = get_directive_values(GraphQLSkipDirective, node, info.variable_values)
+    include = get_directive_values(GraphQLIncludeDirective, node, info.variable_values)
+    return not (skip and skip["if"]) and (include is None or include["if"])
+
+
 def _fields(
     info: GraphQLResolveInfo, selections: Iterable[SelectionNode], spread: set[str] | None = None
 ) -> Iterator[FieldNode]:
-    """The fields `selections` names, behind any fragment spreads and inline fragments around them; a fragment
-    spread twice is read once, so a document of doubled spreads is linear, not exponential."""
+    """The fields `selections` names, behind any fragment spreads and inline fragments around them, leaving out what an
+    `@skip` or `@include` rules out; a fragment spread twice is read once, so a document of doubled spreads is linear,
+    not exponential."""
     spread = set() if spread is None else spread
     for node in selections:
+        if not _included(info, node):
+            continue
         if isinstance(node, FieldNode):
             yield node
         elif isinstance(node, FragmentSpreadNode | InlineFragmentNode):

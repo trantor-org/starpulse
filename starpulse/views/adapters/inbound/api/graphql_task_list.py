@@ -283,18 +283,20 @@ async def _tasks(
     if offset < 0 or limit is not None and limit < 1:
         raise GraphQLError("tasks takes an offset of 0 or more and a limit of 1 or more")
     asked = {node.name.value for node in _selected(info._raw_info)}
-    info.context.setdefault("asked", set()).update(asked)
     # read before the cards: a change after it is replayed, none is missed. Only when selected: it asks the stream.
     position = await _position(info) if "position" in asked else 0
     narrowing = _named(filter, info.context["feed"].roles)
     if not narrowing and asked.isdisjoint({"items", "total"}):
-        return {"position": position}  # nothing asked of the tasks, so none is listed; a filter is still checked
+        return {
+            "position": position,
+            "asked": asked,
+        }  # nothing asked of the tasks, so none is listed; a filter is still checked
     spliced = info.context.get("spliced")
     whole = narrowing.keys() <= _WRITABLE and limit is None and offset == 0
     if spliced is not None and whole and (shape := _card_shape(info._raw_info)) is not None:
         with suppress(_Unplain, GraphQLError, TypeError, ValueError):  # the executor's path names what is wrong
             array, total = await _worker(info, _written, info.context["api"], info._raw_info.schema, shape, narrowing)
-            return {"position": position, "items": _splice(info, array, total), "total": total}
+            return {"position": position, "asked": asked, "items": _splice(info, array, total), "total": total}
     feed = info.context["feed"]
     if "pull" in narrowing:
         linked = await _worker(info, _linked, feed, narrowing["pull"])
@@ -309,7 +311,7 @@ async def _tasks(
         items, total = await _worker(info, _archived_page, feed, milestone, limit, offset, label)
         listed = {agent["id"]: agent for agent in items}
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
-        return {"position": position, "items": items, "total": total}
+        return {"position": position, "asked": asked, "items": items, "total": total}
     agents = await _worker(info, _candidates, feed, _card_reads(info._raw_info, narrowing), narrowing, since)
     placed = await _worker(info, _placed, feed, narrowing, agents) if "machine" in narrowing else None
     finished = (feed.roles.done, since or 0.0)
@@ -317,7 +319,7 @@ async def _tasks(
     items = found[offset : None if limit is None else offset + limit]
     listed = {agent["id"]: agent for agent in items}
     info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
-    return {"position": position, "items": items, "total": len(found)}
+    return {"position": position, "asked": asked, "items": items, "total": len(found)}
 
 
 def _card_shape(info: GraphQLResolveInfo) -> Shape | None:
@@ -362,7 +364,7 @@ _DONE_READS = {
 def _done(parent: dict, info: strawberry.Info) -> asyncio.Future:
     # The done reads the query's `tasks` fields ask for, once per page and in one worker hop: each hop costs CPU.
     if "done" not in parent:
-        names = {read for name in info.context["asked"] for read in _DONE_READS.get(name, ())}
+        names = {read for name in parent["asked"] for read in _DONE_READS.get(name, ())}
         feed = info.context["feed"]
         parent["done"] = asyncio.ensure_future(_worker(info, lambda: {name: getattr(feed, name)() for name in names}))
     return parent["done"]
