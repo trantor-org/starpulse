@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, Engine, delete, insert, select
 
+from starpulse.contracts.store_rows import MachineStateRow
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, declared_role
@@ -62,7 +63,8 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     for key, body in states.items():
         found = carried.get(key) or kept.get(key)
         role = declared_role(body or {})
-        rows.append({"id": found or str(uuid.uuid7()), "machine_id": held, "key": key, "role": role})
+        row = MachineStateRow(id=found or str(uuid.uuid7()), machine_id=held, key=key, role=role)
+        rows.append(row.model_dump())
     db.execute(delete(machine_states).where(own))
     db.execute(insert(machine_states), rows)
 
