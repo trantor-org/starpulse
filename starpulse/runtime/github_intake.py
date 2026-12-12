@@ -89,7 +89,8 @@ def _serve(
     NATS server does not answer."""
     settings = config.github
     secret = os.environ[settings.secret_env]
-    cursors = KvCursors(buckets.github_reads(config))
+    bucket = buckets.github_reads(config)
+    cursors = KvCursors(bucket)
     env = settings.reconcile_token_env
     reads = (
         PullReads(connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="pull_deliveries"), cursors)
@@ -115,14 +116,18 @@ def _serve(
         checked=checked,
         kept=partial(kept_required, cursors),
     )
-    running = core.start(
-        buckets.url(config),
-        [adapter],
-        engine,
-        host=settings.host,
-        port=settings.port,
-        listening=listening,
-    )
+    try:
+        running = core.start(
+            buckets.url(config),
+            [adapter],
+            engine,
+            host=settings.host,
+            port=settings.port,
+            listening=listening,
+        )
+    except BaseException:  # `open_receiver` tries again, and each try opens a bucket of its own
+        bucket.close()
+        raise
     stop.listen(running.stop)
     if env:
         client = connect_client(lambda: os.environ.get(env), app_jwt, caller="redeliver")

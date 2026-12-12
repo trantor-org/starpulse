@@ -165,7 +165,7 @@ class PullReader:
             self._read_mergeable(url, version, record["repo"], record["number"])
         if settled[1] in JUDGED:
             return {**record, "mergeable": settled[1]}
-        if judging:  # the stored label judged the tip before the push
+        if judging or detail.get("mergeableAt") not in (None, list(version)):  # the stored label judged an older tip
             return {**record, "mergeable": "UNKNOWN"}
         return record
 
@@ -262,6 +262,7 @@ class PullReader:
         def settle() -> None:
             if failed:
                 self._checked[url, record["headRefOid"]] = None, self._clock() + RETRY_S
+                self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
                 moved = read_back.get("requiredChecks") != record.get("requiredChecks")
                 if read_back["isDraft"] and moved and (read_back["rollup"] or {}).get("state") != "passed":

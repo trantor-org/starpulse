@@ -207,9 +207,12 @@ def reachable(port: int, store_dir: Path) -> Iterator[None]:
     if _listening(port):
         yield
         return
-    child = subprocess.Popen(
-        [launch.interpreter(), "-m", __name__, "--port", str(port), "--store-dir", str(store_dir)],
+    store_dir.mkdir(parents=True, exist_ok=True)
+    config_file = os.environ.get(CONFIG_ENV)
+    child = subprocess.Popen(  # the server itself, so stopping the child stops it on every platform
+        server_command(ensure_binary(), port, store_dir, Path(config_file) if config_file else None),
         stdin=subprocess.DEVNULL,
+        preexec_fn=_die_with_parent if sys.platform == "linux" else None,
     )
     try:
         deadline = time.monotonic() + _SETTLE_S * 5

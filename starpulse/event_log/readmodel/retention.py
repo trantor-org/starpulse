@@ -49,6 +49,7 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
     pruned = 0
     while True:
         with engine.begin() as db:
+            db.exec_driver_sql("BEGIN IMMEDIATE")  # no task leaves Done between its choice and its delete
             leaving = db.execute(
                 select(tasks.c.uuid.label("uuid"), tasks.c.id.label("key")).where(*gone).limit(_BATCH)
             ).all()
