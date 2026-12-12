@@ -3034,10 +3034,14 @@ export interface components {
         PullRequest: {
             repo: string;
             number: number;
-            /** @description `OPEN`, `MERGED` or `CLOSED`. */
-            state: string;
+            /**
+             * @description `OPEN`, `MERGED` or `CLOSED`.
+             * @enum {string}
+             */
+            state: "OPEN" | "MERGED" | "CLOSED";
             isDraft: boolean;
-            mergeable: string;
+            /** @enum {string} */
+            mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
             baseRefName: string;
             /**
              * @description Null for a record saved before the branch was kept.
@@ -3046,8 +3050,11 @@ export interface components {
             headRefName?: string | null;
             headRefOid: string;
             body: string;
-            /** @description `pass`, `failing`, `pending` or `none`. */
-            checks: string;
+            /**
+             * @description `pass`, `failing`, `pending` or `none`.
+             * @enum {string}
+             */
+            checks: "pass" | "pending" | "failing" | "none";
             requiredChecks: components["schemas"]["RequiredCheck"][];
             /** @description Open review threads. */
             threads: number;
@@ -4470,8 +4477,11 @@ export interface components {
          * @description One link a task holds, as stored.
          */
         TaskLink: {
-            /** @description What the link says of what it names: `delivers`, `cites` or `holds`. */
-            role: string;
+            /**
+             * @description What the link says of what it names: `delivers`, `cites` or `holds`.
+             * @enum {string}
+             */
+            role: "delivers" | "cites" | "holds";
             /** @description What the link names, as stored (`change:github:acme/widgets:7`). */
             ref: string;
             /** @description Who asked for the link. */

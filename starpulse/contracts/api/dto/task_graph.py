@@ -30,6 +30,7 @@ from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion, TaskRun
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, SessionId
+from starpulse.contracts.task_rows import Checks, LinkRole, Mergeable, PullState
 
 #: A GraphQL `ID`: a string the schema prints as `ID`, not `String`.
 ID = NewType("ID", str)
@@ -50,14 +51,14 @@ class PullRequest(_Api):
 
     repo: str
     number: int
-    state: str = Field(..., description="`OPEN`, `MERGED` or `CLOSED`.")
+    state: PullState = Field(..., description="`OPEN`, `MERGED` or `CLOSED`.")
     isDraft: bool
-    mergeable: str
+    mergeable: Mergeable
     baseRefName: str
     headRefName: str | None = Field(None, description="Null for a record saved before the branch was kept.")
     headRefOid: str
     body: str
-    checks: str = Field(..., description="`pass`, `failing`, `pending` or `none`.")
+    checks: Checks = Field(..., description="`pass`, `failing`, `pending` or `none`.")
     requiredChecks: list[RequiredCheck]
     threads: int = Field(..., description="Open review threads.")
     unresolvedThreads: list[UnresolvedThread] | None = Field(
@@ -232,7 +233,7 @@ class TaskMachineState(_Api):
 class TaskLink(_Api):
     """One link a task holds, as stored."""
 
-    role: str = Field(..., description="What the link says of what it names: `delivers`, `cites` or `holds`.")
+    role: LinkRole = Field(..., description="What the link says of what it names: `delivers`, `cites` or `holds`.")
     ref: str = Field(..., description="What the link names, as stored (`change:github:acme/widgets:7`).")
     requestedBy: str = Field(..., description="Who asked for the link.")
     at: float = Field(..., description="Seconds since the epoch the link was written.")

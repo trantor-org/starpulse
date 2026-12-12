@@ -26,6 +26,8 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.doc_types import DocType
+from starpulse.contracts.harness import Harness
+from starpulse.contracts.task_rows import Checks, Effort, LinkRole, Mergeable, PullState
 
 metadata = MetaData()
 
@@ -225,6 +227,9 @@ pull_requests = Table(
     Column("unresolved", JSON),
     Column("title", String),
     Column("rollup", JSON),
+    one_of("pull_requests", "state", get_args(PullState)),
+    one_of("pull_requests", "mergeable", get_args(Mergeable)),
+    one_of("pull_requests", "checks", get_args(Checks)),
     UniqueConstraint("repo", "number"),
     Index("ix_pull_requests_state", "state", "repo"),
 )
@@ -300,6 +305,7 @@ task_links = Table(
     Column("at", Float, nullable=False),
     Column("event_id", String, nullable=False),
     Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="SET NULL"), nullable=True),
+    one_of("task_links", "role", get_args(LinkRole)),
     UniqueConstraint("task_id", "role", "ref"),
     Index("ix_task_links_ref", "ref", "role"),
     Index("ix_task_links_pull_request", "pull_request_id"),
@@ -348,6 +354,7 @@ task_spend = Table(
     Column("cache_write", Integer, nullable=False),
     Column("wte", Float, nullable=False),
     Column("compactions", Integer, nullable=False, server_default="0"),
+    one_of("task_spend", "effort", get_args(Effort)),
     UniqueConstraint("machine_event_id", "model", "effort"),
 )
 
@@ -371,6 +378,7 @@ session_tasks = Table(
     Column("replaces", String),
     Column("rebind", Boolean),
     Column("dispatched_at", Float),
+    one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),
 )

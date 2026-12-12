@@ -9,6 +9,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.classification import Kind, Mode, Size
 from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.routing import Level
+from starpulse.contracts.task_rows import CriterionKind
 
 __all__ = ["PAYLOADS", "FrozenEdit", "FrozenRequest", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
 
@@ -115,7 +116,7 @@ class Criterion(TypedDict):
     """One criterion as the History keeps it, tagged with its list."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
-    kind: Literal["ac", "dod"]
+    kind: CriterionKind
     n: int
     text: str
     checked: StrictBool
@@ -189,13 +190,13 @@ class FieldsEdited(TypedDict, total=False):
 
 class CriterionAdded(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
-    kind: Literal["ac", "dod"]
+    kind: CriterionKind
     text: str
 
 
 class CriterionChecked(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
-    kind: Literal["ac", "dod"]
+    kind: CriterionKind
     n: int
     checked: StrictBool
     evidence: NotRequired[str]
