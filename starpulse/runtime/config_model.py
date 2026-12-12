@@ -25,6 +25,7 @@ from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
+from starpulse.contracts.adapters import RefKind
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
@@ -258,6 +259,10 @@ class IncidentReachFile(_Table):
     )
     areas: list[str] = Field(
         default_factory=list, description="Reach a held task with any of these `area-*` labels (`starpulse`)."
+    )
+    requires: list[RefKind] = Field(
+        default_factory=list,
+        description="Refuse an open whose `cites` names no ref of one of these kinds (`pipeline`).",
     )
 
 

@@ -571,6 +571,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             parse_reach({kind: reach.model_dump() for kind, reach in file.bridge.incidents.items()})
             if file.bridge.incidents
             else {},
+            {kind: tuple(table.requires) for kind, table in file.bridge.incidents.items() if table.requires},
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),

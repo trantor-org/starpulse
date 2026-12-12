@@ -202,6 +202,11 @@ publishes
 same type and key joins the recorded owner: it parks only a task not yet waiting on it, and publishes only when it parked
 one, naming those holders as `parked` so only their sessions are woken. A server whose task actor is off answers 501, and the verb fails.
 
+`requires` in a type's `[bridge.incidents.<type>]` table lists the ref kinds each open of it must cite
+(`requires = ["pipeline"]`): an open whose `cites` names no ref of one answers 400 naming the kind, the verb fails with
+that reason and nothing is filed. It is no reach selector, so the table still names `kinds` or `areas`. A board-down
+publish the board never received is not checked, so declare none for `starpulse`.
+
 Only the board-down type, `starpulse`, publishes straight to NATS from the verb, so it works while the board's API is
 down: the publish goes out with `task` null and the finder's rerun once the board returns has the actor file the owner and
 park; with the board up the actor still records and parks for it but does not publish it. When NATS does not answer (the
@@ -848,6 +853,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 
 - `kinds` (list of text): Reach a held task whose `kind` field is any of these (`execute`).
 - `areas` (list of text): Reach a held task with any of these `area-*` labels (`starpulse`).
+- `requires` (list of `"change"` or `"commit"` or `"session"` or `"repository"` or `"check"` or `"pipeline"` or `"test"`): Refuse an open whose `cites` names no ref of one of these kinds (`pipeline`).
 
 #### SubscriptionRulesFile
 
