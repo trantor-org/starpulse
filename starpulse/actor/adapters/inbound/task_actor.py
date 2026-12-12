@@ -1391,10 +1391,11 @@ class TaskActor:
                 self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
                 # the launch, revive or release resume of a move in waits for room across the record change telling of it
-                owed = self._waiting_verb(name) in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
+                verb = self._waiting_verb(name)
+                owed = verb in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
                 # the scheduler may read a task's move into Ready before this actor does: that move keeps its pick
                 if not (now[0] == working and owed) and not self._picked_in(name, now[0]):
-                    self._stop_waiting(name)
+                    self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
                 kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None, "revive": None}
@@ -3053,11 +3054,11 @@ class TaskActor:
         if self._capacity is not None:
             self._capacity.release(name)
 
-    def _stop_waiting(self, name: str) -> None:
+    def _stop_waiting(self, name: str, seen: str | None = "") -> None:
         if self._capacity is None:
             return
         try:
-            self._capacity.withdraw(name)
+            self._capacity.withdraw(name, seen)
             with self._lock:  # a memory write replaces the task's whole record
                 self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back

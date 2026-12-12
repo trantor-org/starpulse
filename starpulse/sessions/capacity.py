@@ -70,10 +70,13 @@ class Capacity:
             start_requests.wait(self._log, task, row)
         return refused is None
 
-    def withdraw(self, task: str) -> None:
-        """Stop `task`'s start waiting: it was sent, or is no longer needed."""
+    def withdraw(self, task: str, seen: str | None = "") -> None:
+        """Stop `task`'s start waiting: it was sent, or is no longer needed. A caller that decided from the verb it
+        read, None for none waiting, passes it as `seen`, and a start kept under another verb since then stays."""
         self.release(task)
-        start_requests.stop_waiting(self._log, task)
+        with self._asking:
+            if seen == "" or start_requests.waiting(self._log).get(task, {}).get("verb") == seen:
+                start_requests.stop_waiting(self._log, task)
 
     def refused(self, task: str, slot: bool = True) -> tuple[str, str] | None:
         """The dimension with no room for `task`'s process and the reason that names it; none when it can start. `slot`
