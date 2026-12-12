@@ -6,7 +6,9 @@ touches only the tasks naming it, and when a task's pull request state, its own 
 re-derives that task's waits and writes the first that holds through the board's task editor as `starpulse/task-actor`.
 The actor reads the board's rules and the machine's guards as facts first (`Board.judge`) and skips a move one does not
 hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
-task's facts change. A move to Done the board refuses (a Definition of Done item
+task's facts change or the actor next starts: the board reads its rules and guards at start, and one that stopped
+refusing changes no fact of the task, so the checkpoint keeps no task with a refused move, and a refused phase exit is
+not marked sent. A move to Done the board refuses (a Definition of Done item
 left open) is commented on the task as `Held from Done: <reason>`; the last item checked tries the move again. A release to Ready the board refuses (a
 declared guard or any other refusal) leaves the task in its lane with the refusal as a comment and no
 operator question, because no operator move clears a task record alone, and the release is tried again when the task's
@@ -229,8 +231,9 @@ _MERGE_YIELD_S = 30.0
 #: The worker state holding the digest of the facts each task was last derived on, and of the waits and moves it was
 #: derived under, so a start derives only the tasks that changed since.
 CHECKPOINT = "pulls:task-actor"
-#: Bumped when a fact function reads something new or reads it differently: a checkpoint of another revision is unread.
-_FACTS_REVISION = 8
+#: Bumped when a fact function reads something new or reads it differently, or a checkpoint comes to mean something
+#: else: a checkpoint of another revision is unread.
+_FACTS_REVISION = 9
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
 #: Seconds between two saves of the checkpoint while the actor runs.
@@ -700,6 +703,10 @@ class TaskActor:
         self._lint_held: dict[str, tuple[Any, ...]] = {}
         #: The note of each task's standing Review refusal, until a change repairs it: the holder's resume carries it.
         self._refused: dict[str, str] = {}
+        #: The tasks with a refused move none has landed since, which the checkpoint keeps none of: a start derives them.
+        self._refused_moves: set[str] = set()
+        #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
+        self._exit_refused: dict[str, list[Any]] = {}
         self._released_visit: set[str] = set()  # tasks released into the working lane and not yet out of it again
         self._metrics = threading.Lock()
         #: The writes the board refused, by the key of the rule that refused them (`OTHER_REFUSAL` for none).
@@ -1456,7 +1463,7 @@ class TaskActor:
                     self._memory.keep(
                         task, exited=exited
                     )  # a transient refusal clears it (`_write`), so the next pass goes again
-                    self._write(
+                    landed = self._write(
                         task,
                         target,
                         f"{phase['state']} phase exited on {event}",
@@ -1465,6 +1472,9 @@ class TaskActor:
                         event=event,
                     )
                     exited = self._memory.of(task).get("exited") or {}  # a transient refusal cleared the marker
+                    if not landed and BOARD in exited:  # the rules refused it, which the record must not remember
+                        self._exit_refused[task] = exited.pop(BOARD)
+                        self._memory.keep(task, exited=exited or None)
                 else:
                     self._advance(parent, task, event)  # a refused or lost send leaves no marker: the exit goes again
                     self._memory.keep(task, exited=exited)
@@ -1488,8 +1498,10 @@ class TaskActor:
         """The phase `task` is in under `parent`, its exit event and the marker that exit leaves, when it is not sent yet."""
         phase = self._phase(parent, task, agent)
         event = self._exit_event(links, phase, task) if phase else None
-        if phase and event and exited.get(parent) != (sent := [phase["state"], phase["steps"], event]):
-            return phase, event, sent
+        if phase and event:
+            sent = [phase["state"], phase["steps"], event]
+            if exited.get(parent) != sent and (parent != BOARD or self._exit_refused.get(task) != sent):
+                return phase, event, sent
         return None
 
     def _phase(self, parent: str, task: str, agent: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -1605,6 +1617,8 @@ class TaskActor:
         self._tried.pop(name, None)
         self._lint_held.pop(name, None)
         self._refused.pop(name, None)
+        self._refused_moves.discard(name)
+        self._exit_refused.pop(name, None)
         self._released_visit.discard(name)
         self._entered_end.pop(name, None)
         self._unread_settles.discard(name)
@@ -1838,8 +1852,8 @@ class TaskActor:
             self._timed_derive(agent["state"], self._hooked, self._clock() - started)
         self._feed.repin()
         self._settle_awaited(name)
-        if self._unsettled or name in self._pin_held:
-            self._derived.pop(name, None)  # its hold or failure can end with no fact of the task changing
+        if self._unsettled or name in self._pin_held or name in self._refused_moves:
+            self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
         else:
             self._derived[name] = digest
         self._derived_moved.set()
@@ -3757,6 +3771,7 @@ class TaskActor:
                 "task actor: start recovery moved %s %s -> %s, a move its lane's events missed", name, source, target
             )
         if written.ok:
+            self._refused_moves.discard(name)
             if target == self._review:
                 self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
             self._landed(self._clock() - observed)
@@ -3804,6 +3819,7 @@ class TaskActor:
             exited.pop(BOARD, None)
             self._memory.keep(name, exited=exited or None)
             return False
+        self._refused_moves.add(name)
         if target == self._feed.roles.ready:
             self._hold_for_repair(name, written.output)
         elif target == self._feed.roles.done:
@@ -4031,10 +4047,14 @@ class TaskActor:
             )
 
     def _hold_for_repair(self, name: str, refusal: str) -> None:
-        """Leave a task whose release the board refused in its lane and comment the refusal, no operator
-        question: any editor of the record repairs it, and the actor tries the release again when the record changes."""
+        """Leave a task whose release the board refused in its lane and comment the refusal once, no operator
+        question: any editor of the record repairs it, and the actor tries the release again when the record changes,
+        and at each start."""
         self._lint_held[name] = _lint_record(self._feed.task(name, lean=True))
-        written = self._apply(name, {}, f"{LINT_REFUSED} {refusal.rstrip('.')}.")
+        note = f"{LINT_REFUSED} {refusal.rstrip('.')}."
+        if note in self._comment_texts(name):
+            return
+        written = self._apply(name, {}, note)
         if not written.ok:
             logger.warning("task actor: the release refusal of %s was not commented: %s", name, written.output)
 
