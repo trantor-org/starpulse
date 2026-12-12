@@ -366,6 +366,13 @@ def start_delivery(
                     caller="task_actor_merge",
                 )
             ).pull,
+            live_ended=GitHubReader(
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_ended",
+                )
+            ).pull,
             checks=_stranded_checks(pulls, reads_kept),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log
