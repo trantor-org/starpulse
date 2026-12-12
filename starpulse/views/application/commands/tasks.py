@@ -293,13 +293,16 @@ def _edited(
     if not changes and not comment.strip():
         raise refusal(400, {"error": 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'})
     who = who_of(request)
-    if (agent := held_task(feed, task)) is None:
+    # lean: judging the task's moves costs more than the rest of a write, and only a change of lane reads them
+    if (agent := held_task(feed, task, lean=True)) is None:
         raise not_held(feed, task)
     lane = (
         (feed.roles.key_of(changes["status"]) or str(changes["status"]).strip().casefold())
         if "status" in changes
         else agent["state"]
     )
+    if lane != agent["state"]:
+        agent["moves"] = feed.moves_of(task)
     resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
     request_to = (
         None if request.move_to is None else (feed.roles.key_of(request.move_to) or request.move_to.strip().casefold())
