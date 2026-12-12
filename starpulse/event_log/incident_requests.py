@@ -20,16 +20,17 @@ actor publishes every other type, and records and parks for this one without pub
 
 
 def requested(log: EventLog) -> dict[str, dict[str, Any]]:
-    """Each incident source whose open waits for the task actor: its `type`, `key`, `owner` task, `finder` session,
-    `failingPull`, the refs it `cites` and the `at` it was asked."""
+    """Each incident source whose open waits for the task actor: its `type`, `key`, `owner` task, `finder` session, the
+    `finders` asked since the actor last took it, `failingPull`, the refs it `cites` and the `at` it was asked."""
     _, kept = log.state(REQUESTED)
     return {source: row for source, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
 
 
 def request(log: EventLog, source: str, row: dict[str, Any]) -> None:
     """Ask the task actor to open the incident `source` names. A request it has not yet taken is replaced, keeping the
-    refs both cite."""
-    log.put_state_entry(REQUESTED, source, {**row, "at": time.time()}, union="cites")
+    refs both cite and both finders."""
+    asked = {**row, "finders": [row["finder"]], "at": time.time()}
+    log.put_state_entry(REQUESTED, source, asked, union=("cites", "finders"))
 
 
 def withdraw(log: EventLog, source: str, at: float) -> None:

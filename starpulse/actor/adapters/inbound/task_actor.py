@@ -2889,8 +2889,9 @@ class TaskActor:
                 )
                 return True
             kept = recorded or scope
-            if row["finder"] not in _finders(kept):  # a session that joins works the fault too
-                kept = {**kept, "finders": [*_finders(kept), row["finder"]]}
+            # a session that joins works the fault too; `_finders` reads a row asked before rows listed `finders`
+            if joined := [each for each in _finders(row) if each not in _finders(kept)]:
+                kept = {**kept, "finders": [*_finders(kept), *joined]}
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if cites := row.get("cites"):
                 self._cite_owner(owner, cites)
