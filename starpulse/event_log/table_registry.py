@@ -15,36 +15,33 @@ from sqlalchemy import Connection, delete, insert, select
 from starpulse.event_log.tables import checkpoints
 
 KINDS = ("durable", "derived", "ephemeral", "dead")
-_DURABLE = (
-    "machine_events",
-    "tasks",
-    "task_criteria",
-    "task_comments",
-    "task_dependencies",
-    "machine_tasks",
-    "stream_events",
-    "checkpoints",
-    "settings",
-    "adapter_config",
-    "retired_tasks",
-    "pull_requests",
-    "machine_versions",
-    "machine_active",
-    "session_tasks",
-    "task_links",
-    "documents",
-    "milestones",
-    "task_spend",
-) + (
-    "machines",
-    "machine_states",
-    "policies",
-    "policy_versions",
-    "policy_states",
-)
 CLASSES: dict[str, str] = {
-    **dict.fromkeys(_DURABLE, "durable"),
-    **dict.fromkeys(("worker_state", "event_outbox"), "ephemeral"),
+    "adapter_config": "durable",
+    "checkpoints": "durable",
+    "documents": "durable",
+    "event_outbox": "ephemeral",
+    "machine_active": "durable",
+    "machine_events": "durable",
+    "machine_states": "durable",
+    "machine_tasks": "durable",
+    "machine_versions": "durable",
+    "machines": "durable",
+    "milestones": "durable",
+    "policies": "durable",
+    "policy_states": "durable",
+    "policy_versions": "durable",
+    "pull_requests": "durable",
+    "retired_tasks": "durable",
+    "session_tasks": "durable",
+    "settings": "durable",
+    "stream_events": "durable",
+    "task_comments": "durable",
+    "task_criteria": "durable",
+    "task_dependencies": "durable",
+    "task_links": "durable",
+    "task_spend": "durable",
+    "tasks": "durable",
+    "worker_state": "ephemeral",
 }
 
 #: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other
@@ -53,60 +50,76 @@ TASK_KEPT: dict[str, str] = {}
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
-UNREAD_VIEWS = frozenset({"counted_steps", "steps"})
+UNREAD_VIEWS = frozenset(
+    {
+        "counted_steps",
+        "steps",
+    }
+)
 
 #: The `settings` keys, `worker_state` names and `checkpoints` names declared unread, by table: a migration may delete
 #: their rows, and no other's, once the release before it names none of them in a module that reads the table. A term ending `*` is a
 #: prefix.
 UNREAD_KEYS = {
-    "settings": frozenset(
+    "checkpoints": frozenset(
         {
-            "skill_cost_cursor",
-            "slice_metrics_cursor",
-            "signal_folds_revision",
-            "task_spend_cursor",
-            "conformance:checkpoint",
-            "derived_stamp:*",
-            "github_inbox_carried",
-            "comment_parity_reconciled",
-            "event_log_archive_restored",
-            "migrate_parity_ledger",
+            "read-model:machine-tasks",
+            "read-model:search-comments",
+            "read-model:tasks",
         }
     ),
-    "worker_state": frozenset({"pulls.cursor", "pulls.task_actor_checkpoint"}),
-    "checkpoints": frozenset({"read-model:tasks", "read-model:machine-tasks", "read-model:search-comments"}),
+    "settings": frozenset(
+        {
+            "comment_parity_reconciled",
+            "conformance:checkpoint",
+            "derived_stamp:*",
+            "event_log_archive_restored",
+            "github_inbox_carried",
+            "migrate_parity_ledger",
+            "signal_folds_revision",
+            "skill_cost_cursor",
+            "slice_metrics_cursor",
+            "task_spend_cursor",
+        }
+    ),
+    "worker_state": frozenset(
+        {
+            "pulls.cursor",
+            "pulls.task_actor_checkpoint",
+        }
+    ),
 }
 
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
-    "machine_events": "machine state, lane history, the board import and session delivery",
-    "stream_events": "the event store's optimistic-concurrency writes and projections",
-    "checkpoints": "each log reader's resume position and each derived family's stamp",
-    "settings": "operator settings",
-    "worker_state": "worker status and the series `/metrics` relays",
-    "retired_tasks": "task reads of a retired task",
-    "pull_requests": "the task's pull request state",
-    "machine_versions": "the machine registry",
-    "machine_active": "the machine registry",
-    "machines": "the machine registry",
-    "machine_states": "the machine record's state ids",
-    "policies": "the policy registry",
-    "policy_versions": "the policy registry",
     "adapter_config": "the adapters the Admin API configures and the config loader runs",
-    "policy_states": "the policy registry, by the state ids its Transition hooks named",
-    "event_outbox": "the event log's publish to JetStream",
-    "session_tasks": "billing a session's spend to its dispatched task",
-    "task_links": "a task's pull request links",
+    "checkpoints": "each log reader's resume position and each derived family's stamp",
     "documents": "the board's doc reads",
+    "event_outbox": "the event log's publish to JetStream",
+    "machine_active": "the machine registry",
+    "machine_events": "machine state, lane history, the board import and session delivery",
+    "machine_states": "the machine record's state ids",
+    "machine_tasks": "the Board's lanes",
+    "machine_versions": "the machine registry",
+    "machines": "the machine registry",
+    "milestones": "the milestone views",
+    "policies": "the policy registry",
+    "policy_states": "the policy registry, by the state ids its Transition hooks named",
+    "policy_versions": "the policy registry",
+    "pull_requests": "the task's pull request state",
+    "retired_tasks": "task reads of a retired task",
+    "session_tasks": "billing a session's spend to its dispatched task",
+    "settings": "operator settings",
+    "stream_events": "the event store's optimistic-concurrency writes and projections",
+    "task_comments": "the task view",
+    "task_criteria": "the task view and the task actor",
+    "task_dependencies": "the task view, the Board's ready check and the task actor",
+    "task_links": "a task's pull request links",
     "task_spend": "a task's spend per state",
     "tasks": "the Board and task views",
-    "task_criteria": "the task view and the task actor",
-    "task_comments": "the task view",
-    "task_dependencies": "the task view, the Board's ready check and the task actor",
-    "machine_tasks": "the Board's lanes",
-    "milestones": "the milestone views",
+    "worker_state": "worker status and the series `/metrics` relays",
 }
 
 
