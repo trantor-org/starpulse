@@ -2872,7 +2872,8 @@ class TaskActor:
             finders = set(_finders(kept))
             stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
             parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
-        # a join publishes only when it parked a task, unless no publish of the incident has gone out yet
+        # a join publishes only when it parked a task, and then names those holders alone, unless no publish of the
+        # incident has gone out yet
         if (
             self._publish is None
             or row["type"] == incident_requests.BOARD_DOWN
@@ -2885,7 +2886,11 @@ class TaskActor:
             "finder": row["finder"],
             "task": owner,
             "at": int(row["at"]),
-            **({"parked": [token(holder) for holder in parked.values() if holder]} if failing else {}),
+            **(
+                {"parked": [token(holder) for holder in parked.values() if holder]}
+                if failing or kept.get("published")
+                else {}
+            ),
         }
         try:
             self._publish(source, json.dumps(body).encode())

@@ -27,7 +27,9 @@ no line: each check-run update re-emits it with only its unfinished list changed
 An `incident.<type>.<key>` event, which the task actor publishes when it opens one (the board-down type, `starpulse
 incident open` itself), is one line naming its owner task and finder; one older than `INCIDENT_FRESH_S`, one whose owner
 task is done or archived, and one that names the
-`parked` holders it woke (`--failing-pull`) for another consumer are acked with no line.
+`parked` holders it woke (`--failing-pull`, or any join's republish) for another consumer are acked with no line. A
+consumer hears an incident once, known by its subject and owner task (a board-down one by its `INCIDENT_FRESH_S`
+window), and again only from a later publish naming it `parked`.
 
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the
 store holds a different head for that pull request: a push already answered it, and the bridge's lag or a consumer's
@@ -39,7 +41,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path
 
 from starpulse.bridge.delivery import Event, Route
@@ -198,11 +200,39 @@ def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
 
 
-def _seen_key(event: Event) -> tuple[str, str] | None:
+def _seen_keys(event: Event) -> list[tuple[str, str]]:
+    """What hearing `event` records, the first being what a repeat of it is known by. An incident carries no event id:
+    it is one per owner task (a board-down one, naming none, is keyed by its time), and a publish naming `parked`
+    holders is its own, so it reaches a holder that heard the incident before."""
+    if (body := _incident(event)) is not None:
+        at = body.get("at")
+        once = (event.subject, str(body.get("task") or at))
+        return [(event.subject, f"{once[1]}@{at}"), once] if "parked" in body else [once]
     try:
-        return event.subject, str(json.loads(event.body)["event_id"])
+        return [(event.subject, str(json.loads(event.body)["event_id"]))]
     except ValueError, KeyError, TypeError:
-        return None
+        return []
+
+
+def _repeat(event: Event, heard: Collection[tuple[str, str]]) -> bool:
+    """Whether `heard` holds `event`, or for a board-down incident one of its subject within `INCIDENT_FRESH_S`."""
+    keys = _seen_keys(event)
+    if not keys or keys[0] in heard:
+        return bool(keys)
+    body = _incident(event)
+    if body is None or body.get("task") or not isinstance(at := body.get("at"), int):
+        return False
+    return any(subject == event.subject and abs(at - int(then)) < INCIDENT_FRESH_S for subject, then in heard)
+
+
+def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator[Event]:
+    """`events` less the repeats of what `received` holds, and an incident an earlier one of `events` already says."""
+    heard = set(received)
+    for event in events:
+        if not _repeat(event, heard):
+            if _incident(event) is not None:
+                heard.update(_seen_keys(event))
+            yield event
 
 
 def _failing_mark(event: Event) -> tuple[str, str, str] | None:
@@ -320,9 +350,8 @@ def route(
             received = seen[key] = seen.pop(key, {})
             sent = [
                 event
-                for event in events
-                if _seen_key(event) not in received
-                and not _stale(event)
+                for event in _new(events, received)
+                if not _stale(event)
                 and not _unaddressed(event, name)
                 and not _unasked(event)
                 and not _closed(event, closed)
@@ -339,7 +368,7 @@ def route(
                 last.update(marks)
                 for subject in list(last)[:-_SEEN_MAX]:
                     del last[subject]
-                received.update(dict.fromkeys(seen_key for event in sent if (seen_key := _seen_key(event))))
+                received.update(dict.fromkeys(seen_key for event in sent for seen_key in _seen_keys(event)))
                 for seen_key in list(received)[:-_SEEN_MAX]:
                     del received[seen_key]
                 if sent:
