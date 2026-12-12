@@ -71,6 +71,16 @@ export interface TaskDiff {
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** `fields` as the board takes them: the one profile the view edits is its `model` and `effort` there, and `fast` is `standard`. */
+function asStored({ profile, ...rest }: Partial<TaskRecord>) {
+  if (profile === undefined) return rest;
+  const [, model = null, effort = null] = /^@agent-(\w+)(?:-(\w+))?$/.exec(profile) ?? [];
+  return { ...rest, model: model === "fast" ? "standard" : model, effort };
+}
+
+/** The board's field names as the view's, `model` and `effort` being its profile. */
+const asViewed = (fields: string[]) => [...new Set(fields.map((field) => (field === "model" || field === "effort" ? "profile" : field)))] as TaskField[];
+
 /** The fields whose draft value differs, with exactly the matching values from the record that was opened. */
 export function changedFields(base: TaskRecord, draft: TaskRecord): TaskDiff {
   const fields = (Object.keys(base) as (keyof TaskRecord)[]).filter((field): field is TaskField => field !== "session" && !equal(base[field], draft[field]));
@@ -180,18 +190,18 @@ export async function saveTask(
     response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ base: diff.base, changes, comment, actor: PAGE_ACTOR }),
+      body: JSON.stringify({ base: asStored(diff.base), changes: asStored(changes), comment, actor: PAGE_ACTOR }),
     });
   } catch {
     return { ok: false, reason: "The task writer could not be reached.", skill: "", fields: diff.fields, record: draft };
   }
   const body = await response.json().catch(() => ({})) as { changed?: TaskField[]; error?: string; skill?: string; stale?: TaskField[] };
-  if (response.ok) return { ok: true, changed: body.changed ?? diff.fields, record: draft };
+  if (response.ok) return { ok: true, changed: body.changed ? asViewed(body.changed) : diff.fields, record: draft };
   return {
     ok: false,
     reason: body.error ?? `The task writer answered ${response.status}.`,
     skill: body.skill ?? "",
-    fields: body.stale?.length ? body.stale : diff.fields,
+    fields: body.stale?.length ? asViewed(body.stale) : diff.fields,
     record: draft,
   };
 }

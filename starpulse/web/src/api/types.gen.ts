@@ -494,6 +494,8 @@ export interface paths {
          *       title: String!
          *       state: String!
          *       model: String
+         *       effort: String
+         *       profile: String
          *       impact: String!
          *       urgency: String!
          *       tier: String!
@@ -1097,8 +1099,6 @@ export interface components {
             /** @default null */
             milestone?: string | null;
             /** @default null */
-            profile?: string | null;
-            /** @default null */
             assignee?: string | null;
             /** @default null */
             status?: string | null;
@@ -1131,6 +1131,16 @@ export interface components {
              * @default null
              */
             mode?: ("attended" | "unattended") | null;
+            /**
+             * @description The class of model the task's sessions run on.
+             * @default null
+             */
+            model?: ("standard" | "deep") | null;
+            /**
+             * @description The effort the task's sessions run at.
+             * @default null
+             */
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** @default null */
             skill?: string | null;
             /** @default null */
@@ -1494,6 +1504,8 @@ export interface components {
             kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
             size?: (1 | 2 | 3 | 5 | 8) | null;
             mode?: ("attended" | "unattended") | null;
+            model?: ("standard" | "deep") | null;
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             startCriteria?: components["schemas"]["StartCriterion"][];
             ask?: components["schemas"]["OperatorAsk"] | null;
             milestone?: string;
@@ -1524,7 +1536,6 @@ export interface components {
             impact?: string;
             urgency?: string;
             tier?: string;
-            profile?: string;
         };
         /**
          * Edited
@@ -1767,10 +1778,20 @@ export interface components {
             /** @description The state the task is in, lower-cased, spaces as `_`. */
             state: string;
             /**
-             * @description The profile the task's sessions run on; null when it names none.
+             * @description The class of model the task's sessions run on; null when it names none.
              * @default null
              */
             model?: string | null;
+            /**
+             * @description The effort the task's sessions run at; null when it names none.
+             * @default null
+             */
+            effort?: string | null;
+            /**
+             * @description `@agent-<model>-<effort>`, the one string the two make for a reader that parses it; null with no model.
+             * @default null
+             */
+            profile?: string | null;
             impact: string;
             urgency: string;
             tier: string;
@@ -3125,9 +3146,15 @@ export interface components {
             aliases?: string[];
             title: string;
             state: string;
+            /** @description The class of model the task's sessions run on (`standard`, `deep`); empty when none. */
             model: string;
             /**
-             * @description The agent profile a Board task is routed to; empty when none, absent off the Board.
+             * @description The effort the task's sessions run at; empty when none.
+             * @default
+             */
+            effort?: string;
+            /**
+             * @description `@agent-<model>-<effort>`, the one string the two make; null when none, absent off the Board.
              * @default null
              */
             profile?: string | null;
@@ -3873,6 +3900,10 @@ export interface components {
             created?: number | null;
             title: string;
             model: string;
+            /** @default  */
+            effort?: string;
+            /** @default null */
+            profile?: string | null;
             milestone: string;
             labels: string[];
         };
@@ -4302,6 +4333,8 @@ export interface components {
             kind?: ("mechanical" | "execute" | "diagnose" | "decide" | "spike" | "one-off") | null;
             size?: (1 | 2 | 3 | 5 | 8) | null;
             mode?: ("attended" | "unattended") | null;
+            model?: ("standard" | "deep") | null;
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             startCriteria?: components["schemas"]["StartCriterion"][];
             ask?: components["schemas"]["OperatorAsk"] | null;
             milestone?: string;
@@ -4332,7 +4365,6 @@ export interface components {
             impact?: ("high" | "medium" | "low") | "";
             urgency?: ("high" | "medium" | "low") | "";
             tier?: "regression" | "";
-            profile?: string;
             appendNotes?: string;
             planReason?: string;
             answer?: components["schemas"]["OperatorAnswer"];
@@ -4368,8 +4400,6 @@ export interface components {
             /** @default null */
             milestone?: string | null;
             /** @default null */
-            profile?: string | null;
-            /** @default null */
             assignee?: string | null;
             /** @default null */
             status?: string | null;
@@ -4402,6 +4432,16 @@ export interface components {
              * @default null
              */
             mode?: ("attended" | "unattended") | null;
+            /**
+             * @description The class of model the task's sessions run on.
+             * @default null
+             */
+            model?: ("standard" | "deep") | null;
+            /**
+             * @description The effort the task's sessions run at.
+             * @default null
+             */
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** @default null */
             skill?: string | null;
             /** @default null */

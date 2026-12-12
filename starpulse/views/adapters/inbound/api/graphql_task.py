@@ -176,6 +176,16 @@ async def _done_with_source(info: strawberry.Info, source: str) -> list[str]:
 
 @task("model")
 def _model(agent: strawberry.Parent[dict]) -> str | None:
+    return agent.get("model") or None
+
+
+@task("effort")
+def _effort(agent: strawberry.Parent[dict]) -> str | None:
+    return agent.get("effort") or None
+
+
+@task("profile")
+def _profile(agent: strawberry.Parent[dict]) -> str | None:
     return agent.get("profile")
 
 
@@ -348,7 +358,15 @@ def _follows(agent: strawberry.Parent[dict]) -> str:
     return agent.get("follows") or ""
 
 
-_PROJECTED.update({("Task", "model"): _model, ("Task", "milestone"): _milestone, ("Task", "follows"): _follows})
+_PROJECTED.update(
+    {
+        ("Task", "model"): _model,
+        ("Task", "effort"): _effort,
+        ("Task", "profile"): _profile,
+        ("Task", "milestone"): _milestone,
+        ("Task", "follows"): _follows,
+    }
+)
 
 
 @task("criteria")

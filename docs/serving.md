@@ -634,10 +634,10 @@ type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
-# Default profiles: the profile a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
-# of size to profile, checked at load: the kind and size must be ones the board allows, and the profile one a harness offers.
+# Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
+# of size to a `{ model, effort }` cell (a profile string such as "@agent-standard-high" still loads as one), checked at load: the kind and size must be ones the board allows, and the model and effort in their sets.
 # [board.default_profiles.execute]
-# 2 = "@agent-fast-medium"
+# 2 = { model = "standard", effort = "medium" }
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
 # complete_keep_labels = "" # a regex: a Done task with a label that fully matches it stays on the board, Done and writable, where `complete_done` would archive it
 
@@ -665,11 +665,11 @@ type = "native"
 
 # Entry effects: what entering a lane does to a task, whoever moves it (the page, the agent CLI, the task actor, a
 # create). Each fills a front matter field the task holds none of; the one value is `{ matrix = true }`, which
-# reads `[board.default_profiles]` by the task's `kind-*` and `size-*` labels (`profile` only; a cell naming a profile no harness offers is refused at load). It runs before the
-# lane's guards judge the write, so a Ready guard that wants a profile finds the one the matrix gives.
+# reads `[board.default_profiles]` by the task's `kind-*` and `size-*` labels (`model` and `effort`; a cell naming a model or effort outside its set is refused at load). It runs before the
+# lane's guards judge the write, so a Ready guard that wants a model and effort finds the ones the matrix gives.
 # [[board.entry]]
 # lane = "Ready"
-# set = { profile = { matrix = true } }
+# set = { model = { matrix = true }, effort = { matrix = true } }
 
 # Optional: move a task on the facts its lane waits on (see Task actor). Its presence turns the
 # actor on; optional `repo = "owner/name"` is the repository whose pull requests the board renders as a bare `PR #N`, and the board must edit tasks, else `serve` refuses to start. With it, the [release] polling pass does not run.

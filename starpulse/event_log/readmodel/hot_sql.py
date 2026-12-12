@@ -276,7 +276,7 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 #: A row of `cards`: the card alone, or with `parts` the card and its row parts.
 CardText = namedtuple("CardText", "card")
 CardRow = namedtuple(
-    "CardRow", "card id lane ask assignee kind size profile awaited resume_held slot_wanted skill substate"
+    "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted skill substate"
 )
 
 
@@ -298,7 +298,8 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
             _column("assignee"),
             _column("kind"),
             _column("size"),
-            _column("profile"),
+            _column("model"),
+            _column("effort"),
             # `|| ''` keeps a JSON value the text it is: json_array would else embed it
             *(
                 f"({_at(_column('actor_memory'), f'$.{name}')}) || ''"

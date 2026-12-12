@@ -1,27 +1,32 @@
 """A lane's entry effects: what entering a lane does to a task, whichever writer moves it.
 
 `[[board.entry]]` lists them. Each is `{lane, set}`: `lane` is the state whose entry fires it and `set` a table of front
-matter fields to fill when the task holds none. `profile` is its one field, `{matrix = true}` the profile the board's
+matter fields to fill when the task holds none. `model` and `effort` are its fields, `{matrix = true}` the cell the board's
 `default_profiles` give the task's `kind` and `size` fields (nothing when it lacks either, and the lane's rules then
-judge the task as it is).
+judge the task as it is). A cell is a table, `{model = "standard", effort = "high"}`. A `profile` field, as a config written
+before the split names it, fills both.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Effect", "default_profile", "entered", "load"]
+__all__ = ["Cells", "Effect", "default_cell", "entered", "load"]
 
 _ENTRY_KEYS = {"lane", "set"}
-#: The one field a matrix value fills, kept as the one-item list a profile edit stores.
-_PROFILE = "profile"
+#: The fields a matrix value fills, each by the part of the cell that fills it.
+_FILLED = ("model", "effort")
+#: The field a config written before the split fills the cell by: it fills both parts.
+_LEGACY = "profile"
+
+Cells = Mapping[str, Mapping[str, Mapping[str, str]]]
 
 
-def default_profile(task: Mapping[str, Any], defaults: Mapping[str, Mapping[str, str]]) -> str | None:
-    """The board's default profile for the task's `kind` and `size` fields, None when the task or the defaults lack
-    them."""
+def default_cell(task: Mapping[str, Any], defaults: Cells) -> Mapping[str, str]:
+    """The board's default `model` and `effort` for the task's `kind` and `size` fields, empty when the task or the
+    defaults lack them."""
     kind, size = task.get("kind"), task.get("size")
-    return defaults.get(str(kind), {}).get(str(size)) if kind and size else None
+    return defaults.get(str(kind), {}).get(str(size), {}) if kind and size else {}
 
 
 @dataclass(frozen=True)
@@ -33,12 +38,12 @@ class Effect:
     fill: Callable[[Mapping[str, Any]], object | None]
 
 
-def _matrix(defaults: Mapping[str, Mapping[str, str]]) -> Callable[[Mapping[str, Any]], object | None]:
-    def fill(front: Mapping[str, Any]) -> object | None:
-        profile = default_profile(front, defaults)
-        return [profile] if profile else None
+def _parts(field: str) -> tuple[str, ...]:
+    return _FILLED if field == _LEGACY else (field,)
 
-    return fill
+
+def _matrix(defaults: Cells, part: str) -> Callable[[Mapping[str, Any]], object | None]:
+    return lambda front: default_cell(front, defaults).get(part)
 
 
 def keyed(label: object) -> str:
@@ -46,7 +51,7 @@ def keyed(label: object) -> str:
     return str(label or "").strip().casefold()
 
 
-def load(declared: object, defaults: Mapping[str, Mapping[str, str]]) -> tuple[Effect, ...]:
+def load(declared: object, defaults: Cells) -> tuple[Effect, ...]:
     """The effects a `[board] entry` setting declares, in order; one the board cannot read is a ValueError naming it."""
     if not isinstance(declared, list):
         raise ValueError("board: entry must be a list of tables, `[[board.entry]]`")
@@ -61,11 +66,11 @@ def load(declared: object, defaults: Mapping[str, Mapping[str, str]]) -> tuple[E
         if not isinstance(fields, dict) or not fields:
             raise ValueError(f"{where}: `set` is a table of fields to fill")
         for field, value in fields.items():
-            if field != _PROFILE:
-                raise ValueError(f"{where}: an entry fills `{_PROFILE}`, not `{field}`")
+            if field not in (*_FILLED, _LEGACY):
+                raise ValueError(f"{where}: an entry fills `model` or `effort`, not `{field}`")
             if value != {"matrix": True}:
                 raise ValueError(f"{where}: {field} takes `{{matrix = true}}`")
-            effects.append(Effect(lane.strip(), _PROFILE, _matrix(defaults)))
+            effects += [Effect(lane.strip(), part, _matrix(defaults, part)) for part in _parts(field)]
     return tuple(effects)
 
 

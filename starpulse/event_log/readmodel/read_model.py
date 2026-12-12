@@ -8,6 +8,7 @@ from typing import Any
 from pydantic_core import from_json, to_json
 from sqlalchemy import CompoundSelect, Connection, Engine, Select, func, literal_column, or_, select, union_all
 
+from starpulse.contracts.classification import profile_of
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
@@ -191,7 +192,7 @@ class ReadModel:
             return str(db.execute(joined).scalar() or "").splitlines()
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
-        """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` and `members` by id, archived Tasks
+        """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` (made of its model and effort) and `members` by id, archived Tasks
         included, or those of `ids` alone; an unset kind, size, milestone or profile is None."""
         return {
             item["id"]: {
@@ -200,7 +201,7 @@ class ReadModel:
                 "kind": item["kind"],
                 "size": item["size"],
                 "milestone": item["milestone"] or None,
-                "profile": item["profile"] or None,
+                "profile": profile_of(item["model"], item["effort"]),
                 "members": item["members"],
             }
             for item in self._summaries(queries.titled(ids))

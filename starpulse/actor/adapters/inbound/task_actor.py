@@ -345,7 +345,7 @@ def _unheld(_task: str, _session: str | None) -> None:
     pass
 
 
-_LINTED = ("description", "profile", "title", "type", "milestone", "impact", "urgency", "tier", "source")
+_LINTED = ("description", "model", "effort", "title", "type", "milestone", "impact", "urgency", "tier", "source")
 
 
 def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:

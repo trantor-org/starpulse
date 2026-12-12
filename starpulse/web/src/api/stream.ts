@@ -84,7 +84,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   phase: string | null;
   substate: string | null;
 };
-type GqlSettled = Settled & { id: string };
+type GqlSettled = Omit<Settled, "model"> & { id: string; model: string | null };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
 interface GqlChange {
   id: string;
@@ -115,7 +115,7 @@ const taskOf = ({ model, prs, previousLane, sessionActivity, waitingForRoom, sta
   ...t, stored: { phase, substate }, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
   previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
 });
-const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model, state: s.state, title: s.title });
+const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", state: s.state, title: s.title });
 
 /** The milestone a settled task counts toward in `milestone_done`: the one it completed in (settled in the `final` State), if any. */
 const completedIn = (final: string | null | undefined, entry: Settled | null | undefined) => (final && entry?.state === final && entry.milestone ? entry.milestone : null);

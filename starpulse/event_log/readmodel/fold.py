@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, CHECKED, settled
+from starpulse.contracts.classification import ALLOWED, CHECKED, settled, split_profile
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
 from starpulse.event_log.store.state_rows import StateIndex
@@ -110,13 +110,18 @@ def _held(values: Mapping[str, Any]) -> dict[str, Any]:
 
 def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any]:
     """`fields` with each field an older Event recorded only as a key of its `meta` bag; the bag itself is gone, and the
-    stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none."""
+    stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none. A
+    `profile` an older Event set, in its payload or its `meta`, is the `model` and `effort` it names."""
     held, routed = {name: value for name, value in fields.items() if name != "meta"}, routing.held(meta)
     for key, name in _LEGACY_META.items():
         if key in meta and name not in held:
             held[name] = routed[name] if name in routed else meta[key]
             if held[name] is None:
                 held[name] = IDENTITY_FIELDS.get(name)
+    if "profile" in held:
+        held["model"], held["effort"] = split_profile(held.pop("profile"))
+    elif meta.get("profile") and "model" not in held and "effort" not in held:
+        held["model"], held["effort"] = split_profile(meta["profile"])
     return held
 
 

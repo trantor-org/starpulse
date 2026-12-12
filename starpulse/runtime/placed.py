@@ -26,7 +26,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
-from starpulse.contracts.classification import ALLOWED, from_labels, settled
+from starpulse.contracts.classification import ALLOWED, from_labels, settled, split_profile
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
@@ -51,7 +51,7 @@ KIND = "task"
 #: What `follow` wakes on: the rows a fold moves, and the outbox, where a machine event another process appended with no
 #: writer of this placer's waits for `place_logged` and moves no row.
 _WAKE = f"{FOLDED_ROWS}, (SELECT max(seq) FROM {event_outbox.name})"
-_ROUTED = ("profile", "impact", "urgency", "tier")
+_ROUTED = ("impact", "urgency", "tier")
 
 
 def placed_events(
@@ -69,6 +69,7 @@ def placed_events(
         "references": list(task.references),
         # A `BoardTask` carries the shape as labels, as a tracker files it: the readers take the fields they name.
         **dict.fromkeys(ALLOWED) | from_labels(task.labels),
+        **dict(zip(("model", "effort"), split_profile(task.profile), strict=True)),
     }
     # A `BoardTask` carries its Start Criteria as its description's block, as a tracker files them; none leaves the
     # field as an edit set it.

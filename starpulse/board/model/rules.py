@@ -24,7 +24,7 @@ from functools import lru_cache
 from typing import Any, NamedTuple
 
 from starpulse.board.model import entry, readable
-from starpulse.board.model.entry import keyed
+from starpulse.board.model.entry import Cells, keyed
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
 
@@ -49,8 +49,8 @@ class Record:
     #: The `dependencies` of each task named by an id (any case) of the collection, by id, none for an id no task has;
     #: the `no_implied_dependency` primitive walks the graph through it, so it reads the tasks it reaches and no more.
     dependencies_of: Callable[[Collection[str]], Mapping[str, Sequence[str]]] = lambda _ids: {}
-    #: The board's `default_profiles` (kind, then size, to a profile); the `matrix_profile` primitive reads it.
-    matrix: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    #: The board's `default_profiles` (kind, then size, to a `model` and `effort`); the `matrix_profile` primitive reads it.
+    matrix: Cells = field(default_factory=dict)
     #: The pull requests the task of a UUID has links to, as `(role, repository, number)`: `delivers` the one it ships
     #: through, `cites` any other it names. The `pull_proof` and `pulls_*` primitives find a task's pull requests only here.
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
@@ -497,8 +497,8 @@ def _matrix_profile(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "matrix_profile")
 
     def holds(record: Record) -> bool:
-        cell = entry.default_profile(record.front, record.matrix)
-        return cell is None or _values(record.front.get("profile")) == [cell]
+        cell = entry.default_cell(record.front, record.matrix)
+        return not cell or all(record.front.get(part) == cell.get(part) for part in ("model", "effort"))
 
     return holds
 

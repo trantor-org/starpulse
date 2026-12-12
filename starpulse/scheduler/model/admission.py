@@ -47,12 +47,12 @@ GATES = (FROZEN, INCIDENT, "profile", *_REFUSAL_ORDER)
 
 logger = logging.getLogger(__name__)
 
-_TIER = re.compile(r"@agent-([a-z]+)-")
+_TIER = re.compile(r"@agent-([a-z]+)(?:-|$)")
 
 
 def tier_of(task: Mapping[str, Any]) -> str:
     """The tier of the task's agent profile (`@agent-standard-high` is `standard`); empty for a profile with none."""
-    match = _TIER.match(task["model"] or "")
+    match = _TIER.match(task["profile"] or "")
     return match[1] if match else ""
 
 

@@ -57,7 +57,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     **{name: (name,) for name in ("milestone", "dependencies")},
     "machineStates": ("entered_at",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
-    "model": ("profile", "kind", "size"),
+    **dict.fromkeys(("model", "effort", "profile"), ("model", "effort", "kind", "size")),
     "previousLane": ("previous",),
     "skill": ("skill", "substate"),
     "sessionActivity": ("assignee", "active"),
@@ -78,7 +78,7 @@ _FILTER_READS = {
     "q": ("title", "labels"),
     "label": ("labels",),
     "type": ("type",),
-    "profile": ("profile", "kind", "size"),
+    "profile": ("model", "effort", "kind", "size"),
     "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
@@ -122,7 +122,7 @@ class TaskFilter:
     label: str | None = strawberry.field(default=None, description="The tasks carrying this label.")
     type: str | None = strawberry.field(default=None, description="The tasks of this type (`spike`).")
     profile: str | None = strawberry.field(
-        default=None, description="The tasks routed to this agent profile (`Task.model`)."
+        default=None, description="The tasks routed to this agent profile (`Task.profile`)."
     )
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
@@ -178,7 +178,7 @@ def _keeps(
             for name in ("milestone", "assignee", "source", "type")
             if name in narrowing
         )
-        and ("profile" not in narrowing or agent["model"] == narrowing["profile"])  # a slim Done card has `model` only
+        and ("profile" not in narrowing or agent["profile"] == narrowing["profile"])
         and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
         and ("doneWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
     )

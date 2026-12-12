@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
-from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskType
+from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
@@ -49,7 +49,8 @@ class Task(BaseModel):
     ask: OperatorAsk | None
     status: str
     assignee: str
-    profile: str | None
+    model: Model | None
+    effort: Effort | None
     type: TaskType
     priority: Priority | None
     impact: Level | None
@@ -128,7 +129,7 @@ EXTRA: dict[str, frozenset[str]] = {
     "edit": frozenset({"appendNotes", "planReason", "answer", "landedBy"}),
     "response": frozenset(
         {
-            "model",
+            "profile",
             "session_activity",
             "prs",
             "delivered",

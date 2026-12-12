@@ -5,7 +5,7 @@
 # every machine row) for one task when it opens.
 
 fragment KanbanCard on Task {
-  id: key title state model impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered pauseReason
+  id: key title state model: profile impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered pauseReason
   prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
   previousLane
   sessionActivity { state last_turn_at }
@@ -17,7 +17,7 @@ fragment KanbanCard on Task {
   phase substate
 }
 
-fragment Settled on SettledTask { id state at created title model milestone labels }
+fragment Settled on SettledTask { id state at created title model: profile milestone labels }
 
 fragment BoardMachine on Machine {
   name source

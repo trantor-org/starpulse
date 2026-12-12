@@ -222,7 +222,7 @@ describe("editing one section at a time", () => {
       choose(host, "@agent-standard-high");
       await key("Enter", { ctrlKey: true });
 
-      expect((await wrote(fetcher)).changes).toEqual({ profile: "@agent-standard-high" });
+      expect((await wrote(fetcher)).changes).toEqual({ model: "standard", effort: "high" });
     });
   });
 

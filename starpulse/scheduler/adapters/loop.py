@@ -498,7 +498,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"] if agent else task,
-                    "model": (agent["model"] if agent else None) or "",
+                    "model": (agent["profile"] if agent else None) or "",
                     "started": run.started_at,
                     "url": run.session,
                 }
@@ -510,7 +510,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"],
-                    "model": agent["model"] or "",
+                    "model": agent["profile"] or "",
                     "started": seen["trail"][0]["at"] if seen["trail"] else seen["active"],
                     "url": "",
                 }
@@ -520,7 +520,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"],
-                    "model": agent["model"] or "",
+                    "model": agent["profile"] or "",
                     "started": agent["entered"] or written,
                     "url": "",
                 }
@@ -911,7 +911,7 @@ class Loop:
             self._remember()
 
     def _stub(self, task: str, now: float, agents: Mapping[str, Mapping[str, Any]]) -> _Run:
-        agent = agents.get(task) or {"labels": (), "model": ""}
+        agent = agents.get(task) or {"labels": (), "profile": ""}
         return _Run(
             "",
             tier_of(agent),

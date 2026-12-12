@@ -123,6 +123,16 @@ describe("saving an edited task", () => {
     expect(sent).toEqual([{ plan: "1. build\n2. ship", planReason: "scope grew" }, { title: "New" }]);
   });
 
+  it("saves a picked profile as its model and effort, and names a stale one by the profile field", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "changed", stale: ["model", "effort"] }), { status: 409 }));
+
+    const result = await saveTask("TASK-9", { ...base, profile: "" }, { ...base, profile: "@agent-fast-low" }, {}, fetcher);
+
+    const sent = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect([sent.base, sent.changes]).toEqual([{ model: null, effort: null }, { model: "standard", effort: "low" }]);
+    expect(result).toMatchObject({ ok: false, fields: ["profile"] });
+  });
+
   it("posts only changed fields and the matching base values in one request", async () => {
     const draft = { ...base, title: "New title", labels: ["ui", "needs-review"] };
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9", changed: ["title", "labels"] })));
@@ -183,13 +193,13 @@ describe("saving one section", () => {
   });
 
   it("writes Details' fields and labels and nothing else", async () => {
-    const draft = { ...base, profile: "@agent-light-low", tier: "regression", milestone: "m-90", labels: ["x"], notes: "z" };
+    const draft = { ...base, profile: "@agent-deep-low", tier: "regression", milestone: "m-90", labels: ["x"], notes: "z" };
     const fetcher = ok();
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);
 
     expect(SECTION_FIELDS.details).toEqual(["kind", "size", "mode", "profile", "tier", "labels", "milestone"]);
-    expect(Object.keys(sent(fetcher).changes)).toEqual(["profile", "tier", "labels", "milestone"]);
+    expect(Object.keys(sent(fetcher).changes)).toEqual(["tier", "labels", "milestone", "model", "effort"]);
   });
 
   it("sends a criterion added in the editor without a number, which the board assigns", async () => {
