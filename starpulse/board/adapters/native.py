@@ -188,7 +188,8 @@ _FILES_PAGE, _FILES_PAGES = 100, 30
 
 
 def _github_mergeable(repo: str, number: int) -> str | None:
-    return pull_mergeable(repo, number, HOOK_TIMEOUT)
+    answer = pull_mergeable(repo, number, HOOK_TIMEOUT)
+    return None if answer == "ENDED" else answer  # an ended pull request keeps its stored label
 
 
 def _github_files(repo: str, number: int) -> list[str] | None:
