@@ -1,7 +1,7 @@
 """The ask a park puts to the operator: four fields, stored on the task, and the paragraph they render as."""
 
 import re
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError, with_config
 
@@ -60,11 +60,13 @@ AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
 @with_config(ConfigDict(extra="forbid"))
 class OperatorAnswer(TypedDict):
     """The operator's answer to the ask a task stores: where they wrote it (a message id or turn, not checked), their
-    words and the choice they name. It meets the task's `operator_answer` criterion."""
+    words and the choice they name. It meets the task's `operator_answer` criterion. `ask` is the paragraph the operator answered: an edit that names one
+    is refused when the task no longer stores it, so an answer never meets a replacement ask."""
 
     citation: Annotated[_Line, StringConstraints(pattern=r"^[^()]*$")]  # the recorded line's parentheses delimit it
     words: _Line
     choice: AnswerChoice
+    ask: NotRequired[_Line]
 
 
 ASK = TypeAdapter(OperatorAsk)

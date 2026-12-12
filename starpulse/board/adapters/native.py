@@ -1118,7 +1118,7 @@ def _editor(
             now, target = key_of(frontmatter.get("status")), (key_of(status) or status) if status else ""
             held = guard.has_waiting(now) and target in {"", guard.waiting}
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
-            held_question = criteria.questions(frontmatter.get("start_criteria") or [])
+            held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
             if (
                 leaving and "ask" not in changes
@@ -1132,8 +1132,8 @@ def _editor(
             )
             if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
-            # A follow-up ask replaced the question this edit's answer answers, so the new one stays unmet.
-            if answer is not None and criteria.questions(frontmatter.get("start_criteria") or []) == held_question:
+            # A follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet.
+            if answer is not None and criteria.asks(frontmatter.get("start_criteria") or []) == held_asks:
                 criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
             for text in texts:
                 if len(text) > COMMENT_CAP:

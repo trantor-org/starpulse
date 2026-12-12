@@ -54,6 +54,7 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.api.dto.task_fields import LandedRequest, Offered
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.operator_ask import render
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
@@ -205,6 +206,18 @@ def _field_refusal(
     return None
 
 
+def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mapping[str, Any]) -> Refusal | None:
+    """The refusal of an answer that names an ask the task no longer stores: it must not meet the ask that replaced it."""
+    stored = [
+        *criteria.asks(current.get("startCriteria") or []),
+        *([render(current["ask"])] if current.get("ask") else []),
+    ]
+    if (named := (answer or {}).get("ask")) and named not in stored:
+        error = f"{task} no longer stores the ask this answer answers"
+        return refusal(409, {"error": error, "stale": ["ask"], "current": {"ask": stored}})
+    return None
+
+
 def _changed(
     fields: Mapping[str, Any],
     changes: Mapping[str, Any],
@@ -308,6 +321,8 @@ def _edited(
         write_steps.step("edit_lock")
         if (current := read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
+        if refused := _answer_refusal(task, changes.get(_ANSWER), current):
+            raise refused
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {
             field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER)
