@@ -1374,7 +1374,9 @@ Waiting with no session started. A session's end is no second loss when the task
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile.
 
-A write the board refuses is logged and counted, and is not retried until the task's facts change; checking the last
+A write the board refuses is logged and counted, and is not retried until the task's facts change or the actor next
+starts, since the board reads its rules and guards at start: the checkpoint keeps no task with a refused move, and a
+refused Board phase exit is not marked sent. Checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
 for an unchecked item is tried again. A refused move to Done is also commented on the task as
 `Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
