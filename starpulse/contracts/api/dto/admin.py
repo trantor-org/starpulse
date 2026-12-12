@@ -1,21 +1,24 @@
 """`/api/admin`: every setting the Admin view governs, kept on the server so every device draws the same."""
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
-from pydantic import AwareDatetime, Field, JsonValue, StrictFloat, StrictInt
+from pydantic import AwareDatetime, Field, StrictFloat, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.scheduler import QuietHours
 from starpulse.contracts.harness import Harness
+from starpulse.contracts.settings import (
+    Clock,
+    Density,
+    KeepHours,
+    KeepMode,
+    OpensOn,
+    SavedBg,
+    SavedPack,
+    Scale,
+)
 
-Scale = Annotated[
-    StrictInt,
-    Field(ge=85, le=150, multiple_of=5, description="The font size in percent of the design size, in steps of 5."),
-]
-OpensOn = Literal["constellation", "kanban"]
-Density = Literal["comfortable", "compact"]
-Clock = Literal["24", "12"]
 Percent = Annotated[StrictFloat, Field(gt=0, le=100)]
 
 
@@ -37,36 +40,6 @@ class Prefs(_Request):
     clock: Clock = "24"
 
 
-class PackSource(_Request):
-    label: str
-
-
-class Pack(_Request):
-    """A color pack as the page builds it: `c` the role colors, `r` each role's derivation (a color, or a mix of two derivations), `x` any extra tokens."""
-
-    name: str
-    vibe: str | None = None
-    src: PackSource | None = None
-    c: dict[str, str]
-    r: dict[str, JsonValue]
-    x: dict[str, str] | None = None
-
-
-class SavedPack(_Request):
-    """A color pack an operator imported."""
-
-    id: str
-    pack: Pack
-
-
-class SavedBg(_Request):
-    """A background an operator imported; `n` is its neutral colors by name."""
-
-    id: str
-    name: str
-    n: dict[str, str]
-
-
 class Theme(_Request):
     """The color pack and background every device draws in, built in or imported; a write names only the fields that
     change, and `imported` whole."""
@@ -76,12 +49,6 @@ class Theme(_Request):
     imported: list[SavedPack | SavedBg] = Field(
         default_factory=list, description="The packs and backgrounds an operator imported."
     )
-
-
-KeepMode = Literal["midnight", "hours", "off"]
-KeepHours = Annotated[
-    StrictInt | StrictFloat, Field(ge=1, le=720, description="How many hours a Done card stays, from 1 to 720.")
-]
 
 
 class ViewKeep(_Request):

@@ -55,7 +55,6 @@ from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import STALE_S, points
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
-from starpulse.scheduler.model.settings import SETTINGS
 from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
 from starpulse.scheduler.model.state import START_COOLDOWN, SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
@@ -354,7 +353,7 @@ class Loop:
 
     def settings_held(self) -> AbstractContextManager[None]:
         """Within the block each setting the loop reads comes from one read of them all."""
-        return self._log.holding(SETTINGS)
+        return self._log.holding()
 
     def tick(self, admit: bool = True) -> list[str]:
         """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started.

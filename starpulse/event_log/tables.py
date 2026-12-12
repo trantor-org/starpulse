@@ -29,6 +29,14 @@ from starpulse.contracts.doc_types import DocType
 
 metadata = MetaData()
 
+#: The closed sets of the settings tables, as plain values so the tables import no model: `tests/unit/contracts/
+#: test_settings_model.py` holds each equal to its model's `Literal` or enum.
+_HARNESSES = ("claude-code", "cursor")
+_OPENS_ON = ("constellation", "kanban")
+_DENSITY = ("comfortable", "compact")
+_CLOCK = ("24", "12")
+_KEEP = ("midnight", "hours", "off")
+
 #: Where the database records the revision it is at.
 VERSION_TABLE = "alembic_version"
 
@@ -74,16 +82,74 @@ checkpoints = Table(
     Column("saved_at", Float, nullable=False),
 )
 
-#: An operator setting the instance keeps across restarts: the scheduler switch and the Admin
-#: display, theme and Board choices. One row per key, with the epoch second it was last written; a missing row means the
-#: setting's default.
-settings = Table(
-    "settings",
+#: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration
+#: that made the table seeds the row, and a write names the columns it changes. `enabled_at` is the epoch second the
+#: switch last changed; a null cap or limit leaves `starpulse.toml`'s in force.
+scheduler_settings = Table(
+    "scheduler_settings",
     metadata,
-    uuid_id(),
-    Column("key", String, nullable=False, unique=True),
-    Column("value", JSON, nullable=False),
-    Column("updated_at", Float, nullable=False),
+    Column("id", Integer, primary_key=True),
+    Column("enabled", Boolean, nullable=False, server_default=text("0")),
+    Column("enabled_at", Float),
+    Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
+    Column("harness", String, nullable=False, server_default=text("'claude-code'")),
+    Column("session_cap_claude_code", Integer),
+    Column("session_cap_cursor", Integer),
+    Column("quiet_start", String),
+    Column("quiet_end", String),
+    Column("quiet_timezone", String),
+    Column("cpu_limit", Float),
+    Column("memory_limit", Float),
+    CheckConstraint("id = 1", name="ck_scheduler_settings_one_row"),
+    one_of("scheduler_settings", "harness", _HARNESSES),
+    CheckConstraint("session_cap_claude_code > 0 AND session_cap_cursor > 0", name="ck_scheduler_settings_caps"),
+    CheckConstraint(
+        "cpu_limit > 0 AND cpu_limit <= 100 AND memory_limit > 0 AND memory_limit <= 100",
+        name="ck_scheduler_settings_limits",
+    ),
+)
+
+#: How every device draws the page: one row, `ui_preferences` in `starpulse.contracts.settings`.
+ui_preferences = Table(
+    "ui_preferences",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("scale", Integer, nullable=False, server_default=text("100")),
+    Column("motion", Boolean, nullable=False, server_default=text("1")),
+    Column("opens_on", String, nullable=False, server_default=text("'constellation'")),
+    Column("density", String, nullable=False, server_default=text("'comfortable'")),
+    Column("clock", String, nullable=False, server_default=text("'24'")),
+    Column("theme_pack", String, nullable=False, server_default=text("'starpulse'")),
+    Column("theme_background", String, nullable=False, server_default=text("'slate'")),
+    Column("theme_imported", JSON, nullable=False, server_default=text("'[]'")),
+    Column("starmap_keep", String, nullable=False, server_default=text("'hours'")),
+    Column("starmap_hours", Float, nullable=False, server_default=text("24")),
+    Column("kanban_keep", String, nullable=False, server_default=text("'hours'")),
+    Column("kanban_hours", Float, nullable=False, server_default=text("24")),
+    CheckConstraint("id = 1", name="ck_ui_preferences_one_row"),
+    CheckConstraint("scale >= 85 AND scale <= 150 AND scale % 5 = 0", name="ck_ui_preferences_scale"),
+    one_of("ui_preferences", "opens_on", _OPENS_ON),
+    one_of("ui_preferences", "density", _DENSITY),
+    one_of("ui_preferences", "clock", _CLOCK),
+    one_of("ui_preferences", "starmap_keep", _KEEP),
+    one_of("ui_preferences", "kanban_keep", _KEEP),
+    CheckConstraint(
+        "starmap_hours >= 1 AND starmap_hours <= 720 AND kanban_hours >= 1 AND kanban_hours <= 720",
+        name="ck_ui_preferences_hours",
+    ),
+)
+
+#: The harness config an operator kept over the declared one, one row per harness: whether a session can start on it and
+#: what each tier runs there. No row means the declared config holds.
+harness_config = Table(
+    "harness_config",
+    metadata,
+    Column("harness", String, primary_key=True),
+    Column("label", String, nullable=False),
+    Column("sessions", Boolean, nullable=False),
+    Column("reason", String),
+    Column("tiers", JSON, nullable=False),
+    one_of("harness_config", "harness", _HARNESSES),
 )
 
 #: An adapter's settings, one row per adapter name: whether it runs and the settings its kind validates. A secret is

@@ -13,8 +13,6 @@ from starpulse.scheduler.model.changes import record
 
 logger = logging.getLogger(__name__)
 
-KEY = "scheduler.quiet_hours"
-
 
 @dataclass(frozen=True)
 class QuietHours:
@@ -54,8 +52,10 @@ def parse(raw: object) -> QuietHours:
     zone = raw["timezone"]
     try:
         ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError, TypeError):
-        raise ValueError(f"quiet hours timezone must be an IANA zone name such as America/Phoenix; got {zone!r}") from None
+    except ZoneInfoNotFoundError, ValueError, TypeError:
+        raise ValueError(
+            f"quiet hours timezone must be an IANA zone name such as America/Phoenix; got {zone!r}"
+        ) from None
     return QuietHours(start, end, zone)
 
 
@@ -67,8 +67,10 @@ class QuietHoursSetting:
 
     def get(self) -> QuietHours | None:
         try:
-            raw = self.log.setting(KEY)
-            return None if raw is None else parse(raw)
+            kept = self.log.scheduler_settings()
+            if kept.quiet_start is None or kept.quiet_end is None or kept.quiet_timezone is None:
+                return None
+            return QuietHours(kept.quiet_start, kept.quiet_end, kept.quiet_timezone)
         except Exception as exc:  # an unreadable window is no window; the switch still decides
             logger.warning("StarPulse scheduler: reading the quiet hours failed: %s", exc)
             return None
@@ -82,8 +84,6 @@ class QuietHoursSetting:
         """Keep `raw` as the window, or with None clear it; a value `parse` refuses raises ValueError and changes nothing."""
         new = None if raw is None else asdict(parse(raw))
         old = self.state()
-        if new is None:
-            self.log.delete_setting(KEY)
-        else:
-            self.log.set_setting(KEY, new)
+        window = new or {"start": None, "end": None, "timezone": None}
+        self.log.put_scheduler_settings(**{f"quiet_{name}": value for name, value in window.items()})
         record(self.log, "quiet_hours", old, new)

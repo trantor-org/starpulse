@@ -1,55 +1,27 @@
-"""Gives each Task back the criteria its History records and its rows lost, with their check marks.
+"""Gives each Task back the criteria its History records and its rows lost, with their check marks: the data migration
+of revision a7c3e9f5b2d1 runs it on a store that never restored them.
 
 Revision 0113 rebuilt `tasks` with foreign keys on, so dropping the old table cascaded into
 `task_criteria`. History kept every criterion. A Task given criteria again since then holds only those,
 numbered from 1, so a plain refold would list them twice.
 """
 
-import time
-
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, select
 
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.store.event_store import MIGRATION
-from starpulse.event_log.table_registry import is_stamped, stamp_of, write_stamp
 
-__all__ = ["restore", "restored"]
-
-#: The stamp that records the one restore a store owes, keyed by the revision that deleted the rows.
-_FAMILY, _STAMP = "lost-criteria", stamp_of("0113")
-#: Tasks read and written under one hold of the write lock, so a live writer waits for one batch, never the whole store.
-_BATCH = 100
-#: How long a batch leaves the write lock free: longer than SQLite's longest busy-retry sleep, so a waiting writer takes it.
-YIELD = 0.2
+__all__ = ["restore"]
 
 
-def restored(engine: Engine) -> bool:
-    """Whether `restore` has run on the store."""
-    with engine.connect() as db:
-        return is_stamped(db, _FAMILY, _STAMP)
-
-
-def restore(engine: Engine) -> int:
-    """Once per store, give each Task that lost criteria the ones its History records, in its rows; the number of Tasks
-    restored."""
-    if restored(engine):
-        return 0
-    store = EventStore(engine)
-    with engine.connect() as db:
-        uuids = list(db.execute(select(tasks.c.uuid)).scalars())
-    given = 0
-    for start in range(0, len(uuids), _BATCH):
-        if start:
-            time.sleep(YIELD)
-        with engine.begin() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")  # no Event lands between a Task's read and its write
-            given += sum(_restore(db, store, uuid) for uuid in uuids[start : start + _BATCH])
-    with engine.begin() as db:
-        write_stamp(db, _FAMILY, _STAMP)
-    return given
+def restore(db: Connection) -> int:
+    """Give each Task that lost criteria the ones its History records, in its rows, in the transaction `db` holds; the
+    number of Tasks restored. A Task whose rows no loss explains is left as it is, so a second run changes nothing."""
+    store = EventStore(db.engine)
+    return sum(_restore(db, store, uuid) for uuid in list(db.execute(select(tasks.c.uuid)).scalars()))
 
 
 def _restore(db: Connection, store: EventStore, uuid: str) -> bool:

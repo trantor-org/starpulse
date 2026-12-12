@@ -4,13 +4,14 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
 from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
+from starpulse.contracts.settings import UiPreferences
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
 from starpulse.views.application.commands.guard import checked, may_write, source_refusal
@@ -63,15 +64,14 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
 
 def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, Board]:
     kept = store.read()
-
-    def one[M: Prefs | Theme | Board](model: type[M], key: str) -> M:
-        try:
-            return model.model_validate(kept.get(key, {}))
-        except ValidationError as exc:  # fail closed: a value the models refuse is no choice made
-            logger.warning("admin settings: kept %s is invalid: %s", key, exc)
-            return model()
-
-    return one(Prefs, "prefs"), one(Theme, "theme"), one(Board, "board")
+    return (
+        Prefs(scale=kept.scale, motion=kept.motion, opensOn=kept.opens_on, density=kept.density, clock=kept.clock),
+        Theme(pack=kept.theme_pack, background=kept.theme_background, imported=kept.theme_imported),
+        Board(
+            starmap=ViewKeep(keep=kept.starmap_keep, hours=kept.starmap_hours),
+            kanban=ViewKeep(keep=kept.kanban_keep, hours=kept.kanban_hours),
+        ),
+    )
 
 
 def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
@@ -111,12 +111,29 @@ def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings
     _set_scheduler(request, runtime)
     if {"prefs", "theme", "board"} & named:
         prefs, theme, board = _kept(store)
+        prefs, theme, board = (
+            _patched(prefs, request.prefs),
+            _patched(theme, request.theme),
+            _patched_board(board, request.board),
+        )
         store.write(
-            {
-                "prefs": _patched(prefs, request.prefs).model_dump(),
-                "theme": _patched(theme, request.theme).model_dump(),
-                "board": _patched_board(board, request.board).model_dump(),
-            }
+            checked(
+                UiPreferences,
+                lambda: UiPreferences(
+                    scale=prefs.scale,
+                    motion=prefs.motion,
+                    opens_on=prefs.opensOn,
+                    density=prefs.density,
+                    clock=prefs.clock,
+                    theme_pack=theme.pack,
+                    theme_background=theme.background,
+                    theme_imported=theme.imported,
+                    starmap_keep=board.starmap.keep,
+                    starmap_hours=board.starmap.hours,
+                    kanban_keep=board.kanban.keep,
+                    kanban_hours=board.kanban.hours,
+                ),
+            )
         )
     return _state(runtime, store)
 

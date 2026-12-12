@@ -15,14 +15,14 @@ import yaml
 from starpulse.contracts.classification import from_labels, shape_of
 from starpulse.contracts.legacy_lanes import DONE, NEEDS_ATTENTION, spelled
 from starpulse.event_log.readmodel.fold import Row, replay
-from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent
+from starpulse.event_log.store import CannotUpcast, EventStore, NewEvent, StoredEvent
 from starpulse.event_log.store.event_store import MIGRATED, MIGRATION
 from starpulse.yaml_load import load_yaml
 
 Step = Callable[[Row], Sequence[NewEvent]]
 
-_SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.M | re.S)
-_FENCE = re.compile(r"```ya?ml\s*\n(.*?)```", re.S)
+_SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+_FENCE = re.compile(r"```ya?ml\s*\n(.*?)```", re.DOTALL)
 
 RETIRED = "retired: kept as file text, never as Events"
 """The legacy reason of a retired task."""
@@ -66,9 +66,29 @@ def migrate(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | No
     return report
 
 
+def pending(store: EventStore, tasks: Sequence[str], steps: dict[str, Step] | None = None) -> list[str]:
+    """The `tasks` a `migrate` run would still change: those with a step that has no `Migrated` Event and would append
+    Events, which a run killed part-way leaves. A Task created since the last run holds what each step adds, so it is
+    none, as is one with no History or one that cannot be read as the current model."""
+    found = []
+    for task in tasks:
+        try:
+            stored = store.read("task", task)
+        except CannotUpcast:
+            continue
+        todo = [run for name, run in (STEPS if steps is None else steps).items() if stored and not _ran(stored, name)]
+        if todo and (row := replay(stored)) and any(run(row) for run in todo):
+            found.append(task)
+    return found
+
+
+def _ran(stored: list[StoredEvent], name: str) -> bool:
+    return any(event.type == MIGRATED and event.payload.get("step") == name for event in stored)
+
+
 def _run(store: EventStore, task: str, name: str, run: Step) -> int:
     stored = store.read("task", task)
-    if not stored or any(event.type == MIGRATED and event.payload.get("step") == name for event in stored):
+    if not stored or _ran(stored, name):
         return 0
     batch = [*run(replay(stored)), NewEvent(MIGRATED, {"step": name}, MIGRATION, MIGRATION)]
     store.append("task", task, stored[-1].version, batch)

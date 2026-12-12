@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.tables import checkpoints, settings, worker_state
+from starpulse.event_log.tables import checkpoints, worker_state
 from starpulse.event_log.wake import StopEvent
 
 
@@ -76,11 +76,6 @@ class Signals:
     def _notify(self) -> None:
         with self._moved:
             self._moved.notify_all()
-
-
-def setting(key: str) -> str:
-    """The value kept under settings `key`: what a follower of another process's revision reads."""
-    return f"SELECT value FROM {settings.name} WHERE key = '{key}'"
 
 
 def checkpoint(name: str) -> str:

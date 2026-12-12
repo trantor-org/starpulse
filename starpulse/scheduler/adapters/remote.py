@@ -29,7 +29,7 @@ from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.quiet_hours import QuietHoursSetting
 from starpulse.scheduler.model.session_caps import SessionCapSetting
-from starpulse.scheduler.model.settings import SETTINGS, WAKE, admin_settings
+from starpulse.scheduler.model.settings import WAKE, admin_settings
 from starpulse.scheduler.model.toggle import Toggle
 
 logger = logging.getLogger(__name__)
@@ -189,7 +189,7 @@ class Remote:
         self._wake()
 
     def settings(self) -> dict[str, Any]:
-        with self._log.holding(SETTINGS):
+        with self._log.holding():
             return admin_settings(
                 self._toggle,
                 self._harness,
@@ -202,7 +202,7 @@ class Remote:
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read
         over one connection."""
-        with self._log.holding(SETTINGS, (STATUS,)):
+        with self._log.holding((STATUS,)):
             return self._served()
 
     def _served(self) -> dict[str, Any]:
