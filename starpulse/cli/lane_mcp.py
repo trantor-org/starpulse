@@ -59,8 +59,9 @@ __all__ = [
 ]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
-#: Environment names only the service's own processes read, left out of a step's.
-_SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM")
+#: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
+#: import the service's release over the worktree's code.
+_SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM", "PYTHONPATH")
 
 
 class LocalTool(NamedTuple):
