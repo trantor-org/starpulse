@@ -15,6 +15,7 @@ import yaml
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.bindings import waits_of
+from starpulse.contracts.classification import profile_of
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
@@ -118,9 +119,9 @@ def _description(body: str) -> str:
 
 
 def _profile(frontmatter: dict) -> str:
-    """The profile a task is routed to: its `profile` field, else empty."""
+    """The profile a task is routed to: a file's legacy `profile` field, else the one its `model` and `effort` make, else empty."""
     profiles = _strings(frontmatter.get("profile"))
-    return profiles[0] if profiles else ""
+    return profiles[0] if profiles else profile_of(frontmatter.get("model"), frontmatter.get("effort")) or ""
 
 
 def _criteria(body: str) -> list[tuple[bool, str]]:

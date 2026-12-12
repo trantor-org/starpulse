@@ -9,8 +9,9 @@ from types import MappingProxyType
 from typing import Any
 
 from starpulse.board.model import entry, rules
-from starpulse.board.model.entry import keyed
+from starpulse.board.model.entry import Cells, keyed
 from starpulse.board.model.seam import TASK_ACTOR, Written
+
 
 @dataclass(frozen=True)
 class Guard:
@@ -31,7 +32,7 @@ class Guard:
     #: The `dependencies` of the tasks named by ids of any case (`rules.Record.dependencies_of`), none when the board has no tasks.
     dependencies_of: Callable[[Collection[str]], Mapping[str, Sequence[str]]] = lambda _ids: {}
     #: The board's `default_profiles` (`rules.Record.matrix`).
-    matrix: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    matrix: Cells = field(default_factory=dict)
     #: The pull requests a task of a UUID has links to (`rules.Record.linked`), none when the board has no store.
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
     #: The key of the state a status names, or None when it names none.

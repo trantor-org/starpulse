@@ -6,7 +6,7 @@ Revision 0113 rebuilt `tasks` with foreign keys on, so dropping the old table ca
 numbered from 1, so a plain refold would list them twice.
 """
 
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, inspect, select
 
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
@@ -21,10 +21,12 @@ def restore(db: Connection) -> int:
     """Give each Task that lost criteria the ones its History records, in its rows, in the transaction `db` holds; the
     number of Tasks restored. A Task whose rows no loss explains is left as it is, so a second run changes nothing."""
     store = EventStore(db.engine)
-    return sum(_restore(db, store, uuid) for uuid in list(db.execute(select(tasks.c.uuid)).scalars()))
+    stored = {column["name"] for column in inspect(db).get_columns(tasks.name)}
+    later = set(tasks.columns.keys()) - stored  # a later revision adds these, so the save must not name them
+    return sum(_restore(db, store, uuid, later) for uuid in list(db.execute(select(tasks.c.uuid)).scalars()))
 
 
-def _restore(db: Connection, store: EventStore, uuid: str) -> bool:
+def _restore(db: Connection, store: EventStore, uuid: str, later: set[str]) -> bool:
     events = store.read_in(db, "task", uuid)
     if not events:
         return False
@@ -42,7 +44,8 @@ def _restore(db: Connection, store: EventStore, uuid: str) -> bool:
         apply(row, stored)
         position = stored.position
     row["criteria"] = given
-    rows.save_all(db, {stream: (row, position)}, replaced=listed)
+    kept = {key: value for key, value in row.items() if key not in later}
+    rows.save_all(db, {stream: (kept, position)}, replaced=listed)
     return True
 
 

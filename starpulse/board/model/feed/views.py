@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
 
-from starpulse.board.model.entry import default_profile
+from starpulse.board.model.entry import Cells, default_cell
 from starpulse.board.model.feed.follow import _ledger_changes
 from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
@@ -21,7 +21,7 @@ from starpulse.board.model.feed.shared import (
 )
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.view import skill_of
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import ALLOWED, profile_of
 from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
@@ -59,7 +59,7 @@ _UNREAD: dict[str, Any] = {
     "final_summary": "",
     "dependencies": [],
     "references": [],
-    **dict.fromkeys(("profile", "impact", "urgency", "source", "follows", "frozen")),
+    **dict.fromkeys(("impact", "urgency", "source", "follows", "frozen")),
     "tier": None,
     "uuid": "",
     "aliases": [],
@@ -82,7 +82,16 @@ _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 _VERBATIM = frozenset({"title", "assignee", "released", "labels", "milestone", "type", "dependencies", "actor_memory"})
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
-CARD_FIELDS = CARD_JSON | {"model", "skill", "sessionActivity", "awaiting", "pauseReason", "waitingForRoom"}
+CARD_FIELDS = CARD_JSON | {
+    "model",
+    "effort",
+    "profile",
+    "skill",
+    "sessionActivity",
+    "awaiting",
+    "pauseReason",
+    "waitingForRoom",
+}
 
 
 def _project(value: Any, shape: Shape | None) -> Any:
@@ -126,32 +135,41 @@ def declared(
 STORED = ("phase", "substate", "skill", "prs")
 
 
+def assigned(task: Mapping[str, Any], defaults: Cells) -> tuple[str | None, str | None]:
+    """The `(model, effort)` the task runs on: its own when it names a model, else its kind and size's cell of `defaults`."""
+    if task.get("model") or not defaults:
+        return task.get("model"), task.get("effort")
+    cell = default_cell(task, defaults)
+    return cell.get("model"), cell.get("effort")
+
+
 def summary_agent(
     summary: Mapping[str, Any],
     workable: bool = False,
     moves: Mapping[str, Any] = {},
-    defaults: Mapping[str, Mapping[str, str]] = {},
+    defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {},
 ) -> dict:
     """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
 
     `entered` is when the Task entered its lane, which a write that keeps the lane leaves, and a workable Task is workable
-    since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its profile is its
-    own `profile` field; a Task with none draws the board's `defaults` for its kind
-    and size.
+    since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its model and effort are
+    its own fields; a Task with no model draws the board's `defaults` for its kind and size. `profile` is the one string
+    the two make, for the readers that still parse it.
     """
-    profile = summary.get("profile") or (default_profile(summary, defaults) if defaults else None)
+    model, effort = assigned(summary, defaults)
     return {
         "id": summary["id"],
         "uuid": "" if summary["uuid"] == summary["id"] else summary["uuid"],
         "aliases": list(summary["aliases"]),
         "title": summary["title"],
         "state": summary.get("state_key") or summary["state"],
-        "model": profile or "",
-        "profile": profile,
         "impact": summary.get("impact") or "",
         "urgency": summary.get("urgency") or "",
         "tier": derived_tier(summary.get("tier"), summary.get("type") or "", summary.get("kind")),
         **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
+        "model": model or "",
+        "effort": effort or "",
+        "profile": profile_of(model, effort),
         "start_criteria": list(summary.get("start_criteria") or []),
         "ask": summary.get("ask") or None,
         "source": summary.get("source") or "",
@@ -191,6 +209,8 @@ _DONE_DOT = (
     "title",
     "state",
     "model",
+    "effort",
+    "profile",
     "labels",
     "milestone",
     "type",
@@ -206,16 +226,18 @@ def done_dot(agent: dict) -> dict:
     return {key: agent[key] for key in _DONE_DOT if key in agent}
 
 
-def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, str]] = {}) -> dict:
+def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {}) -> dict:
     """An archived Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
     keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
-    profile = summary["profile"] or (default_profile(summary, defaults) if defaults else None)
+    model, effort = assigned(summary, defaults)
     return {
         "state": summary["state"],
         "at": summary["updated_at"],
         "created": None,
         "title": summary["title"],
-        "model": profile or "",
+        "model": model or "",
+        "effort": effort or "",
+        "profile": profile_of(model, effort),
         "milestone": summary["milestone"],
         "labels": list(summary["labels"]),
     }
@@ -379,9 +401,9 @@ class ViewMethods:
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
         """A card field `cards` leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
-        if name == "model":
-            defaults = self._default_profiles
-            return row.profile or default_profile({"kind": row.kind, "size": row.size}, defaults)
+        if name in ("model", "effort", "profile"):
+            model, effort = assigned(row._asdict(), self._default_profiles)
+            return {"model": model, "effort": effort, "profile": profile_of(model, effort)}[name]
         if name == "skill":
             machine = self.machines.get(row.skill) if row.skill else None
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})

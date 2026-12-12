@@ -14,6 +14,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.commit_keys import CommitKeys
+from starpulse.board.model.entry import Cells
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
@@ -101,7 +102,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         roles: StateRoles | None = None,
         standing: Callable[[str, Collection[str]], Mapping[str, Mapping[str, Any] | None]] = lambda *_: {},
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
-        default_profiles: Mapping[str, Mapping[str, str]] | None = None,
+        default_profiles: Cells | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
         change_url: Callable[[str], str | None] = lambda _: None,
         phase_machine: str | None = None,

@@ -679,7 +679,7 @@ describe("openStream", () => {
 
   describe("its changes", () => {
     const gone = (id: string) => ({ id, machine: "board", task: null, settled: null, machineTask: null });
-    const settledAs = (id: string, state: string, milestone: string) => ({ id, machine: "board", task: null, machineTask: null, settled: { id, state, at: 300, created: 100, title: id, model: "", milestone, labels: [] } });
+    const settledAs = (id: string, state: string, milestone: string) => ({ id, machine: "board", task: null, machineTask: null, settled: { id, state, at: 300, created: 100, title: id, model: null, milestone, labels: [] } });
     const shown = async () => {
       const it = await open();
       it.s.push("health", health());

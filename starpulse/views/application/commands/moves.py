@@ -284,7 +284,7 @@ def start_task(
     if reason := _start_refusal(feed, task, agent, live):
         raise refusal(409, {"error": reason})
     at = clock()
-    if profile != agent["model"]:
+    if profile != agent["profile"]:
         taken(assign(task, profile, **named))
     reopen = {"verb": "Resume"} if agent["state"] == feed.roles.review else {}
     try:

@@ -17,8 +17,8 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, Profile, TaskChanges, Title
-from starpulse.contracts.classification import Kind, Mode, Priority, Size, TaskType, refuse_shape
+from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
+from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import MemberKindSize
@@ -33,7 +33,6 @@ CREATE_TEXT = (
     "urgency",
     "tier",
     "milestone",
-    "profile",
     "assignee",
     "status",
     "type",
@@ -186,7 +185,6 @@ class CreateSpec(_Request):
     urgency: Level | None = None
     tier: Override | None = None
     milestone: str | None = None
-    profile: Profile | None = None
     assignee: str | None = None
     status: str | None = None
     type: TaskType | None = None
@@ -199,6 +197,8 @@ class CreateSpec(_Request):
     kind: Kind | None = Field(None, description="The kind of work the task is.")
     size: Size | None = Field(None, description="The task's size in points.")
     mode: Mode | None = Field(None, description="Whether a person attends the task's session.")
+    model: Model | None = Field(None, description="The class of model the task's sessions run on.")
+    effort: Effort | None = Field(None, description="The effort the task's sessions run at.")
     skill: str | None = None
     labels: list[str] | None = None
     dependencies: list[str] | None = None
@@ -226,12 +226,6 @@ class CreateSpec(_Request):
     @classmethod
     def _trimmed(cls, value: str | None) -> str | None:
         return None if value is None else value.strip()
-
-    @field_validator("profile", mode="before")
-    @classmethod
-    def _stripped(cls, value: object) -> object:
-        """The profile as trimmed text, so the offered-set check sees what the board stores."""
-        return value.strip() if isinstance(value, str) else value
 
     @field_validator("priority", "impact", "urgency", "tier", mode="before")
     @classmethod

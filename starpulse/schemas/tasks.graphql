@@ -1061,6 +1061,8 @@ type SettledTask {
   created: Float
   title: String!
   model: String!
+  effort: String!
+  profile: String
   milestone: String!
   labels: [String!]!
 }
@@ -1311,8 +1313,18 @@ type Task {
   """The state the task is in, lower-cased, spaces as `_`."""
   state: String!
 
-  """The profile the task's sessions run on; null when it names none."""
+  """
+  The class of model the task's sessions run on; null when it names none.
+  """
   model: String
+
+  """The effort the task's sessions run at; null when it names none."""
+  effort: String
+
+  """
+  `@agent-<model>-<effort>`, the one string the two make for a reader that parses it; null with no model.
+  """
+  profile: String
   impact: String!
   urgency: String!
   tier: String!
@@ -1555,7 +1567,7 @@ input TaskFilter {
   """The tasks of this type (`spike`)."""
   type: String = null
 
-  """The tasks routed to this agent profile (`Task.model`)."""
+  """The tasks routed to this agent profile (`Task.profile`)."""
   profile: String = null
 
   """The tasks of this milestone."""

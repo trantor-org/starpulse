@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 def owner_creator(board: Board, actor: str) -> Callable[[str, str], str | None]:
     """The writer that files the owner of the incident `source` under `title` and answers its id, or None when the board
-    refuses: the owner reads as the description template has it, in the `@agent-standard-high` profile, labelled `incident`."""
+    refuses: the owner reads as the description template has it, on model `standard` at effort `high`, labelled `incident`."""
 
     def create(title: str, source: str) -> str | None:
         description = f"""## Outcome
@@ -45,7 +45,8 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
 - The cause lies outside this network."""
         details: dict[str, Any] = {
             "description": description,
-            "profile": "@agent-standard-high",
+            "model": "standard",
+            "effort": "high",
             "labels": ["incident"],
             "type": "bug",
             "source": source,

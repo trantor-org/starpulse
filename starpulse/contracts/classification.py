@@ -1,8 +1,11 @@
-"""A task's classification: the kind of work it is, its size in points, and whether a person attends it.
+"""A task's classification: the kind of work it is, its size in points, whether a person attends it, and the model and
+effort its sessions run on.
 
-Each was a `kind-*`, `size-*` or `mode-*` label, named by the field and a hyphen, before it was a field.
+Each of kind, size and mode was a `kind-*`, `size-*` or `mode-*` label, named by the field and a hyphen, before it was a
+field; model and effort were one `@agent-<model>-<effort>` profile string.
 """
 
+import re
 from collections.abc import Iterable
 from typing import Literal, get_args
 
@@ -14,9 +17,19 @@ TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
 Mode = Literal["attended", "unattended"]
+Model = Literal["standard", "deep"]
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
+#: The fields a label named by its prefix before they were fields; `model` and `effort` never were labels.
+LABELLED = ("kind", "size", "mode")
 #: Each field's allowed values, in the order a refusal names them.
-ALLOWED: dict[str, tuple[str | int, ...]] = {"kind": get_args(Kind), "size": get_args(Size), "mode": get_args(Mode)}
+ALLOWED: dict[str, tuple[str | int, ...]] = {
+    "kind": get_args(Kind),
+    "size": get_args(Size),
+    "mode": get_args(Mode),
+    "model": get_args(Model),
+    "effort": get_args(Effort),
+}
 
 #: The columns a task's row holds to a closed set that is no label prefix, each by its allowed values: `impact` and `urgency`
 #: are the routing levels, `tier` the one override a task stores.
@@ -48,7 +61,8 @@ def settled(field: str, value: object) -> str | None:
 def from_labels(labels: list[str]) -> dict[str, str | int]:
     """The fields `labels` name, each only when one label names an allowed value of it."""
     fields: dict[str, str | int] = {}
-    for field, allowed in ALLOWED.items():
+    for field in LABELLED:
+        allowed = ALLOWED[field]
         prefix = f"{field}-"
         named = {parsed(label.removeprefix(prefix)) for label in labels if label.startswith(prefix)} & set(allowed)
         if len(named) == 1:
@@ -63,7 +77,7 @@ def parsed(text: str) -> str | int:
 
 def shape_of(label: str) -> str | None:
     """The field `label` names by its prefix (`size-3` names `size`), None for a label that names none."""
-    return next((field for field in ALLOWED if label.startswith(f"{field}-")), None)
+    return next((field for field in LABELLED if label.startswith(f"{field}-")), None)
 
 
 def refuse_shape(labels: Iterable[str]) -> None:
@@ -71,3 +85,23 @@ def refuse_shape(labels: Iterable[str]) -> None:
     for label in labels:
         if field := shape_of(label):
             raise ValueError(f"label `{label}` names the `{field}` field: set `{field}`, not a label")
+
+
+#: The profile a task's `model` and `effort` read as for the readers that still parse one string: `@agent-<model>-<effort>`
+#: (`@agent-<model>` with no effort). `fast`, retired as a class, reads as `standard`.
+_PROFILE = re.compile(
+    rf"@agent-(?P<model>fast|{'|'.join(get_args(Model))})(?:-(?P<effort>{'|'.join(get_args(Effort))}))?"
+)
+
+
+def split_profile(profile: str | None) -> tuple[str | None, str | None]:
+    """The `(model, effort)` an `@agent-<class>[-<effort>]` profile names; `(None, None)` for any other text."""
+    named = _PROFILE.fullmatch(profile or "")
+    if not named:
+        return None, None
+    return ("standard" if named["model"] == "fast" else named["model"]), named["effort"]
+
+
+def profile_of(model: str | None, effort: str | None) -> str | None:
+    """The profile string a task's `model` and `effort` make; None while it names no model."""
+    return f"@agent-{model}{f'-{effort}' if effort else ''}" if model else None

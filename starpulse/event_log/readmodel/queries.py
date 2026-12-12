@@ -98,7 +98,8 @@ SUMMARY = (
     UUID,
     tasks.c.aliases,
     tasks.c.actor_memory,
-    tasks.c.profile,
+    tasks.c.model,
+    tasks.c.effort,
     tasks.c.impact,
     tasks.c.urgency,
     tasks.c.tier,
@@ -292,7 +293,7 @@ def settled_done(done: str, since: float, only: str | None = None) -> Select[Any
     """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
     archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
     entry = (ID, _key_of(tasks.c.state_id, "state"), tasks.c.updated_at, tasks.c.title, MILESTONE, tasks.c.labels)
-    return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.profile)
+    return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.model, tasks.c.effort)
 
 
 def settled_ids(done: str, since: float) -> Select[Any]:
@@ -323,7 +324,7 @@ def spend_splits(task_id: str) -> Select[Any, Any, Any]:
 
 
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
-    """Each Task's id, title, milestone, labels, kind, size and profile, archived ones included, without the bodies a card
+    """Each Task's id, title, milestone, labels, kind, size, model and effort, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
     query = select(
         ID,
@@ -334,7 +335,8 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
         tasks.c.size,
         tasks.c.aliases,
         tasks.c.members,
-        tasks.c.profile,
+        tasks.c.model,
+        tasks.c.effort,
     )
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 

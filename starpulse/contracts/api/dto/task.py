@@ -32,13 +32,19 @@ class SessionActivity(_Api):
     state: Literal["working", "idle", "unknown"] = Field(
         description="`working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task."
     )
-    last_turn_at: str | None = Field(default=None, description="When the session's last turn was written, ISO 8601; absent when unknown.")
-    idle_s: int | None = Field(default=None, description="Seconds idle when the snapshot was drawn; present only when idle.")
+    last_turn_at: str | None = Field(
+        default=None, description="When the session's last turn was written, ISO 8601; absent when unknown."
+    )
+    idle_s: int | None = Field(
+        default=None, description="Seconds idle when the snapshot was drawn; present only when idle."
+    )
     last_message: str | None = Field(
         default=None,
         description="The holder session's latest assistant message with text, cut to 2000 characters with an ellipsis; absent when it has not reported.",
     )
-    last_message_at: str | None = Field(default=None, description="When `last_message` was written, ISO 8601; present with it.")
+    last_message_at: str | None = Field(
+        default=None, description="When `last_message` was written, ISO 8601; present with it."
+    )
     session: str | None = Field(
         default=None,
         description="The holder session's local transcript id, the key its harness events carry; absent when no running session holds the task.",
@@ -74,7 +80,9 @@ class ClaimRelease(_Api):
     session: str
     last_renewal: float = Field(description="The session's last renewal before the release, epoch seconds.")
     ttl: float = Field(description="The claim TTL, in seconds, the session missed.")
-    idle: bool = Field(default=False, description="The task actor ended this claim because its holder sat idle, not the TTL sweep.")
+    idle: bool = Field(
+        default=False, description="The task actor ended this claim because its holder sat idle, not the TTL sweep."
+    )
 
 
 class Frozen(_Api):
@@ -90,12 +98,18 @@ class RawTask(_Api):
 
     id: str = Field(description="The task's key, such as `TASK-45`; `uuid` is the identity a rename never changes.")
     uuid: str = Field(default="", description="The task's stored UUID; empty for a task with none yet.")
-    aliases: list[str] = Field(default_factory=list, description="The keys the task answered to before a rename: each still resolves.")
+    aliases: list[str] = Field(
+        default_factory=list, description="The keys the task answered to before a rename: each still resolves."
+    )
     title: str
     state: str
-    model: str
+    model: str = Field(
+        description="The class of model the task's sessions run on (`standard`, `deep`); empty when none."
+    )
+    effort: str = Field(default="", description="The effort the task's sessions run at; empty when none.")
     profile: str | None = Field(
-        default=None, description="The agent profile a Board task is routed to; empty when none, absent off the Board."
+        default=None,
+        description="`@agent-<model>-<effort>`, the one string the two make; null when none, absent off the Board.",
     )
     assignee: str | None = Field(
         default=None,
@@ -130,8 +144,14 @@ class RawTask(_Api):
     )
     labels: list[str] | None = None
     dependencies: list[str] | None = Field(default=None, description="A task's dependencies, as task ids.")
-    references: list[str] | None = Field(default=None, description="A task's references: the links and paths its record names, a pull request among them.")
-    prs: list[str] | None = Field(default=None, description="A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.")
+    references: list[str] | None = Field(
+        default=None,
+        description="A task's references: the links and paths its record names, a pull request among them.",
+    )
+    prs: list[str] | None = Field(
+        default=None,
+        description="A task's pull requests: the pages of the changes it has a `delivers` or `cites` link to.",
+    )
     delivered: list[str] | None = Field(default=None, description="A task's pull requests it has a `delivers` link to.")
     runs: list[TaskRun] | None = Field(
         default=None, description="A task's runs: those a runs adapter tags with its id."
@@ -163,7 +183,9 @@ class RawTask(_Api):
     )
     kind: Kind | None = Field(default=None, description="The kind of work a Board task is; absent until set.")
     size: Size | None = Field(default=None, description="A Board task's size in points; absent until set.")
-    mode: Mode | None = Field(default=None, description="Whether a person attends a Board task's session; absent until set.")
+    mode: Mode | None = Field(
+        default=None, description="Whether a person attends a Board task's session; absent until set."
+    )
     start_criteria: StartCriteria | None = Field(
         default=None,
         description="The events a Waiting Board task waits on, or an operator answer; absent off the Board.",
@@ -188,7 +210,7 @@ class RawTask(_Api):
     follows: str | None = Field(
         default=None, description="The id of the finished task a Board task follows up; empty or absent when none."
     )
-    criteria:list[TaskCriterion] | None = Field(
+    criteria: list[TaskCriterion] | None = Field(
         default=None, description="A Board task's acceptance criteria in file order; absent off the Board."
     )
     definition_of_done: list[TaskCriterion] | None = Field(

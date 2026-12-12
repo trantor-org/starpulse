@@ -15,7 +15,6 @@ LEVELS: tuple[str, ...] = get_args(Level)
 #: The record's routing keys that a `FieldsEdited` sets, each with the field it is held as. `frozen` is the eighth routing
 #: field: its own Events set it, so no edit names it.
 ROUTED: dict[str, str] = {
-    "profile": "profile",
     "impact": "impact",
     "urgency": "urgency",
     "tier": "tier",
