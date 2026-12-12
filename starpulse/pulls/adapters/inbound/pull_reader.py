@@ -28,6 +28,11 @@ logger = logging.getLogger("starpulse.pulls.adapters.inbound.task_actor")
 
 #: Seconds before a read that gave no answer (GitHub still computing, or unreachable) is asked again.
 RETRY_S = 30.0
+#: Times one version's unanswered mergeability is asked again, each wait twice the last: 64 minutes in all, longer than
+#: GitHub's hour-long rate limit window. After them only a new head or base tip reads it.
+MERGEABLE_RETRIES = 7
+#: The mergeability answer for a pull request GitHub reports closed or merged.
+ENDED = "ENDED"
 #: Seconds a Woodpecker pipeline runs at most: the bound of a head's checks, whose result deliveries end the await.
 CI_BOUND_S = 3600.0
 #: Seconds `pull_deliveries` takes to store the mergeability after a base push: its read follows the compares of every
@@ -87,6 +92,8 @@ class PullReader:
         self._settled: dict[str, tuple[Version, str | None, float]] = {}
         #: Per pull request, what its mergeability await's bound reads when it falls.
         self._judging: dict[str, tuple[Version, str, int]] = {}
+        #: The mergeability reads of each version that gave no answer.
+        self._unanswered: Counter[tuple[str, Version]] = Counter()
         #: The versions whose conflict was confirmed against GitHub's head.
         self._head_read: set[tuple[str, Version]] = set()
         self._reading: set[tuple[str, Version]] = set()
@@ -137,6 +144,9 @@ class PullReader:
         self._await_checks(url, record)
         if not (record and record["state"] == "OPEN"):
             self._stop_judging(url)
+            if (held := self._settled.get(url)) and held[1] not in JUDGED:  # a reopen reads it anew, retries and all
+                self._settled[url] = (held[0], None, 0.0)
+                self._unanswered.pop((url, held[0]), None)
             return record
         self._read_ended(url, record["repo"], record["number"])
         detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
@@ -299,16 +309,19 @@ class PullReader:
             target=self._settle_ended, args=(url, repo, number), name="task-actor-ended", daemon=True
         ).start()
 
-    def _settle_ended(self, url: str, repo: str, number: int) -> None:
+    def _settle_ended(self, url: str, repo: str, number: int) -> bool:
+        """Store the end GitHub reports, and say whether the read found one."""
         assert self._live_pull is not None
         try:
             pull = self._live_pull(repo, number)
         except Exception as error:
             self._failed("ended", f"whether {url} ended", error)
             self._later(RETRY_S, self._ended_read.discard, url)
-            return
-        if pull.get("state", "open") != "open" or pull.get("merged"):
-            self._hand_in(url, "ended read", lambda: apply_merge(self._store, repo, number, pull, self._wall()))
+            return False
+        if pull.get("state", "open") == "open" and not pull.get("merged"):
+            return False
+        self._hand_in(url, "ended read", lambda: apply_merge(self._store, repo, number, pull, self._wall()))
+        return True
 
     def _settle_mergeable(self, url: str, version: Version, repo: str, number: int) -> None:
         try:
@@ -320,12 +333,24 @@ class PullReader:
             answer = None
         if answer in JUDGED and version[0]:
             self._store_mergeable(repo, number, version, answer)
+        if answer == ENDED and self._live_pull is not None and not self._settle_ended(url, repo, number):
+            answer = None  # the end is unstored: asked again as an unanswered read is
 
         def settle() -> None:
             self._reading.discard((url, version))
-            self._settled[url] = (version, answer, self._clock() + RETRY_S)
-            if answer not in JUDGED:  # no PR event may follow to derive again, so the retry derives on its own
-                self._later(RETRY_S, self._hand_in, url, "mergeable retry")
+            again = math.inf
+            if answer in JUDGED:
+                self._unanswered.pop((url, version), None)
+            elif answer != ENDED:
+                self._unanswered[url, version] += 1
+                if (tried := self._unanswered[url, version]) <= MERGEABLE_RETRIES:
+                    # no PR event may follow to derive again, so the retry derives on its own
+                    delay = RETRY_S * 2 ** (tried - 1)
+                    again = self._clock() + delay
+                    self._later(delay, self._hand_in, url, "mergeable retry")
+                else:
+                    logger.warning("task actor: %s still unanswered after %d reads; a push reads it", url, tried)
+            self._settled[url] = (version, answer, again)
 
         self._hand_in(url, "mergeable read", settle)
 
