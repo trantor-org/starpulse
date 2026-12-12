@@ -2,8 +2,9 @@
 
 `deliver` publishes a CloudEvent of type `EVENT` on `ingest.<board>`; the ingest appends it here with the producer as its
 `source` and the CloudEvent id as its `request`. The task actor reads each entry as it is appended, writes the link or
-refuses it, and answers with a `link-written` or `link-refused` entry of the `MACHINE` on `machine:events`, which the bridge
-publishes on `starpulse.<board>.task.<uuid>.<event>`. A request appended while the actor was down is not answered:
+refuses it, and answers with a `link-written` or `link-refused` entry of the `MACHINE` on `machine:events`, which it also
+publishes at once on `starpulse.<board>.task.<uuid>.<event>`, as the bridge does behind every other event (its publish of
+the same entry is then a duplicate JetStream drops). A request appended while the actor was down is not answered:
 `deliver` stops waiting for it and asks again.
 """
 

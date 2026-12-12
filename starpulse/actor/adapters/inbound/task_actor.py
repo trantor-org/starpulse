@@ -447,6 +447,7 @@ class TaskActor:
         cite: Callable[[str, str, Sequence[str]], None] = lambda _task, _uuid, _refs: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
+        answered: Callable[[str, dict[str, Any]], None] = lambda _event_id, _fields: None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], None] | None = None,
@@ -610,6 +611,7 @@ class TaskActor:
         self._cite = cite
         self._answer_link = answer_link
         self._answer_start = answer_start
+        self._answered = answered
         self._branches_read: set[str] = set()
         #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
         self._titles_linked: set[str] = set()
@@ -2765,17 +2767,17 @@ class TaskActor:
         if answer is None or self._log is None:
             return
         event, task, data = answer(ask)
-        published = machine_events.publish(
-            machine,
-            event,
-            actor=ACTOR,
-            task=task,
-            event_id=f"{ask.get('source')}/{event}/{ask['request']}",
-            data=data,
-            log=self._log,
-        )
-        if published is None:
+        event_id = f"{ask.get('source')}/{event}/{ask['request']}"
+        fields = machine_events.fields_of(machine, event, actor=ACTOR, task=task, event_id=event_id, data=data)
+        if self._log.publish(machine_events.STREAM, fields) is None:
             logger.warning("task actor: the log refused the %s of ask %s", event, ask["request"])
+            return
+        try:  # the asker waits seconds for it, and the bridge, behind every other event, publishes it later
+            self._answered(event_id, fields)
+        except Exception:
+            logger.warning(
+                "task actor: %s of ask %s was not sent ahead of the bridge", event, ask["request"], exc_info=True
+            )
 
     def incidents_requested(self) -> None:
         """Make each incident open an agent asked for, then take the request back: the actor records the incident on its

@@ -1,7 +1,8 @@
 """The publish of an incident, `incident.<type>.<key>`, to the bridge's NATS server: the task actor's for an incident it
-opened, and the board-down finder's straight from the CLI."""
+opened, and the board-down finder's straight from the CLI. The task actor's answer to a session's ask goes the same way."""
 
 import asyncio
+from collections.abc import Mapping
 
 import nats
 from nats.errors import TimeoutError as NatsTimeoutError
@@ -9,7 +10,9 @@ from nats.js.errors import NoStreamResponseError, NotFoundError
 
 from starpulse.bridge.subjects import wake_subject
 
-TIMEOUT_S = 5.0
+TIMEOUT_S = 5
+#: The header JetStream drops a second message of one id by, within its duplicate window.
+MSG_ID = "Nats-Msg-Id"
 
 
 def publish_incident(port: int, board: str, subject: str, body: bytes) -> None:
@@ -35,6 +38,21 @@ def publish_incident(port: int, board: str, subject: str, body: bytes) -> None:
                 else:
                     raise
             await client.publish(wake_subject(board))
+            await client.flush(timeout=TIMEOUT_S)
+        finally:
+            await client.close()
+
+    asyncio.run(send())
+
+
+def publish_direct(port: int, subject: str, body: bytes, msg_id: str, headers: Mapping[str, str]) -> None:
+    """One core NATS publish of `body` on `subject`, flushed, so the stream that holds the subject stores it and drops
+    the bridge's later publish of the same `msg_id`. Raises as `publish_incident` does."""
+
+    async def send() -> None:
+        client = await nats.connect(f"nats://127.0.0.1:{port}", connect_timeout=TIMEOUT_S, allow_reconnect=False)
+        try:
+            await client.publish(subject, body, headers={**headers, MSG_ID: msg_id})
             await client.flush(timeout=TIMEOUT_S)
         finally:
             await client.close()

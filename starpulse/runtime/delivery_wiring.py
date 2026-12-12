@@ -16,7 +16,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
-from starpulse.bridge.subjects import subject_for
+from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
@@ -142,6 +142,22 @@ def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
         from starpulse.bridge.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
 
         publish_incident(config.bridge.port, config.bridge.board, subject, body)
+
+    return publish
+
+
+def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
+    """Publishes a link or start answer on its subject as the bridge would, now: the bridge reaches it behind every other
+    event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate."""
+
+    def publish(event_id: str, fields: dict[str, Any]) -> None:
+        from starpulse.bridge.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
+        from starpulse.event_log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
+
+        board = config.bridge.board
+        entry = Entry(0, machine_events.STREAM, event_id, fields, fields["time"])
+        if subject := subject_for(board, entry, lambda key: feed.uuid_of(key) or key):
+            publish_direct(config.bridge.port, subject, payload(entry), event_id, headers_for(board, subject, entry))
 
     return publish
 
@@ -387,6 +403,7 @@ def start_delivery(
                 if config.board_fault_deploy
                 else ""
             ),
+            answered=_answer_publisher(config, feed),
             create=owner_creator(board, ACTOR),
             remember=board.remember,
             incidents=config.bridge.incidents,
